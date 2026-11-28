@@ -2519,6 +2519,10 @@ internal object BlossomSdfBodyBuilder {
         val bodyChanged = betaShortPerineum || betaSoftButtockTable || betaSmoothVulvaSeam || betaV36SmoothButtockUnderside
         val sdfChanged = betaShortPerineum || betaSoftButtockTable || betaV36SmoothButtockUnderside
         val anusCenterY = if (betaShortPerineum) -0.782f else -0.86f
+        val inPelvis = BooleanArray(bodyMesh.vertexCount)
+        for (k in indices.indices) {
+            inPelvis[indices[k]] = true
+        }
 
         // 1. Update ONLY pelvic/buttock/collar vertices of blossomBodyMesh
         for (k in indices.indices) {
@@ -2616,6 +2620,20 @@ internal object BlossomSdfBodyBuilder {
             val tmpY = FloatArray(indices.size)
             val tmpZ = FloatArray(indices.size)
             val touched = BooleanArray(indices.size)
+            // Lookup tables so any 1-ring boundary neighbor outside pelvisCache is ALWAYS read
+            // from its immutable unposed rest buffer (never from live posed leg/glute bData!).
+            val legIdxMap = IntArray(bodyMesh.vertexCount) { -1 }
+            val legIdxRef = legCache.bodyVertIndices
+            val legBaseRef = legCache.bodyBasePosNorm
+            for (li in legIdxRef.indices) {
+                legIdxMap[legIdxRef[li]] = li
+            }
+            val gluteIdxMap = IntArray(bodyMesh.vertexCount) { -1 }
+            val gluteIdxRef = gluteCache.bodyVertIndices
+            val gluteRestRef = gluteCache.bodyRestPosNorm
+            for (gi in gluteIdxRef.indices) {
+                gluteIdxMap[gluteIdxRef[gi]] = gi
+            }
 
             repeat(SEAM_A_BODY_SMOOTH_PASSES) {
                 for (k in indices.indices) {
@@ -2635,10 +2653,34 @@ internal object BlossomSdfBodyBuilder {
                     }
                     var sx = 0f; var sy = 0f; var sz = 0f
                     for (e in start until end) {
-                        val nbOff = nbVerts[e] * stride
-                        sx += bData[nbOff]
-                        sy += bData[nbOff + 1]
-                        sz += bData[nbOff + 2]
+                        val nbVert = nbVerts[e]
+                        if (inPelvis[nbVert]) {
+                            val nbOff = nbVert * stride
+                            sx += bData[nbOff]
+                            sy += bData[nbOff + 1]
+                            sz += bData[nbOff + 2]
+                        } else {
+                            val lSlot = legIdxMap[nbVert]
+                            if (lSlot >= 0) {
+                                val off = lSlot * 6
+                                sx += legBaseRef[off]
+                                sy += legBaseRef[off + 1]
+                                sz += legBaseRef[off + 2]
+                            } else {
+                                val gSlot = gluteIdxMap[nbVert]
+                                if (gSlot >= 0) {
+                                    val off = gSlot * 6
+                                    sx += gluteRestRef[off]
+                                    sy += gluteRestRef[off + 1]
+                                    sz += gluteRestRef[off + 2]
+                                } else {
+                                    val nbOff = nbVert * stride
+                                    sx += bData[nbOff]
+                                    sy += bData[nbOff + 1]
+                                    sz += bData[nbOff + 2]
+                                }
+                            }
+                        }
                     }
                     val invDeg = 1f / (end - start)
                     val dst = indices[k] * stride
@@ -2675,11 +2717,15 @@ internal object BlossomSdfBodyBuilder {
             }
         }
 
-        // Sync affected rest positions into leg & glute skin caches so live leg-spread & glute elasticity compose seamlessly
+        // Sync ONLY vertices actually owned by pelvisCache (freshly written in unposed rest state!)
+        // into glute & leg skin caches. NEVER copy non-pelvis vertices from bData, because bData holds
+        // live posed leg/glute positions whenever Blossom's legs or buttocks are posed during a toggle!
         val gluteIdx = gluteCache.bodyVertIndices
         val gluteRest = gluteCache.bodyRestPosNorm
         for (k in gluteIdx.indices) {
-            val src = gluteIdx[k] * stride
+            val vIdx = gluteIdx[k]
+            if (!inPelvis[vIdx]) continue
+            val src = vIdx * stride
             val dst = k * 6
             gluteRest[dst] = bData[src]; gluteRest[dst + 1] = bData[src + 1]; gluteRest[dst + 2] = bData[src + 2]
             gluteRest[dst + 3] = bData[src + 3]; gluteRest[dst + 4] = bData[src + 4]; gluteRest[dst + 5] = bData[src + 5]
@@ -2688,12 +2734,11 @@ internal object BlossomSdfBodyBuilder {
         val legBase = legCache.bodyBasePosNorm
         for (k in legIdx.indices) {
             val vIdx = legIdx[k]
+            if (!inPelvis[vIdx]) continue
             val src = vIdx * stride
-            if (bData[src + 1] > -1.50f) {
-                val dst = k * 6
-                legBase[dst] = bData[src]; legBase[dst + 1] = bData[src + 1]; legBase[dst + 2] = bData[src + 2]
-                legBase[dst + 3] = bData[src + 3]; legBase[dst + 4] = bData[src + 4]; legBase[dst + 5] = bData[src + 5]
-            }
+            val dst = k * 6
+            legBase[dst] = bData[src]; legBase[dst + 1] = bData[src + 1]; legBase[dst + 2] = bData[src + 2]
+            legBase[dst + 3] = bData[src + 3]; legBase[dst + 4] = bData[src + 4]; legBase[dst + 5] = bData[src + 5]
         }
 
         bodyMesh.commitVertices()

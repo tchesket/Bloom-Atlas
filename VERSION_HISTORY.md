@@ -1,5 +1,15 @@
 # Bloom Atlas — Version History
 
+## Version 37.0 (`versionCode = 37`)
+**Date:** 2026-11-28
+
+- **Fixed Compounding Thigh/Body Deformation When Toggling Pelvis/Buttock Beta Options While Posed (`BlossomSdfBodyBuilder.kt`, `BlossomUpperBodyBuilder.kt`, `BlossomGeometryUnitTest.kt`)**
+  - Fixed a severe skin-cache corruption bug in `applyPelvisBetaRefinements()` where toggling **Smooth buttock underside** (or any pelvis/buttock/seam Beta option) while Blossom's legs or glutes were spread/posed copied live posed thigh vertices (`y > -1.50f`) back into `legCache.bodyBasePosNorm` and `gluteCache.bodyRestPosNorm`, causing her upper thighs to compound-stretch outward on every toggle with a sharp slice at `y = -1.50f`.
+  - Restricted `applyPelvisBetaRefinements()` cache syncing strictly to vertices actually owned by `pelvisCache.bodyVertIndices` (freshly written in exact unposed rest state), ensured Seam A 1-ring boundary smoothing always reads immutable unposed rest positions for any neighbor outside `pelvisCache`, and added the matching defensive ownership guard to `applyNeckSeamBeta()` for `headRigCache.neckRestPosNorm`.
+  - Added regression test `v37TogglePelvisAndNeckBetaWhilePosedMustNeverCompoundDeform` verifying 10× repeated ON/OFF toggles across both 2-bone IK and legacy leg rigs while legs, glutes, and head are posed produce zero drift or compounding deformation.
+
+---
+
 ## Version 36.0 (`versionCode = 36`)
 **Date:** 2026-11-28
 

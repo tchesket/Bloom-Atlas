@@ -1,4 +1,4 @@
-# Bloom Atlas (Version 36.0)
+# Bloom Atlas (Version 37.0)
 
 **Bloom Atlas** is an educational Android application built with Kotlin, Jetpack Compose, Material 3, and a custom real-time OpenGL ES 2.0 procedural 3D anatomy engine.
 
@@ -6,7 +6,7 @@
 
 ## Features
 
-- **Interactive 3D Anatomy Explorer (`Blossom v36.0`)**
+- **Interactive 3D Anatomy Explorer (`Blossom v37.0`)**
   - Procedural full-body reclining anatomical model rendered in real time via a custom `TextureView` + EGL14 / OpenGL ES 2.0 pipeline (no external 3D asset files required), including sculpted bilateral 3D anatomical ears, cohesive bob hair + wisps, relaxed articulated hands/palms/nails, natural 1.10 femur-to-shin leg proportions with smooth convex buttock-to-upper-thigh contouring, anatomical plantarflexion toe scrunching, and a length-preserving 2-bone IK leg rig with planted-heel contact and opposite-leg soft-tissue yield.
   - **Touch Tissue mode**: multi-touch elastic deformation of outer/inner labia (default 50% elastic resistance, adjustable up to 60%), clitoral hood retraction, breasts, glutes, positional leg spread, head turn/nod/lean-back, press-and-hold lower mouth/chin drag to open & close her mouth, and an elasticity-aligned animated IK self-spread pose (*"Ask Blossom to Spread"*).
   - **Orbit 3D mode**: drag to orbit, pinch to zoom from full-body to macro close-up, and two-finger pan head-to-toe, plus quick camera angle presets.

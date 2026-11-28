@@ -3942,8 +3942,14 @@ internal object BlossomUpperBodyBuilder {
             headRigCache.headRestPosNorm[d + 4] = srcHead[s + 4]
             headRigCache.headRestPosNorm[d + 5] = srcHead[s + 5]
         }
+        val inNeckBeta = BooleanArray(bodyMesh.vertexCount)
+        for (k in betaCache.neckBodyIndices.indices) {
+            inNeckBeta[betaCache.neckBodyIndices[k]] = true
+        }
         for (k in headRigCache.neckBodyIndices.indices) {
-            val s = headRigCache.neckBodyIndices[k] * stride
+            val vIdx = headRigCache.neckBodyIndices[k]
+            if (!inNeckBeta[vIdx]) continue
+            val s = vIdx * stride
             val d = k * 6
             headRigCache.neckRestPosNorm[d] = bData[s]
             headRigCache.neckRestPosNorm[d + 1] = bData[s + 1]

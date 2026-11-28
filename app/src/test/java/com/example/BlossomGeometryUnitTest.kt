@@ -7900,6 +7900,110 @@ class BlossomGeometryUnitTest {
         )
     }
 
+    @Test
+    fun v37TogglePelvisAndNeckBetaWhilePosedMustNeverCompoundDeform() {
+        // Reproduce exact user bug: Blossom's legs are spread/shifted, glutes displaced, and head
+        // turned, then the user toggles "Smooth buttock underside" (and other pelvis/neck beta
+        // toggles) repeatedly ON and OFF. Previously, applyPelvisBetaRefinements copied live posed
+        // thigh vertices (y > -1.50f) back into legCache.bodyBasePosNorm, compounding spread on
+        // every toggle into grotesque exploding thighs sliced cleanly at y = -1.50f!
+        for (useIk in listOf(true, false)) {
+            val freshOn = VulvaAnatomySceneMesh()
+            val freshOff = VulvaAnatomySceneMesh()
+            val live = VulvaAnatomySceneMesh()
+
+            val posedOn = VulvaDeformationState(
+                leftLegSpread = 0.72f,
+                rightLegSpread = 0.68f,
+                leftKneeShift = -0.55f,
+                rightKneeShift = 0.40f,
+                leftGluteX = 0.50f,
+                leftGluteY = -0.35f,
+                rightGluteX = -0.45f,
+                rightGluteY = 0.30f,
+                headTurn = 0.65f,
+                headPitch = -0.35f,
+                betaShortPerineum = true,
+                betaSoftButtockTable = true,
+                betaSmoothVulvaSeam = true,
+                betaSmoothNeckSeam = true,
+                betaV36SmoothButtockUnderside = true,
+                betaRealismHipThighSwing = useIk
+            )
+            val posedOff = posedOn.copy(betaV36SmoothButtockUnderside = false)
+
+            // Reference meshes computed cleanly in 1 step from unposed rest caches
+            freshOn.update(posedOn, includeLithotomyBody = true)
+            freshOff.update(posedOff, includeLithotomyBody = true)
+            val refOnVerts = freshOn.blossomBodyMesh.vertexData.copyOf()
+            val refOffVerts = freshOff.blossomBodyMesh.vertexData.copyOf()
+
+            // Start live scene already posed, then toggle Smooth buttock underside ON/OFF 10 times!
+            live.update(posedOn, includeLithotomyBody = true)
+            repeat(10) {
+                live.update(posedOff, includeLithotomyBody = true)
+                live.update(posedOn, includeLithotomyBody = true)
+            }
+            assertArrayEquals(
+                "Toggling Smooth buttock underside 10x while legs/glutes are posed (IK=$useIk) must NOT compound-deform thighs or body (ON)",
+                refOnVerts,
+                live.blossomBodyMesh.vertexData,
+                1e-4f
+            )
+
+            live.update(posedOff, includeLithotomyBody = true)
+            assertArrayEquals(
+                "Toggling Smooth buttock underside OFF after 10x cycles while posed (IK=$useIk) must match clean OFF pose identically",
+                refOffVerts,
+                live.blossomBodyMesh.vertexData,
+                1e-4f
+            )
+
+            // Also stress-toggle ALL pelvis + neck beta toggles repeatedly while posed
+            repeat(5) {
+                live.update(
+                    posedOff.copy(
+                        betaShortPerineum = false,
+                        betaSoftButtockTable = false,
+                        betaSmoothVulvaSeam = false,
+                        betaSmoothNeckSeam = false
+                    ),
+                    includeLithotomyBody = true
+                )
+                live.update(posedOn, includeLithotomyBody = true)
+            }
+            assertArrayEquals(
+                "Toggling all pelvis & neck beta options while posed (IK=$useIk) must never drift or corrupt rest caches",
+                refOnVerts,
+                live.blossomBodyMesh.vertexData,
+                1e-4f
+            )
+
+            // Verify returning to exact rest pose matches a fresh unposed scene bit-identically
+            val restState = posedOn.copy(
+                leftLegSpread = 0f,
+                rightLegSpread = 0f,
+                leftKneeShift = 0f,
+                rightKneeShift = 0f,
+                leftGluteX = 0f,
+                leftGluteY = 0f,
+                rightGluteX = 0f,
+                rightGluteY = 0f,
+                headTurn = 0f,
+                headPitch = 0f
+            )
+            val freshRest = VulvaAnatomySceneMesh()
+            freshRest.update(restState, includeLithotomyBody = true)
+            live.update(restState, includeLithotomyBody = true)
+            assertArrayEquals(
+                "Returning to rest after repeated posed toggles (IK=$useIk) must match fresh rest mesh identically",
+                freshRest.blossomBodyMesh.vertexData,
+                live.blossomBodyMesh.vertexData,
+                1e-4f
+            )
+        }
+    }
+
     private fun assertValidMesh(mesh: DynamicGlMesh) {
         assertTrue("Mesh vertexCount must fit GL_UNSIGNED_SHORT (<= 65535), got ${mesh.vertexCount}", mesh.vertexCount <= 65535)
         val data = mesh.vertexData
