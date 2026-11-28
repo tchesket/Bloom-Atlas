@@ -178,7 +178,10 @@ internal fun computeArousalWetness(
     preEventActive -> {
         val start = preStartWetness.coerceIn(0f, 1f)
         val u = (preEventElapsedMs.toFloat() / PEAK_PRE_EVENT_DURATION_MS.toFloat()).coerceIn(0f, 1f)
-        (start + (1f - start) * u).coerceIn(0f, 1f)
+        // v36.0 Dramatic concave surge during the 8s pre-event so soaking/dripping wetness builds rapidly
+        val inv = 1f - u
+        val dramaticRamp = (1f - inv * inv * (0.35f + 0.65f * inv)).coerceIn(0f, 1f)
+        (start + (1f - start) * dramaticRamp).coerceIn(0f, 1f)
     }
     hasActiveDecay -> {
         val u = (decayElapsedMs.toFloat() / PEAK_WETNESS_RETURN_DURATION_MS.toFloat()).coerceIn(0f, 1f)
@@ -187,6 +190,103 @@ internal fun computeArousalWetness(
         (remain * remain * (3f - 2f * remain)).coerceIn(0f, 1f)
     }
     else -> 0f
+}
+
+/**
+ * Evaluates Blossom's left & right toe scrunch/wiggle targets (`-1..+1`, negative = plantarflexion
+ * toe curl/scrunch) across the 8-second pre-event (`u in 0..1`).
+ * Early pre-event shows subtle restless fidgeting; the final ~3.6 seconds right before the main
+ * event curl both feet progressively into a tight, slightly asymmetric toe scrunch.
+ */
+internal fun computePreEventToeScrunchTargets(uRaw: Float): Pair<Float, Float> {
+    val u = uRaw.coerceIn(0f, 1f)
+    val tau = (2.0 * Math.PI).toFloat()
+    val buildEnv = smoothStepPose(0.08f, 0.72f, u)
+    // Early gentle restless toe fidgeting that yields to deep scrunch right before climax
+    val fidgetL = (sin(tau * 5.2f * u + 0.5f) * 0.22f + sin(tau * 9.4f * u) * 0.08f) * buildEnv
+    val fidgetR = (sin(tau * 6.4f * u + 2.1f) * 0.22f + sin(tau * 10.8f * u + 1.1f) * 0.08f) * buildEnv
+    // Deep pre-climax toe scrunch curling tightly in over the last ~3.6s (L slightly leads R)
+    val scrunchEnvL = smoothStepPose(0.54f, 0.90f, u)
+    val scrunchEnvR = smoothStepPose(0.58f, 0.94f, u)
+    val tremorL = sin(tau * 11.5f * u + 0.3f) * 0.06f * scrunchEnvL
+    val tremorR = sin(tau * 12.8f * u + 1.9f) * 0.06f * scrunchEnvR
+    val targetL = (fidgetL * (1f - scrunchEnvL * 0.85f) - 0.93f * scrunchEnvL + tremorL).coerceIn(-1f, 0.45f)
+    val targetR = (fidgetR * (1f - scrunchEnvR * 0.85f) - 0.91f * scrunchEnvR + tremorR).coerceIn(-1f, 0.45f)
+    return Pair(targetL, targetR)
+}
+
+internal data class PeakToeScrunchEvent(
+    val delayBeforeMs: Long,
+    val curlInMs: Int,
+    val holdMs: Long,
+    val releaseMs: Int,
+    val scrunchAmp: Float, // negative in [-1.0..-0.68] for deep plantarflexion toe scrunch
+    val releaseTarget: Float, // relaxed/slightly-curled release in [-0.22..+0.08]
+    val rightLagMs: Long
+)
+
+/**
+ * Generates an eye-closure-inspired cadence of sustained & spaced toe scrunches across the 16s
+ * main event, driven by an independent RNG so timing is organic and NOT locked to `eyeBlink`:
+ *  - Initial sustained deep toe scrunch (~2.6–4.1s hold) seamlessly continuing the late pre-event curl
+ *  - Followed by spaced 600–1600ms long scrunches and occasional 320–580ms tense curls
+ */
+internal fun buildPeakToeScrunchEvents(
+    rng: kotlin.random.Random,
+    totalDurationMs: Long
+): List<PeakToeScrunchEvent> {
+    if (totalDurationMs <= 900L) return emptyList()
+    val events = mutableListOf<PeakToeScrunchEvent>()
+    var cursorMs = 0L
+
+    // Initial sustained deep scrunch (mirrors the sustained eye closure feel without syncing to it)
+    val initialHoldMs = (2_650L + rng.nextInt(1_450)).coerceAtMost((totalDurationMs - 900L).coerceAtLeast(800L))
+    val initialReleaseMs = 300 + rng.nextInt(140)
+    events.add(
+        PeakToeScrunchEvent(
+            delayBeforeMs = 0L,
+            curlInMs = 180 + rng.nextInt(90),
+            holdMs = initialHoldMs,
+            releaseMs = initialReleaseMs,
+            scrunchAmp = -(0.93f + rng.nextFloat() * 0.07f),
+            releaseTarget = -0.14f + rng.nextFloat() * 0.20f,
+            rightLagMs = (55 + rng.nextInt(125)).toLong()
+        )
+    )
+    cursorMs += 240L + initialHoldMs + initialReleaseMs
+
+    var longScrunchCount = 0
+    while (cursorMs < totalDurationMs - 1_150L) {
+        val waitMs = (760 + rng.nextInt(980)).toLong()
+        val isLongScrunch = longScrunchCount < 2 || (longScrunchCount < 3 && rng.nextFloat() < 0.55f)
+        val holdMs = if (isLongScrunch) {
+            longScrunchCount++
+            (650 + rng.nextInt(920)).toLong() // 650..1570ms sustained curl
+        } else {
+            (320 + rng.nextInt(280)).toLong() // 320..600ms tense curl
+        }
+        val curlInMs = 200 + rng.nextInt(140)
+        val releaseMs = 260 + rng.nextInt(180)
+        val projectedEnd = cursorMs + waitMs + curlInMs + holdMs + releaseMs
+        if (projectedEnd > totalDurationMs - 320L) break
+        events.add(
+            PeakToeScrunchEvent(
+                delayBeforeMs = waitMs,
+                curlInMs = curlInMs,
+                holdMs = holdMs,
+                releaseMs = releaseMs,
+                scrunchAmp = if (isLongScrunch) {
+                    -(0.84f + rng.nextFloat() * 0.16f)
+                } else {
+                    -(0.68f + rng.nextFloat() * 0.22f)
+                },
+                releaseTarget = -0.16f + rng.nextFloat() * 0.22f,
+                rightLagMs = (65 + rng.nextInt(150)).toLong()
+            )
+        )
+        cursorMs = projectedEnd
+    }
+    return events
 }
 
 /**
@@ -904,6 +1004,7 @@ fun InteractiveVulva3DCanvas(
     var betaV3InnerTissueSheenStrength by sessionState.betaV3InnerTissueSheenStrengthState
     var betaV3IntroitusRoundness by sessionState.betaV3IntroitusRoundnessState
     var betaV3PeakWetnessIntensity by sessionState.betaV3PeakWetnessIntensityState
+    var betaV36SmoothButtockUnderside by sessionState.betaV36SmoothButtockUndersideState
     var betaVulvaElasticityEnabled by sessionState.betaVulvaElasticityEnabledState
     var betaVulvaElasticity by sessionState.betaVulvaElasticityState
     var betaBreastSizeBoostEnabled by sessionState.betaBreastSizeBoostEnabledState
@@ -924,7 +1025,7 @@ fun InteractiveVulva3DCanvas(
     var betaLife2BreathFaceCoupling by sessionState.betaLife2BreathFaceCouplingState
     var betaLife2LivingWarmth by sessionState.betaLife2LivingWarmthState
     var betaLife2ShowHeartRate by sessionState.betaLife2ShowHeartRateState
-    // v27.0–v30.0 Photorealistic Visual Realism Beta toggles (visible in Life+ tab even when Extra Beta Options is OFF)
+    // v27.0–v36.0 Photorealistic Visual Realism & Articulation Beta toggles (visible in Life+ tab even when Extra Beta Options is OFF)
     var betaRealismLayeredHair by sessionState.betaRealismLayeredHairState
     var betaRealismEyesAndLashes by sessionState.betaRealismEyesAndLashesState
     var betaRealismContactShadows by sessionState.betaRealismContactShadowsState
@@ -932,6 +1033,8 @@ fun InteractiveVulva3DCanvas(
     var betaRealismFacialMicro by sessionState.betaRealismFacialMicroState
     var betaRealismSurfaceMicro by sessionState.betaRealismSurfaceMicroState
     var betaRealismHipThighSwing by sessionState.betaRealismHipThighSwingState
+    var betaRealismRelaxedHands by sessionState.betaRealismRelaxedHandsState
+    var betaRealismSoftRestingEyes by sessionState.betaRealismSoftRestingEyesState
 
     var activePresetOrdinal by sessionState.activePresetOrdinalState
     val activePreset: CameraAnglePreset? = activePresetOrdinal?.let { CameraAnglePreset.entries.getOrNull(it) }
@@ -1519,10 +1622,11 @@ fun InteractiveVulva3DCanvas(
                 peakKneeShiftL.snapTo(kneeL)
                 peakKneeShiftR.snapTo(kneeR)
 
-                // Subtle building toe wiggling, finger curling, and arm tension across the 8s build-up
+                // Building toe scrunching right before the main event, plus finger curling and arm tension
                 val buildEnv = smoothStepPose(0.10f, 0.88f, u)
-                peakToeWiggleL.snapTo((sin(tau * 6.4f * u + 0.5f) * 0.34f + sin(tau * 11.2f * u) * 0.14f) * buildEnv)
-                peakToeWiggleR.snapTo((sin(tau * 7.9f * u + 2.2f) * 0.34f + sin(tau * 13.5f * u + 1.1f) * 0.14f) * buildEnv)
+                val (preToeL, preToeR) = computePreEventToeScrunchTargets(u)
+                peakToeWiggleL.snapTo(preToeL)
+                peakToeWiggleR.snapTo(preToeR)
                 peakFingerCurlL.snapTo(((0.22f + 0.20f * sin(tau * 2.3f * u + 0.4f)) * buildEnv).coerceIn(0f, 0.55f))
                 peakFingerCurlR.snapTo(((0.22f + 0.20f * sin(tau * 2.9f * u + 2.1f)) * buildEnv).coerceIn(0f, 0.55f))
                 peakArmShiftL.snapTo((sin(tau * 1.45f * u + 0.2f) * 0.26f) * buildEnv)
@@ -1916,26 +2020,47 @@ fun InteractiveVulva3DCanvas(
             }
         }
 
-        // 5. Subtle Extremities (Bonus #3): independent toe wiggling, subtle finger curling, and gentle arm shifting
+        // 5. Extremities: eye-closure-cadence toe scrunching/curling (independent timing, NOT locked to eyeBlink),
+        //    subtle finger curling, and gentle arm shifting
         val extremitiesJob = launch {
-            val toesLJob = launch {
-                while (System.currentTimeMillis() < endMs) {
-                    val target = -0.68f + extremLRng.nextFloat() * 1.46f // -0.68..+0.78
-                    peakToeWiggleL.animateTo(target, tween(290 + extremLRng.nextInt(380), easing = FastOutSlowInEasing))
-                    if (extremLRng.nextFloat() < 0.32f && System.currentTimeMillis() < endMs) {
-                        delay((90 + extremLRng.nextInt(170)).toLong())
+            val toeScrunchJob = launch {
+                val toeRng = kotlin.random.Random(startMs xor 0x3D71A9E5L)
+                val scrunchEvents = buildPeakToeScrunchEvents(
+                    rng = toeRng,
+                    totalDurationMs = (endMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                )
+                for (ev in scrunchEvents) {
+                    val now = System.currentTimeMillis()
+                    if (now >= endMs) break
+                    val waitMs = ev.delayBeforeMs.coerceAtMost((endMs - now).coerceAtLeast(0L))
+                    if (waitMs > 0L) delay(waitMs)
+                    val afterWait = System.currentTimeMillis()
+                    if (afterWait >= endMs) break
+                    val leadLeft = toeRng.nextFloat() < 0.54f
+                    val ampR = (ev.scrunchAmp + (toeRng.nextFloat() - 0.5f) * 0.08f).coerceIn(-1f, -0.62f)
+                    val holdClamped = ev.holdMs.coerceAtMost((endMs - afterWait - ev.curlInMs).coerceAtLeast(120L))
+                    val jL = launch {
+                        if (!leadLeft) delay(ev.rightLagMs)
+                        peakToeWiggleL.animateTo(ev.scrunchAmp, tween(ev.curlInMs, easing = FastOutSlowInEasing))
+                        delay(holdClamped)
+                        if (System.currentTimeMillis() < endMs) {
+                            peakToeWiggleL.animateTo(ev.releaseTarget, tween(ev.releaseMs, easing = FastOutSlowInEasing))
+                        }
                     }
-                }
-            }
-            val toesRJob = launch {
-                delay((120 + extremRRng.nextInt(180)).toLong())
-                while (System.currentTimeMillis() < endMs) {
-                    val target = -0.68f + extremRRng.nextFloat() * 1.46f
-                    peakToeWiggleR.animateTo(target, tween(280 + extremRRng.nextInt(400), easing = FastOutSlowInEasing))
-                    if (extremRRng.nextFloat() < 0.32f && System.currentTimeMillis() < endMs) {
-                        delay((85 + extremRRng.nextInt(175)).toLong())
+                    val jR = launch {
+                        if (leadLeft) delay(ev.rightLagMs)
+                        peakToeWiggleR.animateTo(ampR, tween(ev.curlInMs + 25, easing = FastOutSlowInEasing))
+                        delay(holdClamped)
+                        if (System.currentTimeMillis() < endMs) {
+                            peakToeWiggleR.animateTo(ev.releaseTarget, tween(ev.releaseMs + 30, easing = FastOutSlowInEasing))
+                        }
                     }
+                    jL.join(); jR.join()
                 }
+                val settleDur = (endMs - System.currentTimeMillis()).coerceIn(320L, 850L).toInt()
+                val jEndL = launch { peakToeWiggleL.animateTo(0f, tween(settleDur, easing = FastOutSlowInEasing)) }
+                val jEndR = launch { peakToeWiggleR.animateTo(0f, tween(settleDur + 60, easing = FastOutSlowInEasing)) }
+                jEndL.join(); jEndR.join()
             }
             val fingersLJob = launch {
                 while (System.currentTimeMillis() < endMs) {
@@ -1975,7 +2100,7 @@ fun InteractiveVulva3DCanvas(
                     }
                 }
             }
-            toesLJob.join(); toesRJob.join()
+            toeScrunchJob.join()
             fingersLJob.join(); fingersRJob.join()
             armsLJob.join(); armsRJob.join()
         }
@@ -2725,6 +2850,9 @@ fun InteractiveVulva3DCanvas(
         betaV3InnerTissueSheenStrength = betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = betaV3PeakWetnessIntensity,
+        betaV36SmoothButtockUnderside = betaV36SmoothButtockUnderside,
+        betaRealismRelaxedHands = betaRealismRelaxedHands,
+        betaRealismSoftRestingEyes = betaRealismSoftRestingEyes,
         arousalWetness = arousalWetness,
         leftLegTremor = if (betaRealismHipThighSwing) peakLegShakeL.value else 0f,
         rightLegTremor = if (betaRealismHipThighSwing) peakLegShakeR.value else 0f,
@@ -3595,6 +3723,7 @@ fun InteractiveVulva3DCanvas(
                     betaV3InnerTissueSheenStrength > 0.005f,
                     betaV3IntroitusRoundness > 0.005f,
                     betaV3PeakWetnessIntensity > 0.005f,
+                    betaV36SmoothButtockUnderside,
                     betaVulvaElasticityEnabled && betaVulvaElasticity > 0.005f,
                     betaBreastSizeBoostEnabled && betaBreastSizeBoost > 0.005f
                 ).count { it }
@@ -3613,7 +3742,9 @@ fun InteractiveVulva3DCanvas(
                     betaRealismDynamicCreases,
                     betaRealismFacialMicro,
                     betaRealismSurfaceMicro,
-                    betaRealismHipThighSwing
+                    betaRealismHipThighSwing,
+                    betaRealismRelaxedHands,
+                    betaRealismSoftRestingEyes
                 ).count { it }
                 val activeLifelike2BetaCount = listOf(
                     betaLife2EyelidTracking,
@@ -3633,7 +3764,8 @@ fun InteractiveVulva3DCanvas(
                         betaV3HoodMonsUpperBlend,
                         betaV3InnerTissueSheenStrength > 0.005f,
                         betaV3IntroitusRoundness > 0.005f,
-                        betaV3PeakWetnessIntensity > 0.005f
+                        betaV3PeakWetnessIntensity > 0.005f,
+                        betaV36SmoothButtockUnderside
                     ).count { it }
                 }
                 val displayedLifelikeBetaCount = if (showExtraBetaOptions) activeLifelikeBetaCount else 0
@@ -4210,6 +4342,21 @@ fun InteractiveVulva3DCanvas(
                                         tag = "slider_beta_v3_peak_wetness_intensity",
                                         onValueChange = { betaV3PeakWetnessIntensity = it }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Smooth buttock underside",
+                                        subtitle = "Removes flat underside shelf beneath the buttocks for a soft convex arc into the upper thigh",
+                                        checked = betaV36SmoothButtockUnderside,
+                                        tag = "toggle_beta_v36_smooth_buttock_underside",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV36SmoothButtockUnderside = !betaV36SmoothButtockUnderside
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
                                 } else if (betaMenuTab == 1) {
                                     if (!showExtraBetaOptions) {
                                         Spacer(modifier = Modifier.height(64.dp))
@@ -4525,6 +4672,36 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismHipThighSwing = !betaRealismHipThighSwing
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Relaxed held hands",
+                                        subtitle = "Gentler cascade curl on free fingers and softer palm knuckle outline during spread hold",
+                                        checked = betaRealismRelaxedHands,
+                                        tag = "toggle_beta_realism_relaxed_hands",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismRelaxedHands = !betaRealismRelaxedHands
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Soft resting eyelids",
+                                        subtitle = "Subtle extra neutral upper-lid overlap over the iris with locked upper eyelashes",
+                                        checked = betaRealismSoftRestingEyes,
+                                        tag = "toggle_beta_realism_soft_resting_eyes",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismSoftRestingEyes = !betaRealismSoftRestingEyes
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )

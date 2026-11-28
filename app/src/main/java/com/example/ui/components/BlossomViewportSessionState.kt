@@ -258,18 +258,22 @@ class BlossomViewportSessionState {
     internal val betaV3HoodMonsUpperStrengthState = mutableFloatStateOf(0.75f)
     var betaV3HoodMonsUpperStrength: Float by betaV3HoodMonsUpperStrengthState
 
-    // v33.0–v35.0 Independent Vulva Beta Sliders:
-    // - Inner tissue sheen defaults ON at 90%
-    // - Rounder vaginal opening defaults ON at 54% in v35.0
-    // - Peak wetness intensity defaults ON at 100% in v35.0 (scales automatic peak viscous coating & subtle trickle)
-    internal val betaV3InnerTissueSheenStrengthState = mutableFloatStateOf(0.90f)
+    // v33.0–v36.0 Independent Vulva Beta Sliders:
+    // - Inner tissue sheen defaults ON at 30% in v36.0
+    // - Rounder vaginal opening defaults ON at 53% in v36.0
+    // - Peak wetness intensity defaults ON at 100% (scales automatic soaking/dripping peak wetness)
+    internal val betaV3InnerTissueSheenStrengthState = mutableFloatStateOf(0.30f)
     var betaV3InnerTissueSheenStrength: Float by betaV3InnerTissueSheenStrengthState
 
-    internal val betaV3IntroitusRoundnessState = mutableFloatStateOf(0.54f)
+    internal val betaV3IntroitusRoundnessState = mutableFloatStateOf(0.53f)
     var betaV3IntroitusRoundness: Float by betaV3IntroitusRoundnessState
 
     internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(1.0f)
     var betaV3PeakWetnessIntensity: Float by betaV3PeakWetnessIntensityState
+
+    // v36.0 Tab 0 (Vulva): Smooth convex buttock underside contour (eliminates paired flat horizontal underside edges)
+    internal val betaV36SmoothButtockUndersideState = mutableStateOf(true)
+    var betaV36SmoothButtockUnderside: Boolean by betaV36SmoothButtockUndersideState
 
     internal val betaVulvaElasticityEnabledState = mutableStateOf(true)
     var betaVulvaElasticityEnabled: Boolean by betaVulvaElasticityEnabledState
@@ -325,7 +329,7 @@ class BlossomViewportSessionState {
     internal val betaLife2ShowHeartRateState = mutableStateOf(false)
     var betaLife2ShowHeartRate: Boolean by betaLife2ShowHeartRateState
 
-    // --- Tab 2 (Life+) v27.0–v33.0 Photorealistic Visual Realism & 2-Bone Leg IK toggles (ON by default in v33.0) ---
+    // --- Tab 2 (Life+) v27.0–v36.0 Photorealistic Visual Realism & Articulation toggles (ON by default) ---
     internal val betaRealismLayeredHairState = mutableStateOf(true)
     var betaRealismLayeredHair: Boolean by betaRealismLayeredHairState
 
@@ -346,6 +350,12 @@ class BlossomViewportSessionState {
 
     internal val betaRealismHipThighSwingState = mutableStateOf(true)
     var betaRealismHipThighSwing: Boolean by betaRealismHipThighSwingState
+
+    internal val betaRealismRelaxedHandsState = mutableStateOf(true)
+    var betaRealismRelaxedHands: Boolean by betaRealismRelaxedHandsState
+
+    internal val betaRealismSoftRestingEyesState = mutableStateOf(true)
+    var betaRealismSoftRestingEyes: Boolean by betaRealismSoftRestingEyesState
 
     /** Effective vulva elastic resistance (0f when toggled OFF while preserving last slider value). */
     val effectiveVulvaElasticity: Float
@@ -381,6 +391,7 @@ class BlossomViewportSessionState {
         betaV3InnerTissueSheenStrength = 0f
         betaV3IntroitusRoundness = 0f
         betaV3PeakWetnessIntensity = 0f
+        betaV36SmoothButtockUnderside = false
         betaVulvaElasticityEnabled = false
         betaBreastSizeBoostEnabled = false
         betaLifeEyeMicrosaccades = false
@@ -404,5 +415,7 @@ class BlossomViewportSessionState {
         betaRealismFacialMicro = false
         betaRealismSurfaceMicro = false
         betaRealismHipThighSwing = false
+        betaRealismRelaxedHands = false
+        betaRealismSoftRestingEyes = false
     }
 }

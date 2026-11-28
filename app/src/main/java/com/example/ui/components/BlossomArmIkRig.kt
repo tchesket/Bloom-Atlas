@@ -485,7 +485,12 @@ internal object BlossomArmIkRig {
      *  - Ring & Pinky: crisp ~158-165 deg 3-bone knuckle tuck snugly into palm (NEVER >180 deg backwards J-hook!)
      *  - Optional `microCurl` (`0f..1f`) adds delicate organic finger curling/gripping flexion across all 5 digits.
      */
-    fun fingerFlexForIndex(fingerIndex: Int, curlWeight: Float, microCurl: Float = 0f): FingerFlexPose {
+    fun fingerFlexForIndex(
+        fingerIndex: Int,
+        curlWeight: Float,
+        microCurl: Float = 0f,
+        relaxedHands: Boolean = false
+    ): FingerFlexPose {
         val w = curlWeight.coerceIn(0f, 1f)
         val m = microCurl.coerceIn(0f, 1f)
         return when (fingerIndex) {
@@ -508,18 +513,40 @@ internal object BlossomArmIkRig {
                 dipFlexRad = 0.10f * w + 0.20f * m,
                 splayRad = -0.02f * w
             )
-            3 -> FingerFlexPose(
-                mcpFlexRad = (1.18f * w + 0.34f * m).coerceAtMost(1.30f),
-                pipFlexRad = (1.35f * w + 0.44f * m).coerceAtMost(1.45f),
-                dipFlexRad = (0.36f * w + 0.22f * m).coerceAtMost(0.45f),
-                splayRad = -0.05f * w - 0.02f * m
-            )
-            else -> FingerFlexPose(
-                mcpFlexRad = (1.24f * w + 0.38f * m).coerceAtMost(1.34f),
-                pipFlexRad = (1.38f * w + 0.46f * m).coerceAtMost(1.48f),
-                dipFlexRad = (0.38f * w + 0.24f * m).coerceAtMost(0.46f),
-                splayRad = -0.07f * w - 0.03f * m
-            )
+            3 -> if (relaxedHands) {
+                // v36.0 Relaxed held-hand cascade: gentle ~84 deg bend distributed across MCP/PIP/DIP
+                // (replaces tight ~165 deg hook) with positive clearance from middle and pinky
+                FingerFlexPose(
+                    mcpFlexRad = (0.48f * w + 0.28f * m).coerceAtMost(0.95f),
+                    pipFlexRad = (0.64f * w + 0.36f * m).coerceAtMost(1.10f),
+                    dipFlexRad = (0.34f * w + 0.20f * m).coerceAtMost(0.55f),
+                    splayRad = -0.035f * w - 0.02f * m
+                )
+            } else {
+                FingerFlexPose(
+                    mcpFlexRad = (1.18f * w + 0.34f * m).coerceAtMost(1.30f),
+                    pipFlexRad = (1.35f * w + 0.44f * m).coerceAtMost(1.45f),
+                    dipFlexRad = (0.36f * w + 0.22f * m).coerceAtMost(0.45f),
+                    splayRad = -0.05f * w - 0.02f * m
+                )
+            }
+            else -> if (relaxedHands) {
+                // v36.0 Relaxed held-hand cascade: slightly softer progressive ~108 deg curl on pinky
+                // with gentle ulnar splay preserving clear gap from ring finger even with idle paused
+                FingerFlexPose(
+                    mcpFlexRad = (0.62f * w + 0.32f * m).coerceAtMost(1.08f),
+                    pipFlexRad = (0.82f * w + 0.40f * m).coerceAtMost(1.24f),
+                    dipFlexRad = (0.44f * w + 0.24f * m).coerceAtMost(0.64f),
+                    splayRad = -0.095f * w - 0.03f * m
+                )
+            } else {
+                FingerFlexPose(
+                    mcpFlexRad = (1.24f * w + 0.38f * m).coerceAtMost(1.34f),
+                    pipFlexRad = (1.38f * w + 0.46f * m).coerceAtMost(1.48f),
+                    dipFlexRad = (0.38f * w + 0.24f * m).coerceAtMost(0.46f),
+                    splayRad = -0.07f * w - 0.03f * m
+                )
+            }
         }
     }
 
@@ -540,7 +567,8 @@ internal object BlossomArmIkRig {
         leftArmMicroShift: Float = 0f,
         rightArmMicroShift: Float = 0f,
         leftFingerMicroCurl: Float = 0f,
-        rightFingerMicroCurl: Float = 0f
+        rightFingerMicroCurl: Float = 0f,
+        relaxedHands: Boolean = false
     ) {
         val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl)
         val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl)
@@ -650,13 +678,15 @@ internal object BlossomArmIkRig {
         BlossomUpperBodyBuilder.updateArticulatedPalmsMesh(
             palmsMesh = palmsMesh,
             leftSol = leftSol,
-            rightSol = rightSol
+            rightSol = rightSol,
+            relaxedHands = relaxedHands
         )
         BlossomUpperBodyBuilder.updateArticulatedHandsAndFingernails(
             handsMesh = handsMesh,
             nailsMesh = nailsMesh,
             leftSol = leftSol,
-            rightSol = rightSol
+            rightSol = rightSol,
+            relaxedHands = relaxedHands
         )
     }
 
@@ -668,11 +698,12 @@ internal object BlossomArmIkRig {
         side: Float,
         fingerIndex: Int,
         poseProgress: Float,
-        liveOuterSpread: Float
+        liveOuterSpread: Float,
+        relaxedHands: Boolean = false
     ): Vec3 {
         val sol = solveSideArmIk(side, poseProgress, liveOuterSpread)
         val spec = BlossomUpperBodyBuilder.BLOSSOM_FINGER_SPECS[fingerIndex]
-        val flex = fingerFlexForIndex(fingerIndex, sol.fingerCurlWeight)
+        val flex = fingerFlexForIndex(fingerIndex, sol.fingerCurlWeight, relaxedHands = relaxedHands)
         val spine = BlossomUpperBodyBuilder.evaluateArticulatedFingerSpine(spec, side, 0.92f, flex)
         val localPt = sol.restHand.worldToLocalPoint(spine.cx, spine.cy, spine.cz)
         return sol.poseHand.localToWorldPoint(localPt.x, localPt.y, localPt.z)

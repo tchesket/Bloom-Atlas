@@ -179,7 +179,11 @@ data class VulvaDeformationState(
     val leftLegTremor: Float = 0f,
     val rightLegTremor: Float = 0f,
     val leftFootPlanted: Boolean = false,
-    val rightFootPlanted: Boolean = false
+    val rightFootPlanted: Boolean = false,
+    // v36.0 Beta toggles (default false in base state for regression-test isolation; ON by default in UI session)
+    val betaV36SmoothButtockUnderside: Boolean = false,
+    val betaRealismRelaxedHands: Boolean = false,
+    val betaRealismSoftRestingEyes: Boolean = false
 )
 
 class DynamicGlMesh(
@@ -382,8 +386,12 @@ class VulvaAnatomySceneMesh {
     private var lastBetaSoftButtockTable = false
     private var lastBetaSmoothVulvaSeam = false
     private var lastBetaBlendVulvaSeamColor = false
+    private var lastBetaV36SmoothButtockUnderside = false
     private var lastBetaSmoothNeckSeam = false
     private var lastBetaSoftHair = false
+    private var lastGlansArousalSwell = Float.NaN
+    private var lastAppliedBetaRealismRelaxedHands: Boolean? = null
+    private var lastAppliedBetaRealismSoftRestingEyes: Boolean? = null
     private val blossomBreastsCache: BlossomUpperBodyBuilder.BlossomBreastsCache
     val blossomBreastsMesh = DynamicGlMesh(
         BlossomUpperBodyBuilder.BREAST_COLS * BlossomUpperBodyBuilder.BREAST_ROWS * 2,
@@ -656,7 +664,8 @@ class VulvaAnatomySceneMesh {
             val betaChanged = state.betaShortPerineum != lastBetaShortPerineum ||
                 state.betaSoftButtockTable != lastBetaSoftButtockTable ||
                 state.betaSmoothVulvaSeam != lastBetaSmoothVulvaSeam ||
-                state.betaBlendVulvaSeamColor != lastBetaBlendVulvaSeamColor
+                state.betaBlendVulvaSeamColor != lastBetaBlendVulvaSeamColor ||
+                state.betaV36SmoothButtockUnderside != lastBetaV36SmoothButtockUnderside
             if (betaChanged) {
                 BlossomSdfBodyBuilder.applyPelvisBetaRefinements(
                     bodyMesh = blossomBodyMesh,
@@ -668,12 +677,14 @@ class VulvaAnatomySceneMesh {
                     betaShortPerineum = state.betaShortPerineum,
                     betaSoftButtockTable = state.betaSoftButtockTable,
                     betaSmoothVulvaSeam = state.betaSmoothVulvaSeam,
-                    betaBlendVulvaSeamColor = state.betaBlendVulvaSeamColor
+                    betaBlendVulvaSeamColor = state.betaBlendVulvaSeamColor,
+                    betaV36SmoothButtockUnderside = state.betaV36SmoothButtockUnderside
                 )
                 lastBetaShortPerineum = state.betaShortPerineum
                 lastBetaSoftButtockTable = state.betaSoftButtockTable
                 lastBetaSmoothVulvaSeam = state.betaSmoothVulvaSeam
                 lastBetaBlendVulvaSeamColor = state.betaBlendVulvaSeamColor
+                lastBetaV36SmoothButtockUnderside = state.betaV36SmoothButtockUnderside
                 // Sync bind-pose Seam D coordinates strictly for the unposed anterior pelvic rim
                 // (never touches moving leg/arm/head vertices; runs before applyLegSpread re-poses legs)
                 syncBodyBindHoleFromMesh(onlyAnteriorPelvisCollar = true)
@@ -758,6 +769,11 @@ class VulvaAnatomySceneMesh {
                 updateClitoralGlans(state, includeLithotomy = true)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                 markVulvaClean(state, includeLithotomy = true)
+                lastGlansArousalSwell = state.arousalWetness
+            } else if (state.arousalWetness != lastGlansArousalSwell) {
+                // Lightweight glans-only update for smooth ~20% clitoral swelling across pre-event -> peak -> 30s recovery
+                updateClitoralGlans(state, includeLithotomy = true)
+                lastGlansArousalSwell = state.arousalWetness
             }
 
             val breastsChanged = state.leftBreastX != lastAppliedBreastLeftX ||
@@ -854,6 +870,7 @@ class VulvaAnatomySceneMesh {
                 state.rightArmShift != lastAppliedRightArmShift ||
                 state.leftFingerCurl != lastAppliedLeftFingerCurl ||
                 state.rightFingerCurl != lastAppliedRightFingerCurl ||
+                state.betaRealismRelaxedHands != lastAppliedBetaRealismRelaxedHands ||
                 (state.selfSpreadPose > 0.001f &&
                     (state.leftOuter != lastAppliedArmLeftOuter || state.rightOuter != lastAppliedArmRightOuter))
             if (armPoseNeedsUpdate) {
@@ -869,7 +886,8 @@ class VulvaAnatomySceneMesh {
                     leftArmMicroShift = state.leftArmShift,
                     rightArmMicroShift = state.rightArmShift,
                     leftFingerMicroCurl = state.leftFingerCurl,
-                    rightFingerMicroCurl = state.rightFingerCurl
+                    rightFingerMicroCurl = state.rightFingerCurl,
+                    relaxedHands = state.betaRealismRelaxedHands
                 )
                 lastAppliedSelfSpreadPose = state.selfSpreadPose
                 lastAppliedArmLeftOuter = state.leftOuter
@@ -878,6 +896,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedRightArmShift = state.rightArmShift
                 lastAppliedLeftFingerCurl = state.leftFingerCurl
                 lastAppliedRightFingerCurl = state.rightFingerCurl
+                lastAppliedBetaRealismRelaxedHands = state.betaRealismRelaxedHands
             }
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
@@ -892,7 +911,8 @@ class VulvaAnatomySceneMesh {
                 state.faceLipSoft != lastAppliedFaceLipSoft ||
                 state.swallowPhase != lastAppliedSwallowPhase ||
                 state.nostrilBreath != lastAppliedNostrilBreath ||
-                state.mouthOpen != lastAppliedMouthOpen
+                state.mouthOpen != lastAppliedMouthOpen ||
+                state.betaRealismSoftRestingEyes != lastAppliedBetaRealismSoftRestingEyes
             ) {
                 BlossomUpperBodyBuilder.applyHeadTurn(
                     bodyMesh = blossomBodyMesh,
@@ -915,7 +935,8 @@ class VulvaAnatomySceneMesh {
                     nostrilBreath = state.nostrilBreath,
                     mouthOpen = state.mouthOpen,
                     hairWispsMesh = blossomHairWispsMesh,
-                    eyelashesMesh = blossomEyelashesMesh
+                    eyelashesMesh = blossomEyelashesMesh,
+                    softRestingEyes = state.betaRealismSoftRestingEyes
                 )
                 lastAppliedHeadTurn = state.headTurn
                 lastAppliedHeadPitch = state.headPitch
@@ -931,6 +952,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedSwallowPhase = state.swallowPhase
                 lastAppliedNostrilBreath = state.nostrilBreath
                 lastAppliedMouthOpen = state.mouthOpen
+                lastAppliedBetaRealismSoftRestingEyes = state.betaRealismSoftRestingEyes
             }
         } else {
             val pelvisVulvaNeedsUpdate = lastVulvaLithotomy != false ||
@@ -1691,9 +1713,13 @@ class VulvaAnatomySceneMesh {
         // Anchored directly onto the exact recessed upper vestibule floor so there is ZERO gap!
         val floorZ = sampleBodySurfaceZ(0f, centerY, s, includeLithotomy)
         val baseZ = floorZ - 0.008f
-        val rx = 0.034f + s.hoodRetract * 0.004f
-        val ry = 0.045f + s.hoodRetract * 0.005f
-        val rz = 0.042f
+        // v36.0 Physiological clitoral glans engorgement: swells smoothly by ~20% during pre-event,
+        // stays swollen throughout the main event, and returns gradually over ~30s afterward.
+        val glansSwell = s.arousalWetness.coerceIn(0f, 1f)
+        val swellScale = 1f + 0.20f * glansSwell
+        val rx = (0.034f + s.hoodRetract * 0.004f) * swellScale
+        val ry = (0.045f + s.hoodRetract * 0.005f) * swellScale
+        val rz = 0.042f * swellScale
 
         for (r in 0 until glansRows) {
             val v = r.toFloat() / (glansRows - 1)
@@ -1735,9 +1761,9 @@ class VulvaAnatomySceneMesh {
                 data[idx + 4] = ny
                 data[idx + 5] = nz
                 data[idx + 6] = 1.0f // pure glistening mucosa
-                data[idx + 7] = 0.94f // lustrous pearl highlight
+                data[idx + 7] = (0.94f + 0.06f * glansSwell).coerceIn(0f, 1f) // lustrous pearl highlight
                 data[idx + 8] = ao
-                data[idx + 9] = 0.12f
+                data[idx + 9] = (0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
             }
         }
 

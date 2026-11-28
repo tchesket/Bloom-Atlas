@@ -875,8 +875,9 @@ internal object BlossomLegIkRig {
         val rightTw = rightToeWiggle.coerceIn(-1f, 1f)
         val hasToeWiggle = abs(leftTw) > 1e-4f || abs(rightTw) > 1e-4f
         val toeFloorZ = BlossomBodyBuilder.MATTRESS_TOP_Z + 0.014f
+        val toeScratch = FloatArray(6)
 
-        // Drive toes from the EXACT SAME solved foot frame, with local toe wiggle layered cleanly!
+        // Drive toes from the EXACT SAME solved foot frame, with anatomical toe scrunch/curl layered cleanly!
         val tData = toesMesh.vertexData
         val tBase = cache.toesBasePosNorm
         val tSides = cache.toesSides
@@ -885,19 +886,16 @@ internal object BlossomLegIkRig {
             val sol = if (side < 0f) lSol else rSol
             val src = i * 6
             var x = tBase[src]; var y = tBase[src + 1]; var z = tBase[src + 2]
-            val nx = tBase[src + 3]; val ny = tBase[src + 4]; val nz = tBase[src + 5]
+            var nx = tBase[src + 3]; var ny = tBase[src + 4]; var nz = tBase[src + 5]
 
             if (hasToeWiggle) {
                 val tw = if (side < 0f) leftTw else rightTw
                 if (abs(tw) > 1e-4f) {
-                    val toeS = smoothStep(-5.06f, -5.56f, y)
-                    if (toeS > 0.001f) {
-                        val toeWave = 0.72f + 0.36f * cos(((abs(x) - 1.62f) * 6.5f) - tw * 1.1f)
-                        val liftZ = tw * 0.044f * toeS * toeWave
-                        val curlY = max(0f, -tw) * 0.022f * toeS * toeWave
-                        y += curlY
-                        z = max(z + liftZ, toeFloorZ)
-                    }
+                    BlossomSdfBodyBuilder.applyToeScrunchOrWiggle(
+                        x, y, z, nx, ny, nz, side, tw, toeFloorZ, toeScratch
+                    )
+                    x = toeScratch[0]; y = toeScratch[1]; z = toeScratch[2]
+                    nx = toeScratch[3]; ny = toeScratch[4]; nz = toeScratch[5]
                 }
             }
 
@@ -921,7 +919,7 @@ internal object BlossomLegIkRig {
         }
         toesMesh.commitVertices()
 
-        // Drive toenails from the EXACT SAME solved foot frame!
+        // Drive toenails from the EXACT SAME solved foot frame & toe scrunch transform!
         val nData = nailsMesh.vertexData
         val nBase = cache.toeNailsBasePosNorm
         val nSides = cache.toeNailsSides
@@ -931,19 +929,16 @@ internal object BlossomLegIkRig {
             val sol = if (side < 0f) lSol else rSol
             val src = k * 6
             var x = nBase[src]; var y = nBase[src + 1]; var z = nBase[src + 2]
-            val nx = nBase[src + 3]; val ny = nBase[src + 4]; val nz = nBase[src + 5]
+            var nx = nBase[src + 3]; var ny = nBase[src + 4]; var nz = nBase[src + 5]
 
             if (hasToeWiggle) {
                 val tw = if (side < 0f) leftTw else rightTw
                 if (abs(tw) > 1e-4f) {
-                    val toeS = smoothStep(-5.06f, -5.56f, y)
-                    if (toeS > 0.001f) {
-                        val toeWave = 0.72f + 0.36f * cos(((abs(x) - 1.62f) * 6.5f) - tw * 1.1f)
-                        val liftZ = tw * 0.044f * toeS * toeWave
-                        val curlY = max(0f, -tw) * 0.022f * toeS * toeWave
-                        y += curlY
-                        z = max(z + liftZ, toeFloorZ + 0.004f)
-                    }
+                    BlossomSdfBodyBuilder.applyToeScrunchOrWiggle(
+                        x, y, z, nx, ny, nz, side, tw, toeFloorZ + 0.004f, toeScratch
+                    )
+                    x = toeScratch[0]; y = toeScratch[1]; z = toeScratch[2]
+                    nx = toeScratch[3]; ny = toeScratch[4]; nz = toeScratch[5]
                 }
             }
 

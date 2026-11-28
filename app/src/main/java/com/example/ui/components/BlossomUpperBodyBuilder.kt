@@ -337,9 +337,10 @@ internal object BlossomUpperBodyBuilder {
         val wristBlend: FloatArray
     )
 
-    private val palmRestCache: PalmRestCache by lazy { buildPalmRestCache() }
+    private val palmRestCache: PalmRestCache by lazy { buildPalmRestCache(relaxedKnuckleOutline = false) }
+    private val palmRestCacheRelaxed: PalmRestCache by lazy { buildPalmRestCache(relaxedKnuckleOutline = true) }
 
-    private fun buildPalmRestCache(): PalmRestCache {
+    private fun buildPalmRestCache(relaxedKnuckleOutline: Boolean = false): PalmRestCache {
         val cols = PALM_COLS
         val rows = PALM_ROWS
         val vertsPerPalm = cols * rows
@@ -370,7 +371,8 @@ internal object BlossomUpperBodyBuilder {
 
                 // Proportionate adult feminine palm silhouette (wrist locked flush to forearm -> fuller natural metacarpal fan -> rounded knuckle web)
                 val wristPinch = -0.006f * exp(-((s - 0.12f) / 0.10f).let { it * it })
-                val halfW = (0.226f + wristPinch + 0.088f * smoothStep(0.12f, 0.66f, s) - 0.024f * smoothStep(0.72f, 0.94f, s)) * wristTuck * capScale
+                val relaxedDistalTaper = if (relaxedKnuckleOutline) 0.014f * smoothStep(0.62f, 0.94f, s) else 0f
+                val halfW = (0.226f + wristPinch + 0.088f * smoothStep(0.12f, 0.66f, s) - (0.024f + relaxedDistalTaper) * smoothStep(0.72f, 0.94f, s)) * wristTuck * capScale
                 val halfZ = (0.148f - 0.018f * smoothStep(0.06f, 0.44f, s) - 0.012f * smoothStep(0.56f, 0.88f, s)) * wristTuck * capScale
                 val flatMix = smoothStep(0.16f, 0.46f, s)
 
@@ -382,7 +384,8 @@ internal object BlossomUpperBodyBuilder {
 
                     val cSign = if (cosPhi >= 0f) 1f else -1f
                     val sSign = if (sinPhi >= 0f) 1f else -1f
-                    val sqW = cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), 0.90).toFloat()
+                    val sqExpW = if (relaxedKnuckleOutline) 0.90 + 0.07 * smoothStep(0.50f, 0.88f, s) else 0.90
+                    val sqW = cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), sqExpW).toFloat()
                     val sqZ = sSign * Math.pow(abs(sinPhi).toDouble().coerceAtLeast(1e-5), 0.91).toFloat()
                     val latShape = cosPhi * (1f - flatMix) + sqW * flatMix
                     val zShape = sinPhi * (1f - flatMix) + sqZ * flatMix
@@ -393,8 +396,19 @@ internal object BlossomUpperBodyBuilder {
 
                     // 1. Natural curved distal MCP knuckle arch aligned cleanly with index-middle-ring-pinky roots (zero pinky notch!)
                     val archDist = cosPhi + 0.18f
-                    val knuckleSlantY = (0.018f * archDist * archDist + 0.014f * cosPhi + 0.022f * smoothStep(0.25f, 0.95f, cosPhi)) *
+                    val baseKnuckleSlantY = (0.018f * archDist * archDist + 0.014f * cosPhi + 0.022f * smoothStep(0.25f, 0.95f, cosPhi)) *
                         smoothStep(0.46f, 0.94f, s)
+                    val relaxedKnuckleRoundY = if (relaxedKnuckleOutline) {
+                        val distalEnv = smoothStep(0.50f, 0.95f, s)
+                        // Softens the straight distal palm edge across the MCP row into a graceful convex arch
+                        (0.024f * smoothStep(0.12f, 0.94f, cosPhi) +
+                            0.016f * smoothStep(-0.18f, -0.94f, cosPhi)) * distalEnv
+                    } else 0f
+                    val knuckleSlantY = baseKnuckleSlantY + relaxedKnuckleRoundY
+                    if (relaxedKnuckleOutline) {
+                        // Gentle transverse metacarpal arch softening the back-of-hand silhouette near the knuckles
+                        localZ += 0.008f * (1f - cosPhi * cosPhi) * smoothStep(0.50f, 0.88f, s) * (1f - capT)
+                    }
 
                     // 2. Sculpted fleshy Thenar Eminence + smooth 1st interosseous (thumb-to-index) web bridge
                     val thenarS = exp(-((s - 0.36f) / 0.19f).let { it * it })
@@ -565,9 +579,10 @@ internal object BlossomUpperBodyBuilder {
     fun updateArticulatedPalmsMesh(
         palmsMesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
-        rightSol: BlossomArmIkRig.SideArmIkSolution
+        rightSol: BlossomArmIkRig.SideArmIkSolution,
+        relaxedHands: Boolean = false
     ) {
-        val cache = palmRestCache
+        val cache = if (relaxedHands) palmRestCacheRelaxed else palmRestCache
         val src = cache.restData
         val dst = palmsMesh.vertexData
         val sides = cache.sides
@@ -681,16 +696,18 @@ internal object BlossomUpperBodyBuilder {
         handsMesh: DynamicGlMesh,
         nailsMesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
-        rightSol: BlossomArmIkRig.SideArmIkSolution
+        rightSol: BlossomArmIkRig.SideArmIkSolution,
+        relaxedHands: Boolean = false
     ) {
-        updateArticulatedHandsInternal(handsMesh, leftSol, rightSol)
-        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol)
+        updateArticulatedHandsInternal(handsMesh, leftSol, rightSol, relaxedHands)
+        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands)
     }
 
     private fun updateArticulatedHandsInternal(
         mesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
-        rightSol: BlossomArmIkRig.SideArmIkSolution
+        rightSol: BlossomArmIkRig.SideArmIkSolution,
+        relaxedHands: Boolean = false
     ) {
         val floorZ = BlossomBodyBuilder.MATTRESS_TOP_Z + 0.015f
         val fingerSpecs = BLOSSOM_FINGER_SPECS
@@ -710,7 +727,7 @@ internal object BlossomUpperBodyBuilder {
             for (specIdx in fingerSpecs.indices) {
                 val spec = fingerSpecs[specIdx]
                 val baseVert = fingerIdx * vertsPerFinger
-                val flex = BlossomArmIkRig.fingerFlexForIndex(specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl)
+                val flex = BlossomArmIkRig.fingerFlexForIndex(specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
 
                 for (r in 0 until rows) {
                     val s = fingerRowParameterS(r, rows, spec.isThumb)
@@ -828,7 +845,8 @@ internal object BlossomUpperBodyBuilder {
     private fun updateArticulatedFingernailsInternal(
         nailsMesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
-        rightSol: BlossomArmIkRig.SideArmIkSolution
+        rightSol: BlossomArmIkRig.SideArmIkSolution,
+        relaxedHands: Boolean = false
     ) {
         val nailCols = NAIL_COLS
         val nailRows = NAIL_ROWS
@@ -846,7 +864,7 @@ internal object BlossomUpperBodyBuilder {
             for (specIdx in fingerSpecs.indices) {
                 val spec = fingerSpecs[specIdx]
                 val baseVert = nailIdx * vertsPerNail
-                val flex = BlossomArmIkRig.fingerFlexForIndex(specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl)
+                val flex = BlossomArmIkRig.fingerFlexForIndex(specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
 
                 for (r in 0 until nailRows) {
                     val v = r.toFloat() / (nailRows - 1)
@@ -3320,7 +3338,8 @@ internal object BlossomUpperBodyBuilder {
         nostrilBreath: Float = 0f,
         mouthOpen: Float = 0f,
         hairWispsMesh: DynamicGlMesh? = null,
-        eyelashesMesh: DynamicGlMesh? = null
+        eyelashesMesh: DynamicGlMesh? = null,
+        softRestingEyes: Boolean = false
     ) {
         val turn = headTurn.coerceIn(-1f, 1f)
         val pitch = headPitch.coerceIn(-1f, 1f)
@@ -3329,23 +3348,33 @@ internal object BlossomUpperBodyBuilder {
         val gazeX = eyeGazeX.coerceIn(-1f, 1f)
         val gazeY = eyeGazeY.coerceIn(-1f, 1f)
         val lidTrackW = eyelidGazeTrack.coerceIn(0f, 1f)
+        // v36.0 Soft Resting Eyelids Beta: subtle neutral upper-lid overlap over the top of the iris
+        // (~13.5% of closure travel at neutral gaze) that eases off cleanly when looking upward,
+        // blends smoothly with downward gaze tracking, and reaches exact 1.0 on full blink — driving
+        // upper lid margin, 3D upper eyelashes, and eye aperture in 100% lockstep.
+        val restSoftLid = if (softRestingEyes) {
+            0.135f * (1f - 0.72f * smoothStep(0f, 1f, gazeY))
+        } else {
+            0f
+        }
         val downTrackClosure = if (lidTrackW > 1e-4f && gazeY < 0f) {
             (-gazeY * 0.28f * lidTrackW).coerceIn(0f, 0.30f)
         } else {
             0f
         }
+        val baseLidClosure = (restSoftLid + downTrackClosure * (1f - restSoftLid)).coerceIn(0f, 0.42f)
         val upTrackLift = if (lidTrackW > 1e-4f && gazeY > 0f) {
             (gazeY * 0.90f * lidTrackW).coerceIn(0f, 1f)
         } else {
             0f
         }
-        val effBlinkL = if (downTrackClosure > 1e-4f) {
-            (blinkLBase + downTrackClosure * (1f - blinkLBase)).coerceIn(0f, 1f)
+        val effBlinkL = if (baseLidClosure > 1e-4f) {
+            (blinkLBase + baseLidClosure * (1f - blinkLBase)).coerceIn(0f, 1f)
         } else {
             blinkLBase
         }
-        val effBlinkR = if (downTrackClosure > 1e-4f) {
-            (blinkRBase + downTrackClosure * (1f - blinkRBase)).coerceIn(0f, 1f)
+        val effBlinkR = if (baseLidClosure > 1e-4f) {
+            (blinkRBase + baseLidClosure * (1f - blinkRBase)).coerceIn(0f, 1f)
         } else {
             blinkRBase
         }

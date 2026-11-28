@@ -1,5 +1,25 @@
 # Bloom Atlas — Version History
 
+## Version 36.0 (`versionCode = 36`)
+**Date:** 2026-11-28
+
+- **Updated Default Vulva Beta Sliders (`BlossomViewportSessionState.kt`)**
+  - Set default **Inner tissue sheen** (`betaV3InnerTissueSheenStrengthState`) to **`30%`** (`0.30f`) and default **Rounder vaginal opening** (`betaV3IntroitusRoundnessState`) to **`53%`** (`0.53f`), preserving `0f` reset on *All off* and `0f` default on `VulvaDeformationState`.
+- **Dramatically Ramped-Up Soaking & Dripping Peak Wetness (~3× Stronger) (`InteractiveVulva3DCanvas.kt`, `VulvaGlRenderer.kt`)**
+  - Upgraded `computeArousalWetness()` with a dramatic concave pre-event surge (`~53%` by 2s, `~83%` by 4s, `100%` by 8s), holding at maximum throughout the 16s main event and returning smoothly over ~30s afterward.
+  - Upgraded the Pass A arousal wetness shader to ~3× stronger soaking/dripping realism: deeper optical wet darkening of fluid-saturated mucosa, multi-scale dielectric liquid clear-coat (broad slick glaze + mid viscous gloss + razor-sharp mirror wet glints + bright grazing Fresnel), lush posterior-fourchette pooling meniscus, natural wet midline runoff onto the upper perineum, and 4 staggered slow gravity-driven cohesive lubricant trails, strictly scaled by the *Peak wetness intensity* slider with zero dry-skin spill.
+- **Clitoral Glans Physiological Swelling (+20%) (`VulvaGeometryBuilder.kt`)**
+  - Swells `glansMesh` smoothly by **~20%** (`1.0x -> 1.20x`) during the 8s pre-event, holds swollen through the 16s main event, and returns gradually over ~30s afterward (driven by physiological `arousalWetness`, anchored cleanly on the vestibule with subtle engorgement sheen/color and lightweight glans-only mesh refresh).
+- **Pre-Event & Main-Event Anatomical Toe Scrunching (`BlossomSdfBodyBuilder.kt`, `BlossomLegIkRig.kt`, `InteractiveVulva3DCanvas.kt`)**
+  - Added shared anatomical MTP/IP plantarflexion toe scrunching (`applyToeScrunchOrWiggle`) across both 2-bone IK and legacy leg paths: arches PIP knuckles upward while curling distal toe tips strongly backward/downward with matching normal tilt, mattress floor clearance, and 100% flush synced toenails.
+  - Added `computePreEventToeScrunchTargets()` and `buildPeakToeScrunchEvents()` driving a deep pre-climax toe curl right before the main event and eye-closure-cadence sustained & spaced scrunches (initial ~2.6–4.1s hold + spaced 650–1570ms curls with slight L/R stagger, independent of `eyeBlink`) during the 16s peak event.
+- **Three New Beta-Gated Anatomical Refinements (`BlossomSdfBodyBuilder.kt`, `BlossomArmIkRig.kt`, `BlossomUpperBodyBuilder.kt`, `BlossomViewportSessionState.kt`, `InteractiveVulva3DCanvas.kt`)**
+  - **Smooth buttock underside (`betaV36SmoothButtockUnderside`, Tab 0 `Vulva`, ON by default)**: Releases the mattress-plane blend beneath the lower cheek apex, shapes each cheek's exposed underside into a smooth convex arc turning gradually into the upper hamstring, curves the gluteal-to-thigh bridge, and moves the soft infragluteal crease slightly lower/anterior while preserving the central cleft, stable cushion contact, anterior vulva patch, Seam A/B/D, and v34 1.10 leg proportions. Foot-end Z-buffer flat-run measurements (`Yaw = 0°, Pitch = -60°, Zoom = 0.36`, Spread pose): L **`36.8% (25px) -> 7.2% (5px)`**, R **`42.6% (29px) -> 5.6% (4px)`** (with similar reductions at `Pitch = -72°/-48°/-36°`, wide-spread, relaxed, and mirrored oblique `Yaw = ±28°`).
+  - **Relaxed held hands (`betaRealismRelaxedHands`, Tab 2 `Life+`, ON by default)**: Keeps working contact fingertips (thumb, index, middle) identically anchored during *"Ask Blossom to Spread"* while giving free fingers (ring, pinky) a gentler progressive cascade curl and softening the straight palm outline near the knuckle row, with attached roots, stable nails, and positive inter-finger clearance across rest, entry, hold, and release.
+  - **Soft resting eyelids (`betaRealismSoftRestingEyes`, Tab 2 `Life+`, ON by default)**: Adds subtle neutral upper-lid overlap over the top of the iris composed cleanly into `effBlinkL/R` so the upper lid margin, 3D upper eyelashes (`blossomEyelashesMesh`), and visible eye aperture stay locked together across neutral, look-up, look-down, and full blink.
+
+---
+
 ## Version 35.0 (`versionCode = 35`)
 **Date:** 2026-11-27
 
