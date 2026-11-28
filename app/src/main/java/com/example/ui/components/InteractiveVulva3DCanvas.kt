@@ -109,6 +109,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.ai.BlossomActionType
 import com.example.data.ai.BlossomEmotion
 import com.example.data.ai.BlossomTalkUiState
+import com.example.data.ai.OpenAiKeyStatus
 import com.example.data.model.AnatomyPart
 import com.example.data.model.SensitivityTier
 import kotlinx.coroutines.Job
@@ -851,6 +852,7 @@ fun InteractiveVulva3DCanvas(
     sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
     talkAlphaEnabled: Boolean = false,
     talkVoiceEnabled: Boolean = true,
+    openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.SAVED,
     talkState: BlossomTalkUiState = BlossomTalkUiState(),
     onSendTalkMessage: (String) -> Unit = {},
     onRetryTalkMessage: () -> Unit = {},
@@ -4776,6 +4778,7 @@ fun InteractiveVulva3DCanvas(
                         onListeningChanged = onSetTalkListening,
                         onSpeakingChanged = onSetTalkSpeaking,
                         onShowNotice = onShowTalkNotice,
+                        openAiKeyStatus = openAiKeyStatus,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(horizontal = 10.dp, vertical = 8.dp)

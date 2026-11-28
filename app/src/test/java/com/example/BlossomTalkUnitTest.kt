@@ -1,24 +1,82 @@
 package com.example
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.ai.AesGcmKeyProvider
+import com.example.data.ai.AndroidKeystoreOpenAiKeyStore
+import com.example.data.ai.ApiKeyReadResult
 import com.example.data.ai.BlossomActionCommand
 import com.example.data.ai.BlossomActionType
+import com.example.data.ai.BlossomBodyContextSnapshot
+import com.example.data.ai.BlossomChatTurn
 import com.example.data.ai.BlossomEmotion
+import com.example.data.ai.BlossomHttpResponse
+import com.example.data.ai.BlossomHttpTransport
+import com.example.data.ai.BlossomTalkDiagnostics
 import com.example.data.ai.BlossomTalkEngine
+import com.example.data.ai.BlossomTalkErrorCategory
+import com.example.data.ai.BlossomTalkException
+import com.example.data.ai.BlossomTalkStatus
+import com.example.data.ai.OkHttpBlossomTransport
+import com.example.data.ai.OpenAiApiKeyStore
+import com.example.data.ai.OpenAiKeyStatus
 import com.example.data.repository.UserPreferencesState
 import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.viewmodel.AtlasUiState
+import com.example.ui.viewmodel.AtlasViewModel
+import com.example.ui.viewmodel.OpenAiConnectionTestState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import okhttp3.OkHttpClient
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import kotlin.concurrent.thread
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class BlossomTalkUnitTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    // --- Preserved parser, snapshot, and Alpha-default tests ---
 
     @Test
     fun parseStructuredResponse_extractsReplyEmotionAndClampedActions() {
@@ -95,6 +153,8 @@ class BlossomTalkUnitTest {
         session.leftLegSpread = 0.55f
         session.headTurn = -0.40f
         session.headPitch = 0.30f
+        session.eyeGazeX = 0.45f
+        session.eyeGazeY = -0.35f
         session.manualMouthOpen = 0.50f
         session.eyeBlink = 0.90f
         session.heartRateBpm = 144.2f
@@ -135,5 +195,829 @@ class BlossomTalkUnitTest {
         assertFalse(uiState.talkToBlossomAlphaEnabled)
         assertTrue(uiState.talkToBlossomVoiceEnabled)
         assertFalse(uiState.talkState.isBubbleVisible)
+    }
+
+    // --- OpenAI Responses API transport, schema, role mapping, and envelope tests ---
+
+    @Test
+    fun sendMessage_validReplyWithNodHeadYes_verifiesRequestSchemaAndActionParsing() = runTest {
+        val keyStore = FakeApiKeyStore("sk-test-valid-key")
+        val transport = RecordingTransport { _, _, _ ->
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope(
+                    reply = "Sure, nodding yes for you.",
+                    emotion = "warm",
+                    actionsJson = """[{"type":"nod_head_yes","intensity":0.8}]"""
+                ),
+                requestId = "req_nod_001",
+                elapsedMs = 210L
+            )
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+
+        val result = engine.sendMessage(
+            userMessage = "Nod yes",
+            snapshot = defaultRestingSnapshot(),
+            history = emptyList()
+        )
+
+        assertEquals(1, transport.requests.size)
+        val req = transport.requests.single()
+        assertEquals(BlossomTalkEngine.OPENAI_RESPONSES_URL, req.url)
+        assertEquals("sk-test-valid-key", req.apiKey)
+
+        val body = JSONObject(req.bodyJson)
+        assertEquals(BlossomTalkEngine.DEFAULT_MODEL_ID, body.getString("model"))
+        assertEquals("none", body.getJSONObject("reasoning").getString("effort"))
+        assertFalse(body.getBoolean("store"))
+        assertEquals(BlossomTalkEngine.MAX_OUTPUT_TOKENS, body.getInt("max_output_tokens"))
+        assertTrue(body.getString("instructions").isNotBlank())
+
+        val format = body.getJSONObject("text").getJSONObject("format")
+        assertEquals("json_schema", format.getString("type"))
+        assertEquals("blossom_turn", format.getString("name"))
+        assertTrue(format.getBoolean("strict"))
+        val schema = format.getJSONObject("schema")
+        assertFalse(schema.getBoolean("additionalProperties"))
+        val actionSchema = schema.getJSONObject("properties").getJSONObject("actions").getJSONObject("items")
+        assertFalse(actionSchema.getBoolean("additionalProperties"))
+        assertEquals(
+            listOf("type", "intensity"),
+            actionSchema.getJSONArray("required").toStringList()
+        )
+        assertEquals(
+            BlossomEmotion.entries.map { it.wireName },
+            schema.getJSONObject("properties").getJSONObject("emotion").getJSONArray("enum").toStringList()
+        )
+        assertEquals(
+            BlossomActionType.entries.map { it.wireName },
+            actionSchema.getJSONObject("properties").getJSONObject("type").getJSONArray("enum").toStringList()
+        )
+
+        assertEquals("Sure, nodding yes for you.", result.reply)
+        assertEquals(BlossomEmotion.WARM, result.emotion)
+        assertEquals(1, result.actions.size)
+        assertEquals(BlossomActionType.NOD_HEAD_YES, result.actions[0].type)
+        assertEquals(0.8f, result.actions[0].intensity, 0.0001f)
+    }
+
+    @Test
+    fun sendMessage_validGreetingWithNoActions_omitsIntimateTelemetryDump() = runTest {
+        val keyStore = FakeApiKeyStore("sk-test-greeting")
+        val transport = RecordingTransport { _, _, _ ->
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope(
+                    reply = "Hi there, good to see you.",
+                    emotion = "warm",
+                    actionsJson = "[]"
+                ),
+                requestId = "req_hi_001",
+                elapsedMs = 150L
+            )
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+
+        val result = engine.sendMessage(
+            userMessage = "Hi",
+            snapshot = defaultRestingSnapshot(),
+            history = emptyList()
+        )
+
+        assertEquals("Hi there, good to see you.", result.reply)
+        assertTrue(result.actions.isEmpty())
+        assertNull(BlossomTalkEngine.formatActionsSummary(result.actions))
+
+        val input = JSONObject(transport.requests.single().bodyJson).getJSONArray("input")
+        assertEquals(1, input.length())
+        val userContent = input.getJSONObject(0).getString("content")
+        assertTrue(userContent.contains("User says: Hi"))
+        assertTrue(userContent.contains("gaze="))
+        assertFalse(userContent.contains("outer_labia_open"))
+        assertFalse(userContent.contains("arousal_wetness"))
+    }
+
+    @Test
+    fun sendMessage_mapsModelRoleToAssistant_capsHistoryAt12_andIncludesNewUserOnce() = runTest {
+        val keyStore = FakeApiKeyStore("sk-test-history")
+        val transport = RecordingTransport { _, _, _ ->
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope("I am looking straight toward you.", "focused", "[]"),
+                requestId = "req_hist_001",
+                elapsedMs = 180L
+            )
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+
+        val longHistory = (1..16).map { i ->
+            if (i % 2 == 1) BlossomChatTurn("user", "User turn $i")
+            else BlossomChatTurn("model", "Model reply $i")
+        }
+
+        engine.sendMessage(
+            userMessage = "Where are you looking?",
+            snapshot = defaultRestingSnapshot(),
+            history = longHistory
+        )
+
+        val input = JSONObject(transport.requests.single().bodyJson).getJSONArray("input")
+        // 12 capped history items + 1 new user message = 13 total
+        assertEquals(13, input.length())
+        assertEquals("user", input.getJSONObject(0).getString("role"))
+        assertEquals("User turn 5", input.getJSONObject(0).getString("content"))
+        assertEquals("assistant", input.getJSONObject(1).getString("role"))
+        assertEquals("Model reply 6", input.getJSONObject(1).getString("content"))
+
+        // Verify no raw "model" role remains anywhere
+        for (i in 0 until input.length()) {
+            assertNotEquals("model", input.getJSONObject(i).getString("role"))
+        }
+
+        // Verify new user message appears exactly once at the end
+        val last = input.getJSONObject(12)
+        assertEquals("user", last.getString("role"))
+        assertTrue(last.getString("content").endsWith("User says: Where are you looking?"))
+        var occurrences = 0
+        for (i in 0 until input.length()) {
+            if (input.getJSONObject(i).getString("content").contains("Where are you looking?")) {
+                occurrences++
+            }
+        }
+        assertEquals(1, occurrences)
+    }
+
+    @Test
+    fun parseResponsesApiEnvelope_refusalInHttp200_throwsNonRetryableRefusal() {
+        val refusalEnvelope = """
+            {
+              "id": "resp_refusal",
+              "status": "completed",
+              "output": [
+                {
+                  "type": "message",
+                  "role": "assistant",
+                  "status": "completed",
+                  "content": [
+                    {"type": "refusal", "refusal": "I cannot assist with that."}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        try {
+            BlossomTalkEngine.parseResponsesApiEnvelope(
+                httpStatus = 200,
+                responseBody = refusalEnvelope,
+                requestId = "req_ref_200",
+                elapsedMs = 140L
+            )
+            throw AssertionError("Expected BlossomTalkException for refusal")
+        } catch (e: BlossomTalkException) {
+            assertEquals(BlossomTalkErrorCategory.REFUSAL, e.category)
+            assertFalse(e.retryable)
+            assertEquals("req_ref_200", e.diagnostics.requestId)
+        }
+    }
+
+    @Test
+    fun parseResponsesApiEnvelope_incompleteStatus_rejectsPartialOutputAndRunsNoActions() {
+        val incompleteEnvelope = """
+            {
+              "id": "resp_inc",
+              "status": "incomplete",
+              "incomplete_details": {"reason": "max_output_tokens"},
+              "output": [
+                {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {"type": "output_text", "text": "{\"reply\":\"Nodding\",\"emotion\":\"warm\",\"actions\":[{\"type\":\"nod_head_yes\",\"intensity\":0.8}]}"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        try {
+            BlossomTalkEngine.parseResponsesApiEnvelope(
+                httpStatus = 200,
+                responseBody = incompleteEnvelope,
+                requestId = "req_inc_001",
+                elapsedMs = 310L
+            )
+            throw AssertionError("Expected BlossomTalkException for incomplete status")
+        } catch (e: BlossomTalkException) {
+            assertEquals(BlossomTalkErrorCategory.INCOMPLETE_OUTPUT, e.category)
+            assertTrue(e.retryable)
+        }
+    }
+
+    @Test
+    fun parseResponsesApiEnvelope_classifiesBadKeyQuotaRateLimitAndServerErrors() {
+        // 401 bad key
+        val err401 = runCatching {
+            BlossomTalkEngine.parseResponsesApiEnvelope(
+                httpStatus = 401,
+                responseBody = """{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}""",
+                requestId = "req_401"
+            )
+        }.exceptionOrNull() as BlossomTalkException
+        assertEquals(BlossomTalkErrorCategory.UNAUTHORIZED, err401.category)
+        assertFalse(err401.retryable)
+        assertEquals(401, err401.diagnostics.httpStatus)
+        assertEquals("req_401", err401.diagnostics.requestId)
+
+        // 429 exhausted quota
+        val errQuota = runCatching {
+            BlossomTalkEngine.parseResponsesApiEnvelope(
+                httpStatus = 429,
+                responseBody = """{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}""",
+                requestId = "req_quota"
+            )
+        }.exceptionOrNull() as BlossomTalkException
+        assertEquals(BlossomTalkErrorCategory.QUOTA_EXCEEDED, errQuota.category)
+        assertFalse(errQuota.retryable)
+
+        // 429 transient rate limit
+        val errRate = runCatching {
+            BlossomTalkEngine.parseResponsesApiEnvelope(
+                httpStatus = 429,
+                responseBody = """{"error":{"message":"Rate limit reached for requests","type":"requests","code":"rate_limit_exceeded"}}""",
+                requestId = "req_rate"
+            )
+        }.exceptionOrNull() as BlossomTalkException
+        assertEquals(BlossomTalkErrorCategory.RATE_LIMITED, errRate.category)
+        assertTrue(errRate.retryable)
+
+        // 404 model access
+        val errModel = runCatching {
+            BlossomTalkEngine.parseResponsesApiEnvelope(
+                httpStatus = 404,
+                responseBody = """{"error":{"message":"Model not found","code":"model_not_found"}}""",
+                requestId = "req_404"
+            )
+        }.exceptionOrNull() as BlossomTalkException
+        assertEquals(BlossomTalkErrorCategory.FORBIDDEN_OR_MODEL_ACCESS, errModel.category)
+        assertFalse(errModel.retryable)
+
+        // 503 provider error
+        val err503 = runCatching {
+            BlossomTalkEngine.parseResponsesApiEnvelope(
+                httpStatus = 503,
+                responseBody = """{"error":{"message":"Service unavailable"}}""",
+                requestId = "req_503"
+            )
+        }.exceptionOrNull() as BlossomTalkException
+        assertEquals(BlossomTalkErrorCategory.PROVIDER_ERROR, err503.category)
+        assertTrue(err503.retryable)
+    }
+
+    @Test
+    fun okHttpTransport_timeoutMapsToTimeoutCategory() = runBlocking {
+        // Bind a local socket that accepts the TCP connection and never responds so OkHttp hits its read timeout.
+        ServerSocket(0).use { server ->
+            val port = server.localPort
+            val serverThread = thread(start = true) {
+                runCatching {
+                    server.accept().use { client ->
+                        Thread.sleep(1500L)
+                    }
+                }
+            }
+            val fastTimeoutClient = OkHttpClient.Builder()
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .readTimeout(250, TimeUnit.MILLISECONDS)
+                .callTimeout(350, TimeUnit.MILLISECONDS)
+                .build()
+            val transport = OkHttpBlossomTransport(
+                client = fastTimeoutClient,
+                allowCustomEndpointForTesting = true
+            )
+            val engine = BlossomTalkEngine(
+                apiKeyStore = FakeApiKeyStore("sk-timeout-test"),
+                transport = transport,
+                endpointUrl = "http://127.0.0.1:$port/v1/responses"
+            )
+
+            try {
+                engine.sendMessage("Hi", defaultRestingSnapshot(), emptyList())
+                throw AssertionError("Expected timeout exception")
+            } catch (e: BlossomTalkException) {
+                assertEquals(BlossomTalkErrorCategory.TIMEOUT, e.category)
+                assertTrue(e.retryable)
+                assertTrue(e.cause is SocketTimeoutException || e.cause != null)
+            } finally {
+                serverThread.interrupt()
+            }
+        }
+    }
+
+    @Test
+    fun okHttpTransport_realLoopbackPost_sendsBearerAuthAndExtractsRequestId() = runBlocking {
+        var capturedRequestLine = ""
+        var capturedAuthHeader = ""
+        ServerSocket(0).use { server ->
+            val port = server.localPort
+            val serverThread = thread(start = true) {
+                server.accept().use { socket ->
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    capturedRequestLine = reader.readLine().orEmpty()
+                    var contentLength = 0
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Authorization:", ignoreCase = true)) {
+                            capturedAuthHeader = line.substringAfter(":").trim()
+                        }
+                        if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                            contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                        }
+                    }
+                    if (contentLength > 0) {
+                        val buf = CharArray(contentLength)
+                        reader.read(buf, 0, contentLength)
+                    }
+                    val respBody = buildCompletedEnvelope("Hello!", "warm", "[]")
+                    val httpResp = buildString {
+                        append("HTTP/1.1 200 OK\r\n")
+                        append("Content-Type: application/json\r\n")
+                        append("x-request-id: req_loopback_99\r\n")
+                        append("Content-Length: ${respBody.toByteArray().size}\r\n")
+                        append("Connection: close\r\n\r\n")
+                        append(respBody)
+                    }
+                    socket.getOutputStream().write(httpResp.toByteArray())
+                    socket.getOutputStream().flush()
+                }
+            }
+
+            val transport = OkHttpBlossomTransport(allowCustomEndpointForTesting = true)
+            val engine = BlossomTalkEngine(
+                apiKeyStore = FakeApiKeyStore("sk-live-wire-check"),
+                transport = transport,
+                endpointUrl = "http://127.0.0.1:$port/v1/responses"
+            )
+            val result = engine.sendMessage("Hi", defaultRestingSnapshot(), emptyList())
+            serverThread.join(2000L)
+
+            assertTrue(capturedRequestLine.startsWith("POST /v1/responses"))
+            assertEquals("Bearer sk-live-wire-check", capturedAuthHeader)
+            assertEquals("Hello!", result.reply)
+            assertEquals("req_loopback_99", result.diagnostics?.requestId)
+        }
+    }
+
+    // --- ViewModel lifecycle, cancellation + late response, missing key, refusal retry, test connection ---
+
+    @Test
+    fun viewModel_missingKeyStartsNoNetworkCallAndShowsSettingsLocation() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore(null)
+        val transport = RecordingTransport { _, _, _ ->
+            throw AssertionError("Transport must NOT be called when no API key is saved")
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Hi")
+        advanceUntilIdle()
+
+        assertEquals(0, transport.requests.size)
+        val status = vm.uiState.value.talkState.status
+        assertTrue(status is BlossomTalkStatus.Error)
+        val err = status as BlossomTalkStatus.Error
+        assertEquals(BlossomTalkErrorCategory.MISSING_KEY, err.category)
+        assertFalse(err.retryable)
+        assertTrue(err.message.contains("Settings"))
+        assertTrue(vm.uiState.value.talkState.isBubbleVisible)
+        assertNull(vm.uiState.value.talkState.actionBatch)
+    }
+
+    @Test
+    fun viewModel_cancellationFollowedByLateResponse_neverUpdatesBubbleOrDispatchesActions() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore("sk-cancel-test")
+        val firstGate = CompletableDeferred<BlossomHttpResponse>()
+        var callCount = 0
+        val transport = RecordingTransport { _, _, _ ->
+            callCount += 1
+            if (callCount == 1) {
+                // Simulate a transport that returns late even after cancellation
+                firstGate.await()
+            } else {
+                BlossomHttpResponse(
+                    statusCode = 200,
+                    body = buildCompletedEnvelope("Second reply only.", "relaxed", "[]"),
+                    requestId = "req_second"
+                )
+            }
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Nod yes")
+        testScheduler.runCurrent()
+        assertEquals(BlossomTalkStatus.Thinking, vm.uiState.value.talkState.status)
+
+        // Cancel first request by sending a replacement message
+        vm.sendTalkToBlossomMessage("Hi")
+        advanceUntilIdle()
+
+        // Now complete the stale first response late
+        firstGate.complete(
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope(
+                    "Stale nod reply",
+                    "playful",
+                    """[{"type":"nod_head_yes","intensity":0.9}]"""
+                ),
+                requestId = "req_stale"
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals("Second reply only.", vm.uiState.value.talkState.latestReply)
+        assertTrue(vm.uiState.value.talkState.actionBatch?.actions.orEmpty().isEmpty())
+        assertEquals(2, vm.uiState.value.talkState.history.size)
+    }
+
+    @Test
+    fun viewModel_removingKeyCancelsInFlightTalkRequestAndBlocksLateResponse() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore("sk-remove-cancel")
+        val gate = CompletableDeferred<BlossomHttpResponse>()
+        val transport = RecordingTransport { _, _, _ -> gate.await() }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Nod yes")
+        testScheduler.runCurrent()
+
+        vm.removeOpenAiApiKey()
+        gate.complete(
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope(
+                    "Late reply after key removal",
+                    "warm",
+                    """[{"type":"nod_head_yes","intensity":0.9}]"""
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals(OpenAiKeyStatus.NOT_SET, vm.uiState.value.openAiKeyStatus)
+        assertNull(vm.uiState.value.talkState.latestReply)
+        assertNull(vm.uiState.value.talkState.actionBatch)
+        assertTrue(vm.uiState.value.talkState.history.isEmpty())
+    }
+
+    @Test
+    fun viewModel_refusalDoesNotRetryAndTestConnectionDoesNotTouchChatOrActions() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore("sk-test-conn")
+        var mode = "test_ok"
+        val transport = RecordingTransport { _, _, _ ->
+            if (mode == "test_ok") {
+                BlossomHttpResponse(
+                    statusCode = 200,
+                    body = buildCompletedEnvelope("OK.", "relaxed", "[]"),
+                    requestId = "req_conn_ok",
+                    elapsedMs = 95L
+                )
+            } else {
+                BlossomHttpResponse(
+                    statusCode = 200,
+                    body = """
+                        {
+                          "status": "completed",
+                          "output": [
+                            {"type":"message","role":"assistant","content":[{"type":"refusal","refusal":"Declined."}]}
+                          ]
+                        }
+                    """.trimIndent(),
+                    requestId = "req_refuse"
+                )
+            }
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        // 1. Test connection works even while Talk is OFF, sends no history/body snapshot, and touches no Talk state
+        vm.testOpenAiConnection()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.openAiConnectionTestState is OpenAiConnectionTestState.Success)
+        assertTrue(vm.uiState.value.talkState.history.isEmpty())
+        assertNull(vm.uiState.value.talkState.latestReply)
+        assertNull(vm.uiState.value.talkState.actionBatch)
+        assertFalse(vm.uiState.value.talkState.isSpeaking)
+        val testPayload = JSONObject(transport.requests.single().bodyJson)
+        val testInput = testPayload.getJSONArray("input")
+        assertEquals(1, testInput.length())
+        assertFalse(testInput.getJSONObject(0).getString("content").contains("LIVE_BODY_STATE"))
+
+        // 2. Refusal in Talk cannot be retried via retryLastTalkMessage()
+        mode = "refusal"
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Something refused")
+        advanceUntilIdle()
+
+        val status = vm.uiState.value.talkState.status as BlossomTalkStatus.Error
+        assertEquals(BlossomTalkErrorCategory.REFUSAL, status.category)
+        assertFalse(status.retryable)
+        val countBeforeRetry = transport.requests.size
+        vm.retryLastTalkMessage()
+        advanceUntilIdle()
+        assertEquals(countBeforeRetry, transport.requests.size)
+        assertNull(vm.uiState.value.talkState.actionBatch)
+    }
+
+    // --- Encrypted key storage: save, replace, remove, fresh IV, invalidated key recovery ---
+
+    @Test
+    fun encryptedKeyStore_saveReplaceRemoveFreshIvAndInvalidatedKeyRecovery() {
+        val tempDir = java.nio.file.Files.createTempDirectory("bloom_key_test").toFile()
+        try {
+            val file = File(tempDir, "openai_api_credential.bin")
+            val provider = FakeAesGcmKeyProvider()
+            val store = AndroidKeystoreOpenAiKeyStore(file, provider)
+
+            assertEquals(OpenAiKeyStatus.NOT_SET, store.getStatus())
+            assertNull(store.readKey().apiKey)
+
+            // Save key
+            assertTrue(store.saveKey("  sk-first-secret-key  "))
+            assertEquals(OpenAiKeyStatus.SAVED, store.getStatus())
+            assertEquals("sk-first-secret-key", store.readKey().apiKey)
+            val blob1 = file.readBytes()
+            assertFalse(String(blob1).contains("sk-first-secret-key"))
+
+            // Saving again must produce a fresh random IV (different ciphertext bytes)
+            assertTrue(store.saveKey("sk-first-secret-key"))
+            val blob2 = file.readBytes()
+            val iv1 = blob1.copyOfRange(2, 14)
+            val iv2 = blob2.copyOfRange(2, 14)
+            assertFalse(iv1.contentEquals(iv2))
+
+            // Replace key takes effect immediately on next read
+            assertTrue(store.saveKey("sk-second-replaced-key"))
+            assertEquals("sk-second-replaced-key", store.readKey().apiKey)
+
+            // Simulate restored blob / invalidated Keystore key -> asks for re-entry cleanly
+            provider.invalidateCurrentKey()
+            val afterInvalidation = store.readKey()
+            assertEquals(OpenAiKeyStatus.NEEDS_REENTRY, afterInvalidation.status)
+            assertNull(afterInvalidation.apiKey)
+
+            // Saving a fresh key recovers automatically by regenerating the key
+            assertTrue(store.saveKey("sk-recovered-key"))
+            assertEquals(OpenAiKeyStatus.SAVED, store.getStatus())
+            assertEquals("sk-recovered-key", store.readKey().apiKey)
+
+            // Remove deletes encrypted blob cleanly
+            store.removeKey()
+            assertFalse(file.exists())
+            assertEquals(OpenAiKeyStatus.NOT_SET, store.getStatus())
+            assertNull(store.readKey().apiKey)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun viewModel_saveReplaceRemoveKey_updatesStatusAndNeverStoresPlaintextInUiState() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore(null)
+        val transport = RecordingTransport { _, apiKey, _ ->
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope("Echo check", "warm", "[]"),
+                requestId = "req_for_${apiKey.takeLast(4)}"
+            )
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        assertEquals(OpenAiKeyStatus.NOT_SET, vm.uiState.value.openAiKeyStatus)
+
+        assertTrue(vm.saveOpenAiApiKey("sk-alpha-1111"))
+        assertEquals(OpenAiKeyStatus.SAVED, vm.uiState.value.openAiKeyStatus)
+        assertEquals("Key saved", vm.uiState.value.openAiKeyFeedback)
+        assertFalse(vm.uiState.value.toString().contains("sk-alpha-1111"))
+
+        // Replace key -> next request uses the replacement immediately
+        assertTrue(vm.saveOpenAiApiKey("sk-beta-2222"))
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Hi")
+        advanceUntilIdle()
+        assertEquals("sk-beta-2222", transport.requests.single().apiKey)
+
+        // Remove key
+        vm.removeOpenAiApiKey()
+        assertEquals(OpenAiKeyStatus.NOT_SET, vm.uiState.value.openAiKeyStatus)
+    }
+
+    @Test
+    fun viewModel_retryTransientError_doesNotDuplicateHistoryOrReplayActions() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore("sk-retry-test")
+        var attempt = 0
+        val transport = RecordingTransport { _, _, _ ->
+            attempt += 1
+            when (attempt) {
+                1 -> BlossomHttpResponse(
+                    statusCode = 200,
+                    body = buildCompletedEnvelope(
+                        "Nodding yes.",
+                        "warm",
+                        """[{"type":"nod_head_yes","intensity":0.75}]"""
+                    ),
+                    requestId = "req_turn1"
+                )
+                2 -> BlossomHttpResponse(
+                    statusCode = 503,
+                    body = """{"error":{"message":"Temporary outage"}}""",
+                    requestId = "req_turn2_fail"
+                )
+                else -> BlossomHttpResponse(
+                    statusCode = 200,
+                    body = buildCompletedEnvelope("Recovered cleanly.", "relaxed", "[]"),
+                    requestId = "req_turn2_ok"
+                )
+            }
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Nod yes")
+        advanceUntilIdle()
+        val firstBatchToken = vm.uiState.value.talkState.actionBatch?.token
+        assertEquals(2, vm.uiState.value.talkState.history.size)
+
+        // Second message fails with transient 503: history stays at 2, action batch token unchanged
+        vm.sendTalkToBlossomMessage("How are you?")
+        advanceUntilIdle()
+        val err = vm.uiState.value.talkState.status as BlossomTalkStatus.Error
+        assertTrue(err.retryable)
+        assertEquals(2, vm.uiState.value.talkState.history.size)
+        assertEquals(firstBatchToken, vm.uiState.value.talkState.actionBatch?.token)
+
+        // Manual retry succeeds: history becomes exactly 4 (no duplicate user message) and new batch has no nod replay
+        vm.retryLastTalkMessage()
+        advanceUntilIdle()
+        assertEquals(BlossomTalkStatus.ShowingReply, vm.uiState.value.talkState.status)
+        assertEquals("Recovered cleanly.", vm.uiState.value.talkState.latestReply)
+        assertEquals(4, vm.uiState.value.talkState.history.size)
+        assertEquals(
+            listOf("Nod yes", "Nodding yes.", "How are you?", "Recovered cleanly."),
+            vm.uiState.value.talkState.history.map { it.text }
+        )
+        assertTrue(vm.uiState.value.talkState.actionBatch?.actions.orEmpty().isEmpty())
+    }
+
+    // --- Helpers ---
+
+    private fun defaultRestingSnapshot(): BlossomBodyContextSnapshot = BlossomBodyContextSnapshot(
+        selfSpreadActive = false,
+        outerLabiaSpread = 0f,
+        innerLabiaOpen = 0f,
+        hoodRetraction = 0f,
+        leftLegSpread = 0f,
+        rightLegSpread = 0f,
+        headTurn = 0f,
+        headPitch = 0f,
+        mouthOpen = 0f,
+        eyesClosed = false,
+        heartRateBpm = 68f,
+        touchStimulus = 0f,
+        arousalWetness = 0f,
+        peakPhase = "resting",
+        lastTouchedRegion = "none",
+        lastTouchAction = "none",
+        secondsSinceLastTouch = null,
+        selectedPartName = null,
+        isFullBodyView = true,
+        camZoom = 1.0f,
+        eyeGazeX = 0f,
+        eyeGazeY = 0f
+    )
+
+    private fun buildCompletedEnvelope(
+        reply: String,
+        emotion: String,
+        actionsJson: String
+    ): String {
+        val innerJson = JSONObject().apply {
+            put("reply", reply)
+            put("emotion", emotion)
+            put("actions", JSONArray(actionsJson))
+        }.toString()
+
+        return JSONObject().apply {
+            put("id", "resp_test")
+            put("status", "completed")
+            put(
+                "output",
+                JSONArray().put(
+                    JSONObject().apply {
+                        put("type", "message")
+                        put("role", "assistant")
+                        put("status", "completed")
+                        put(
+                            "content",
+                            JSONArray().put(
+                                JSONObject().apply {
+                                    put("type", "output_text")
+                                    put("text", innerJson)
+                                }
+                            )
+                        )
+                    }
+                )
+            )
+        }.toString()
+    }
+
+    private fun JSONArray.toStringList(): List<String> =
+        (0 until length()).map { getString(it) }
+
+    private data class CapturedRequest(
+        val url: String,
+        val apiKey: String,
+        val bodyJson: String
+    )
+
+    private class RecordingTransport(
+        private val responder: suspend (url: String, apiKey: String, bodyJson: String) -> BlossomHttpResponse
+    ) : BlossomHttpTransport {
+        val requests = mutableListOf<CapturedRequest>()
+
+        override suspend fun postJson(
+            url: String,
+            apiKey: String,
+            requestBodyJson: String
+        ): BlossomHttpResponse {
+            requests.add(CapturedRequest(url, apiKey, requestBodyJson))
+            return responder(url, apiKey, requestBodyJson)
+        }
+    }
+
+    private class FakeApiKeyStore(initialKey: String?) : OpenAiApiKeyStore {
+        private var storedKey: String? = initialKey
+        var forceNeedsReentry: Boolean = false
+
+        override fun getStatus(): OpenAiKeyStatus = when {
+            forceNeedsReentry -> OpenAiKeyStatus.NEEDS_REENTRY
+            storedKey.isNullOrBlank() -> OpenAiKeyStatus.NOT_SET
+            else -> OpenAiKeyStatus.SAVED
+        }
+
+        override fun readKey(): ApiKeyReadResult = ApiKeyReadResult(
+            apiKey = if (forceNeedsReentry) null else storedKey,
+            status = getStatus()
+        )
+
+        override fun saveKey(rawKey: String): Boolean {
+            val cleaned = rawKey.trim()
+            if (!AndroidKeystoreOpenAiKeyStore.isPlausibleApiKey(cleaned)) return false
+            storedKey = cleaned
+            forceNeedsReentry = false
+            return true
+        }
+
+        override fun removeKey() {
+            storedKey = null
+            forceNeedsReentry = false
+        }
+    }
+
+    private class FakeAesGcmKeyProvider : AesGcmKeyProvider {
+        private var currentKey: SecretKey? = null
+
+        override fun requiresCallerGeneratedIv(): Boolean = true
+
+        override fun getOrCreateKey(): SecretKey {
+            return currentKey ?: generateAes256().also { currentKey = it }
+        }
+
+        override fun getExistingKey(): SecretKey? = currentKey
+
+        override fun resetKey(): SecretKey = generateAes256().also { currentKey = it }
+
+        fun invalidateCurrentKey() {
+            currentKey = generateAes256()
+        }
+
+        private fun generateAes256(): SecretKey =
+            KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     }
 }

@@ -456,6 +456,8 @@ class BlossomViewportSessionState {
             rightLegSpread = (rightLegSpread + settleLegR).coerceIn(-1f, 1f),
             headTurn = (headTurn + idleHeadTurn + settleHeadTurn + peakHeadTurn).coerceIn(-1f, 1f),
             headPitch = (headPitch + idleHeadPitch + settleHeadPitch + peakHeadPitch).coerceIn(-1f, 1f),
+            eyeGazeX = (eyeGazeX + anticipationGazeX).coerceIn(-1f, 1f),
+            eyeGazeY = (eyeGazeY + anticipationGazeY).coerceIn(-1f, 1f),
             mouthOpen = max(peakMouthOpen, manualMouthOpen).coerceIn(0f, 1f),
             eyesClosed = max(eyeBlink, eyeBlinkR) > 0.65f,
             heartRateBpm = heartRateBpm,

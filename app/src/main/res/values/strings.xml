@@ -70,7 +70,20 @@
     <string name="settings_audience_desc">Tailors article framing in the Learn library.</string>
     <string name="settings_alpha_heading">Alpha Lab</string>
     <string name="settings_talk_alpha_title">Talk to Blossom (Alpha)</string>
-    <string name="settings_talk_alpha_desc">Experimental conversational mode over the 3D studio. Talk or type to Blossom—she senses live touch, heart rate, and posture, replies in the moment, and can perform requested movements. Uses cloud AI; voice input is optional.</string>
+    <string name="settings_talk_alpha_desc">Experimental conversational mode over the 3D studio. Type or use the mic to talk with Blossom—she stays aware of your live pose and simulation state, replies in the moment, and can perform requested movements.</string>
+    <string name="settings_openai_key_title">OpenAI API key</string>
+    <string name="settings_openai_key_desc">Talk sends your message, recent conversation, and relevant simulation state to OpenAI using this key’s API account. Stored encrypted on this device only and excluded from backups.</string>
+    <string name="settings_openai_key_placeholder">Paste OpenAI API key</string>
+    <string name="settings_openai_key_status_saved">Key saved</string>
+    <string name="settings_openai_key_status_not_set">Not configured</string>
+    <string name="settings_openai_key_status_reentry">Needs re-entry</string>
+    <string name="settings_openai_key_reentry_hint">The saved key could not be unlocked on this device (for example after a restore or security reset). Re-enter your key to continue.</string>
+    <string name="settings_openai_key_save">Save</string>
+    <string name="settings_openai_key_replace">Replace</string>
+    <string name="settings_openai_key_remove">Remove</string>
+    <string name="settings_openai_key_test">Test connection</string>
+    <string name="settings_openai_key_testing">Testing…</string>
+    <string name="cd_openai_key_input">OpenAI API key masked entry field</string>
     <string name="settings_about_heading">About</string>
 
     <!-- Talk to Blossom (Alpha) Overlay -->

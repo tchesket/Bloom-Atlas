@@ -18,16 +18,19 @@ import com.example.data.repository.AnatomyContentData
 import com.example.data.repository.ArticlesAndResourcesData
 import com.example.data.repository.DiversityStudyGenerator
 import com.example.data.repository.PreferencesRepository
-import android.util.Log
+import com.example.data.ai.AndroidKeystoreOpenAiKeyStore
 import com.example.data.ai.BlossomChatTurn
 import com.example.data.ai.BlossomTalkActionBatch
 import com.example.data.ai.BlossomTalkEngine
+import com.example.data.ai.BlossomTalkErrorCategory
+import com.example.data.ai.BlossomTalkException
 import com.example.data.ai.BlossomTalkStatus
 import com.example.data.ai.BlossomTalkUiState
+import com.example.data.ai.OpenAiApiKeyStore
+import com.example.data.ai.OpenAiKeyStatus
 import com.example.data.repository.WikimediaMediaRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +66,22 @@ enum class VulvaDisplayMode(val label: String) {
     STUDIO_3D("3D Studio"),
     PAINTED_2D("2D Painted"),
     PHOTO_REFERENCE("Photo Ref")
+}
+
+sealed interface OpenAiConnectionTestState {
+    data object Idle : OpenAiConnectionTestState
+    data object Testing : OpenAiConnectionTestState
+    data class Success(
+        val message: String,
+        val elapsedMs: Long,
+        val requestId: String? = null
+    ) : OpenAiConnectionTestState
+
+    data class Failure(
+        val message: String,
+        val httpStatus: Int? = null,
+        val requestId: String? = null
+    ) : OpenAiConnectionTestState
 }
 
 data class AtlasUiState(
@@ -113,6 +132,9 @@ data class AtlasUiState(
     val showExtraBetaOptions: Boolean = false,
     val talkToBlossomAlphaEnabled: Boolean = false,
     val talkToBlossomVoiceEnabled: Boolean = true,
+    val openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.NOT_SET,
+    val openAiKeyFeedback: String? = null,
+    val openAiConnectionTestState: OpenAiConnectionTestState = OpenAiConnectionTestState.Idle,
     val talkState: BlossomTalkUiState = BlossomTalkUiState()
 ) {
     val currentViewParts: List<AnatomyPart>
@@ -140,7 +162,27 @@ data class AtlasUiState(
         }
 }
 
-class AtlasViewModel(application: Application) : AndroidViewModel(application) {
+class AtlasViewModel private constructor(
+    application: Application,
+    private val apiKeyStore: OpenAiApiKeyStore,
+    private val talkEngine: BlossomTalkEngine,
+    skipBackgroundPreloads: Boolean
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(
+        application = application,
+        apiKeyStore = AndroidKeystoreOpenAiKeyStore(application.applicationContext)
+    )
+
+    private constructor(
+        application: Application,
+        apiKeyStore: OpenAiApiKeyStore
+    ) : this(
+        application = application,
+        apiKeyStore = apiKeyStore,
+        talkEngine = BlossomTalkEngine(apiKeyStore = apiKeyStore),
+        skipBackgroundPreloads = false
+    )
 
     private val preferencesRepository = PreferencesRepository(application.applicationContext)
 
@@ -151,32 +193,51 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
      */
     val blossomViewportState = com.example.ui.components.BlossomViewportSessionState()
 
-    private val _uiState = MutableStateFlow(AtlasUiState())
+    private val _uiState = MutableStateFlow(
+        AtlasUiState(openAiKeyStatus = apiKeyStore.getStatus())
+    )
     val uiState: StateFlow<AtlasUiState> = _uiState.asStateFlow()
 
-    private val talkEngine = BlossomTalkEngine()
     private var photoLoadJob: Job? = null
     private var talkJob: Job? = null
+    private var connectionTestJob: Job? = null
+    private var activeTalkRequestId: Long = 0L
+    private var activeConnectionTestId: Long = 0L
     private var nextTalkActionToken: Int = 0
 
     init {
         loadInitialDiversityFeed(DiversityTrait.ALL)
-        loadMedicalPlates()
-        viewModelScope.launch {
-            preferencesRepository.preferencesFlow.collect { prefs ->
-                _uiState.update { state ->
-                    state.copy(
-                        bookmarkedArticleIds = prefs.bookmarkedArticleIds,
-                        bookmarkedStudyNumbers = prefs.bookmarkedStudyNumbers,
-                        masteredMythIds = prefs.masteredMythIds,
-                        audienceMode = prefs.audienceMode,
-                        showExtraBetaOptions = prefs.showExtraBetaOptions,
-                        talkToBlossomAlphaEnabled = prefs.talkToBlossomAlphaEnabled,
-                        talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled
-                    )
+        if (!skipBackgroundPreloads) {
+            loadMedicalPlates()
+            viewModelScope.launch {
+                preferencesRepository.preferencesFlow.collect { prefs ->
+                    _uiState.update { state ->
+                        state.copy(
+                            bookmarkedArticleIds = prefs.bookmarkedArticleIds,
+                            bookmarkedStudyNumbers = prefs.bookmarkedStudyNumbers,
+                            masteredMythIds = prefs.masteredMythIds,
+                            audienceMode = prefs.audienceMode,
+                            showExtraBetaOptions = prefs.showExtraBetaOptions,
+                            talkToBlossomAlphaEnabled = prefs.talkToBlossomAlphaEnabled,
+                            talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled
+                        )
+                    }
                 }
             }
         }
+    }
+
+    internal companion object {
+        fun createForTesting(
+            application: Application,
+            apiKeyStore: OpenAiApiKeyStore,
+            talkEngine: BlossomTalkEngine
+        ): AtlasViewModel = AtlasViewModel(
+            application = application,
+            apiKeyStore = apiKeyStore,
+            talkEngine = talkEngine,
+            skipBackgroundPreloads = true
+        )
     }
 
     private fun loadMedicalPlates() {
@@ -482,12 +543,13 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setTalkToBlossomAlphaEnabled(enabled: Boolean) {
         if (!enabled) {
-            talkJob?.cancel()
-            talkJob = null
+            cancelInFlightTalkRequest()
         }
+        val currentKeyStatus = apiKeyStore.getStatus()
         _uiState.update { state ->
             state.copy(
                 talkToBlossomAlphaEnabled = enabled,
+                openAiKeyStatus = currentKeyStatus,
                 talkState = if (enabled) state.talkState else BlossomTalkUiState()
             )
         }
@@ -505,6 +567,112 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             preferencesRepository.setTalkToBlossomVoiceEnabled(enabled)
+        }
+    }
+
+    fun saveOpenAiApiKey(rawKey: String): Boolean {
+        cancelInFlightTalkRequest()
+        cancelInFlightConnectionTest()
+        val saved = apiKeyStore.saveKey(rawKey)
+        val status = apiKeyStore.getStatus()
+        _uiState.update { state ->
+            state.copy(
+                openAiKeyStatus = status,
+                openAiKeyFeedback = if (saved) {
+                    "Key saved"
+                } else {
+                    "Enter a valid OpenAI API key without spaces or line breaks."
+                },
+                openAiConnectionTestState = OpenAiConnectionTestState.Idle,
+                talkState = if (state.talkState.status is BlossomTalkStatus.Thinking ||
+                    (state.talkState.status as? BlossomTalkStatus.Error)?.category in setOf(
+                        BlossomTalkErrorCategory.MISSING_KEY,
+                        BlossomTalkErrorCategory.KEY_NEEDS_REENTRY,
+                        BlossomTalkErrorCategory.UNAUTHORIZED
+                    )
+                ) {
+                    state.talkState.copy(
+                        status = BlossomTalkStatus.Idle,
+                        isBubbleVisible = false,
+                        isSpeaking = false
+                    )
+                } else {
+                    state.talkState
+                }
+            )
+        }
+        return saved
+    }
+
+    fun removeOpenAiApiKey() {
+        cancelInFlightTalkRequest()
+        cancelInFlightConnectionTest()
+        apiKeyStore.removeKey()
+        _uiState.update { state ->
+            state.copy(
+                openAiKeyStatus = OpenAiKeyStatus.NOT_SET,
+                openAiKeyFeedback = "Key removed",
+                openAiConnectionTestState = OpenAiConnectionTestState.Idle,
+                talkState = state.talkState.copy(
+                    status = if (state.talkState.status is BlossomTalkStatus.Thinking) {
+                        BlossomTalkStatus.Idle
+                    } else {
+                        state.talkState.status
+                    },
+                    isSpeaking = false
+                )
+            )
+        }
+    }
+
+    fun testOpenAiConnection() {
+        val status = apiKeyStore.getStatus()
+        if (status != OpenAiKeyStatus.SAVED) {
+            val message = if (status == OpenAiKeyStatus.NEEDS_REENTRY) {
+                BlossomTalkEngine.KEY_NEEDS_REENTRY_MESSAGE
+            } else {
+                BlossomTalkEngine.MISSING_KEY_MESSAGE
+            }
+            _uiState.update { state ->
+                state.copy(
+                    openAiKeyStatus = status,
+                    openAiConnectionTestState = OpenAiConnectionTestState.Failure(message = message)
+                )
+            }
+            return
+        }
+
+        cancelInFlightConnectionTest()
+        val testId = activeConnectionTestId
+        connectionTestJob = viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(openAiConnectionTestState = OpenAiConnectionTestState.Testing)
+            }
+            val result = try {
+                talkEngine.testConnection()
+            } catch (e: CancellationException) {
+                throw e
+            }
+            if (testId != activeConnectionTestId) return@launch
+            val refreshedStatus = apiKeyStore.getStatus()
+            _uiState.update { state ->
+                state.copy(
+                    openAiKeyStatus = refreshedStatus,
+                    openAiConnectionTestState = if (result.success) {
+                        OpenAiConnectionTestState.Success(
+                            message = result.message,
+                            elapsedMs = result.diagnostics.elapsedMs,
+                            requestId = result.diagnostics.requestId
+                        )
+                    } else {
+                        OpenAiConnectionTestState.Failure(
+                            message = result.message,
+                            httpStatus = result.diagnostics.httpStatus,
+                            requestId = result.diagnostics.requestId
+                        )
+                    }
+                )
+            }
         }
     }
 
@@ -557,7 +725,11 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { state ->
             state.copy(
                 talkState = state.talkState.copy(
-                    status = BlossomTalkStatus.Error(message),
+                    status = BlossomTalkStatus.Error(
+                        message = message,
+                        retryable = false,
+                        category = BlossomTalkErrorCategory.UNKNOWN
+                    ),
                     isBubbleVisible = true
                 )
             )
@@ -565,7 +737,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retryLastTalkMessage() {
-        val last = _uiState.value.talkState.lastUserMessage ?: return
+        val currentTalk = _uiState.value.talkState
+        val err = currentTalk.status as? BlossomTalkStatus.Error ?: return
+        if (!err.retryable) return
+        val last = currentTalk.lastUserMessage ?: return
         sendTalkToBlossomMessage(last)
     }
 
@@ -573,15 +748,49 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         val text = rawText.trim()
         if (text.isEmpty() || !_uiState.value.talkToBlossomAlphaEnabled) return
 
+        // Validate key presence BEFORE starting any spinner or network call.
+        val keyStatus = apiKeyStore.getStatus()
+        if (keyStatus != OpenAiKeyStatus.SAVED) {
+            cancelInFlightTalkRequest()
+            val category = if (keyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
+                BlossomTalkErrorCategory.KEY_NEEDS_REENTRY
+            } else {
+                BlossomTalkErrorCategory.MISSING_KEY
+            }
+            val message = if (keyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
+                BlossomTalkEngine.KEY_NEEDS_REENTRY_MESSAGE
+            } else {
+                BlossomTalkEngine.MISSING_KEY_MESSAGE
+            }
+            _uiState.update { state ->
+                state.copy(
+                    openAiKeyStatus = keyStatus,
+                    talkState = state.talkState.copy(
+                        status = BlossomTalkStatus.Error(
+                            message = message,
+                            retryable = false,
+                            category = category
+                        ),
+                        partialTranscript = "",
+                        isBubbleVisible = true,
+                        isSpeaking = false
+                    )
+                )
+            }
+            return
+        }
+
         val snapshot = blossomViewportState.captureBodyContextSnapshot(
             selectedPartName = _uiState.value.selectedPart?.name
         )
         val priorHistory = _uiState.value.talkState.history
 
-        talkJob?.cancel()
+        cancelInFlightTalkRequest()
+        val requestId = activeTalkRequestId
         talkJob = viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(
+                    openAiKeyStatus = OpenAiKeyStatus.SAVED,
                     talkState = state.talkState.copy(
                         status = BlossomTalkStatus.Thinking,
                         partialTranscript = "",
@@ -597,6 +806,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                     snapshot = snapshot,
                     history = priorHistory
                 )
+                if (requestId != activeTalkRequestId || !_uiState.value.talkToBlossomAlphaEnabled) {
+                    return@launch
+                }
                 val updatedHistory = (
                     priorHistory +
                         BlossomChatTurn("user", text) +
@@ -621,31 +833,57 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                Log.e("AtlasViewModel", "Blossom reply timed out", e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BlossomTalkException) {
+                if (requestId != activeTalkRequestId || !_uiState.value.talkToBlossomAlphaEnabled) {
+                    return@launch
+                }
+                val refreshedKeyStatus = apiKeyStore.getStatus()
                 _uiState.update { state ->
                     state.copy(
+                        openAiKeyStatus = refreshedKeyStatus,
                         talkState = state.talkState.copy(
-                            status = BlossomTalkStatus.Error("Blossom didn’t respond in time. Tap Retry to try again."),
-                            isBubbleVisible = true
+                            status = BlossomTalkStatus.Error(
+                                message = e.userMessage,
+                                retryable = e.retryable,
+                                category = e.category
+                            ),
+                            isBubbleVisible = true,
+                            isSpeaking = false
                         )
                     )
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("AtlasViewModel", "Talk to Blossom failed", e)
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Couldn’t reach Blossom right now. Check your connection and try again."
+            } catch (_: Exception) {
+                if (requestId != activeTalkRequestId || !_uiState.value.talkToBlossomAlphaEnabled) {
+                    return@launch
+                }
                 _uiState.update { state ->
                     state.copy(
                         talkState = state.talkState.copy(
-                            status = BlossomTalkStatus.Error(msg),
-                            isBubbleVisible = true
+                            status = BlossomTalkStatus.Error(
+                                message = "Couldn’t reach OpenAI right now. Check your connection and tap Retry.",
+                                retryable = true,
+                                category = BlossomTalkErrorCategory.UNKNOWN
+                            ),
+                            isBubbleVisible = true,
+                            isSpeaking = false
                         )
                     )
                 }
             }
         }
+    }
+
+    private fun cancelInFlightTalkRequest() {
+        activeTalkRequestId += 1L
+        talkJob?.cancel()
+        talkJob = null
+    }
+
+    private fun cancelInFlightConnectionTest() {
+        activeConnectionTestId += 1L
+        connectionTestJob?.cancel()
+        connectionTestJob = null
     }
 }

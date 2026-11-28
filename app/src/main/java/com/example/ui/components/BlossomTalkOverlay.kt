@@ -78,8 +78,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.ai.BlossomTalkEngine
 import com.example.data.ai.BlossomTalkStatus
 import com.example.data.ai.BlossomTalkUiState
+import com.example.data.ai.OpenAiKeyStatus
 
 private val TalkBackdrop = Color(0xFF1B1315)
 private val TalkRoseAccent = Color(0xFFF3B3BC)
@@ -102,7 +104,8 @@ fun BlossomTalkOverlay(
     onListeningChanged: (Boolean, String) -> Unit,
     onSpeakingChanged: (Boolean) -> Unit,
     onShowNotice: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.SAVED
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -178,9 +181,21 @@ fun BlossomTalkOverlay(
 
     val isListening = talkState.status == BlossomTalkStatus.Listening
     val isThinking = talkState.status == BlossomTalkStatus.Thinking
-    val canSubmit = draftText.trim().isNotEmpty() && !isThinking
+    val keyReady = openAiKeyStatus == OpenAiKeyStatus.SAVED
+    val canSubmit = (draftText.trim().isNotEmpty() || !keyReady) && !isThinking
+
+    fun missingKeyGuidance(): String = if (openAiKeyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
+        BlossomTalkEngine.KEY_NEEDS_REENTRY_MESSAGE
+    } else {
+        BlossomTalkEngine.MISSING_KEY_MESSAGE
+    }
 
     fun submitDraft() {
+        if (!keyReady) {
+            keyboard?.hide()
+            onShowNotice(missingKeyGuidance())
+            return
+        }
         val clean = draftText.trim()
         if (clean.isEmpty() || isThinking) return
         draftText = ""
@@ -191,6 +206,10 @@ fun BlossomTalkOverlay(
     fun handleMicTap() {
         if (isListening) {
             voiceBridge.stopDictation()
+            return
+        }
+        if (!keyReady) {
+            onShowNotice(missingKeyGuidance())
             return
         }
         val granted = ContextCompat.checkSelfPermission(
@@ -540,7 +559,7 @@ private fun BlossomSpeechBubble(
                             color = Color(0xFFFFC1C1),
                             modifier = Modifier.weight(1f)
                         )
-                        if (!talkState.lastUserMessage.isNullOrBlank()) {
+                        if (status.retryable && !talkState.lastUserMessage.isNullOrBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),

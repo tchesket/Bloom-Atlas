@@ -14,40 +14,59 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.ai.OpenAiKeyStatus
 import com.example.data.model.AudienceMode
 import com.example.ui.viewmodel.AtlasUiState
+import com.example.ui.viewmodel.OpenAiConnectionTestState
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -55,6 +74,9 @@ fun SettingsScreen(
     uiState: AtlasUiState,
     onSetShowExtraBetaOptions: (Boolean) -> Unit,
     onSetTalkToBlossomAlphaEnabled: (Boolean) -> Unit = {},
+    onSaveOpenAiApiKey: (String) -> Boolean = { false },
+    onRemoveOpenAiApiKey: () -> Unit = {},
+    onTestOpenAiConnection: () -> Unit = {},
     onToggleHaptics: () -> Unit,
     onAudienceModeChange: (AudienceMode) -> Unit,
     modifier: Modifier = Modifier
@@ -197,6 +219,20 @@ fun SettingsScreen(
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+
+                OpenAiApiKeySettingsBlock(
+                    keyStatus = uiState.openAiKeyStatus,
+                    keyFeedback = uiState.openAiKeyFeedback,
+                    connectionTestState = uiState.openAiConnectionTestState,
+                    onSaveKey = onSaveOpenAiApiKey,
+                    onRemoveKey = onRemoveOpenAiApiKey,
+                    onTestConnection = onTestOpenAiConnection
+                )
             }
         }
 
@@ -384,6 +420,236 @@ private fun SettingsSectionCard(
                 )
             }
             content()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OpenAiApiKeySettingsBlock(
+    keyStatus: OpenAiKeyStatus,
+    keyFeedback: String?,
+    connectionTestState: OpenAiConnectionTestState,
+    onSaveKey: (String) -> Boolean,
+    onRemoveKey: () -> Unit,
+    onTestConnection: () -> Unit
+) {
+    // Non-saveable transient state: never persisted into SavedInstanceState or UiState.
+    var transientKeyDraft by remember { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val inputDesc = stringResource(R.string.cd_openai_key_input)
+    val isTesting = connectionTestState is OpenAiConnectionTestState.Testing
+    val hasSavedKey = keyStatus == OpenAiKeyStatus.SAVED
+
+    fun commitKey() {
+        val candidate = transientKeyDraft
+        if (candidate.trim().isEmpty()) return
+        if (onSaveKey(candidate)) {
+            transientKeyDraft = ""
+            keyboard?.hide()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("settings_openai_key_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Key,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(R.string.settings_openai_key_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            val statusLabel = when (keyStatus) {
+                OpenAiKeyStatus.SAVED -> stringResource(R.string.settings_openai_key_status_saved)
+                OpenAiKeyStatus.NOT_SET -> stringResource(R.string.settings_openai_key_status_not_set)
+                OpenAiKeyStatus.NEEDS_REENTRY -> stringResource(R.string.settings_openai_key_status_reentry)
+            }
+            val badgeContainer = when (keyStatus) {
+                OpenAiKeyStatus.SAVED -> MaterialTheme.colorScheme.primaryContainer
+                OpenAiKeyStatus.NOT_SET -> MaterialTheme.colorScheme.surfaceVariant
+                OpenAiKeyStatus.NEEDS_REENTRY -> MaterialTheme.colorScheme.errorContainer
+            }
+            val badgeContent = when (keyStatus) {
+                OpenAiKeyStatus.SAVED -> MaterialTheme.colorScheme.onPrimaryContainer
+                OpenAiKeyStatus.NOT_SET -> MaterialTheme.colorScheme.onSurfaceVariant
+                OpenAiKeyStatus.NEEDS_REENTRY -> MaterialTheme.colorScheme.onErrorContainer
+            }
+            Surface(
+                color = badgeContainer,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.testTag("settings_openai_key_status")
+            ) {
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeContent,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.settings_openai_key_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (keyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
+            Text(
+                text = stringResource(R.string.settings_openai_key_reentry_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("settings_openai_key_reentry_notice")
+            )
+        }
+
+        OutlinedTextField(
+            value = transientKeyDraft,
+            onValueChange = { transientKeyDraft = it.take(512) },
+            placeholder = {
+                Text(text = stringResource(R.string.settings_openai_key_placeholder))
+            },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(onDone = { commitKey() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_openai_key_input")
+                .semantics { contentDescription = inputDesc }
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = ::commitKey,
+                enabled = transientKeyDraft.trim().isNotEmpty(),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_openai_key_save")
+            ) {
+                Text(
+                    text = stringResource(
+                        if (keyStatus == OpenAiKeyStatus.NOT_SET) {
+                            R.string.settings_openai_key_save
+                        } else {
+                            R.string.settings_openai_key_replace
+                        }
+                    )
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    keyboard?.hide()
+                    onTestConnection()
+                },
+                enabled = hasSavedKey && !isTesting,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_openai_key_test")
+            ) {
+                if (isTesting) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = stringResource(R.string.settings_openai_key_testing))
+                } else {
+                    Text(text = stringResource(R.string.settings_openai_key_test))
+                }
+            }
+
+            if (keyStatus != OpenAiKeyStatus.NOT_SET) {
+                TextButton(
+                    onClick = {
+                        transientKeyDraft = ""
+                        keyboard?.hide()
+                        onRemoveKey()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_openai_key_remove")
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_openai_key_remove),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+
+        if (!keyFeedback.isNullOrBlank()) {
+            Text(
+                text = keyFeedback,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (keyStatus == OpenAiKeyStatus.SAVED) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.testTag("settings_openai_key_feedback")
+            )
+        }
+
+        when (connectionTestState) {
+            OpenAiConnectionTestState.Idle,
+            OpenAiConnectionTestState.Testing -> Unit
+
+            is OpenAiConnectionTestState.Success -> {
+                val detail = buildString {
+                    append(connectionTestState.message)
+                    connectionTestState.requestId?.let { append(" (Request ID: $it)") }
+                }
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("settings_openai_test_result")
+                )
+            }
+
+            is OpenAiConnectionTestState.Failure -> {
+                val detail = buildString {
+                    append(connectionTestState.message)
+                    connectionTestState.requestId?.let { append(" [Request ID: $it]") }
+                }
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("settings_openai_test_result")
+                )
+            }
         }
     }
 }

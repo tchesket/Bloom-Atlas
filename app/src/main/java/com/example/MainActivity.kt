@@ -63,8 +63,6 @@ import com.example.ui.viewmodel.AtlasViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Configure Firebase App Check with launch intent before Compose UI or ViewModels.
-        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             BloomAtlasTheme {
@@ -304,6 +302,9 @@ private fun TabContentHost(
                 uiState = uiState,
                 onSetShowExtraBetaOptions = viewModel::setShowExtraBetaOptions,
                 onSetTalkToBlossomAlphaEnabled = viewModel::setTalkToBlossomAlphaEnabled,
+                onSaveOpenAiApiKey = viewModel::saveOpenAiApiKey,
+                onRemoveOpenAiApiKey = viewModel::removeOpenAiApiKey,
+                onTestOpenAiConnection = viewModel::testOpenAiConnection,
                 onToggleHaptics = viewModel::toggleHaptics,
                 onAudienceModeChange = viewModel::setAudienceMode
             )
