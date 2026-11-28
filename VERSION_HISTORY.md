@@ -1,5 +1,19 @@
 # Bloom Atlas — Version History
 
+## Version 38.0 (`versionCode = 38`)
+**Date:** 2026-11-28
+
+- **Removed "Smooth Buttock Underside" Option (`BlossomSdfBodyBuilder.kt`, `VulvaGeometryBuilder.kt`, `BlossomViewportSessionState.kt`, `InteractiveVulva3DCanvas.kt`)**
+  - Disabled and completely removed the `betaV36SmoothButtockUnderside` (*"Smooth buttock underside"*) Beta toggle and its SDF/material branches, keeping the cleaner v35.0 posterior pelvic-basin rounding as the baseline buttock contour.
+- **Tuned Realism Defaults (`InteractiveVulva3DCanvas.kt`, `BlossomViewportSessionState.kt`, `VulvaGeometryBuilder.kt`)**
+  - Raised default **Vulva elastic resistance** (`VULVA_ELASTIC_DEFAULT_RESISTANCE`) from `50%` to **`57%`** (`0.43` max spread).
+  - Set default **Peak wetness intensity** (`betaV3PeakWetnessIntensityState`) from `100%` to **`37%`** (`0.37f`).
+  - Increased **Clitoral glans arousal swelling** during pre-event & climax from `+20%` to **`+27%`** (`1.0x -> 1.27x`, gradually returning to baseline over ~30s afterward).
+- **Consolidated Beta Lab Behind Settings (`InteractiveVulva3DCanvas.kt`, `strings.xml`)**
+  - Moved all Vulva, Life, and Life+ Beta toggles and sliders (except **Show heart rate (BPM)**) behind **Settings → Show Extra Beta Options**, while preserving all active default values (`ON`, `30%` sheen, `53%` rounder vaginal opening, `37%` peak wetness intensity, `57%` elastic resistance, etc.). When *Show Extra Beta Options* is OFF, opening the Beta Lab menu displays only the Heart Rate counter toggle cleanly without empty tabs or an accidental *All off* reset button.
+
+---
+
 ## Version 37.0 (`versionCode = 37`)
 **Date:** 2026-11-28
 

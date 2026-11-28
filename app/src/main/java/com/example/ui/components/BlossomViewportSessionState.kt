@@ -258,22 +258,18 @@ class BlossomViewportSessionState {
     internal val betaV3HoodMonsUpperStrengthState = mutableFloatStateOf(0.75f)
     var betaV3HoodMonsUpperStrength: Float by betaV3HoodMonsUpperStrengthState
 
-    // v33.0–v36.0 Independent Vulva Beta Sliders:
-    // - Inner tissue sheen defaults ON at 30% in v36.0
-    // - Rounder vaginal opening defaults ON at 53% in v36.0
-    // - Peak wetness intensity defaults ON at 100% (scales automatic soaking/dripping peak wetness)
+    // v33.0–v38.0 Independent Vulva Beta Sliders:
+    // - Inner tissue sheen defaults ON at 30%
+    // - Rounder vaginal opening defaults ON at 53%
+    // - Peak wetness intensity defaults ON at 37% (scales automatic soaking/dripping peak wetness)
     internal val betaV3InnerTissueSheenStrengthState = mutableFloatStateOf(0.30f)
     var betaV3InnerTissueSheenStrength: Float by betaV3InnerTissueSheenStrengthState
 
     internal val betaV3IntroitusRoundnessState = mutableFloatStateOf(0.53f)
     var betaV3IntroitusRoundness: Float by betaV3IntroitusRoundnessState
 
-    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(1.0f)
+    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.37f)
     var betaV3PeakWetnessIntensity: Float by betaV3PeakWetnessIntensityState
-
-    // v36.0 Tab 0 (Vulva): Smooth convex buttock underside contour (eliminates paired flat horizontal underside edges)
-    internal val betaV36SmoothButtockUndersideState = mutableStateOf(true)
-    var betaV36SmoothButtockUnderside: Boolean by betaV36SmoothButtockUndersideState
 
     internal val betaVulvaElasticityEnabledState = mutableStateOf(true)
     var betaVulvaElasticityEnabled: Boolean by betaVulvaElasticityEnabledState
@@ -391,7 +387,6 @@ class BlossomViewportSessionState {
         betaV3InnerTissueSheenStrength = 0f
         betaV3IntroitusRoundness = 0f
         betaV3PeakWetnessIntensity = 0f
-        betaV36SmoothButtockUnderside = false
         betaVulvaElasticityEnabled = false
         betaBreastSizeBoostEnabled = false
         betaLifeEyeMicrosaccades = false

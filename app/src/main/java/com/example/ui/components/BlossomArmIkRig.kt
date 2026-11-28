@@ -24,9 +24,8 @@ import kotlin.math.sqrt
 internal object BlossomArmIkRig {
 
     /**
-     * Version 19.0 calibrated self-spread targets: aligned with the default 40% vulva elastic
-     * resistance spread cap (`vulvaElasticMaxSpread(0.40f) == 0.60f`) so Blossom's spreading
-     * animation matches manual tissue elasticity and never overspreads past the 40% limit.
+     * Calibrated self-spread targets (originally aligned in v19.0 with 40% vulva elastic resistance;
+     * preserved unchanged as live defaults evolved through v38.0).
      */
     const val SELF_SPREAD_OUTER_TARGET = 0.56f
     const val SELF_SPREAD_INNER_TARGET = 0.60f
@@ -568,7 +567,9 @@ internal object BlossomArmIkRig {
         rightArmMicroShift: Float = 0f,
         leftFingerMicroCurl: Float = 0f,
         rightFingerMicroCurl: Float = 0f,
-        relaxedHands: Boolean = false
+        relaxedHands: Boolean = false,
+        commitBody: Boolean = true,
+        commitNails: Boolean = true
     ) {
         val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl)
         val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl)
@@ -584,8 +585,20 @@ internal object BlossomArmIkRig {
         val wH = cache.wHand
         val hFor = cache.hForearm
 
+        // Precompute constant per-side delta-rotation basis columns once outside the vertex loop
+        val lUp0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lUp1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val lHd0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lHd1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rUp0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rUp1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rHd0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rHd1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val tmp6 = FloatArray(6)
+
         for (k in bIdx.indices) {
-            val sol = if (bSides[k] < 0f) leftSol else rightSol
+            val isLeft = bSides[k] < 0f
+            val sol = if (isLeft) leftSol else rightSol
             val src = k * 6
             val px = bBase[src]; val py = bBase[src + 1]; val pz = bBase[src + 2]
             val nx = bBase[src + 3]; val ny = bBase[src + 4]; val nz = bBase[src + 5]
@@ -602,77 +615,156 @@ internal object BlossomArmIkRig {
             val wf = wF[k]
             val wh = wH[k]
 
-            val armPos: Vec3
-            val armNorm: Vec3
+            val armPx: Float
+            val armPy: Float
+            val armPz: Float
+            val armNx: Float
+            val armNy: Float
+            val armNz: Float
 
             if (wf > 0.0001f && wh > 0.0001f) {
                 // Volume-preserving orthonormal wrist joint blend around w0 -> wrist (ZERO wrist pinch or kink!)
-                val twistedForearm = sol.poseForearm.rotatedAroundY(sol.wristTwistRad * hFor[k])
+                val rf = sol.restForearm
+                val pf = sol.poseForearm
+                val angleRad = sol.wristTwistRad * hFor[k]
+                val txX: Float; val txY: Float; val txZ: Float
+                val tzX: Float; val tzY: Float; val tzZ: Float
+                if (abs(angleRad) < 1e-5f) {
+                    txX = pf.axisX.x; txY = pf.axisX.y; txZ = pf.axisX.z
+                    tzX = pf.axisZ.x; tzY = pf.axisZ.y; tzZ = pf.axisZ.z
+                } else {
+                    val c = cos(angleRad); val s = sin(angleRad)
+                    txX = pf.axisX.x * c + pf.axisZ.x * s
+                    txY = pf.axisX.y * c + pf.axisZ.y * s
+                    txZ = pf.axisX.z * c + pf.axisZ.z * s
+                    tzX = pf.axisZ.x * c - pf.axisX.x * s
+                    tzY = pf.axisZ.y * c - pf.axisX.y * s
+                    tzZ = pf.axisZ.z * c - pf.axisX.z * s
+                }
+                val f0x = txX * rf.axisX.x + pf.axisY.x * rf.axisY.x + tzX * rf.axisZ.x
+                val f0y = txY * rf.axisX.x + pf.axisY.y * rf.axisY.x + tzY * rf.axisZ.x
+                val f0z = txZ * rf.axisX.x + pf.axisY.z * rf.axisY.x + tzZ * rf.axisZ.x
+                val f1x = txX * rf.axisX.y + pf.axisY.x * rf.axisY.y + tzX * rf.axisZ.y
+                val f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
+                val f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
+                val hd0 = if (isLeft) lHd0 else rHd0
+                val hd1 = if (isLeft) lHd1 else rHd1
                 val tBlend = wh / (wf + wh)
-                val (posW, normW) = applyBlendedJointTransform(
+                applyBlendedJointTransformPrecomputed(
                     px, py, pz, nx, ny, nz,
-                    restPivot = sol.restHand.origin,
-                    posePivot = sol.wrist,
-                    restA = sol.restForearm,
-                    poseA = twistedForearm,
-                    restB = sol.restHand,
-                    poseB = sol.poseHand,
-                    t = tBlend
+                    sol.restHand.origin.x, sol.restHand.origin.y, sol.restHand.origin.z,
+                    sol.wrist.x, sol.wrist.y, sol.wrist.z,
+                    f0x, f0y, f0z, hd0.x, hd0.y, hd0.z,
+                    f1x, f1y, f1z, hd1.x, hd1.y, hd1.z,
+                    tBlend, tmp6
                 )
-                armPos = posW
-                armNorm = normW
+                armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
+                armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
             } else if (wu > 0.0001f && wf > 0.0001f) {
                 // Volume-preserving orthonormal elbow joint blend around e0 -> elbow (ZERO elbow collapse!)
-                val twistedForearm = sol.poseForearm.rotatedAroundY(sol.wristTwistRad * hFor[k])
+                val rf = sol.restForearm
+                val pf = sol.poseForearm
+                val angleRad = sol.wristTwistRad * hFor[k]
+                val txX: Float; val txY: Float; val txZ: Float
+                val tzX: Float; val tzY: Float; val tzZ: Float
+                if (abs(angleRad) < 1e-5f) {
+                    txX = pf.axisX.x; txY = pf.axisX.y; txZ = pf.axisX.z
+                    tzX = pf.axisZ.x; tzY = pf.axisZ.y; tzZ = pf.axisZ.z
+                } else {
+                    val c = cos(angleRad); val s = sin(angleRad)
+                    txX = pf.axisX.x * c + pf.axisZ.x * s
+                    txY = pf.axisX.y * c + pf.axisZ.y * s
+                    txZ = pf.axisX.z * c + pf.axisZ.z * s
+                    tzX = pf.axisZ.x * c - pf.axisX.x * s
+                    tzY = pf.axisZ.y * c - pf.axisX.y * s
+                    tzZ = pf.axisZ.z * c - pf.axisX.z * s
+                }
+                val f0x = txX * rf.axisX.x + pf.axisY.x * rf.axisY.x + tzX * rf.axisZ.x
+                val f0y = txY * rf.axisX.x + pf.axisY.y * rf.axisY.x + tzY * rf.axisZ.x
+                val f0z = txZ * rf.axisX.x + pf.axisY.z * rf.axisY.x + tzZ * rf.axisZ.x
+                val f1x = txX * rf.axisX.y + pf.axisY.x * rf.axisY.y + tzX * rf.axisZ.y
+                val f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
+                val f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
+                val up0 = if (isLeft) lUp0 else rUp0
+                val up1 = if (isLeft) lUp1 else rUp1
                 val tBlend = wf / (wu + wf)
-                val (posE, normE) = applyBlendedJointTransform(
+                applyBlendedJointTransformPrecomputed(
                     px, py, pz, nx, ny, nz,
-                    restPivot = sol.restForearm.origin,
-                    posePivot = sol.elbow,
-                    restA = sol.restUpper,
-                    poseA = sol.poseUpper,
-                    restB = sol.restForearm,
-                    poseB = twistedForearm,
-                    t = tBlend
+                    sol.restForearm.origin.x, sol.restForearm.origin.y, sol.restForearm.origin.z,
+                    sol.elbow.x, sol.elbow.y, sol.elbow.z,
+                    up0.x, up0.y, up0.z, f0x, f0y, f0z,
+                    up1.x, up1.y, up1.z, f1x, f1y, f1z,
+                    tBlend, tmp6
                 )
-                armPos = posE
-                armNorm = normE
+                armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
+                armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
             } else if (wh >= wf && wh >= wu) {
-                val lp = sol.restHand.worldToLocalPoint(px, py, pz)
-                val ln = sol.restHand.worldToLocalDir(nx, ny, nz)
-                armPos = sol.poseHand.localToWorldPoint(lp.x, lp.y, lp.z)
-                armNorm = sol.poseHand.localToWorldDir(ln.x, ln.y, ln.z)
+                transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
+                armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
+                armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
             } else if (wf >= wu) {
-                val twistedForearm = sol.poseForearm.rotatedAroundY(sol.wristTwistRad * hFor[k])
-                val lp = sol.restForearm.worldToLocalPoint(px, py, pz)
-                val ln = sol.restForearm.worldToLocalDir(nx, ny, nz)
-                armPos = twistedForearm.localToWorldPoint(lp.x, lp.y, lp.z)
-                armNorm = twistedForearm.localToWorldDir(ln.x, ln.y, ln.z)
+                val rf = sol.restForearm
+                val pf = sol.poseForearm
+                val angleRad = sol.wristTwistRad * hFor[k]
+                val txX: Float; val txY: Float; val txZ: Float
+                val tzX: Float; val tzY: Float; val tzZ: Float
+                if (abs(angleRad) < 1e-5f) {
+                    txX = pf.axisX.x; txY = pf.axisX.y; txZ = pf.axisX.z
+                    tzX = pf.axisZ.x; tzY = pf.axisZ.y; tzZ = pf.axisZ.z
+                } else {
+                    val c = cos(angleRad); val s = sin(angleRad)
+                    txX = pf.axisX.x * c + pf.axisZ.x * s
+                    txY = pf.axisX.y * c + pf.axisZ.y * s
+                    txZ = pf.axisX.z * c + pf.axisZ.z * s
+                    tzX = pf.axisZ.x * c - pf.axisX.x * s
+                    tzY = pf.axisZ.y * c - pf.axisX.y * s
+                    tzZ = pf.axisZ.z * c - pf.axisX.z * s
+                }
+                val dx = px - rf.origin.x
+                val dy = py - rf.origin.y
+                val dz = pz - rf.origin.z
+                val lpx = dx * rf.axisX.x + dy * rf.axisX.y + dz * rf.axisX.z
+                val lpy = dx * rf.axisY.x + dy * rf.axisY.y + dz * rf.axisY.z
+                val lpz = dx * rf.axisZ.x + dy * rf.axisZ.y + dz * rf.axisZ.z
+                armPx = pf.origin.x + txX * lpx + pf.axisY.x * lpy + tzX * lpz
+                armPy = pf.origin.y + txY * lpx + pf.axisY.y * lpy + tzY * lpz
+                armPz = pf.origin.z + txZ * lpx + pf.axisY.z * lpy + tzZ * lpz
+
+                val lnx = nx * rf.axisX.x + ny * rf.axisX.y + nz * rf.axisX.z
+                val lny = nx * rf.axisY.x + ny * rf.axisY.y + nz * rf.axisY.z
+                val lnz = nx * rf.axisZ.x + ny * rf.axisZ.y + nz * rf.axisZ.z
+                armNx = txX * lnx + pf.axisY.x * lny + tzX * lnz
+                armNy = txY * lnx + pf.axisY.y * lny + tzY * lnz
+                armNz = txZ * lnx + pf.axisY.z * lny + tzZ * lnz
             } else {
-                val lp = sol.restUpper.worldToLocalPoint(px, py, pz)
-                val ln = sol.restUpper.worldToLocalDir(nx, ny, nz)
-                armPos = sol.poseUpper.localToWorldPoint(lp.x, lp.y, lp.z)
-                armNorm = sol.poseUpper.localToWorldDir(ln.x, ln.y, ln.z)
+                transformPointAndNormalBetweenFrames(sol.restUpper, sol.poseUpper, px, py, pz, nx, ny, nz, tmp6)
+                armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
+                armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
             }
 
             val wArm = 1f - wt
-            val outPos = if (wt > 0.0001f) {
-                Vec3(px * wt + armPos.x * wArm, py * wt + armPos.y * wArm, pz * wt + armPos.z * wArm)
+            val outPx: Float; val outPy: Float; val outPz: Float
+            val outNx: Float; val outNy: Float; val outNz: Float
+            if (wt > 0.0001f) {
+                outPx = px * wt + armPx * wArm
+                outPy = py * wt + armPy * wArm
+                outPz = pz * wt + armPz * wArm
+                outNx = nx * wt + armNx * wArm
+                outNy = ny * wt + armNy * wArm
+                outNz = nz * wt + armNz * wArm
             } else {
-                armPos
-            }
-            val outNorm = if (wt > 0.0001f) {
-                Vec3(nx * wt + armNorm.x * wArm, ny * wt + armNorm.y * wArm, nz * wt + armNorm.z * wArm)
-            } else {
-                armNorm
+                outPx = armPx; outPy = armPy; outPz = armPz
+                outNx = armNx; outNy = armNy; outNz = armNz
             }
 
-            val nLen = outNorm.len().coerceAtLeast(1e-5f)
+            val nLen = sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
             val dst = bIdx[k] * stride
-            bData[dst] = outPos.x; bData[dst + 1] = outPos.y; bData[dst + 2] = outPos.z
-            bData[dst + 3] = outNorm.x / nLen; bData[dst + 4] = outNorm.y / nLen; bData[dst + 5] = outNorm.z / nLen
+            bData[dst] = outPx; bData[dst + 1] = outPy; bData[dst + 2] = outPz
+            bData[dst + 3] = outNx / nLen; bData[dst + 4] = outNy / nLen; bData[dst + 5] = outNz / nLen
         }
-        bodyMesh.commitVertices()
+        if (commitBody) {
+            bodyMesh.commitVertices()
+        }
 
         // Update sculpted high-res parametric palms, all 10 multi-joint articulated fingers & 10 matching glossy 3D fingernails
         BlossomUpperBodyBuilder.updateArticulatedPalmsMesh(
@@ -686,7 +778,8 @@ internal object BlossomArmIkRig {
             nailsMesh = nailsMesh,
             leftSol = leftSol,
             rightSol = rightSol,
-            relaxedHands = relaxedHands
+            relaxedHands = relaxedHands,
+            commitNails = commitNails
         )
     }
 
@@ -726,6 +819,106 @@ internal object BlossomArmIkRig {
     }
 
     /**
+     * Maps a world basis direction `(vx, vy, vz)` through `rest -> pose` once per bone pair so hot
+     * per-vertex joint-blend loops avoid recomputing constant delta-rotation columns.
+     */
+    internal fun rotWorldAxis(rest: OrthoFrame, pose: OrthoFrame, vx: Float, vy: Float, vz: Float): Vec3 {
+        val l = rest.worldToLocalDir(vx, vy, vz)
+        return pose.localToWorldDir(l.x, l.y, l.z)
+    }
+
+    /**
+     * Zero-allocation scalar equivalent of `pose.localToWorldPoint(rest.worldToLocalPoint(p))` and
+     * `pose.localToWorldDir(rest.worldToLocalDir(n))`, writing `[px, py, pz, nx, ny, nz]` into [out6]
+     * with bit-for-bit identical floating-point evaluation order.
+     */
+    internal fun transformPointAndNormalBetweenFrames(
+        rest: OrthoFrame,
+        pose: OrthoFrame,
+        px: Float, py: Float, pz: Float,
+        nx: Float, ny: Float, nz: Float,
+        out6: FloatArray
+    ) {
+        val dx = px - rest.origin.x
+        val dy = py - rest.origin.y
+        val dz = pz - rest.origin.z
+        val lpx = dx * rest.axisX.x + dy * rest.axisX.y + dz * rest.axisX.z
+        val lpy = dx * rest.axisY.x + dy * rest.axisY.y + dz * rest.axisY.z
+        val lpz = dx * rest.axisZ.x + dy * rest.axisZ.y + dz * rest.axisZ.z
+        out6[0] = pose.origin.x + pose.axisX.x * lpx + pose.axisY.x * lpy + pose.axisZ.x * lpz
+        out6[1] = pose.origin.y + pose.axisX.y * lpx + pose.axisY.y * lpy + pose.axisZ.y * lpz
+        out6[2] = pose.origin.z + pose.axisX.z * lpx + pose.axisY.z * lpy + pose.axisZ.z * lpz
+
+        val lnx = nx * rest.axisX.x + ny * rest.axisX.y + nz * rest.axisX.z
+        val lny = nx * rest.axisY.x + ny * rest.axisY.y + nz * rest.axisY.z
+        val lnz = nx * rest.axisZ.x + ny * rest.axisZ.y + nz * rest.axisZ.z
+        out6[3] = pose.axisX.x * lnx + pose.axisY.x * lny + pose.axisZ.x * lnz
+        out6[4] = pose.axisX.y * lnx + pose.axisY.y * lny + pose.axisZ.y * lnz
+        out6[5] = pose.axisX.z * lnx + pose.axisY.z * lny + pose.axisZ.z * lnz
+    }
+
+    /**
+     * Zero-allocation scalar equivalent of [applyBlendedJointTransform] using precomputed
+     * delta-rotation basis columns (`a0/b0` for +X, `a1/b1` for +Y). Preserves exact FP op order.
+     */
+    internal fun applyBlendedJointTransformPrecomputed(
+        px: Float, py: Float, pz: Float,
+        nx: Float, ny: Float, nz: Float,
+        restPivotX: Float, restPivotY: Float, restPivotZ: Float,
+        posePivotX: Float, posePivotY: Float, posePivotZ: Float,
+        a0x: Float, a0y: Float, a0z: Float,
+        b0x: Float, b0y: Float, b0z: Float,
+        a1x: Float, a1y: Float, a1z: Float,
+        b1x: Float, b1y: Float, b1z: Float,
+        t: Float,
+        out6: FloatArray
+    ) {
+        var axx = a0x + (b0x - a0x) * t
+        var axy = a0y + (b0y - a0y) * t
+        var axz = a0z + (b0z - a0z) * t
+        val axLen = sqrt(axx * axx + axy * axy + axz * axz)
+        if (axLen > 1e-6f) {
+            axx /= axLen; axy /= axLen; axz /= axLen
+        } else {
+            axx = 0f; axy = 1f; axz = 0f
+        }
+
+        val ayRawX = a1x + (b1x - a1x) * t
+        val ayRawY = a1y + (b1y - a1y) * t
+        val ayRawZ = a1z + (b1z - a1z) * t
+        val dot = ayRawX * axx + ayRawY * axy + ayRawZ * axz
+        var ayx = ayRawX - axx * dot
+        var ayy = ayRawY - axy * dot
+        var ayz = ayRawZ - axz * dot
+        val ayLen = sqrt(ayx * ayx + ayy * ayy + ayz * ayz)
+        if (ayLen > 1e-6f) {
+            ayx /= ayLen; ayy /= ayLen; ayz /= ayLen
+        } else {
+            ayx = 0f; ayy = 1f; ayz = 0f
+        }
+
+        var azx = axy * ayz - axz * ayy
+        var azy = axz * ayx - axx * ayz
+        var azz = axx * ayy - axy * ayx
+        val azLen = sqrt(azx * azx + azy * azy + azz * azz)
+        if (azLen > 1e-6f) {
+            azx /= azLen; azy /= azLen; azz /= azLen
+        } else {
+            azx = 0f; azy = 1f; azz = 0f
+        }
+
+        val rx = px - restPivotX
+        val ry = py - restPivotY
+        val rz = pz - restPivotZ
+        out6[0] = posePivotX + axx * rx + ayx * ry + azx * rz
+        out6[1] = posePivotY + axy * rx + ayy * ry + azy * rz
+        out6[2] = posePivotZ + axz * rx + ayz * ry + azz * rz
+        out6[3] = axx * nx + ayx * ny + azx * nz
+        out6[4] = axy * nx + ayy * ny + azy * nz
+        out6[5] = axz * nx + ayz * ny + azz * nz
+    }
+
+    /**
      * Applies a strictly volume-preserving orthonormal rotation blend between two adjacent bones
      * meeting at `restPivot -> posePivot`. Eliminates classic LBS joint pinch & candy-wrapper collapse!
      */
@@ -740,30 +933,20 @@ internal object BlossomArmIkRig {
         poseB: OrthoFrame,
         t: Float
     ): Pair<Vec3, Vec3> {
-        // Delta-rotation columns for bone A and bone B (each maps world basis axes into posed world space)
-        fun rotDir(rest: OrthoFrame, pose: OrthoFrame, vx: Float, vy: Float, vz: Float): Vec3 {
-            val l = rest.worldToLocalDir(vx, vy, vz)
-            return pose.localToWorldDir(l.x, l.y, l.z)
-        }
-        val ax = lerpVec(rotDir(restA, poseA, 1f, 0f, 0f), rotDir(restB, poseB, 1f, 0f, 0f), t).normalized()
-        val ayRaw = lerpVec(rotDir(restA, poseA, 0f, 1f, 0f), rotDir(restB, poseB, 0f, 1f, 0f), t)
-        val ay = (ayRaw - ax * ayRaw.dot(ax)).normalized()
-        val az = ax.cross(ay).normalized()
-
-        val rx = px - restPivot.x
-        val ry = py - restPivot.y
-        val rz = pz - restPivot.z
-        val outPos = Vec3(
-            posePivot.x + ax.x * rx + ay.x * ry + az.x * rz,
-            posePivot.y + ax.y * rx + ay.y * ry + az.y * rz,
-            posePivot.z + ax.z * rx + ay.z * ry + az.z * rz
+        val a0 = rotWorldAxis(restA, poseA, 1f, 0f, 0f)
+        val b0 = rotWorldAxis(restB, poseB, 1f, 0f, 0f)
+        val a1 = rotWorldAxis(restA, poseA, 0f, 1f, 0f)
+        val b1 = rotWorldAxis(restB, poseB, 0f, 1f, 0f)
+        val out = FloatArray(6)
+        applyBlendedJointTransformPrecomputed(
+            px, py, pz, nx, ny, nz,
+            restPivot.x, restPivot.y, restPivot.z,
+            posePivot.x, posePivot.y, posePivot.z,
+            a0.x, a0.y, a0.z, b0.x, b0.y, b0.z,
+            a1.x, a1.y, a1.z, b1.x, b1.y, b1.z,
+            t, out
         )
-        val outNorm = Vec3(
-            ax.x * nx + ay.x * ny + az.x * nz,
-            ax.y * nx + ay.y * ny + az.y * nz,
-            ax.z * nx + ay.z * ny + az.z * nz
-        )
-        return Pair(outPos, outNorm)
+        return Pair(Vec3(out[0], out[1], out[2]), Vec3(out[3], out[4], out[5]))
     }
 
     private fun cubicBezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: Float): Vec3 {

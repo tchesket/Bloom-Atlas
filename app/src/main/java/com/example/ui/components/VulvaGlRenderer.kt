@@ -248,6 +248,9 @@ class VulvaGlTextureView(
     var arousalTricklePhase: Float = 0f
     private var smoothedStimulus = 0f
     private var lastBreathTimeNs = 0L
+    // Reusable per-frame output buffers to avoid heap allocations on the GL render thread
+    private val camPosOut = FloatArray(3)
+    private val breathDispOut = FloatArray(2)
     private val breathRng = kotlin.random.Random(System.nanoTime())
     private var lastDeepBreathEnabled = false
     private var breathCycleFreqMul = 1.0f
@@ -625,12 +628,12 @@ class VulvaGlTextureView(
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         val aspect = surfaceWidth.toFloat() / surfaceHeight.toFloat().coerceAtLeast(1f)
-        val camPos = computeMatrices(cam, aspect, modelMatrix, viewMatrix, projMatrix, vpMatrix, mvpMatrix)
+        computeMatricesInto(cam, aspect, modelMatrix, viewMatrix, projMatrix, vpMatrix, mvpMatrix, camPosOut)
 
         GLES20.glUseProgram(session.programId)
         GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
         GLES20.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
-        GLES20.glUniform3f(uCamPosLoc, camPos[0], camPos[1], camPos[2])
+        GLES20.glUniform3f(uCamPosLoc, camPosOut[0], camPosOut[1], camPosOut[2])
 
         GLES20.glUniform3f(uSkinBaseLoc, tone.skinMid.red, tone.skinMid.green, tone.skinMid.blue)
         GLES20.glUniform3f(uSkinShadowLoc, tone.skinShadow.red, tone.skinShadow.green, tone.skinShadow.blue)
@@ -779,41 +782,48 @@ class VulvaGlTextureView(
                 }
             }
         }
-        val breathDisp = when {
-            !legsMode -> Pair(0f, 0f)
-            peakActiveNow -> evaluateHeartRateBreathingDisplacement(
+        when {
+            !legsMode -> {
+                breathDispOut[0] = 0f
+                breathDispOut[1] = 0f
+            }
+            peakActiveNow -> evaluateHeartRateBreathingDisplacementInto(
                 phaseCycles = breathPhase,
                 bpm = liveBpm,
                 stimulus = 1f,
                 isSighCycle = false,
                 depthMultiplier = peakCycleDepthMul,
-                peakMode = true
+                peakMode = true,
+                outDisp = breathDispOut
             )
-            inPostPeakSigh -> evaluateHeartRateBreathingDisplacement(
+            inPostPeakSigh -> evaluateHeartRateBreathingDisplacementInto(
                 phaseCycles = breathPhase,
                 bpm = liveBpm,
                 stimulus = smoothedStimulus,
                 isSighCycle = true,
                 depthMultiplier = breathCycleDepthMul,
-                forcePowerfulSigh = true
+                forcePowerfulSigh = true,
+                outDisp = breathDispOut
             )
-            !deepBreathsEnabled -> evaluateHeartRateBreathingDisplacement(
+            !deepBreathsEnabled -> evaluateHeartRateBreathingDisplacementInto(
                 phaseCycles = breathPhase,
                 bpm = liveBpm,
                 stimulus = smoothedStimulus,
                 isSighCycle = false,
-                depthMultiplier = 1f
+                depthMultiplier = 1f,
+                outDisp = breathDispOut
             )
-            else -> evaluateHeartRateBreathingDisplacement(
+            else -> evaluateHeartRateBreathingDisplacementInto(
                 phaseCycles = breathPhase,
                 bpm = liveBpm,
                 stimulus = smoothedStimulus,
                 isSighCycle = breathCycleIsSigh && liveHrNorm < 0.55f,
-                depthMultiplier = breathCycleDepthMul
+                depthMultiplier = breathCycleDepthMul,
+                outDisp = breathDispOut
             )
         }
-        GLES20.glUniform1f(uBreathChestLoc, breathDisp.first)
-        GLES20.glUniform1f(uBreathAbdomenLoc, breathDisp.second)
+        GLES20.glUniform1f(uBreathChestLoc, breathDispOut[0])
+        GLES20.glUniform1f(uBreathAbdomenLoc, breathDispOut[1])
         GLES20.glUniform1f(uShoulderRelaxLLoc, if (legsMode) currentDeform.shoulderRelaxL else 0f)
         GLES20.glUniform1f(uShoulderRelaxRLoc, if (legsMode) currentDeform.shoulderRelaxR else 0f)
         GLES20.glUniform1f(uBetaLifeWarmthLoc, if (legsMode) currentDeform.livingWarmth.coerceIn(0f, 1f) else 0f)
@@ -1084,10 +1094,11 @@ class VulvaGlTextureView(
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             GLES20.glUniform1f(uMaterialTypeLoc, materialType)
-            meshes.forEach { glMesh ->
+            for (i in meshes.indices) {
+                val glMesh = meshes[i]
                 // Exact conservative clip-space AABB frustum culling (skips off-screen head/hair/breasts/toes in close-ups)
                 if (!isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
-                    return@forEach
+                    continue
                 }
 
                 val allowPubic = (materialType < 0.5f) &&
@@ -1452,15 +1463,16 @@ class VulvaGlTextureView(
             return bindZ > -0.92f && bindNz > 0.04f && holeOvalR < holeOvalRThreshold
         }
 
-        fun computeMatrices(
+        fun computeMatricesInto(
             cam: VulvaCamera3D,
             aspect: Float,
             model: FloatArray,
             view: FloatArray,
             proj: FloatArray,
             vp: FloatArray,
-            mvp: FloatArray
-        ): FloatArray {
+            mvp: FloatArray,
+            outCamPos: FloatArray
+        ) {
             Matrix.setIdentityM(model, 0)
             // Expanded zoom range (0.10 = Blossom 1:1 Head-to-Toe Full Body + Exam Table, 1.95 = Macro Close-Up)
             val radius = (2.82f / cam.zoom.coerceIn(0.10f, 1.95f))
@@ -1475,7 +1487,23 @@ class VulvaGlTextureView(
             Matrix.perspectiveM(proj, 0, 40f, aspect, 0.18f, 85f)
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
             Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
-            return floatArrayOf(eyeX, eyeY, eyeZ)
+            outCamPos[0] = eyeX
+            outCamPos[1] = eyeY
+            outCamPos[2] = eyeZ
+        }
+
+        fun computeMatrices(
+            cam: VulvaCamera3D,
+            aspect: Float,
+            model: FloatArray,
+            view: FloatArray,
+            proj: FloatArray,
+            vp: FloatArray,
+            mvp: FloatArray
+        ): FloatArray {
+            val out = FloatArray(3)
+            computeMatricesInto(cam, aspect, model, view, proj, vp, mvp, out)
+            return out
         }
 
         fun projectPointToNormalizedScreen(
@@ -1689,26 +1717,38 @@ class VulvaGlTextureView(
         }
 
         /**
-         * Heart-rate-coupled chest & abdominal respiratory displacement:
-         * scales tidal depth and thoracic accessory effort smoothly with heart rate while keeping
-         * peak ribcage lift anatomically bounded.
+         * Zero-allocation variant of [evaluateHeartRateBreathingDisplacement] writing
+         * `[chestRise, abdomenRise]` into [outDisp] for the 60 FPS GL render loop.
          */
-        internal fun evaluateHeartRateBreathingDisplacement(
+        internal fun evaluateHeartRateBreathingDisplacementInto(
             phaseCycles: Float,
             bpm: Float,
             stimulus: Float = 0f,
             isSighCycle: Boolean = false,
             depthMultiplier: Float = 1f,
             peakMode: Boolean = false,
-            forcePowerfulSigh: Boolean = false
-        ): Pair<Float, Float> {
+            forcePowerfulSigh: Boolean = false,
+            outDisp: FloatArray
+        ) {
             val hrNorm = heartRateExertionNorm(bpm)
             if (hrNorm <= 1e-4f && !peakMode && !forcePowerfulSigh) {
-                return if (!isSighCycle && kotlin.math.abs(depthMultiplier - 1f) <= 1e-4f) {
-                    evaluateBreathingDisplacement(phaseCycles, stimulus)
+                val s = stimulus.coerceIn(0f, 1f)
+                if (!isSighCycle && kotlin.math.abs(depthMultiplier - 1f) <= 1e-4f) {
+                    val depthScale = 1.0f + 0.24f * s
+                    val abdomenWave = evaluateBreathWave(phaseCycles)
+                    val chestWave = evaluateBreathWave(phaseCycles - 0.04f)
+                    outDisp[0] = chestWave * 0.072f * depthScale
+                    outDisp[1] = abdomenWave * 0.096f * depthScale
                 } else {
-                    evaluateBreathingDisplacementWithSigh(phaseCycles, stimulus, isSighCycle, depthMultiplier)
+                    val depthScale = (1.0f + 0.24f * s) * depthMultiplier.coerceIn(0.75f, 2.45f)
+                    val abdomenWave = evaluateSighBreathWave(phaseCycles, isSighCycle)
+                    val chestLag = if (isSighCycle) 0.028f else 0.04f
+                    val chestWave = evaluateSighBreathWave(phaseCycles - chestLag, isSighCycle)
+                    val chestBoost = if (isSighCycle) 1.12f else 1.0f
+                    outDisp[0] = chestWave * 0.072f * depthScale * chestBoost
+                    outDisp[1] = abdomenWave * 0.096f * depthScale
                 }
+                return
             }
             val s = stimulus.coerceIn(0f, 1f)
             val baseMul = depthMultiplier.coerceIn(0.75f, 2.45f)
@@ -1750,9 +1790,29 @@ class VulvaGlTextureView(
                 forcePowerfulSigh -> 0.240f
                 else -> 0.215f
             }
-            val chestRise = (chestWave * 0.072f * exertionDepth * chestBoost).coerceAtMost(maxChest)
-            val abdomenRise = (abdomenWave * 0.096f * exertionDepth).coerceAtMost(maxAbdomen)
-            return Pair(chestRise, abdomenRise)
+            outDisp[0] = (chestWave * 0.072f * exertionDepth * chestBoost).coerceAtMost(maxChest)
+            outDisp[1] = (abdomenWave * 0.096f * exertionDepth).coerceAtMost(maxAbdomen)
+        }
+
+        /**
+         * Heart-rate-coupled chest & abdominal respiratory displacement:
+         * scales tidal depth and thoracic accessory effort smoothly with heart rate while keeping
+         * peak ribcage lift anatomically bounded.
+         */
+        internal fun evaluateHeartRateBreathingDisplacement(
+            phaseCycles: Float,
+            bpm: Float,
+            stimulus: Float = 0f,
+            isSighCycle: Boolean = false,
+            depthMultiplier: Float = 1f,
+            peakMode: Boolean = false,
+            forcePowerfulSigh: Boolean = false
+        ): Pair<Float, Float> {
+            val out = FloatArray(2)
+            evaluateHeartRateBreathingDisplacementInto(
+                phaseCycles, bpm, stimulus, isSighCycle, depthMultiplier, peakMode, forcePowerfulSigh, out
+            )
+            return Pair(out[0], out[1])
         }
 
         /**

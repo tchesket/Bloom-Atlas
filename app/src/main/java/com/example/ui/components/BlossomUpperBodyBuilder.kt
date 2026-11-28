@@ -142,6 +142,19 @@ internal object BlossomUpperBodyBuilder {
     const val NAIL_COLS = 10
     const val NAIL_ROWS = 8
 
+    // Precomputed finger cross-section trig & squircle tables (bit-identical to per-vertex evaluation)
+    private val FINGER_COS_PHI = FloatArray(FINGER_COLS) { c ->
+        cos((c.toFloat() / (FINGER_COLS - 1)) * (2f * PI.toFloat()))
+    }
+    private val FINGER_SIN_PHI = FloatArray(FINGER_COLS) { c ->
+        sin((c.toFloat() / (FINGER_COLS - 1)) * (2f * PI.toFloat()))
+    }
+    private val FINGER_SQ_COS_PHI = FloatArray(FINGER_COLS) { c ->
+        val cosPhi = FINGER_COS_PHI[c]
+        val cSign = if (cosPhi >= 0f) 1f else -1f
+        cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
+    }
+
     internal data class ArticulatedFingerSpine(
         val cx: Float,
         val cy: Float,
@@ -599,39 +612,52 @@ internal object BlossomUpperBodyBuilder {
         val leftTwistedForearm = leftSol.poseForearm.rotatedAroundY(leftSol.wristTwistRad)
         val rightTwistedForearm = rightSol.poseForearm.rotatedAroundY(rightSol.wristTwistRad)
 
+        // Precompute constant wrist-blend delta-rotation columns once per side outside the vertex loop
+        val lFor0 = if (leftSol.isActivePose) BlossomArmIkRig.rotWorldAxis(leftSol.restForearm, leftTwistedForearm, 1f, 0f, 0f) else BlossomArmIkRig.Vec3(1f, 0f, 0f)
+        val lFor1 = if (leftSol.isActivePose) BlossomArmIkRig.rotWorldAxis(leftSol.restForearm, leftTwistedForearm, 0f, 1f, 0f) else BlossomArmIkRig.Vec3(0f, 1f, 0f)
+        val lHd0 = if (leftSol.isActivePose) BlossomArmIkRig.rotWorldAxis(leftSol.restHand, leftSol.poseHand, 1f, 0f, 0f) else BlossomArmIkRig.Vec3(1f, 0f, 0f)
+        val lHd1 = if (leftSol.isActivePose) BlossomArmIkRig.rotWorldAxis(leftSol.restHand, leftSol.poseHand, 0f, 1f, 0f) else BlossomArmIkRig.Vec3(0f, 1f, 0f)
+
+        val rFor0 = if (rightSol.isActivePose) BlossomArmIkRig.rotWorldAxis(rightSol.restForearm, rightTwistedForearm, 1f, 0f, 0f) else BlossomArmIkRig.Vec3(1f, 0f, 0f)
+        val rFor1 = if (rightSol.isActivePose) BlossomArmIkRig.rotWorldAxis(rightSol.restForearm, rightTwistedForearm, 0f, 1f, 0f) else BlossomArmIkRig.Vec3(0f, 1f, 0f)
+        val rHd0 = if (rightSol.isActivePose) BlossomArmIkRig.rotWorldAxis(rightSol.restHand, rightSol.poseHand, 1f, 0f, 0f) else BlossomArmIkRig.Vec3(1f, 0f, 0f)
+        val rHd1 = if (rightSol.isActivePose) BlossomArmIkRig.rotWorldAxis(rightSol.restHand, rightSol.poseHand, 0f, 1f, 0f) else BlossomArmIkRig.Vec3(0f, 1f, 0f)
+        val tmp6 = FloatArray(6)
+
         for (i in 0 until totalVerts) {
             val base = i * stride
             val px = src[base]; val py = src[base + 1]; val pz = src[base + 2]
             val nx = src[base + 3]; val ny = src[base + 4]; val nz = src[base + 5]
-            val sol = if (sides[i] < 0f) leftSol else rightSol
-            val twistedForearm = if (sides[i] < 0f) leftTwistedForearm else rightTwistedForearm
+            val isLeft = sides[i] < 0f
+            val sol = if (isLeft) leftSol else rightSol
             val tHand = wHand[i]
 
             if (!sol.isActivePose) {
                 dst[base] = px; dst[base + 1] = py; dst[base + 2] = pz
                 dst[base + 3] = nx; dst[base + 4] = ny; dst[base + 5] = nz
             } else if (tHand < 0.999f) {
-                val (posW, normW) = BlossomArmIkRig.applyBlendedJointTransform(
+                val for0 = if (isLeft) lFor0 else rFor0
+                val for1 = if (isLeft) lFor1 else rFor1
+                val hd0 = if (isLeft) lHd0 else rHd0
+                val hd1 = if (isLeft) lHd1 else rHd1
+                BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
                     px, py, pz, nx, ny, nz,
-                    restPivot = sol.restHand.origin,
-                    posePivot = sol.wrist,
-                    restA = sol.restForearm,
-                    poseA = twistedForearm,
-                    restB = sol.restHand,
-                    poseB = sol.poseHand,
-                    t = tHand
+                    sol.restHand.origin.x, sol.restHand.origin.y, sol.restHand.origin.z,
+                    sol.wrist.x, sol.wrist.y, sol.wrist.z,
+                    for0.x, for0.y, for0.z, hd0.x, hd0.y, hd0.z,
+                    for1.x, for1.y, for1.z, hd1.x, hd1.y, hd1.z,
+                    tHand, tmp6
                 )
-                val nLen = normW.len().coerceAtLeast(1e-5f)
-                dst[base] = posW.x; dst[base + 1] = posW.y; dst[base + 2] = posW.z
-                dst[base + 3] = normW.x / nLen; dst[base + 4] = normW.y / nLen; dst[base + 5] = normW.z / nLen
+                val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                dst[base] = tmp6[0]; dst[base + 1] = tmp6[1]; dst[base + 2] = tmp6[2]
+                dst[base + 3] = wnx / nLen; dst[base + 4] = wny / nLen; dst[base + 5] = wnz / nLen
             } else {
-                val lp = sol.restHand.worldToLocalPoint(px, py, pz)
-                val wp = sol.poseHand.localToWorldPoint(lp.x, lp.y, lp.z)
-                val ln = sol.restHand.worldToLocalDir(nx, ny, nz)
-                val wn = sol.poseHand.localToWorldDir(ln.x, ln.y, ln.z)
-                val nLen = wn.len().coerceAtLeast(1e-5f)
-                dst[base] = wp.x; dst[base + 1] = wp.y; dst[base + 2] = wp.z
-                dst[base + 3] = wn.x / nLen; dst[base + 4] = wn.y / nLen; dst[base + 5] = wn.z / nLen
+                BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
+                val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                dst[base] = tmp6[0]; dst[base + 1] = tmp6[1]; dst[base + 2] = tmp6[2]
+                dst[base + 3] = wnx / nLen; dst[base + 4] = wny / nLen; dst[base + 5] = wnz / nLen
             }
             dst[base + 6] = src[base + 6]
             dst[base + 7] = src[base + 7]
@@ -697,10 +723,11 @@ internal object BlossomUpperBodyBuilder {
         nailsMesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
         rightSol: BlossomArmIkRig.SideArmIkSolution,
-        relaxedHands: Boolean = false
+        relaxedHands: Boolean = false,
+        commitNails: Boolean = true
     ) {
         updateArticulatedHandsInternal(handsMesh, leftSol, rightSol, relaxedHands)
-        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands)
+        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands, commitNails)
     }
 
     private fun updateArticulatedHandsInternal(
@@ -717,6 +744,7 @@ internal object BlossomUpperBodyBuilder {
         val data = mesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val sides = floatArrayOf(-1f, +1f)
+        val tmp6 = FloatArray(6)
 
         var fingerIdx = 0
         for (side in sides) {
@@ -749,32 +777,31 @@ internal object BlossomUpperBodyBuilder {
                         exp(-((s - 0.75f) / 0.032f).let { it * it })
                     }
 
-                    for (c in 0 until cols) {
-                        val u = c.toFloat() / (cols - 1)
-                        val phi = u * (2f * PI.toFloat())
-                        val cosPhi = cos(phi)
-                        val sinPhi = sin(phi)
+                    val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
+                    val shaftFlat = 1f - 0.045f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
+                    val padPlump = 0.89f + 0.16f * smoothStep(0.70f, 0.94f, s)
+                    val bendBoost = 1f + 0.55f * (abs(flex.pipFlexRad) / 1.4f).coerceIn(0f, 1f)
+                    val nailBellS = smoothBell(s, 0.78f, 0.95f, 0.04f)
 
-                        val nailMask = smoothBell(s, 0.78f, 0.95f, 0.04f) * smoothStep(0.45f, 0.92f, sinPhi) *
+                    for (c in 0 until cols) {
+                        val cosPhi = FINGER_COS_PHI[c]
+                        val sinPhi = FINGER_SIN_PHI[c]
+
+                        val nailMask = nailBellS * smoothStep(0.45f, 0.92f, sinPhi) *
                             (1f - smoothStep(0.55f, 0.88f, abs(cosPhi)))
                         val nailIndent = -0.0028f * nailMask
 
                         // Subtle anatomical D/squircle phalanx cross-section (gently flatter lateral/dorsal planes + plump palmar fingertip pads)
-                        val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
-                        val cSign = if (cosPhi >= 0f) 1f else -1f
-                        val sqCos = cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
+                        val sqCos = FINGER_SQ_COS_PHI[c]
                         val shapedCos = cosPhi * (1f - 0.36f * sectionW) + sqCos * (0.36f * sectionW)
-                        val shaftFlat = 1f - 0.045f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
 
                         val localLat = spec.rLat * radScale * shapedCos
                         var localDors = spec.rZ * radScale * sinPhi + nailIndent
                         if (sinPhi < 0f) {
                             // Softer fleshy pad on distal fingertip, slightly flatter palmar surface on proximal phalanx
-                            val padPlump = 0.89f + 0.16f * smoothStep(0.70f, 0.94f, s)
                             localDors *= padPlump
                         } else {
                             // Gently flattened dorsal phalanx shaft + distinct dorsal bony knuckle prominence at PIP/IP & DIP
-                            val bendBoost = 1f + 0.55f * (abs(flex.pipFlexRad) / 1.4f).coerceIn(0f, 1f)
                             localDors = localDors * shaftFlat + (0.0056f * pipCrease * bendBoost + 0.0035f * dipCrease * bendBoost) * sinPhi
                         }
 
@@ -809,13 +836,11 @@ internal object BlossomUpperBodyBuilder {
 
                         // Map cleanly from rest hand frame into live posed 2-bone IK hand frame!
                         if (!isResting) {
-                            val lp = sol.restHand.worldToLocalPoint(px, py, pz)
-                            val wp = sol.poseHand.localToWorldPoint(lp.x, lp.y, lp.z)
-                            val ln = sol.restHand.worldToLocalDir(nx, ny, nz)
-                            val wn = sol.poseHand.localToWorldDir(ln.x, ln.y, ln.z)
-                            val wnLen = wn.len().coerceAtLeast(1e-5f)
-                            px = wp.x; py = wp.y; pz = wp.z
-                            nx = wn.x / wnLen; ny = wn.y / wnLen; nz = wn.z / wnLen
+                            BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
+                            val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                            val wnLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                            px = tmp6[0]; py = tmp6[1]; pz = tmp6[2]
+                            nx = wnx / wnLen; ny = wny / wnLen; nz = wnz / wnLen
                         }
 
                         val interdigitalAo = 1f - abs(cosPhi) * 0.22f * (1f - smoothStep(0.08f, 0.62f, s))
@@ -846,7 +871,8 @@ internal object BlossomUpperBodyBuilder {
         nailsMesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
         rightSol: BlossomArmIkRig.SideArmIkSolution,
-        relaxedHands: Boolean = false
+        relaxedHands: Boolean = false,
+        commitNails: Boolean = true
     ) {
         val nailCols = NAIL_COLS
         val nailRows = NAIL_ROWS
@@ -855,6 +881,7 @@ internal object BlossomUpperBodyBuilder {
         val data = nailsMesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val sides = floatArrayOf(-1f, +1f)
+        val tmp6 = FloatArray(6)
 
         var nailIdx = 0
         for (side in sides) {
@@ -914,13 +941,11 @@ internal object BlossomUpperBodyBuilder {
                         var pz = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors + nz * plateLift
 
                         if (!isResting) {
-                            val lp = sol.restHand.worldToLocalPoint(px, py, pz)
-                            val wp = sol.poseHand.localToWorldPoint(lp.x, lp.y, lp.z)
-                            val ln = sol.restHand.worldToLocalDir(nx, ny, nz)
-                            val wn = sol.poseHand.localToWorldDir(ln.x, ln.y, ln.z)
-                            val wnLen = wn.len().coerceAtLeast(1e-5f)
-                            px = wp.x; py = wp.y; pz = wp.z
-                            nx = wn.x / wnLen; ny = wn.y / wnLen; nz = wn.z / wnLen
+                            BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
+                            val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                            val wnLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                            px = tmp6[0]; py = tmp6[1]; pz = tmp6[2]
+                            nx = wnx / wnLen; ny = wny / wnLen; nz = wnz / wnLen
                         }
 
                         val nailAo = (0.86f + 0.14f * cos(uCentered * PI.toFloat() * 0.45f) -
@@ -938,7 +963,9 @@ internal object BlossomUpperBodyBuilder {
                 nailIdx++
             }
         }
-        nailsMesh.commitVertices()
+        if (commitNails) {
+            nailsMesh.commitVertices()
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -2725,7 +2752,69 @@ internal object BlossomUpperBodyBuilder {
         val lashClosedPosNorm: FloatArray = FloatArray(0),
         val lashVertIsRight: BooleanArray = BooleanArray(0),
         val lashVertIsUpper: BooleanArray = BooleanArray(0)
-    )
+    ) {
+        // Reusable scratch buffers (eliminates per-frame copyOf() heap allocations on blinks/gaze/turns)
+        internal val headWorkScratch = FloatArray(headRestPosNorm.size)
+        internal val neckWorkScratch = FloatArray(neckRestPosNorm.size)
+        internal val eyesWorkScratch = FloatArray(eyesRestPosNorm.size)
+        internal val lashWorkScratch = FloatArray(lashRestPosNorm.size)
+        internal val tmp6 = FloatArray(6)
+
+        // Per-submesh dirty tracking so blinks/saccades/morphs skip untouched hair & 18k-vert body VBO commits
+        internal var lastCallModifiedBody: Boolean = false
+        internal var headDirty: Boolean = true
+        internal var mouthMatDirty: Boolean = true
+        internal var eyesDirty: Boolean = true
+        internal var lashesDirty: Boolean = true
+        internal var hairDirty: Boolean = true
+        internal var neckDirty: Boolean = true
+
+        internal var lastHeadTurn: Float = Float.NaN
+        internal var lastHeadPitch: Float = Float.NaN
+        internal var lastHeadRoll: Float = Float.NaN
+        internal var lastHeadBlinkL: Float = Float.NaN
+        internal var lastHeadBlinkR: Float = Float.NaN
+        internal var lastHeadUpLift: Float = Float.NaN
+        internal var lastHeadWarmth: Float = Float.NaN
+        internal var lastHeadBrow: Float = Float.NaN
+        internal var lastHeadLipSoft: Float = Float.NaN
+        internal var lastHeadSwallowJaw: Float = Float.NaN
+        internal var lastHeadNostril: Float = Float.NaN
+        internal var lastHeadMouthOpen: Float = Float.NaN
+        internal var lastMouthMatOpenW: Float = Float.NaN
+
+        internal var lastEyesTurn: Float = Float.NaN
+        internal var lastEyesPitch: Float = Float.NaN
+        internal var lastEyesRoll: Float = Float.NaN
+        internal var lastEyesGazeX: Float = Float.NaN
+        internal var lastEyesGazeY: Float = Float.NaN
+
+        internal var lastLashTurn: Float = Float.NaN
+        internal var lastLashPitch: Float = Float.NaN
+        internal var lastLashRoll: Float = Float.NaN
+        internal var lastLashBlinkL: Float = Float.NaN
+        internal var lastLashBlinkR: Float = Float.NaN
+        internal var lastLashUpLift: Float = Float.NaN
+
+        internal var lastHairTurn: Float = Float.NaN
+        internal var lastHairPitch: Float = Float.NaN
+        internal var lastHairRoll: Float = Float.NaN
+
+        internal var lastNeckTurn: Float = Float.NaN
+        internal var lastNeckPitch: Float = Float.NaN
+        internal var lastNeckRoll: Float = Float.NaN
+        internal var lastNeckSwallowP: Float = Float.NaN
+
+        internal fun invalidateHeadAndNeck() {
+            headDirty = true
+            mouthMatDirty = true
+            neckDirty = true
+        }
+
+        internal fun invalidateHair() {
+            hairDirty = true
+        }
+    }
 
     fun buildHeadRigCache(
         bodyMesh: DynamicGlMesh,
@@ -3339,7 +3428,8 @@ internal object BlossomUpperBodyBuilder {
         mouthOpen: Float = 0f,
         hairWispsMesh: DynamicGlMesh? = null,
         eyelashesMesh: DynamicGlMesh? = null,
-        softRestingEyes: Boolean = false
+        softRestingEyes: Boolean = false,
+        commitBody: Boolean = true
     ) {
         val turn = headTurn.coerceIn(-1f, 1f)
         val pitch = headPitch.coerceIn(-1f, 1f)
@@ -3395,8 +3485,38 @@ internal object BlossomUpperBodyBuilder {
         val pivotY = HEAD_CENTER_Y - 0.18f
         val pivotZ = HEAD_CENTER_Z - 0.22f
 
+        // Per-submesh dirty checks: idle blinks, saccades, nostril flare & mouth morphs skip untouched hair & body VBOs
+        val needMouthMat = cache.mouthMatDirty || mouthOpenW != cache.lastMouthMatOpenW
+        val needHead = cache.headDirty || needMouthMat ||
+            turn != cache.lastHeadTurn || pitch != cache.lastHeadPitch || rollExtra != cache.lastHeadRoll ||
+            effBlinkL != cache.lastHeadBlinkL || effBlinkR != cache.lastHeadBlinkR ||
+            upTrackLift != cache.lastHeadUpLift || warmth != cache.lastHeadWarmth ||
+            brow != cache.lastHeadBrow || lipSoft != cache.lastHeadLipSoft ||
+            swallowJawW != cache.lastHeadSwallowJaw || nostrilW != cache.lastHeadNostril ||
+            mouthOpenW != cache.lastHeadMouthOpen
+        val needEyes = cache.eyesDirty ||
+            turn != cache.lastEyesTurn || pitch != cache.lastEyesPitch || rollExtra != cache.lastEyesRoll ||
+            gazeX != cache.lastEyesGazeX || gazeY != cache.lastEyesGazeY
+        val hasLashes = eyelashesMesh != null && cache.lashRestPosNorm.isNotEmpty()
+        val needLashes = hasLashes && (
+            cache.lashesDirty ||
+                turn != cache.lastLashTurn || pitch != cache.lastLashPitch || rollExtra != cache.lastLashRoll ||
+                effBlinkL != cache.lastLashBlinkL || effBlinkR != cache.lastLashBlinkR ||
+                upTrackLift != cache.lastLashUpLift
+            )
+        val needHair = cache.hairDirty ||
+            turn != cache.lastHairTurn || pitch != cache.lastHairPitch || rollExtra != cache.lastHairRoll
+        val needNeck = cache.neckDirty ||
+            turn != cache.lastNeckTurn || pitch != cache.lastNeckPitch || rollExtra != cache.lastNeckRoll ||
+            swallowP != cache.lastNeckSwallowP
+
+        cache.lastCallModifiedBody = needNeck
+        if (!needHead && !needEyes && !needLashes && !needHair && !needNeck) {
+            return
+        }
+
         // Update oral-cavity shading materials cleanly (restored bit-identically when mouthOpenW == 0f)
-        if (cache.mouthOpenIndices.isNotEmpty()) {
+        if (needMouthMat && cache.mouthOpenIndices.isNotEmpty()) {
             val hData = headMesh.vertexData
             val mIdx = cache.mouthOpenIndices
             val mBase = cache.mouthOpenBaseMat
@@ -3409,14 +3529,18 @@ internal object BlossomUpperBodyBuilder {
                 hData[dst + 8] = mBase[m + 2] + (mTgt[m + 2] - mBase[m + 2]) * mouthOpenW
             }
         }
+        cache.mouthMatDirty = false
+        cache.lastMouthMatOpenW = mouthOpenW
 
         val hasFacialMorph = warmth > 1e-4f || abs(brow) > 1e-4f || lipSoft > 1e-4f ||
             swallowJawW > 1e-4f || nostrilW > 1e-4f || mouthOpenW > 1e-4f
         val hasBlink = (effBlinkL > 1e-4f || effBlinkR > 1e-4f) && cache.blinkVertIndices.isNotEmpty()
         val hasLidLift = upTrackLift > 1e-4f && cache.upperLidLiftIndices.isNotEmpty()
-        // Build rest-space head buffer with live eyelid blink, tracking & optional Lifelike micro-expressions before cervical rotation
-        val headWork = if (hasBlink || hasLidLift || hasFacialMorph) {
-            val buf = cache.headRestPosNorm.copyOf()
+
+        // Build rest-space head buffer with live eyelid blink, tracking & optional Lifelike micro-expressions
+        val headWork = if (needHead && (hasBlink || hasLidLift || hasFacialMorph)) {
+            val buf = cache.headWorkScratch
+            System.arraycopy(cache.headRestPosNorm, 0, buf, 0, buf.size)
             if (hasFacialMorph) {
                 fun applySparseMorph(indices: IntArray, deltas: FloatArray, weight: Float) {
                     if (abs(weight) <= 1e-4f || indices.isEmpty()) return
@@ -3426,9 +3550,9 @@ internal object BlossomUpperBodyBuilder {
                         buf[h] += deltas[d] * weight
                         buf[h + 1] += deltas[d + 1] * weight
                         buf[h + 2] += deltas[d + 2] * weight
-                        var nx = buf[h + 3] + deltas[d + 3] * weight
-                        var ny = buf[h + 4] + deltas[d + 4] * weight
-                        var nz = buf[h + 5] + deltas[d + 5] * weight
+                        val nx = buf[h + 3] + deltas[d + 3] * weight
+                        val ny = buf[h + 4] + deltas[d + 4] * weight
+                        val nz = buf[h + 5] + deltas[d + 5] * weight
                         val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                         buf[h + 3] = nx / nLen
                         buf[h + 4] = ny / nLen
@@ -3455,9 +3579,9 @@ internal object BlossomUpperBodyBuilder {
                     buf[h] += lDelta[d] * w
                     buf[h + 1] += lDelta[d + 1] * w
                     buf[h + 2] += lDelta[d + 2] * w
-                    var nx = buf[h + 3] + lDelta[d + 3] * w
-                    var ny = buf[h + 4] + lDelta[d + 4] * w
-                    var nz = buf[h + 5] + lDelta[d + 5] * w
+                    val nx = buf[h + 3] + lDelta[d + 3] * w
+                    val ny = buf[h + 4] + lDelta[d + 4] * w
+                    val nz = buf[h + 5] + lDelta[d + 5] * w
                     val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                     buf[h + 3] = nx / nLen
                     buf[h + 4] = ny / nLen
@@ -3476,9 +3600,9 @@ internal object BlossomUpperBodyBuilder {
                     buf[h] = buf[h] + (bClosed[b] - buf[h]) * vBlink
                     buf[h + 1] = buf[h + 1] + (bClosed[b + 1] - buf[h + 1]) * vBlink
                     buf[h + 2] = buf[h + 2] + (bClosed[b + 2] - buf[h + 2]) * vBlink
-                    var nx = buf[h + 3] + (bClosed[b + 3] - buf[h + 3]) * vBlink
-                    var ny = buf[h + 4] + (bClosed[b + 4] - buf[h + 4]) * vBlink
-                    var nz = buf[h + 5] + (bClosed[b + 5] - buf[h + 5]) * vBlink
+                    val nx = buf[h + 3] + (bClosed[b + 3] - buf[h + 3]) * vBlink
+                    val ny = buf[h + 4] + (bClosed[b + 4] - buf[h + 4]) * vBlink
+                    val nz = buf[h + 5] + (bClosed[b + 5] - buf[h + 5]) * vBlink
                     val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                     buf[h + 3] = nx / nLen
                     buf[h + 4] = ny / nLen
@@ -3491,8 +3615,9 @@ internal object BlossomUpperBodyBuilder {
         }
 
         // Build optional rest-space anterior throat swallow wave buffer (zero copy & bit-identical when swallowPhase == 0f)
-        val neckWork = if (hasSwallow && cache.throatNeckLocalIndices.isNotEmpty()) {
-            val buf = cache.neckRestPosNorm.copyOf()
+        val neckWork = if (needNeck && hasSwallow && cache.throatNeckLocalIndices.isNotEmpty()) {
+            val buf = cache.neckWorkScratch
+            System.arraycopy(cache.neckRestPosNorm, 0, buf, 0, buf.size)
             val riseT = smoothStep(0f, 0.34f, swallowP)
             val fallT = smoothStep(0.32f, 0.86f, swallowP)
             val crestY = 5.30f + 0.22f * riseT - 0.42f * fallT
@@ -3521,11 +3646,11 @@ internal object BlossomUpperBodyBuilder {
             cache.neckRestPosNorm
         }
 
-        // Build rest-space eyes buffer with optional Lifelike eye microsaccade/gaze rotation around each eyeball center
+        // Build rest-space eyes buffer with optional Lifelike eye microsaccade/gaze rotation (zero per-vertex allocs)
         val hasEyeGaze = abs(gazeX) > 1e-4f || abs(gazeY) > 1e-4f
-        val eyesWork = if (hasEyeGaze && eyesMesh.vertexCount > 0) {
+        val eyesWork = if (needEyes && hasEyeGaze && eyesMesh.vertexCount > 0) {
             val src = cache.eyesRestPosNorm
-            val buf = src.copyOf()
+            val buf = cache.eyesWorkScratch
             val halfVerts = eyesMesh.vertexCount / 2
             val gazeYaw = gazeX * 0.165f // up to +/- 9.5 deg subtle natural gaze shift
             val gazePitch = -gazeY * 0.115f // up to +/- 6.6 deg vertical gaze shift
@@ -3537,19 +3662,26 @@ internal object BlossomUpperBodyBuilder {
                 val side = if (i < halfVerts) -1f else 1f
                 val eyeCx = side * 0.256f
                 val s = i * 6
-                // Convert rest world position into head-local eyeball coordinates
-                val lPt = headWorldToLocal(src[s], src[s + 1], src[s + 2])
-                val rx = lPt[0] - eyeCx
-                val ry = lPt[1] - eyeCenterY
-                val rz = lPt[2] - eyeCenterZ
-                // Pitch around local +X, then yaw around local +Y
+                // Inline scalar equivalent of headWorldToLocal -> rotate -> headLocalToWorld
+                val dyL = src[s + 1] - HEAD_CENTER_Y
+                val dzL = src[s + 2] - HEAD_CENTER_Z
+                val lPtX = src[s] / HEAD_SCALE
+                val lPtY = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
+                val lPtZ = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                val rx = lPtX - eyeCx
+                val ry = lPtY - eyeCenterY
+                val rz = lPtZ - eyeCenterZ
                 val y0 = ry * cpG - rz * spG
                 val z0 = ry * spG + rz * cpG
                 val x1 = rx * cyG + z0 * syG
                 val z1 = -rx * syG + z0 * cyG
-                val wPt = headLocalToWorld(eyeCx + x1, eyeCenterY + y0, eyeCenterZ + z1)
+                val sxW = (eyeCx + x1) * HEAD_SCALE
+                val syW = (eyeCenterY + y0) * HEAD_SCALE
+                val szW = (eyeCenterZ + z1) * HEAD_SCALE
+                val wPtY = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
+                val wPtZ = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
 
-                // Rotate rest world normal in head-local frame
+                // Rotate rest world normal in head-local frame (inline headNormalToWorld)
                 val wnx = src[s + 3]; val wny = src[s + 4]; val wnz = src[s + 5]
                 val lny = wny * COS_PITCH + wnz * SIN_PITCH
                 val lnz = -wny * SIN_PITCH + wnz * COS_PITCH
@@ -3557,10 +3689,12 @@ internal object BlossomUpperBodyBuilder {
                 val nz0 = lny * spG + lnz * cpG
                 val nx1 = wnx * cyG + nz0 * syG
                 val nz1 = -wnx * syG + nz0 * cyG
-                val wN = headNormalToWorld(nx1, ny0, nz1)
+                val wnyW = ny0 * COS_PITCH - nz1 * SIN_PITCH
+                val wnzW = ny0 * SIN_PITCH + nz1 * COS_PITCH
+                val wnLen = sqrt(nx1 * nx1 + wnyW * wnyW + wnzW * wnzW).coerceAtLeast(1e-5f)
 
-                buf[s] = wPt[0]; buf[s + 1] = wPt[1]; buf[s + 2] = wPt[2]
-                buf[s + 3] = wN[0]; buf[s + 4] = wN[1]; buf[s + 5] = wN[2]
+                buf[s] = sxW; buf[s + 1] = wPtY; buf[s + 2] = wPtZ
+                buf[s + 3] = nx1 / wnLen; buf[s + 4] = wnyW / wnLen; buf[s + 5] = wnzW / wnLen
             }
             buf
         } else {
@@ -3568,11 +3702,11 @@ internal object BlossomUpperBodyBuilder {
         }
 
         // Build rest-space 3D eyelash buffer synchronized with blink & upward-gaze lid lift (zero drift!)
-        val hasLashes = eyelashesMesh != null && cache.lashRestPosNorm.isNotEmpty()
-        val lashWork = if (hasLashes && (hasBlink || hasLidLift)) {
+        val lashWork = if (needLashes && (hasBlink || hasLidLift)) {
             val src = cache.lashRestPosNorm
             val closed = cache.lashClosedPosNorm
-            val buf = src.copyOf()
+            val buf = cache.lashWorkScratch
+            System.arraycopy(src, 0, buf, 0, buf.size)
             val vCount = eyelashesMesh.vertexCount
             val liftSy = 0.0080f * HEAD_SCALE
             val liftSz = -0.0022f * HEAD_SCALE
@@ -3591,9 +3725,9 @@ internal object BlossomUpperBodyBuilder {
                     buf[s] = buf[s] + (closed[s] - buf[s]) * sideBlink
                     buf[s + 1] = buf[s + 1] + (closed[s + 1] - buf[s + 1]) * sideBlink
                     buf[s + 2] = buf[s + 2] + (closed[s + 2] - buf[s + 2]) * sideBlink
-                    var nx = buf[s + 3] + (closed[s + 3] - buf[s + 3]) * sideBlink
-                    var ny = buf[s + 4] + (closed[s + 4] - buf[s + 4]) * sideBlink
-                    var nz = buf[s + 5] + (closed[s + 5] - buf[s + 5]) * sideBlink
+                    val nx = buf[s + 3] + (closed[s + 3] - buf[s + 3]) * sideBlink
+                    val ny = buf[s + 4] + (closed[s + 4] - buf[s + 4]) * sideBlink
+                    val nz = buf[s + 5] + (closed[s + 5] - buf[s + 5]) * sideBlink
                     val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                     buf[s + 3] = nx / nLen
                     buf[s + 4] = ny / nLen
@@ -3616,28 +3750,65 @@ internal object BlossomUpperBodyBuilder {
             mesh.commitVertices()
         }
 
-        if (abs(turn) < 1e-4f && abs(pitch) < 1e-4f && abs(rollExtra) < 1e-4f) {
-            restoreMesh(headMesh, headWork)
-            restoreMesh(eyesMesh, eyesWork)
-            restoreMesh(hairMesh, cache.hairRestPosNorm)
-            if (hairWispsMesh != null && cache.hairWispsRestPosNorm.isNotEmpty()) {
-                restoreMesh(hairWispsMesh, cache.hairWispsRestPosNorm)
+        fun markSubmeshesClean() {
+            if (needHead) {
+                cache.headDirty = false
+                cache.lastHeadTurn = turn; cache.lastHeadPitch = pitch; cache.lastHeadRoll = rollExtra
+                cache.lastHeadBlinkL = effBlinkL; cache.lastHeadBlinkR = effBlinkR
+                cache.lastHeadUpLift = upTrackLift; cache.lastHeadWarmth = warmth
+                cache.lastHeadBrow = brow; cache.lastHeadLipSoft = lipSoft
+                cache.lastHeadSwallowJaw = swallowJawW; cache.lastHeadNostril = nostrilW
+                cache.lastHeadMouthOpen = mouthOpenW
             }
-            if (eyelashesMesh != null && lashWork.isNotEmpty()) {
+            if (needEyes) {
+                cache.eyesDirty = false
+                cache.lastEyesTurn = turn; cache.lastEyesPitch = pitch; cache.lastEyesRoll = rollExtra
+                cache.lastEyesGazeX = gazeX; cache.lastEyesGazeY = gazeY
+            }
+            if (needLashes) {
+                cache.lashesDirty = false
+                cache.lastLashTurn = turn; cache.lastLashPitch = pitch; cache.lastLashRoll = rollExtra
+                cache.lastLashBlinkL = effBlinkL; cache.lastLashBlinkR = effBlinkR
+                cache.lastLashUpLift = upTrackLift
+            }
+            if (needHair) {
+                cache.hairDirty = false
+                cache.lastHairTurn = turn; cache.lastHairPitch = pitch; cache.lastHairRoll = rollExtra
+            }
+            if (needNeck) {
+                cache.neckDirty = false
+                cache.lastNeckTurn = turn; cache.lastNeckPitch = pitch; cache.lastNeckRoll = rollExtra
+                cache.lastNeckSwallowP = swallowP
+            }
+        }
+
+        if (abs(turn) < 1e-4f && abs(pitch) < 1e-4f && abs(rollExtra) < 1e-4f) {
+            if (needHead) restoreMesh(headMesh, headWork)
+            if (needEyes) restoreMesh(eyesMesh, eyesWork)
+            if (needHair) {
+                restoreMesh(hairMesh, cache.hairRestPosNorm)
+                if (hairWispsMesh != null && cache.hairWispsRestPosNorm.isNotEmpty()) {
+                    restoreMesh(hairWispsMesh, cache.hairWispsRestPosNorm)
+                }
+            }
+            if (needLashes) {
                 restoreMesh(eyelashesMesh, lashWork)
             }
-            val bData = bodyMesh.vertexData
-            for (k in cache.neckBodyIndices.indices) {
-                val s = k * 6
-                val d = cache.neckBodyIndices[k] * stride
-                bData[d] = neckWork[s]
-                bData[d + 1] = neckWork[s + 1]
-                bData[d + 2] = neckWork[s + 2]
-                bData[d + 3] = neckWork[s + 3]
-                bData[d + 4] = neckWork[s + 4]
-                bData[d + 5] = neckWork[s + 5]
+            if (needNeck) {
+                val bData = bodyMesh.vertexData
+                for (k in cache.neckBodyIndices.indices) {
+                    val s = k * 6
+                    val d = cache.neckBodyIndices[k] * stride
+                    bData[d] = neckWork[s]
+                    bData[d + 1] = neckWork[s + 1]
+                    bData[d + 2] = neckWork[s + 2]
+                    bData[d + 3] = neckWork[s + 3]
+                    bData[d + 4] = neckWork[s + 4]
+                    bData[d + 5] = neckWork[s + 5]
+                }
+                if (commitBody) bodyMesh.commitVertices()
             }
-            bodyMesh.commitVertices()
+            markSubmeshesClean()
             return
         }
 
@@ -3646,15 +3817,12 @@ internal object BlossomUpperBodyBuilder {
         val fullYaw = turn * 0.488f // +/- 28 deg natural comfortable cervical rotation
         val fullRoll = -turn * 0.068f + rollExtra // +/- 3.9 deg gentle headrest pillow roll + optional subtle tilt
 
-        fun rotatePointAndNormal(
+        fun rotatePointAndNormalTrig(
             px: Float, py: Float, pz: Float,
             nx: Float, ny: Float, nz: Float,
-            pitchRad: Float, yaw: Float, roll: Float,
+            cp: Float, sp: Float, cy: Float, sy: Float, cr: Float, sr: Float,
             out: FloatArray
         ) {
-            val cp = cos(pitchRad); val sp = sin(pitchRad)
-            val cy = cos(yaw); val sy = sin(yaw)
-            val cr = cos(roll); val sr = sin(roll)
             val rx = px
             val ry = py - pivotY
             val rz = pz - pivotZ
@@ -3695,74 +3863,90 @@ internal object BlossomUpperBodyBuilder {
             out[5] = nz2
         }
 
-        val tmp = FloatArray(6)
+        val tmp = cache.tmp6
 
-        fun applyRigid(mesh: DynamicGlMesh, rest: FloatArray) {
-            val dst = mesh.vertexData
-            for (i in 0 until mesh.vertexCount) {
-                val s = i * 6
-                val d = i * stride
-                rotatePointAndNormal(
-                    rest[s], rest[s + 1], rest[s + 2],
-                    rest[s + 3], rest[s + 4], rest[s + 5],
-                    fullPitch, fullYaw, fullRoll, tmp
-                )
-                dst[d] = tmp[0]; dst[d + 1] = tmp[1]; dst[d + 2] = tmp[2]
-                dst[d + 3] = tmp[3]; dst[d + 4] = tmp[4]; dst[d + 5] = tmp[5]
+        if (needHead || needEyes || needLashes) {
+            // Precompute rigid head rotation trig ONCE instead of per vertex across ~7,500+ vertices
+            val cpFull = cos(fullPitch); val spFull = sin(fullPitch)
+            val cyFull = cos(fullYaw); val syFull = sin(fullYaw)
+            val crFull = cos(fullRoll); val srFull = sin(fullRoll)
+
+            fun applyRigid(mesh: DynamicGlMesh, rest: FloatArray) {
+                val dst = mesh.vertexData
+                for (i in 0 until mesh.vertexCount) {
+                    val s = i * 6
+                    val d = i * stride
+                    rotatePointAndNormalTrig(
+                        rest[s], rest[s + 1], rest[s + 2],
+                        rest[s + 3], rest[s + 4], rest[s + 5],
+                        cpFull, spFull, cyFull, syFull, crFull, srFull, tmp
+                    )
+                    dst[d] = tmp[0]; dst[d + 1] = tmp[1]; dst[d + 2] = tmp[2]
+                    dst[d + 3] = tmp[3]; dst[d + 4] = tmp[4]; dst[d + 5] = tmp[5]
+                }
+                mesh.commitVertices()
             }
-            mesh.commitVertices()
-        }
 
-        applyRigid(headMesh, headWork)
-        applyRigid(eyesMesh, eyesWork)
-        if (eyelashesMesh != null && lashWork.isNotEmpty()) {
-            applyRigid(eyelashesMesh, lashWork)
+            if (needHead) applyRigid(headMesh, headWork)
+            if (needEyes) applyRigid(eyesMesh, eyesWork)
+            if (needLashes) applyRigid(eyelashesMesh, lashWork)
         }
 
         // Hair (and v27.0 layered wisps) follow full head turn & nod on crown/face-framing locks and soften on pillow tips
-        fun applyHairFlow(mesh: DynamicGlMesh, rest: FloatArray, floorOffset: Float) {
-            val hDst = mesh.vertexData
-            for (i in 0 until mesh.vertexCount) {
-                val s = i * 6
-                val d = i * stride
-                val restY = rest[s + 1]
-                val hairW = 0.52f + 0.48f * smoothStep(5.05f, 5.85f, restY)
-                rotatePointAndNormal(
-                    rest[s], restY, rest[s + 2],
-                    rest[s + 3], rest[s + 4], rest[s + 5],
-                    fullPitch * hairW, fullYaw * hairW, fullRoll * hairW, tmp
-                )
-                val minHairZ = BlossomBodyBuilder.mattressSurfaceZ(tmp[1]) + floorOffset
-                hDst[d] = tmp[0]
-                hDst[d + 1] = tmp[1]
-                hDst[d + 2] = if (tmp[2] < minHairZ) minHairZ else tmp[2]
-                hDst[d + 3] = tmp[3]
-                hDst[d + 4] = tmp[4]
-                hDst[d + 5] = tmp[5]
+        if (needHair) {
+            fun applyHairFlow(mesh: DynamicGlMesh, rest: FloatArray, floorOffset: Float) {
+                val hDst = mesh.vertexData
+                for (i in 0 until mesh.vertexCount) {
+                    val s = i * 6
+                    val d = i * stride
+                    val restY = rest[s + 1]
+                    val hairW = 0.52f + 0.48f * smoothStep(5.05f, 5.85f, restY)
+                    val pRad = fullPitch * hairW
+                    val yRad = fullYaw * hairW
+                    val rRad = fullRoll * hairW
+                    rotatePointAndNormalTrig(
+                        rest[s], restY, rest[s + 2],
+                        rest[s + 3], rest[s + 4], rest[s + 5],
+                        cos(pRad), sin(pRad), cos(yRad), sin(yRad), cos(rRad), sin(rRad), tmp
+                    )
+                    val minHairZ = BlossomBodyBuilder.mattressSurfaceZ(tmp[1]) + floorOffset
+                    hDst[d] = tmp[0]
+                    hDst[d + 1] = tmp[1]
+                    hDst[d + 2] = if (tmp[2] < minHairZ) minHairZ else tmp[2]
+                    hDst[d + 3] = tmp[3]
+                    hDst[d + 4] = tmp[4]
+                    hDst[d + 5] = tmp[5]
+                }
+                mesh.commitVertices()
             }
-            mesh.commitVertices()
-        }
-        applyHairFlow(hairMesh, cache.hairRestPosNorm, floorOffset = 0.03f)
-        if (hairWispsMesh != null && cache.hairWispsRestPosNorm.isNotEmpty()) {
-            applyHairFlow(hairWispsMesh, cache.hairWispsRestPosNorm, floorOffset = 0.036f)
+            applyHairFlow(hairMesh, cache.hairRestPosNorm, floorOffset = 0.03f)
+            if (hairWispsMesh != null && cache.hairWispsRestPosNorm.isNotEmpty()) {
+                applyHairFlow(hairWispsMesh, cache.hairWispsRestPosNorm, floorOffset = 0.036f)
+            }
         }
 
         // Smooth cervical twist & nod across upper neck vertices in blossomBodyMesh
-        val bData = bodyMesh.vertexData
-        val nRest = neckWork
-        for (k in cache.neckBodyIndices.indices) {
-            val s = k * 6
-            val d = cache.neckBodyIndices[k] * stride
-            val w = cache.neckWeights[k]
-            rotatePointAndNormal(
-                nRest[s], nRest[s + 1], nRest[s + 2],
-                nRest[s + 3], nRest[s + 4], nRest[s + 5],
-                fullPitch * w * 0.55f, fullYaw * w * 0.72f, fullRoll * w * 0.65f, tmp
-            )
-            bData[d] = tmp[0]; bData[d + 1] = tmp[1]; bData[d + 2] = tmp[2]
-            bData[d + 3] = tmp[3]; bData[d + 4] = tmp[4]; bData[d + 5] = tmp[5]
+        if (needNeck) {
+            val bData = bodyMesh.vertexData
+            val nRest = neckWork
+            for (k in cache.neckBodyIndices.indices) {
+                val s = k * 6
+                val d = cache.neckBodyIndices[k] * stride
+                val w = cache.neckWeights[k]
+                val pRad = fullPitch * w * 0.55f
+                val yRad = fullYaw * w * 0.72f
+                val rRad = fullRoll * w * 0.65f
+                rotatePointAndNormalTrig(
+                    nRest[s], nRest[s + 1], nRest[s + 2],
+                    nRest[s + 3], nRest[s + 4], nRest[s + 5],
+                    cos(pRad), sin(pRad), cos(yRad), sin(yRad), cos(rRad), sin(rRad), tmp
+                )
+                bData[d] = tmp[0]; bData[d + 1] = tmp[1]; bData[d + 2] = tmp[2]
+                bData[d + 3] = tmp[3]; bData[d + 4] = tmp[4]; bData[d + 5] = tmp[5]
+            }
+            if (commitBody) bodyMesh.commitVertices()
         }
-        bodyMesh.commitVertices()
+        markSubmeshesClean()
     }
 
     // -------------------------------------------------------------------------
@@ -3958,6 +4142,7 @@ internal object BlossomUpperBodyBuilder {
             headRigCache.neckRestPosNorm[d + 4] = bData[s + 4]
             headRigCache.neckRestPosNorm[d + 5] = bData[s + 5]
         }
+        headRigCache.invalidateHeadAndNeck()
     }
 
     /**
@@ -3988,6 +4173,7 @@ internal object BlossomUpperBodyBuilder {
             headRigCache.hairRestPosNorm[d + 4] = src[s + 4]
             headRigCache.hairRestPosNorm[d + 5] = src[s + 5]
         }
+        headRigCache.invalidateHair()
     }
 
     private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {

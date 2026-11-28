@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -65,7 +66,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -117,10 +121,10 @@ import kotlin.math.sin
 /**
  * Vulva soft-tissue elasticity Beta slider helpers (Version 21.0):
  *  - `0f` = OFF / exact pre-elastic baseline
- *  - `0.50f` = v21.0 default (+50% elastic resistance -> 0.50 max spread, matching Blossom's self-spread IK cap)
+ *  - `0.57f` = v38.0 default (+57% elastic resistance -> 0.43 max spread)
  *  - `0.60f` = maximum (+60% elastic resistance -> 0.40 max spread)
  */
-internal const val VULVA_ELASTIC_DEFAULT_RESISTANCE = 0.50f
+internal const val VULVA_ELASTIC_DEFAULT_RESISTANCE = 0.57f
 internal const val VULVA_ELASTIC_MAX_RESISTANCE = 0.60f
 internal const val VULVA_ELASTIC_CURVE_REF = 0.40f
 
@@ -977,10 +981,10 @@ fun InteractiveVulva3DCanvas(
     // Buried compatibility toggle: restores exact pre-Beta v1 vulva, seam, neck, and hair appearance
     var showAdvancedRendering by sessionState.showAdvancedRenderingState
     var legacyVulvaMode by sessionState.legacyVulvaModeState
-    // Floating always-on-top 3-Tab Beta Lab overlay (v19.0 Pre-Graduation Milestone defaults):
-    //  Tab 0 (Vulva): all 6 anatomical realism v3 options + elasticity (40%, max 60%) + breast boost (45%) ON by default
-    //  Tab 1 (Life):  all 6 promoted ON by default
-    //  Tab 2 (Life+): all 7 subtle realism features ON by default; Heart Rate HUD remains OFF by default
+    // Floating always-on-top 3-Tab Beta Lab overlay (v38.0 defaults; gated behind Settings -> Extra Beta Options except Heart Rate HUD):
+    //  Tab 0 (Vulva): all anatomical realism toggles ON + sheen 30%, introitus roundness 53%, peak wetness 37%, elasticity 57%, breast boost 45%
+    //  Tab 1 (Life):  all 6 lifelike behaviors ON by default
+    //  Tab 2 (Life+): all lifelike+ & visual realism toggles ON by default; Heart Rate HUD remains OFF by default
     var showBetaMenu by sessionState.showBetaMenuState
     var betaMenuTab by sessionState.betaMenuTabState
     var betaV3OrganicContinuity by sessionState.betaV3OrganicContinuityState
@@ -1004,7 +1008,6 @@ fun InteractiveVulva3DCanvas(
     var betaV3InnerTissueSheenStrength by sessionState.betaV3InnerTissueSheenStrengthState
     var betaV3IntroitusRoundness by sessionState.betaV3IntroitusRoundnessState
     var betaV3PeakWetnessIntensity by sessionState.betaV3PeakWetnessIntensityState
-    var betaV36SmoothButtockUnderside by sessionState.betaV36SmoothButtockUndersideState
     var betaVulvaElasticityEnabled by sessionState.betaVulvaElasticityEnabledState
     var betaVulvaElasticity by sessionState.betaVulvaElasticityState
     var betaBreastSizeBoostEnabled by sessionState.betaBreastSizeBoostEnabledState
@@ -1025,7 +1028,7 @@ fun InteractiveVulva3DCanvas(
     var betaLife2BreathFaceCoupling by sessionState.betaLife2BreathFaceCouplingState
     var betaLife2LivingWarmth by sessionState.betaLife2LivingWarmthState
     var betaLife2ShowHeartRate by sessionState.betaLife2ShowHeartRateState
-    // v27.0–v36.0 Photorealistic Visual Realism & Articulation Beta toggles (visible in Life+ tab even when Extra Beta Options is OFF)
+    // v27.0–v38.0 Photorealistic Visual Realism & Articulation Beta toggles (Life+ tab, gated behind Extra Beta Options)
     var betaRealismLayeredHair by sessionState.betaRealismLayeredHairState
     var betaRealismEyesAndLashes by sessionState.betaRealismEyesAndLashesState
     var betaRealismContactShadows by sessionState.betaRealismContactShadowsState
@@ -1110,7 +1113,6 @@ fun InteractiveVulva3DCanvas(
         sessionState.camTargetZ = camTargetZ.value
     }
 
-    SideEffect { persistAnimatablesToSession() }
     DisposableEffect(sessionState) {
         onDispose {
             hapticsEngine.cancel()
@@ -1118,11 +1120,87 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    // Live 3D skin sensory glow under fingertip
-    var touchGlowX by remember { mutableFloatStateOf(0.5f) }
-    var touchGlowY by remember { mutableFloatStateOf(0.5f) }
-    var touchGlowColor by remember { mutableStateOf(Color(0xFFFFD1DC)) }
+    // Live 3D skin sensory glow under fingertip (state holders passed into BlossomGlViewportSync
+    // so fingertip glow updates never recompose the outer 5,000-line canvas tree)
+    val touchGlowXState = remember { mutableFloatStateOf(0.5f) }
+    val touchGlowYState = remember { mutableFloatStateOf(0.5f) }
+    val touchGlowColorState = remember { mutableStateOf(Color(0xFFFFD1DC)) }
+    var touchGlowX by touchGlowXState
+    var touchGlowY by touchGlowYState
+    var touchGlowColor by touchGlowColorState
     val touchGlowIntensity = remember { Animatable(0f) }
+
+    val viewportAnimatables = remember(sessionState) {
+        BlossomViewportAnimatables(
+            leftOuterSpread = leftOuterSpread,
+            rightOuterSpread = rightOuterSpread,
+            leftInnerOpen = leftInnerOpen,
+            rightInnerOpen = rightInnerOpen,
+            hoodRetraction = hoodRetraction,
+            leftBreastX = leftBreastX,
+            leftBreastY = leftBreastY,
+            rightBreastX = rightBreastX,
+            rightBreastY = rightBreastY,
+            leftLegSpread = leftLegSpread,
+            rightLegSpread = rightLegSpread,
+            headTurn = headTurn,
+            headPitch = headPitch,
+            manualMouthOpen = manualMouthOpen,
+            leftGluteX = leftGluteX,
+            leftGluteY = leftGluteY,
+            rightGluteX = rightGluteX,
+            rightGluteY = rightGluteY,
+            eyeBlink = eyeBlink,
+            eyeBlinkR = eyeBlinkR,
+            eyeGazeX = eyeGazeX,
+            eyeGazeY = eyeGazeY,
+            idleHeadTurn = idleHeadTurn,
+            idleHeadPitch = idleHeadPitch,
+            idleHeadRoll = idleHeadRoll,
+            faceWarmth = faceWarmth,
+            faceBrow = faceBrow,
+            faceLipSoft = faceLipSoft,
+            shoulderRelaxL = shoulderRelaxL,
+            shoulderRelaxR = shoulderRelaxR,
+            anticipationGazeX = anticipationGazeX,
+            anticipationGazeY = anticipationGazeY,
+            swallowPhase = swallowPhase,
+            settleHeadTurn = settleHeadTurn,
+            settleHeadPitch = settleHeadPitch,
+            settleHeadRoll = settleHeadRoll,
+            settleShoulderL = settleShoulderL,
+            settleShoulderR = settleShoulderR,
+            settleLegL = settleLegL,
+            settleLegR = settleLegR,
+            nostrilBreath = nostrilBreath,
+            breathLipEase = breathLipEase,
+            livingWarmth = livingWarmth,
+            peakHeadPitch = peakHeadPitch,
+            peakHeadTurn = peakHeadTurn,
+            peakHeadRoll = peakHeadRoll,
+            peakLegShakeL = peakLegShakeL,
+            peakLegShakeR = peakLegShakeR,
+            peakKneeShiftL = peakKneeShiftL,
+            peakKneeShiftR = peakKneeShiftR,
+            peakToeWiggleL = peakToeWiggleL,
+            peakToeWiggleR = peakToeWiggleR,
+            peakArmShiftL = peakArmShiftL,
+            peakArmShiftR = peakArmShiftR,
+            peakFingerCurlL = peakFingerCurlL,
+            peakFingerCurlR = peakFingerCurlR,
+            peakMouthOpen = peakMouthOpen,
+            selfSpreadPose = selfSpreadPose,
+            camYaw = camYaw,
+            camPitch = camPitch,
+            camZoom = camZoom,
+            camTargetY = camTargetY,
+            camTargetZ = camTargetZ,
+            touchGlowXState = touchGlowXState,
+            touchGlowYState = touchGlowYState,
+            touchGlowColorState = touchGlowColorState,
+            touchGlowIntensity = touchGlowIntensity
+        )
+    }
 
     val activeVulvaElasticity = sessionState.effectiveVulvaElasticity
     val activeBreastSizeBoost = sessionState.effectiveBreastSizeBoost
@@ -2755,124 +2833,6 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    val activeLegMinSpread = if (
-        peakPreEventActive || peakEpisodeActive ||
-        leftLegSpread.value < BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD ||
-        rightLegSpread.value < BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
-    ) {
-        BlossomSdfBodyBuilder.PEAK_MIN_LEG_SPREAD
-    } else {
-        BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
-    }
-    // When 2-bone IK leg rig is active, route tremor separately into knee target BEFORE contact constraints
-    // so held squeezes tremble cleanly without pulling planted heels sideways; preserve exact legacy sum when OFF.
-    val effectiveLeftLegSpread = if (betaRealismHipThighSwing) {
-        (leftLegSpread.value + settleLegL.value).coerceIn(activeLegMinSpread, 1f)
-    } else {
-        (leftLegSpread.value + settleLegL.value + peakLegShakeL.value).coerceIn(activeLegMinSpread, 1f)
-    }
-    val effectiveRightLegSpread = if (betaRealismHipThighSwing) {
-        (rightLegSpread.value + settleLegR.value).coerceIn(activeLegMinSpread, 1f)
-    } else {
-        (rightLegSpread.value + settleLegR.value + peakLegShakeR.value).coerceIn(activeLegMinSpread, 1f)
-    }
-    val currentDeform = VulvaDeformationState(
-        leftOuter = leftOuterSpread.value,
-        rightOuter = rightOuterSpread.value,
-        leftInner = leftInnerOpen.value,
-        rightInner = rightInnerOpen.value,
-        hoodRetract = hoodRetraction.value,
-        leftBreastX = leftBreastX.value,
-        leftBreastY = leftBreastY.value,
-        rightBreastX = rightBreastX.value,
-        rightBreastY = rightBreastY.value,
-        breastSize = breastSize,
-        leftLegSpread = effectiveLeftLegSpread,
-        rightLegSpread = effectiveRightLegSpread,
-        selfSpreadPose = selfSpreadPose.value,
-        headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
-        headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
-        eyeBlink = eyeBlink.value,
-        leftGluteX = leftGluteX.value,
-        leftGluteY = leftGluteY.value,
-        rightGluteX = rightGluteX.value,
-        rightGluteY = rightGluteY.value,
-        legacyVulvaMode = legacyVulvaMode,
-        betaV3OrganicContinuity = betaV3OrganicContinuity,
-        betaV3ContinuityStrength = betaV3ContinuityStrength,
-        betaV3SoftPigmentation = betaV3SoftPigmentation,
-        betaV3PigmentStrength = betaV3PigmentStrength,
-        betaV3AnatomicalAsymmetry = betaV3AnatomicalAsymmetry,
-        betaV3AsymmetryStrength = betaV3AsymmetryStrength,
-        betaV3RegionalSurfaceDetail = betaV3RegionalSurfaceDetail,
-        betaV3SurfaceStrength = betaV3SurfaceStrength,
-        betaV3LabialVestibuleBlend = betaV3LabialVestibuleBlend,
-        betaV3LabialBlendStrength = betaV3LabialBlendStrength,
-        betaV3IntricateLabiaFolds = betaV3IntricateLabiaFolds,
-        betaV3LabiaFoldsStrength = betaV3LabiaFoldsStrength,
-        betaV3MedialRootContinuity = betaV3MedialRootContinuity,
-        betaV3MedialRootStrength = betaV3MedialRootStrength,
-        betaV3HoodMonsBlend = betaV3HoodMonsBlend,
-        betaV3HoodMonsStrength = betaV3HoodMonsStrength,
-        betaV3HoodMonsUpperBlend = betaV3HoodMonsUpperBlend,
-        betaV3HoodMonsUpperStrength = betaV3HoodMonsUpperStrength,
-        betaBreastSizeBoost = activeBreastSizeBoost,
-        eyeGazeX = (eyeGazeX.value + anticipationGazeX.value).coerceIn(-1f, 1f),
-        eyeGazeY = (eyeGazeY.value + anticipationGazeY.value).coerceIn(-1f, 1f),
-        headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
-        faceWarmth = faceWarmth.value,
-        faceBrow = faceBrow.value,
-        faceLipSoft = (faceLipSoft.value + breathLipEase.value).coerceIn(0f, 1f),
-        betaLifeDeepBreathsSighs = betaLifeDeepBreathsSighs,
-        shoulderRelaxL = (shoulderRelaxL.value + settleShoulderL.value).coerceIn(-0.25f, 1.0f),
-        shoulderRelaxR = (shoulderRelaxR.value + settleShoulderR.value).coerceIn(-0.25f, 1.0f),
-        eyeBlinkRightOffset = if (betaLife2AsymmetricBlinking) (eyeBlinkR.value - eyeBlink.value) else 0f,
-        eyelidGazeTrack = if (betaLife2EyelidTracking) 1f else 0f,
-        swallowPhase = swallowPhase.value,
-        nostrilBreath = nostrilBreath.value,
-        livingWarmth = livingWarmth.value,
-        leftKneeShift = peakKneeShiftL.value,
-        rightKneeShift = peakKneeShiftR.value,
-        leftToeWiggle = peakToeWiggleL.value,
-        rightToeWiggle = peakToeWiggleR.value,
-        leftArmShift = peakArmShiftL.value,
-        rightArmShift = peakArmShiftR.value,
-        leftFingerCurl = peakFingerCurlL.value,
-        rightFingerCurl = peakFingerCurlR.value,
-        mouthOpen = max(peakMouthOpen.value, manualMouthOpen.value).coerceIn(0f, 1f),
-        betaRealismLayeredHair = betaRealismLayeredHair,
-        betaRealismEyesAndLashes = betaRealismEyesAndLashes,
-        betaRealismContactShadows = betaRealismContactShadows,
-        betaRealismDynamicCreases = betaRealismDynamicCreases,
-        betaRealismFacialMicro = betaRealismFacialMicro,
-        betaRealismSurfaceMicro = betaRealismSurfaceMicro,
-        betaRealismHipThighSwing = betaRealismHipThighSwing,
-        betaV3InnerTissueSheenStrength = betaV3InnerTissueSheenStrength,
-        betaV3IntroitusRoundness = betaV3IntroitusRoundness,
-        betaV3PeakWetnessIntensity = betaV3PeakWetnessIntensity,
-        betaV36SmoothButtockUnderside = betaV36SmoothButtockUnderside,
-        betaRealismRelaxedHands = betaRealismRelaxedHands,
-        betaRealismSoftRestingEyes = betaRealismSoftRestingEyes,
-        arousalWetness = arousalWetness,
-        leftLegTremor = if (betaRealismHipThighSwing) peakLegShakeL.value else 0f,
-        rightLegTremor = if (betaRealismHipThighSwing) peakLegShakeR.value else 0f,
-        leftFootPlanted = sessionLeftFootPlanted,
-        rightFootPlanted = sessionRightFootPlanted
-    )
-    val currentCam = VulvaCamera3D(
-        yawDeg = camYaw.value,
-        pitchDeg = camPitch.value,
-        zoom = camZoom.value,
-        targetY = camTargetY.value,
-        targetZ = camTargetZ.value
-    )
-    val currentGlow = VulvaTouchGlow(
-        normX = touchGlowX,
-        normY = touchGlowY,
-        intensity = touchGlowIntensity.value,
-        color = touchGlowColor
-    )
-
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -2896,57 +2856,14 @@ fun InteractiveVulva3DCanvas(
                 val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                 val aspect = widthPx / heightPx
 
-                val lifecycleOwner = LocalLifecycleOwner.current
-                var glViewRef by remember { mutableStateOf<VulvaGlTextureView?>(null) }
-
-                DisposableEffect(lifecycleOwner, glViewRef) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        when (event) {
-                            Lifecycle.Event.ON_PAUSE -> {
-                                hapticsEngine.cancel()
-                                glViewRef?.setRenderingPaused(true)
-                            }
-                            Lifecycle.Event.ON_RESUME -> glViewRef?.setRenderingPaused(false)
-                            else -> Unit
-                        }
-                    }
-                    lifecycleOwner.lifecycle.addObserver(observer)
-                    onDispose {
-                        lifecycleOwner.lifecycle.removeObserver(observer)
-                    }
-                }
-
-                AndroidView(
-                    factory = { ctx ->
-                        VulvaGlTextureView(
-                            context = ctx,
-                            onGlError = { glUnavailable = true }
-                        ).apply {
-                            breathPhase = sessionState.breathPhase
-                        }.also { glViewRef = it }
-                    },
-                    update = { glView ->
-                        glViewRef = glView
-                        glView.deformationState = currentDeform
-                        glView.cameraState = currentCam
-                        glView.toneStyle = tone
-                        glView.hairStyle = hairStyle
-                        glView.pubicHairAmount = pubicHairAmount
-                        glView.touchGlow = currentGlow
-                        glView.dramaticSideLight = dramaticSideLight
-                        glView.showExperimentalLegs = showExperimentalLegs
-                        glView.touchStimulus = touchStimulus
-                        glView.heartRateBpm = heartRateBpm
-                        glView.peakBreathActive = peakEpisodeActive
-                        glView.postPeakSighToken = postPeakSighToken
-                        glView.postPeakSighCount = postPeakSighCount
-                        glView.requestFrame()
-                    },
-                    onRelease = { glView ->
-                        sessionState.breathPhase = glView.breathPhase
-                        if (glViewRef === glView) glViewRef = null
-                        glView.shutdown()
-                    },
+                BlossomGlViewportSync(
+                    sessionState = sessionState,
+                    animatables = viewportAnimatables,
+                    tone = tone,
+                    hairStyle = hairStyle,
+                    hapticsEngine = hapticsEngine,
+                    persistAnimatablesToSession = ::persistAnimatablesToSession,
+                    onGlError = { glUnavailable = true },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -3480,90 +3397,23 @@ fun InteractiveVulva3DCanvas(
                         }
                 )
 
-                // Optional 3D-Projected Anatomical Labels (hidden unless Labels toggle is ON)
+                // Optional 3D-Projected Anatomical Labels (hidden unless Labels toggle is ON;
+                // scoped to read only the 5 camera + 5 vulva spread Animatables)
                 if (showLabels) {
-                    val vestibuleExposure = ((currentDeform.leftInner + currentDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
-
-                    parts.forEach { part ->
-                        val worldPt = VulvaAnatomySceneMesh.computeLandmark3D(part.id, currentDeform)
-                        val screenNorm = VulvaGlTextureView.projectPointToNormalizedScreen(worldPt, currentCam, aspect)
-                        val isSelected = part.id == selectedPartId
-                        val visibilityAlpha = when (part.id) {
-                            "ext_glans" -> (0.84f + currentDeform.hoodRetract * 0.16f).coerceIn(0.84f, 1f)
-                            "ext_urethra", "ext_introitus" -> ((vestibuleExposure - 0.12f) / 0.35f).coerceIn(if (isSelected) 0.92f else 0.25f, 1f)
-                            else -> 1f
+                    Blossom3DLabelsOverlay(
+                        parts = parts,
+                        selectedPartId = selectedPartId,
+                        animatables = viewportAnimatables,
+                        aspect = aspect,
+                        widthPx = widthPx,
+                        heightPx = heightPx,
+                        primaryColor = primaryColor,
+                        surfaceColor = surfaceColor,
+                        tone = tone,
+                        onPinClick = { part, normX, normY ->
+                            trigger3DSensory(part, normX, normY, isDrag = false)
                         }
-
-                        val xPx = (screenNorm.x * widthPx).roundToInt()
-                        val yPx = (screenNorm.y * heightPx).roundToInt()
-
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset(xPx - 24.dp.roundToPx(), yPx - 24.dp.roundToPx()) }
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("vulva_3d_pin_${part.id}")
-                                .semantics {
-                                    contentDescription = "Inspect ${part.name}, marker ${part.number}"
-                                }
-                                .clickable {
-                                    trigger3DSensory(part, screenNorm.x, screenNorm.y, isDrag = false)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isSelected) 28.dp else 22.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        (if (isSelected) primaryColor else surfaceColor).copy(alpha = 0.92f * visibilityAlpha)
-                                    )
-                                    .border(
-                                        width = if (isSelected) 2.dp else 1.2.dp,
-                                        color = (if (isSelected) Color.White else tone.creaseShadow).copy(alpha = visibilityAlpha),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = part.number.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = (if (isSelected) Color.White else tone.creaseShadow).copy(alpha = visibilityAlpha)
-                                )
-                            }
-                        }
-
-                        if (isSelected) {
-                            val labelOffsetY = if (screenNorm.y > 0.78f) -44.dp else 26.dp
-                            val clampedX = screenNorm.x.coerceIn(0.24f, 0.76f)
-                            Surface(
-                                modifier = Modifier
-                                    .offset {
-                                        IntOffset(
-                                            (clampedX * widthPx).roundToInt() - 74.dp.roundToPx(),
-                                            yPx + labelOffsetY.roundToPx()
-                                        )
-                                    }
-                                    .size(width = 148.dp, height = 28.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFF341816).copy(alpha = 0.90f),
-                                shadowElevation = 4.dp
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                ) {
-                                    Text(
-                                        text = part.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
 
                 // Optional Live Heart Rate (BPM) HUD Pill anchored top-left over the 3D viewport
@@ -3710,69 +3560,54 @@ fun InteractiveVulva3DCanvas(
                 }
 
                 // Always-on-top Floating Hamburger Beta Menu (Vulva + Life + Life+)
-                val activeVulvaBetaCount = listOf(
-                    betaV3OrganicContinuity,
-                    betaV3SoftPigmentation,
-                    betaV3AnatomicalAsymmetry,
-                    betaV3RegionalSurfaceDetail,
-                    betaV3LabialVestibuleBlend,
-                    betaV3IntricateLabiaFolds,
-                    betaV3MedialRootContinuity,
-                    betaV3HoodMonsBlend,
-                    betaV3HoodMonsUpperBlend,
-                    betaV3InnerTissueSheenStrength > 0.005f,
-                    betaV3IntroitusRoundness > 0.005f,
-                    betaV3PeakWetnessIntensity > 0.005f,
-                    betaV36SmoothButtockUnderside,
-                    betaVulvaElasticityEnabled && betaVulvaElasticity > 0.005f,
-                    betaBreastSizeBoostEnabled && betaBreastSizeBoost > 0.005f
-                ).count { it }
-                val activeLifelikeBetaCount = listOf(
-                    betaLifeEyeMicrosaccades,
-                    betaLifeDoubleBlinking,
-                    betaLifeHeadRepositioning,
-                    betaLifeDeepBreathsSighs,
-                    betaLifeShoulderRelaxation,
-                    betaLifeFacialExpressions
-                ).count { it }
-                val activeVisualRealismCount = listOf(
-                    betaRealismLayeredHair,
-                    betaRealismEyesAndLashes,
-                    betaRealismContactShadows,
-                    betaRealismDynamicCreases,
-                    betaRealismFacialMicro,
-                    betaRealismSurfaceMicro,
-                    betaRealismHipThighSwing,
-                    betaRealismRelaxedHands,
-                    betaRealismSoftRestingEyes
-                ).count { it }
-                val activeLifelike2BetaCount = listOf(
-                    betaLife2EyelidTracking,
-                    betaLife2AsymmetricBlinking,
-                    betaLife2GazeAnticipation,
-                    betaLife2SubtleSwallowing,
-                    betaLife2PosturalSettling,
-                    betaLife2BreathFaceCoupling,
-                    betaLife2LivingWarmth,
-                    betaLife2ShowHeartRate
-                ).count { it } + activeVisualRealismCount
-                val displayedVulvaBetaCount = if (showExtraBetaOptions) {
-                    activeVulvaBetaCount
-                } else {
-                    listOf(
-                        betaV3HoodMonsBlend,
-                        betaV3HoodMonsUpperBlend,
-                        betaV3InnerTissueSheenStrength > 0.005f,
-                        betaV3IntroitusRoundness > 0.005f,
-                        betaV3PeakWetnessIntensity > 0.005f,
-                        betaV36SmoothButtockUnderside
-                    ).count { it }
-                }
+                val activeVulvaBetaCount =
+                    (if (betaV3OrganicContinuity) 1 else 0) +
+                    (if (betaV3SoftPigmentation) 1 else 0) +
+                    (if (betaV3AnatomicalAsymmetry) 1 else 0) +
+                    (if (betaV3RegionalSurfaceDetail) 1 else 0) +
+                    (if (betaV3LabialVestibuleBlend) 1 else 0) +
+                    (if (betaV3IntricateLabiaFolds) 1 else 0) +
+                    (if (betaV3MedialRootContinuity) 1 else 0) +
+                    (if (betaV3HoodMonsBlend) 1 else 0) +
+                    (if (betaV3HoodMonsUpperBlend) 1 else 0) +
+                    (if (betaV3InnerTissueSheenStrength > 0.005f) 1 else 0) +
+                    (if (betaV3IntroitusRoundness > 0.005f) 1 else 0) +
+                    (if (betaV3PeakWetnessIntensity > 0.005f) 1 else 0) +
+                    (if (betaVulvaElasticityEnabled && betaVulvaElasticity > 0.005f) 1 else 0) +
+                    (if (betaBreastSizeBoostEnabled && betaBreastSizeBoost > 0.005f) 1 else 0)
+                val activeLifelikeBetaCount =
+                    (if (betaLifeEyeMicrosaccades) 1 else 0) +
+                    (if (betaLifeDoubleBlinking) 1 else 0) +
+                    (if (betaLifeHeadRepositioning) 1 else 0) +
+                    (if (betaLifeDeepBreathsSighs) 1 else 0) +
+                    (if (betaLifeShoulderRelaxation) 1 else 0) +
+                    (if (betaLifeFacialExpressions) 1 else 0)
+                val activeVisualRealismCount =
+                    (if (betaRealismLayeredHair) 1 else 0) +
+                    (if (betaRealismEyesAndLashes) 1 else 0) +
+                    (if (betaRealismContactShadows) 1 else 0) +
+                    (if (betaRealismDynamicCreases) 1 else 0) +
+                    (if (betaRealismFacialMicro) 1 else 0) +
+                    (if (betaRealismSurfaceMicro) 1 else 0) +
+                    (if (betaRealismHipThighSwing) 1 else 0) +
+                    (if (betaRealismRelaxedHands) 1 else 0) +
+                    (if (betaRealismSoftRestingEyes) 1 else 0)
+                val activeLifelike2BetaCount =
+                    (if (betaLife2EyelidTracking) 1 else 0) +
+                    (if (betaLife2AsymmetricBlinking) 1 else 0) +
+                    (if (betaLife2GazeAnticipation) 1 else 0) +
+                    (if (betaLife2SubtleSwallowing) 1 else 0) +
+                    (if (betaLife2PosturalSettling) 1 else 0) +
+                    (if (betaLife2BreathFaceCoupling) 1 else 0) +
+                    (if (betaLife2LivingWarmth) 1 else 0) +
+                    (if (betaLife2ShowHeartRate) 1 else 0) +
+                    activeVisualRealismCount
+                val displayedVulvaBetaCount = if (showExtraBetaOptions) activeVulvaBetaCount else 0
                 val displayedLifelikeBetaCount = if (showExtraBetaOptions) activeLifelikeBetaCount else 0
                 val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
                     activeLifelike2BetaCount
                 } else {
-                    activeVisualRealismCount + (if (betaLife2ShowHeartRate) 1 else 0)
+                    if (betaLife2ShowHeartRate) 1 else 0
                 }
                 val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
 
@@ -3909,7 +3744,7 @@ fun InteractiveVulva3DCanvas(
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    if (totalActiveBetaCount > 0) {
+                                    if (showExtraBetaOptions && totalActiveBetaCount > 0) {
                                         Box(
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
@@ -3942,34 +3777,36 @@ fun InteractiveVulva3DCanvas(
                                     }
                                 }
 
-                                // 3-Tab Selector: Vulva | Life | Life+
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    BetaMenuTabPill(
-                                        label = if (displayedVulvaBetaCount > 0) "Vulva $displayedVulvaBetaCount" else "Vulva",
-                                        selected = betaMenuTab == 0,
-                                        tag = "beta_tab_vulva",
-                                        onClick = { betaMenuTab = 0 },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BetaMenuTabPill(
-                                        label = if (displayedLifelikeBetaCount > 0) "Life $displayedLifelikeBetaCount" else "Life",
-                                        selected = betaMenuTab == 1,
-                                        tag = "beta_tab_lifelike",
-                                        onClick = { betaMenuTab = 1 },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    BetaMenuTabPill(
-                                        label = if (displayedLifelike2BetaCount > 0) "Life+ $displayedLifelike2BetaCount" else "Life+",
-                                        selected = betaMenuTab == 2,
-                                        tag = "beta_tab_lifelike_plus",
-                                        onClick = { betaMenuTab = 2 },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                // 3-Tab Selector: Vulva | Life | Life+ (shown only when Extra Beta Options is enabled in Settings)
+                                if (showExtraBetaOptions) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        BetaMenuTabPill(
+                                            label = if (displayedVulvaBetaCount > 0) "Vulva $displayedVulvaBetaCount" else "Vulva",
+                                            selected = betaMenuTab == 0,
+                                            tag = "beta_tab_vulva",
+                                            onClick = { betaMenuTab = 0 },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        BetaMenuTabPill(
+                                            label = if (displayedLifelikeBetaCount > 0) "Life $displayedLifelikeBetaCount" else "Life",
+                                            selected = betaMenuTab == 1,
+                                            tag = "beta_tab_lifelike",
+                                            onClick = { betaMenuTab = 1 },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        BetaMenuTabPill(
+                                            label = if (displayedLifelike2BetaCount > 0) "Life+ $displayedLifelike2BetaCount" else "Life+",
+                                            selected = betaMenuTab == 2,
+                                            tag = "beta_tab_lifelike_plus",
+                                            onClick = { betaMenuTab = 2 },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
 
@@ -3982,10 +3819,21 @@ fun InteractiveVulva3DCanvas(
                                     .fillMaxWidth()
                                     .verticalScroll(panelScroll)
                             ) {
-                                if (betaMenuTab == 0) {
-                                    if (showExtraBetaOptions) {
+                                if (!showExtraBetaOptions) {
+                                    VulvaBetaToggleRow(
+                                        title = "Show heart rate (BPM)",
+                                        subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
+                                        checked = betaLife2ShowHeartRate,
+                                        tag = "toggle_beta_life2_show_heart_rate",
+                                        compact = true,
+                                        onToggle = {
+                                            betaLife2ShowHeartRate = !betaLife2ShowHeartRate
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                } else if (betaMenuTab == 0) {
                                     Text(
-                                        text = "v21.0 tuned defaults (toggles preserve last slider value)",
+                                        text = "v38.0 tuned defaults (toggles preserve last slider value)",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -4257,7 +4105,6 @@ fun InteractiveVulva3DCanvas(
                                         modifier = Modifier.padding(horizontal = 8.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
-                                    }
                                     Text(
                                         text = "v28.0 Vulva Beta",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -4342,25 +4189,7 @@ fun InteractiveVulva3DCanvas(
                                         tag = "slider_beta_v3_peak_wetness_intensity",
                                         onValueChange = { betaV3PeakWetnessIntensity = it }
                                     )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Smooth buttock underside",
-                                        subtitle = "Removes flat underside shelf beneath the buttocks for a soft convex arc into the upper thigh",
-                                        checked = betaV36SmoothButtockUnderside,
-                                        tag = "toggle_beta_v36_smooth_buttock_underside",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV36SmoothButtockUnderside = !betaV36SmoothButtockUnderside
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
                                 } else if (betaMenuTab == 1) {
-                                    if (!showExtraBetaOptions) {
-                                        Spacer(modifier = Modifier.height(64.dp))
-                                    } else {
                                     Text(
                                         text = "Subtle, irregular micro-behaviors (ON by default)",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -4453,9 +4282,7 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
-                                    }
                                 } else {
-                                    if (showExtraBetaOptions) {
                                     Text(
                                         text = "Next-gen realism (all ON by default except Heart Rate HUD)",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -4567,7 +4394,6 @@ fun InteractiveVulva3DCanvas(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
-                                    }
                                     Text(
                                         text = "Visual realism (v27–v30 Beta)",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -5280,3 +5106,409 @@ internal fun computeBlinkIntervalRangeMs(stimulus: Float): LongRange {
     return minMs..maxMs
 }
 
+/**
+ * Stable bundle of all high-frequency Compose [Animatable] and touch-glow state handles used
+ * by [BlossomGlViewportSync] and [Blossom3DLabelsOverlay]. Isolating `.value` reads inside those
+ * focused child composables prevents 60 FPS idle/peak animations from recomposing the outer
+ * controls, Beta Lab drawer, and preset bar.
+ */
+@Stable
+private class BlossomViewportAnimatables(
+    val leftOuterSpread: Animatable<Float, AnimationVector1D>,
+    val rightOuterSpread: Animatable<Float, AnimationVector1D>,
+    val leftInnerOpen: Animatable<Float, AnimationVector1D>,
+    val rightInnerOpen: Animatable<Float, AnimationVector1D>,
+    val hoodRetraction: Animatable<Float, AnimationVector1D>,
+    val leftBreastX: Animatable<Float, AnimationVector1D>,
+    val leftBreastY: Animatable<Float, AnimationVector1D>,
+    val rightBreastX: Animatable<Float, AnimationVector1D>,
+    val rightBreastY: Animatable<Float, AnimationVector1D>,
+    val leftLegSpread: Animatable<Float, AnimationVector1D>,
+    val rightLegSpread: Animatable<Float, AnimationVector1D>,
+    val headTurn: Animatable<Float, AnimationVector1D>,
+    val headPitch: Animatable<Float, AnimationVector1D>,
+    val manualMouthOpen: Animatable<Float, AnimationVector1D>,
+    val leftGluteX: Animatable<Float, AnimationVector1D>,
+    val leftGluteY: Animatable<Float, AnimationVector1D>,
+    val rightGluteX: Animatable<Float, AnimationVector1D>,
+    val rightGluteY: Animatable<Float, AnimationVector1D>,
+    val eyeBlink: Animatable<Float, AnimationVector1D>,
+    val eyeBlinkR: Animatable<Float, AnimationVector1D>,
+    val eyeGazeX: Animatable<Float, AnimationVector1D>,
+    val eyeGazeY: Animatable<Float, AnimationVector1D>,
+    val idleHeadTurn: Animatable<Float, AnimationVector1D>,
+    val idleHeadPitch: Animatable<Float, AnimationVector1D>,
+    val idleHeadRoll: Animatable<Float, AnimationVector1D>,
+    val faceWarmth: Animatable<Float, AnimationVector1D>,
+    val faceBrow: Animatable<Float, AnimationVector1D>,
+    val faceLipSoft: Animatable<Float, AnimationVector1D>,
+    val shoulderRelaxL: Animatable<Float, AnimationVector1D>,
+    val shoulderRelaxR: Animatable<Float, AnimationVector1D>,
+    val anticipationGazeX: Animatable<Float, AnimationVector1D>,
+    val anticipationGazeY: Animatable<Float, AnimationVector1D>,
+    val swallowPhase: Animatable<Float, AnimationVector1D>,
+    val settleHeadTurn: Animatable<Float, AnimationVector1D>,
+    val settleHeadPitch: Animatable<Float, AnimationVector1D>,
+    val settleHeadRoll: Animatable<Float, AnimationVector1D>,
+    val settleShoulderL: Animatable<Float, AnimationVector1D>,
+    val settleShoulderR: Animatable<Float, AnimationVector1D>,
+    val settleLegL: Animatable<Float, AnimationVector1D>,
+    val settleLegR: Animatable<Float, AnimationVector1D>,
+    val nostrilBreath: Animatable<Float, AnimationVector1D>,
+    val breathLipEase: Animatable<Float, AnimationVector1D>,
+    val livingWarmth: Animatable<Float, AnimationVector1D>,
+    val peakHeadPitch: Animatable<Float, AnimationVector1D>,
+    val peakHeadTurn: Animatable<Float, AnimationVector1D>,
+    val peakHeadRoll: Animatable<Float, AnimationVector1D>,
+    val peakLegShakeL: Animatable<Float, AnimationVector1D>,
+    val peakLegShakeR: Animatable<Float, AnimationVector1D>,
+    val peakKneeShiftL: Animatable<Float, AnimationVector1D>,
+    val peakKneeShiftR: Animatable<Float, AnimationVector1D>,
+    val peakToeWiggleL: Animatable<Float, AnimationVector1D>,
+    val peakToeWiggleR: Animatable<Float, AnimationVector1D>,
+    val peakArmShiftL: Animatable<Float, AnimationVector1D>,
+    val peakArmShiftR: Animatable<Float, AnimationVector1D>,
+    val peakFingerCurlL: Animatable<Float, AnimationVector1D>,
+    val peakFingerCurlR: Animatable<Float, AnimationVector1D>,
+    val peakMouthOpen: Animatable<Float, AnimationVector1D>,
+    val selfSpreadPose: Animatable<Float, AnimationVector1D>,
+    val camYaw: Animatable<Float, AnimationVector1D>,
+    val camPitch: Animatable<Float, AnimationVector1D>,
+    val camZoom: Animatable<Float, AnimationVector1D>,
+    val camTargetY: Animatable<Float, AnimationVector1D>,
+    val camTargetZ: Animatable<Float, AnimationVector1D>,
+    val touchGlowXState: MutableFloatState,
+    val touchGlowYState: MutableFloatState,
+    val touchGlowColorState: MutableState<Color>,
+    val touchGlowIntensity: Animatable<Float, AnimationVector1D>
+)
+
+/**
+ * Isolated Compose scope that subscribes to all per-frame animation channels and pushes
+ * the resulting [VulvaDeformationState], [VulvaCamera3D], and [VulvaTouchGlow] into the
+ * OpenGL ES [VulvaGlTextureView].
+ */
+@Composable
+private fun BlossomGlViewportSync(
+    sessionState: BlossomViewportSessionState,
+    animatables: BlossomViewportAnimatables,
+    tone: VulvaToneStyle,
+    hairStyle: BlossomHairStyle,
+    hapticsEngine: AnatomyHapticsEngine,
+    persistAnimatablesToSession: () -> Unit,
+    onGlError: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val peakPreEventActive = sessionState.peakPreEventActive
+    val peakEpisodeActive = sessionState.peakEpisodeActive
+    val betaRealismHipThighSwing = sessionState.betaRealismHipThighSwing
+
+    val activeLegMinSpread = if (
+        peakPreEventActive || peakEpisodeActive ||
+        animatables.leftLegSpread.value < BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD ||
+        animatables.rightLegSpread.value < BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
+    ) {
+        BlossomSdfBodyBuilder.PEAK_MIN_LEG_SPREAD
+    } else {
+        BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
+    }
+    // When 2-bone IK leg rig is active, route tremor separately into knee target BEFORE contact constraints
+    // so held squeezes tremble cleanly without pulling planted heels sideways; preserve exact legacy sum when OFF.
+    val effectiveLeftLegSpread = if (betaRealismHipThighSwing) {
+        (animatables.leftLegSpread.value + animatables.settleLegL.value).coerceIn(activeLegMinSpread, 1f)
+    } else {
+        (animatables.leftLegSpread.value + animatables.settleLegL.value + animatables.peakLegShakeL.value)
+            .coerceIn(activeLegMinSpread, 1f)
+    }
+    val effectiveRightLegSpread = if (betaRealismHipThighSwing) {
+        (animatables.rightLegSpread.value + animatables.settleLegR.value).coerceIn(activeLegMinSpread, 1f)
+    } else {
+        (animatables.rightLegSpread.value + animatables.settleLegR.value + animatables.peakLegShakeR.value)
+            .coerceIn(activeLegMinSpread, 1f)
+    }
+
+    val currentDeform = VulvaDeformationState(
+        leftOuter = animatables.leftOuterSpread.value,
+        rightOuter = animatables.rightOuterSpread.value,
+        leftInner = animatables.leftInnerOpen.value,
+        rightInner = animatables.rightInnerOpen.value,
+        hoodRetract = animatables.hoodRetraction.value,
+        leftBreastX = animatables.leftBreastX.value,
+        leftBreastY = animatables.leftBreastY.value,
+        rightBreastX = animatables.rightBreastX.value,
+        rightBreastY = animatables.rightBreastY.value,
+        breastSize = sessionState.breastSize,
+        leftLegSpread = effectiveLeftLegSpread,
+        rightLegSpread = effectiveRightLegSpread,
+        selfSpreadPose = animatables.selfSpreadPose.value,
+        headTurn = (
+            animatables.headTurn.value + animatables.idleHeadTurn.value +
+                animatables.settleHeadTurn.value + animatables.peakHeadTurn.value
+            ).coerceIn(-1f, 1f),
+        headPitch = (
+            animatables.headPitch.value + animatables.idleHeadPitch.value +
+                animatables.settleHeadPitch.value + animatables.peakHeadPitch.value
+            ).coerceIn(-1f, 1f),
+        eyeBlink = animatables.eyeBlink.value,
+        leftGluteX = animatables.leftGluteX.value,
+        leftGluteY = animatables.leftGluteY.value,
+        rightGluteX = animatables.rightGluteX.value,
+        rightGluteY = animatables.rightGluteY.value,
+        legacyVulvaMode = sessionState.legacyVulvaMode,
+        betaV3OrganicContinuity = sessionState.betaV3OrganicContinuity,
+        betaV3ContinuityStrength = sessionState.betaV3ContinuityStrength,
+        betaV3SoftPigmentation = sessionState.betaV3SoftPigmentation,
+        betaV3PigmentStrength = sessionState.betaV3PigmentStrength,
+        betaV3AnatomicalAsymmetry = sessionState.betaV3AnatomicalAsymmetry,
+        betaV3AsymmetryStrength = sessionState.betaV3AsymmetryStrength,
+        betaV3RegionalSurfaceDetail = sessionState.betaV3RegionalSurfaceDetail,
+        betaV3SurfaceStrength = sessionState.betaV3SurfaceStrength,
+        betaV3LabialVestibuleBlend = sessionState.betaV3LabialVestibuleBlend,
+        betaV3LabialBlendStrength = sessionState.betaV3LabialBlendStrength,
+        betaV3IntricateLabiaFolds = sessionState.betaV3IntricateLabiaFolds,
+        betaV3LabiaFoldsStrength = sessionState.betaV3LabiaFoldsStrength,
+        betaV3MedialRootContinuity = sessionState.betaV3MedialRootContinuity,
+        betaV3MedialRootStrength = sessionState.betaV3MedialRootStrength,
+        betaV3HoodMonsBlend = sessionState.betaV3HoodMonsBlend,
+        betaV3HoodMonsStrength = sessionState.betaV3HoodMonsStrength,
+        betaV3HoodMonsUpperBlend = sessionState.betaV3HoodMonsUpperBlend,
+        betaV3HoodMonsUpperStrength = sessionState.betaV3HoodMonsUpperStrength,
+        betaBreastSizeBoost = sessionState.effectiveBreastSizeBoost,
+        eyeGazeX = (animatables.eyeGazeX.value + animatables.anticipationGazeX.value).coerceIn(-1f, 1f),
+        eyeGazeY = (animatables.eyeGazeY.value + animatables.anticipationGazeY.value).coerceIn(-1f, 1f),
+        headRollOffset = animatables.idleHeadRoll.value + animatables.settleHeadRoll.value + animatables.peakHeadRoll.value,
+        faceWarmth = animatables.faceWarmth.value,
+        faceBrow = animatables.faceBrow.value,
+        faceLipSoft = (animatables.faceLipSoft.value + animatables.breathLipEase.value).coerceIn(0f, 1f),
+        betaLifeDeepBreathsSighs = sessionState.betaLifeDeepBreathsSighs,
+        shoulderRelaxL = (animatables.shoulderRelaxL.value + animatables.settleShoulderL.value).coerceIn(-0.25f, 1.0f),
+        shoulderRelaxR = (animatables.shoulderRelaxR.value + animatables.settleShoulderR.value).coerceIn(-0.25f, 1.0f),
+        eyeBlinkRightOffset = if (sessionState.betaLife2AsymmetricBlinking) {
+            animatables.eyeBlinkR.value - animatables.eyeBlink.value
+        } else {
+            0f
+        },
+        eyelidGazeTrack = if (sessionState.betaLife2EyelidTracking) 1f else 0f,
+        swallowPhase = animatables.swallowPhase.value,
+        nostrilBreath = animatables.nostrilBreath.value,
+        livingWarmth = animatables.livingWarmth.value,
+        leftKneeShift = animatables.peakKneeShiftL.value,
+        rightKneeShift = animatables.peakKneeShiftR.value,
+        leftToeWiggle = animatables.peakToeWiggleL.value,
+        rightToeWiggle = animatables.peakToeWiggleR.value,
+        leftArmShift = animatables.peakArmShiftL.value,
+        rightArmShift = animatables.peakArmShiftR.value,
+        leftFingerCurl = animatables.peakFingerCurlL.value,
+        rightFingerCurl = animatables.peakFingerCurlR.value,
+        mouthOpen = max(animatables.peakMouthOpen.value, animatables.manualMouthOpen.value).coerceIn(0f, 1f),
+        betaRealismLayeredHair = sessionState.betaRealismLayeredHair,
+        betaRealismEyesAndLashes = sessionState.betaRealismEyesAndLashes,
+        betaRealismContactShadows = sessionState.betaRealismContactShadows,
+        betaRealismDynamicCreases = sessionState.betaRealismDynamicCreases,
+        betaRealismFacialMicro = sessionState.betaRealismFacialMicro,
+        betaRealismSurfaceMicro = sessionState.betaRealismSurfaceMicro,
+        betaRealismHipThighSwing = betaRealismHipThighSwing,
+        betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
+        betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
+        betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,
+        betaRealismRelaxedHands = sessionState.betaRealismRelaxedHands,
+        betaRealismSoftRestingEyes = sessionState.betaRealismSoftRestingEyes,
+        arousalWetness = sessionState.arousalWetness,
+        leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
+        rightLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeR.value else 0f,
+        leftFootPlanted = sessionState.leftFootPlanted,
+        rightFootPlanted = sessionState.rightFootPlanted
+    )
+    val currentCam = VulvaCamera3D(
+        yawDeg = animatables.camYaw.value,
+        pitchDeg = animatables.camPitch.value,
+        zoom = animatables.camZoom.value,
+        targetY = animatables.camTargetY.value,
+        targetZ = animatables.camTargetZ.value
+    )
+    val currentGlow = VulvaTouchGlow(
+        normX = animatables.touchGlowXState.floatValue,
+        normY = animatables.touchGlowYState.floatValue,
+        intensity = animatables.touchGlowIntensity.value,
+        color = animatables.touchGlowColorState.value
+    )
+
+    SideEffect { persistAnimatablesToSession() }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var glViewRef by remember { mutableStateOf<VulvaGlTextureView?>(null) }
+
+    DisposableEffect(lifecycleOwner, glViewRef) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    hapticsEngine.cancel()
+                    glViewRef?.setRenderingPaused(true)
+                }
+                Lifecycle.Event.ON_RESUME -> glViewRef?.setRenderingPaused(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val pubicHairAmount = sessionState.pubicHairAmount
+    val dramaticSideLight = sessionState.dramaticSideLight
+    val showExperimentalLegs = sessionState.showExperimentalLegs
+    val touchStimulus = sessionState.touchStimulus
+    val heartRateBpm = sessionState.heartRateBpm
+    val postPeakSighToken = sessionState.postPeakSighToken
+    val postPeakSighCount = sessionState.postPeakSighCount
+
+    AndroidView(
+        factory = { ctx ->
+            VulvaGlTextureView(
+                context = ctx,
+                onGlError = onGlError
+            ).apply {
+                breathPhase = sessionState.breathPhase
+            }.also { glViewRef = it }
+        },
+        update = { glView ->
+            glViewRef = glView
+            glView.deformationState = currentDeform
+            glView.cameraState = currentCam
+            glView.toneStyle = tone
+            glView.hairStyle = hairStyle
+            glView.pubicHairAmount = pubicHairAmount
+            glView.touchGlow = currentGlow
+            glView.dramaticSideLight = dramaticSideLight
+            glView.showExperimentalLegs = showExperimentalLegs
+            glView.touchStimulus = touchStimulus
+            glView.heartRateBpm = heartRateBpm
+            glView.peakBreathActive = peakEpisodeActive
+            glView.postPeakSighToken = postPeakSighToken
+            glView.postPeakSighCount = postPeakSighCount
+            glView.requestFrame()
+        },
+        onRelease = { glView ->
+            sessionState.breathPhase = glView.breathPhase
+            if (glViewRef === glView) glViewRef = null
+            glView.shutdown()
+        },
+        modifier = modifier
+    )
+}
+
+/**
+ * Isolated 3D-projected anatomical label pins. Subscribes only to the 5 vulva spread channels
+ * and 5 camera channels used by [VulvaAnatomySceneMesh.computeLandmark3D] and projection.
+ */
+@Composable
+private fun Blossom3DLabelsOverlay(
+    parts: List<AnatomyPart>,
+    selectedPartId: String?,
+    animatables: BlossomViewportAnimatables,
+    aspect: Float,
+    widthPx: Float,
+    heightPx: Float,
+    primaryColor: Color,
+    surfaceColor: Color,
+    tone: VulvaToneStyle,
+    onPinClick: (AnatomyPart, Float, Float) -> Unit
+) {
+    val labelDeform = VulvaDeformationState(
+        leftOuter = animatables.leftOuterSpread.value,
+        rightOuter = animatables.rightOuterSpread.value,
+        leftInner = animatables.leftInnerOpen.value,
+        rightInner = animatables.rightInnerOpen.value,
+        hoodRetract = animatables.hoodRetraction.value
+    )
+    val labelCam = VulvaCamera3D(
+        yawDeg = animatables.camYaw.value,
+        pitchDeg = animatables.camPitch.value,
+        zoom = animatables.camZoom.value,
+        targetY = animatables.camTargetY.value,
+        targetZ = animatables.camTargetZ.value
+    )
+    val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
+
+    parts.forEach { part ->
+        val worldPt = VulvaAnatomySceneMesh.computeLandmark3D(part.id, labelDeform)
+        val screenNorm = VulvaGlTextureView.projectPointToNormalizedScreen(worldPt, labelCam, aspect)
+        val isSelected = part.id == selectedPartId
+        val visibilityAlpha = when (part.id) {
+            "ext_glans" -> (0.84f + labelDeform.hoodRetract * 0.16f).coerceIn(0.84f, 1f)
+            "ext_urethra", "ext_introitus" -> ((vestibuleExposure - 0.12f) / 0.35f).coerceIn(if (isSelected) 0.92f else 0.25f, 1f)
+            else -> 1f
+        }
+
+        val xPx = (screenNorm.x * widthPx).roundToInt()
+        val yPx = (screenNorm.y * heightPx).roundToInt()
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(xPx - 24.dp.roundToPx(), yPx - 24.dp.roundToPx()) }
+                .size(48.dp)
+                .clip(CircleShape)
+                .testTag("vulva_3d_pin_${part.id}")
+                .semantics {
+                    contentDescription = "Inspect ${part.name}, marker ${part.number}"
+                }
+                .clickable {
+                    onPinClick(part, screenNorm.x, screenNorm.y)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (isSelected) 28.dp else 22.dp)
+                    .clip(CircleShape)
+                    .background(
+                        (if (isSelected) primaryColor else surfaceColor).copy(alpha = 0.92f * visibilityAlpha)
+                    )
+                    .border(
+                        width = if (isSelected) 2.dp else 1.2.dp,
+                        color = (if (isSelected) Color.White else tone.creaseShadow).copy(alpha = visibilityAlpha),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = part.number.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = (if (isSelected) Color.White else tone.creaseShadow).copy(alpha = visibilityAlpha)
+                )
+            }
+        }
+
+        if (isSelected) {
+            val labelOffsetY = if (screenNorm.y > 0.78f) -44.dp else 26.dp
+            val clampedX = screenNorm.x.coerceIn(0.24f, 0.76f)
+            Surface(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (clampedX * widthPx).roundToInt() - 74.dp.roundToPx(),
+                            yPx + labelOffsetY.roundToPx()
+                        )
+                    }
+                    .size(width = 148.dp, height = 28.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF341816).copy(alpha = 0.90f),
+                shadowElevation = 4.dp
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = part.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}

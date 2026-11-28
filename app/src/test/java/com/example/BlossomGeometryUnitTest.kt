@@ -3219,8 +3219,8 @@ class BlossomGeometryUnitTest {
             assertTrue("$poseName glans must revert bit-identically when Beta v3 is OFF", baseGlans.contentEquals(scene.glansMesh.vertexData))
         }
 
-        // Verify Vulva elastic resistance Beta slider (v21.0: 0% = OFF, default +50%, max +60%)
-        assertEquals(0.50f, VULVA_ELASTIC_DEFAULT_RESISTANCE, 1e-6f)
+        // Verify Vulva elastic resistance Beta slider (v38.0: 0% = OFF, default +57%, max +60%)
+        assertEquals(0.57f, VULVA_ELASTIC_DEFAULT_RESISTANCE, 1e-6f)
         assertEquals(0.60f, VULVA_ELASTIC_MAX_RESISTANCE, 1e-6f)
         assertEquals("At 0% (OFF), pull scale must equal exact baseline 1.0", 1.0f, vulvaElasticPullScale(0f), 1e-6f)
         assertEquals("At 0% (OFF), max spread must equal exact baseline 1.0", 1.0f, vulvaElasticMaxSpread(0f), 1e-6f)
@@ -3464,8 +3464,8 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaV3IntricateLabiaFolds)
         assertEquals(0.65f, session.betaV3LabiaFoldsStrength, 1e-6f)
         assertTrue(session.betaVulvaElasticityEnabled)
-        assertEquals(0.50f, session.betaVulvaElasticity, 1e-6f)
-        assertEquals(0.50f, session.effectiveVulvaElasticity, 1e-6f)
+        assertEquals(0.57f, session.betaVulvaElasticity, 1e-6f)
+        assertEquals(0.57f, session.effectiveVulvaElasticity, 1e-6f)
         assertTrue("Beta Option #7 (Vestibule-labial patch alignment) must be ON by default in v23.0", session.betaV3MedialRootContinuity)
         assertEquals(0.75f, session.betaV3MedialRootStrength, 1e-6f)
         assertTrue(session.betaBreastSizeBoostEnabled)
@@ -3513,13 +3513,13 @@ class BlossomGeometryUnitTest {
         assertEquals(0.55f, session.betaVulvaElasticity, 1e-6f)
         assertEquals(0.32f, session.betaBreastSizeBoost, 1e-6f)
 
-        // 3. Verify default 50% elastic limit (0.50f max spread) & dynamic IK cap for Blossom's self-spread
+        // 3. Verify default 57% elastic limit (0.43f max spread) & dynamic IK cap for Blossom's self-spread
         val defaultMaxSpread = vulvaElasticMaxSpread(VULVA_ELASTIC_DEFAULT_RESISTANCE)
-        assertEquals(0.50f, defaultMaxSpread, 1e-6f)
+        assertEquals(0.43f, defaultMaxSpread, 1e-6f)
         val effectiveSelfOuter = kotlin.math.min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, defaultMaxSpread)
         val effectiveSelfInner = kotlin.math.min(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, defaultMaxSpread)
-        assertEquals(0.50f, effectiveSelfOuter, 1e-6f)
-        assertEquals(0.50f, effectiveSelfInner, 1e-6f)
+        assertEquals(0.43f, effectiveSelfOuter, 1e-6f)
+        assertEquals(0.43f, effectiveSelfInner, 1e-6f)
         for (side in floatArrayOf(-1f, 1f)) {
             val sol = BlossomArmIkRig.solveSideArmIk(
                 side = side,
@@ -6048,11 +6048,11 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaV3HoodMonsUpperBlend)
         assertTrue(session.betaVulvaElasticityEnabled)
         assertTrue(session.betaBreastSizeBoostEnabled)
-        // v36.0 independent Vulva sliders & buttock toggle: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 100%
+        // v38.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 37%, Elastic resistance 57%
         assertEquals(0.30f, session.betaV3InnerTissueSheenStrength, 1e-5f)
         assertEquals(0.53f, session.betaV3IntroitusRoundness, 1e-5f)
-        assertEquals(1.0f, session.betaV3PeakWetnessIntensity, 1e-5f)
-        assertTrue(session.betaV36SmoothButtockUnderside)
+        assertEquals(0.37f, session.betaV3PeakWetnessIntensity, 1e-5f)
+        assertEquals(0.57f, session.betaVulvaElasticity, 1e-5f)
         assertEquals(0f, session.arousalWetness, 0f)
 
         // Life tab toggles
@@ -6082,7 +6082,7 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaRealismSoftRestingEyes)
 
         // Heart Rate HUD strictly remains OFF by default
-        assertFalse("Heart rate overlay must stay OFF by default in v36.0", session.betaLife2ShowHeartRate)
+        assertFalse("Heart rate overlay must stay OFF by default in v38.0", session.betaLife2ShowHeartRate)
 
         // 2. Modifying standalone sliders and calling disableAllBetaToggles() resets them to 0f / false
         session.betaV3InnerTissueSheenStrength = 0.65f
@@ -6093,7 +6093,6 @@ class BlossomGeometryUnitTest {
         assertEquals("Inner tissue sheen slider must reset to 0% on All off", 0f, session.betaV3InnerTissueSheenStrength, 0f)
         assertEquals("Rounder vaginal opening slider must reset to 0% on All off", 0f, session.betaV3IntroitusRoundness, 0f)
         assertEquals("Peak wetness intensity slider must reset to 0% on All off", 0f, session.betaV3PeakWetnessIntensity, 0f)
-        assertFalse(session.betaV36SmoothButtockUnderside)
         assertFalse(session.betaRealismHipThighSwing)
         assertFalse(session.betaRealismRelaxedHands)
         assertFalse(session.betaRealismSoftRestingEyes)
@@ -6106,7 +6105,6 @@ class BlossomGeometryUnitTest {
         assertEquals(0f, def.betaV3InnerTissueSheenStrength, 0f)
         assertEquals(0f, def.betaV3IntroitusRoundness, 0f)
         assertEquals(1.0f, def.betaV3PeakWetnessIntensity, 0f)
-        assertFalse(def.betaV36SmoothButtockUnderside)
         assertFalse(def.betaRealismRelaxedHands)
         assertFalse(def.betaRealismSoftRestingEyes)
         assertEquals(0f, def.arousalWetness, 0f)
@@ -7096,431 +7094,6 @@ class BlossomGeometryUnitTest {
     }
 
     @Test
-    fun v36ButtockUndersideFlatEdgeBaselineDiagnosis() {
-        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        // Production portrait viewport aspect (InteractiveVulva3DCanvas .aspectRatio(0.86f))
-        val w = 258
-        val h = 300
-        val aspect = w.toFloat() / h.toFloat()
-        val fovY = Math.toRadians(40.0).toFloat()
-        val tanHalf = kotlin.math.tan(fovY * 0.5f)
-
-        data class CheekMeasure(
-            val cheekWidthPx: Int,
-            val flatRunPx: Int,
-            val flatRunFrac: Float,
-            val flatStartX: Int,
-            val flatEndX: Int,
-            val tangentDeltaDeg: Float
-        )
-
-        fun inspectFootEndView(
-            label: String,
-            scene: VulvaAnatomySceneMesh,
-            betaShortPerineum: Boolean,
-            betaSoftButtockTable: Boolean,
-            betaV36SmoothButtockUnderside: Boolean,
-            yawDeg: Float,
-            pitchDeg: Float,
-            targetY: Float,
-            targetZ: Float,
-            zoom: Float,
-            printBackProj: Boolean = false
-        ): Pair<CheekMeasure, CheekMeasure> {
-            val radius = 2.82f / zoom.coerceIn(0.10f, 1.95f)
-            val yawRad = Math.toRadians(yawDeg.toDouble()).toFloat()
-            val pitchRad = Math.toRadians(pitchDeg.toDouble()).toFloat()
-            val eyeX = radius * kotlin.math.cos(pitchRad) * kotlin.math.sin(yawRad)
-            val eyeY = targetY + radius * kotlin.math.sin(pitchRad)
-            val eyeZ = targetZ + radius * kotlin.math.cos(pitchRad) * kotlin.math.cos(yawRad)
-
-            var fx = 0f - eyeX; var fy = targetY - eyeY; var fz = targetZ - eyeZ
-            val fLen = kotlin.math.sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-5f)
-            fx /= fLen; fy /= fLen; fz /= fLen
-            var rx = -fz; var ry = 0f; var rz = fx
-            val rLen = kotlin.math.sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-5f)
-            rx /= rLen; ry /= rLen; rz /= rLen
-            val ux = ry * fz - rz * fy
-            val uy = rz * fx - rx * fz
-            val uz = rx * fy - ry * fx
-
-            val depth = FloatArray(w * h) { Float.POSITIVE_INFINITY }
-            val tagBuf = IntArray(w * h) { 0 } // 0=bg, 1=body, 2=cushion
-            val triBuf = IntArray(w * h) { -1 }
-            val wxBuf = FloatArray(w * h)
-            val wyBuf = FloatArray(w * h)
-            val wzBuf = FloatArray(w * h)
-            val bxBuf = FloatArray(w * h)
-            val byBuf = FloatArray(w * h)
-            val bzBuf = FloatArray(w * h)
-            val nxBuf = FloatArray(w * h)
-            val nyBuf = FloatArray(w * h)
-            val nzBuf = FloatArray(w * h)
-            val aoBuf = FloatArray(w * h)
-
-            fun rasterizeMesh(mesh: DynamicGlMesh, tag: Int, bindHole: FloatArray?) {
-                val data = mesh.vertexData
-                val idxBuf = mesh.indexBuffer
-                idxBuf.position(0)
-                val triCount = mesh.indexCount / 3
-                val sx = FloatArray(3); val sy = FloatArray(3); val cz = FloatArray(3)
-                for (tri in 0 until triCount) {
-                    val i0 = idxBuf.get(tri * 3).toInt() and 0xFFFF
-                    val i1 = idxBuf.get(tri * 3 + 1).toInt() and 0xFFFF
-                    val i2 = idxBuf.get(tri * 3 + 2).toInt() and 0xFFFF
-                    val b0 = i0 * stride; val b1 = i1 * stride; val b2 = i2 * stride
-
-                    var ok = true
-                    for (k in 0..2) {
-                        val bk = if (k == 0) b0 else if (k == 1) b1 else b2
-                        val px = data[bk] - eyeX
-                        val py = data[bk + 1] - eyeY
-                        val pz = data[bk + 2] - eyeZ
-                        val dCam = px * fx + py * fy + pz * fz
-                        if (dCam < 0.18f) { ok = false; break }
-                        val cx = px * rx + py * ry + pz * rz
-                        val cy = px * ux + py * uy + pz * uz
-                        val ndcX = cx / (dCam * tanHalf * aspect)
-                        val ndcY = cy / (dCam * tanHalf)
-                        sx[k] = (ndcX * 0.5f + 0.5f) * (w - 1)
-                        sy[k] = (0.5f - ndcY * 0.5f) * (h - 1)
-                        cz[k] = dCam
-                    }
-                    if (!ok) continue
-
-                    val minX = kotlin.math.max(0, kotlin.math.floor(kotlin.math.min(sx[0], kotlin.math.min(sx[1], sx[2]))).toInt())
-                    val maxX = kotlin.math.min(w - 1, kotlin.math.ceil(kotlin.math.max(sx[0], kotlin.math.max(sx[1], sx[2]))).toInt())
-                    val minY = kotlin.math.max(0, kotlin.math.floor(kotlin.math.min(sy[0], kotlin.math.min(sy[1], sy[2]))).toInt())
-                    val maxY = kotlin.math.min(h - 1, kotlin.math.ceil(kotlin.math.max(sy[0], kotlin.math.max(sy[1], sy[2]))).toInt())
-                    if (minX > maxX || minY > maxY) continue
-
-                    val area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0])
-                    if (kotlin.math.abs(area) < 1e-4f) continue
-                    val invArea = 1f / area
-
-                    for (pyI in minY..maxY) {
-                        val pyF = pyI + 0.5f
-                        for (pxI in minX..maxX) {
-                            val pxF = pxI + 0.5f
-                            val w0 = ((sx[1] - pxF) * (sy[2] - pyF) - (sx[2] - pxF) * (sy[1] - pyF)) * invArea
-                            val w1 = ((sx[2] - pxF) * (sy[0] - pyF) - (sx[0] - pxF) * (sy[2] - pyF)) * invArea
-                            val w2 = 1f - w0 - w1
-                            if (w0 >= -1e-4f && w1 >= -1e-4f && w2 >= -1e-4f) {
-                                val d = w0 * cz[0] + w1 * cz[1] + w2 * cz[2]
-                                val pi = pyI * w + pxI
-                                if (d < depth[pi]) {
-                                    depth[pi] = d
-                                    tagBuf[pi] = tag
-                                    triBuf[pi] = tri
-                                    if (tag == 1) {
-                                        wxBuf[pi] = w0 * data[b0] + w1 * data[b1] + w2 * data[b2]
-                                        wyBuf[pi] = w0 * data[b0 + 1] + w1 * data[b1 + 1] + w2 * data[b2 + 1]
-                                        wzBuf[pi] = w0 * data[b0 + 2] + w1 * data[b1 + 2] + w2 * data[b2 + 2]
-                                        nxBuf[pi] = w0 * data[b0 + 3] + w1 * data[b1 + 3] + w2 * data[b2 + 3]
-                                        nyBuf[pi] = w0 * data[b0 + 4] + w1 * data[b1 + 4] + w2 * data[b2 + 4]
-                                        nzBuf[pi] = w0 * data[b0 + 5] + w1 * data[b1 + 5] + w2 * data[b2 + 5]
-                                        aoBuf[pi] = w0 * data[b0 + 8] + w1 * data[b1 + 8] + w2 * data[b2 + 8]
-                                        if (bindHole != null) {
-                                            val bh0 = i0 * 4; val bh1 = i1 * 4; val bh2 = i2 * 4
-                                            bxBuf[pi] = (w0 * bindHole[bh0] + w1 * bindHole[bh1] + w2 * bindHole[bh2]) * BlossomSdfBodyBuilder.PATCH_RX
-                                            byBuf[pi] = (w0 * bindHole[bh0 + 1] + w1 * bindHole[bh1 + 1] + w2 * bindHole[bh2 + 1]) + BlossomSdfBodyBuilder.PATCH_CENTER_Y
-                                            bzBuf[pi] = w0 * bindHole[bh0 + 2] + w1 * bindHole[bh1 + 2] + w2 * bindHole[bh2 + 2]
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            rasterizeMesh(scene.blossomBodyMesh, tag = 1, bindHole = scene.blossomBodyBindHoleData)
-            rasterizeMesh(scene.examCushionMesh, tag = 2, bindHole = null)
-
-            // Sample bottom visible body edge Y(screenX) for each cheek (sign: -1 = Left -X, +1 = Right +X)
-            fun measureCheek(sideSign: Int): CheekMeasure {
-                val edgeY = IntArray(w) { -1 }
-                val edgePi = IntArray(w) { -1 }
-                for (pxI in 0 until w) {
-                    // Scan bottom-up (largest pyI first) for the lowest visible body pixel belonging to this buttock cheek
-                    for (pyI in h - 1 downTo 0) {
-                        val pi = pyI * w + pxI
-                        if (tagBuf[pi] != 1) continue
-                        val wx = wxBuf[pi]; val wy = wyBuf[pi]; val wz = wzBuf[pi]
-                        val sameSide = if (sideSign < 0) wx <= -0.04f else wx >= 0.04f
-                        if (sameSide && wy in -1.48f..-0.22f && kotlin.math.abs(wx) <= 1.28f && wz <= -0.35f) {
-                            // Verify pixel just below is cushion or bg (true exposed lower silhouette against cushion!)
-                            val belowPi = if (pyI + 1 < h) (pyI + 1) * w + pxI else -1
-                            val belowTag = if (belowPi >= 0) tagBuf[belowPi] else 0
-                            if (belowTag != 1 || wyBuf[belowPi] < -1.55f || wyBuf[belowPi] > wy + 0.25f) {
-                                edgeY[pxI] = pyI
-                                edgePi[pxI] = pi
-                                break
-                            }
-                        }
-                    }
-                }
-                val xs = (0 until w).filter { edgeY[it] >= 0 }
-                if (xs.size < 9) {
-                    return CheekMeasure(xs.size, 0, 0f, -1, -1, 0f)
-                }
-                val cheekW = xs.last() - xs.first() + 1
-                // Fit smooth local tangent over +/-3 px window to avoid counting single-pixel raster steps
-                val halfWin = 3
-                val slope = FloatArray(w) { Float.NaN }
-                for (x in xs) {
-                    var sumX = 0f; var sumY = 0f; var sumXX = 0f; var sumXY = 0f; var n = 0
-                    for (dx in -halfWin..halfWin) {
-                        val nx = x + dx
-                        if (nx in 0 until w && edgeY[nx] >= 0) {
-                            sumX += dx.toFloat()
-                            sumY += edgeY[nx].toFloat()
-                            sumXX += (dx * dx).toFloat()
-                            sumXY += (dx * edgeY[nx]).toFloat()
-                            n++
-                        }
-                    }
-                    if (n >= 5) {
-                        val denom = n * sumXX - sumX * sumX
-                        if (kotlin.math.abs(denom) > 1e-4f) {
-                            slope[x] = (n * sumXY - sumX * sumY) / denom
-                        }
-                    }
-                }
-                // Longest contiguous run with |slope| <= 0.12 (~6.8 deg from horizontal)
-                var bestLen = 0; var bestStart = -1; var bestEnd = -1
-                var curStart = -1; var curEnd = -1
-                for (x in xs.first()..xs.last()) {
-                    val m = slope[x]
-                    if (!m.isNaN() && kotlin.math.abs(m) <= 0.12f) {
-                        if (curStart < 0) curStart = x
-                        curEnd = x
-                        val len = curEnd - curStart + 1
-                        if (len > bestLen) {
-                            bestLen = len; bestStart = curStart; bestEnd = curEnd
-                        }
-                    } else {
-                        curStart = -1; curEnd = -1
-                    }
-                }
-                val tanDeltaDeg = if (bestStart >= 0 && bestEnd > bestStart) {
-                    val a0 = Math.toDegrees(kotlin.math.atan(slope[bestStart].toDouble())).toFloat()
-                    val a1 = Math.toDegrees(kotlin.math.atan(slope[bestEnd].toDouble())).toFloat()
-                    kotlin.math.abs(a1 - a0)
-                } else 0f
-
-                val sideName = if (sideSign < 0) "L(-X)" else "R(+X)"
-                println("  [$label $sideName] cheekX=${xs.first()}..${xs.last()} (w=${cheekW}px), flatRun=$bestStart..$bestEnd (${bestLen}px = ${"%.1f".format(100f * bestLen / cheekW)}%), dTan=${"%.2f".format(tanDeltaDeg)}deg")
-                if (printBackProj && sideSign < 0 && bestLen >= 4) {
-                    val step = kotlin.math.max(1, bestLen / 5)
-                    var sxSample = bestStart
-                    while (sxSample <= bestEnd) {
-                        val pi = edgePi[sxSample]
-                        if (pi >= 0) {
-                            val wx = wxBuf[pi]; val wy = wyBuf[pi]; val wz = wzBuf[pi]
-                            val bx = bxBuf[pi]; val by = byBuf[pi]; val bz = bzBuf[pi]
-                            val bd = BlossomSdfBodyBuilder.evaluateBodySdfBreakdown(
-                                bx, by, bz, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside
-                            )
-                            println(
-                                "    x=%3d y=%3d m=%+.3f W=(%+.2f,%+.2f,%+.2f) B=(%+.2f,%+.2f,%+.2f) N=(%+.2f,%+.2f,%+.2f) | dT=%+.3f(yMin=%+.2f dy=%+.3f rad=%+.3f out=%.2f post=%.2f) dG=%+.3f dBr=%+.3f dF=%+.3f matP=%+.3f(k=%.2f)"
-                                    .format(
-                                        sxSample, edgeY[sxSample], slope[sxSample],
-                                        wx, wy, wz, bx, by, bz, nxBuf[pi], nyBuf[pi], nzBuf[pi],
-                                        bd.dTorso, bd.yTorsoMin, bd.dyTorso, bd.dRadTorso, bd.outsidePatchRim, bd.postBackFactor,
-                                        bd.dGlute, bd.dGluteBridge, bd.dFemur, bd.matPlane, bd.matBlendK
-                                    )
-                            )
-                        }
-                        sxSample += step
-                    }
-                    // Also print full L-cheek edgeY(x) every 3 px so we see the exact silhouette curve!
-                    val prof = StringBuilder("    L_PROF: ")
-                    var pxP = xs.first()
-                    while (pxP <= xs.last()) {
-                        prof.append("$pxP:${edgeY[pxP]} ")
-                        pxP += 3
-                    }
-                    println(prof.toString())
-                }
-                return CheekMeasure(
-                    cheekWidthPx = cheekW,
-                    flatRunPx = bestLen,
-                    flatRunFrac = if (cheekW > 0) bestLen.toFloat() / cheekW.toFloat() else 0f,
-                    flatStartX = bestStart,
-                    flatEndX = bestEnd,
-                    tangentDeltaDeg = tanDeltaDeg
-                )
-            }
-
-            return Pair(measureCheek(-1), measureCheek(+1))
-        }
-
-        val scene = VulvaAnatomySceneMesh()
-        val measures = mutableMapOf<String, Pair<CheekMeasure, CheekMeasure>>()
-        for (v36Smooth in listOf(false, true)) {
-            val tag = if (v36Smooth) "V36_ON" else "V35_OFF"
-            val spreadPose = VulvaDeformationState(
-                leftOuter = BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET,
-                rightOuter = BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET,
-                leftInner = BlossomArmIkRig.SELF_SPREAD_INNER_TARGET,
-                rightInner = BlossomArmIkRig.SELF_SPREAD_INNER_TARGET,
-                selfSpreadPose = 1.0f,
-                leftLegSpread = 0.0f,
-                rightLegSpread = 0.0f,
-                betaSoftButtockTable = true,
-                betaRealismHipThighSwing = true,
-                betaV36SmoothButtockUnderside = v36Smooth
-            )
-            scene.update(spreadPose, includeLithotomyBody = true)
-            assertValidMesh(scene.blossomBodyMesh)
-            assertOutwardWindingMatchesNormals("Body($tag)", scene.blossomBodyMesh)
-            println("=== $tag: Spread (leg=0, SoftButt=ON) ===")
-            for (pitch in listOf(-72f, -60f, -48f, -36f, -24f)) {
-                val key = "${tag}_Spread_Z36_Y0_P${pitch.toInt()}"
-                measures[key] = inspectFootEndView(
-                    label = key,
-                    scene = scene,
-                    betaShortPerineum = spreadPose.betaShortPerineum,
-                    betaSoftButtockTable = spreadPose.betaSoftButtockTable,
-                    betaV36SmoothButtockUnderside = v36Smooth,
-                    yawDeg = 0f,
-                    pitchDeg = pitch,
-                    targetY = -0.35f,
-                    targetZ = -0.58f,
-                    zoom = 0.36f,
-                    printBackProj = false
-                )
-            }
-            val fullKey = "${tag}_Spread_FullBody_Y0_P-64"
-            measures[fullKey] = inspectFootEndView(
-                label = fullKey,
-                scene = scene,
-                betaShortPerineum = spreadPose.betaShortPerineum,
-                betaSoftButtockTable = spreadPose.betaSoftButtockTable,
-                betaV36SmoothButtockUnderside = v36Smooth,
-                yawDeg = 0f,
-                pitchDeg = -64f,
-                targetY = 0.40f,
-                targetZ = -0.62f,
-                zoom = 0.22f,
-                printBackProj = false
-            )
-            for (yaw in listOf(28f, -28f)) {
-                val key = "${tag}_Spread_Y${yaw.toInt()}_P-54"
-                measures[key] = inspectFootEndView(
-                    label = key,
-                    scene = scene,
-                    betaShortPerineum = spreadPose.betaShortPerineum,
-                    betaSoftButtockTable = spreadPose.betaSoftButtockTable,
-                    betaV36SmoothButtockUnderside = v36Smooth,
-                    yawDeg = yaw,
-                    pitchDeg = -54f,
-                    targetY = -0.35f,
-                    targetZ = -0.58f,
-                    zoom = 0.36f,
-                    printBackProj = false
-                )
-            }
-            val spreadWideLegs = spreadPose.copy(leftLegSpread = 0.55f, rightLegSpread = 0.55f)
-            scene.update(spreadWideLegs, includeLithotomyBody = true)
-            val wideKey = "${tag}_SpreadWide_Y0_P-60"
-            measures[wideKey] = inspectFootEndView(
-                label = wideKey,
-                scene = scene,
-                betaShortPerineum = spreadWideLegs.betaShortPerineum,
-                betaSoftButtockTable = spreadWideLegs.betaSoftButtockTable,
-                betaV36SmoothButtockUnderside = v36Smooth,
-                yawDeg = 0f,
-                pitchDeg = -60f,
-                targetY = -0.35f,
-                targetZ = -0.58f,
-                zoom = 0.36f,
-                printBackProj = false
-            )
-            val relaxedPose = VulvaDeformationState(
-                betaSoftButtockTable = true,
-                betaRealismHipThighSwing = true,
-                betaV36SmoothButtockUnderside = v36Smooth
-            )
-            scene.update(relaxedPose, includeLithotomyBody = true)
-            val relaxKey = "${tag}_Relaxed_Y0_P-60"
-            measures[relaxKey] = inspectFootEndView(
-                label = relaxKey,
-                scene = scene,
-                betaShortPerineum = relaxedPose.betaShortPerineum,
-                betaSoftButtockTable = relaxedPose.betaSoftButtockTable,
-                betaV36SmoothButtockUnderside = v36Smooth,
-                yawDeg = 0f,
-                pitchDeg = -60f,
-                targetY = -0.35f,
-                targetZ = -0.58f,
-                zoom = 0.36f,
-                printBackProj = false
-            )
-        }
-
-        // Assert dramatic reduction in paired flat underside runs across foot-end & spread/relaxed views
-        for (suffix in listOf("Spread_Z36_Y0_P-72", "Spread_Z36_Y0_P-60", "Spread_Z36_Y0_P-48", "Spread_Z36_Y0_P-36", "SpreadWide_Y0_P-60", "Relaxed_Y0_P-60")) {
-            val off = measures.getValue("V35_OFF_$suffix")
-            val on = measures.getValue("V36_ON_$suffix")
-            assertTrue(
-                "$suffix L cheek flat-run must drop substantially (OFF=${off.first.flatRunFrac}, ON=${on.first.flatRunFrac})",
-                on.first.flatRunFrac < off.first.flatRunFrac * 0.70f && on.first.flatRunFrac <= 0.16f
-            )
-            assertTrue(
-                "$suffix R cheek flat-run must drop substantially (OFF=${off.second.flatRunFrac}, ON=${on.second.flatRunFrac})",
-                on.second.flatRunFrac < off.second.flatRunFrac * 0.70f && on.second.flatRunFrac <= 0.16f
-            )
-        }
-        // Primary foot-end view (P-60) must cut flat-run by >4x (< 10% of cheek width)
-        val p60On = measures.getValue("V36_ON_Spread_Z36_Y0_P-60")
-        assertTrue("Primary P-60 L flat-run must be < 10% (got ${p60On.first.flatRunFrac})", p60On.first.flatRunFrac < 0.10f)
-        assertTrue("Primary P-60 R flat-run must be < 10% (got ${p60On.second.flatRunFrac})", p60On.second.flatRunFrac < 0.10f)
-
-        // Oblique mirrored views must stay clean, symmetric, and improved over baseline
-        val yPosOn = measures.getValue("V36_ON_Spread_Y28_P-54")
-        val yNegOn = measures.getValue("V36_ON_Spread_Y-28_P-54")
-        assertTrue("Mirrored oblique cheeks must match symmetrically", kotlin.math.abs(yPosOn.first.flatRunFrac - yNegOn.second.flatRunFrac) < 0.03f)
-        assertTrue("Oblique near cheek flat-run must improve vs baseline", yPosOn.first.flatRunFrac < measures.getValue("V35_OFF_Spread_Y28_P-54").first.flatRunFrac)
-
-        // Verify exact bit-identical revert when betaV36SmoothButtockUnderside is toggled OFF,
-        // and verify anterior vulva patch & mattress-resting cushion contact stay stable!
-        val offState = VulvaDeformationState(betaSoftButtockTable = true, betaV36SmoothButtockUnderside = false)
-        val onState = VulvaDeformationState(betaSoftButtockTable = true, betaV36SmoothButtockUnderside = true)
-        scene.update(offState, includeLithotomyBody = true)
-        val bodyOffCopy = scene.blossomBodyMesh.vertexData.copyOf()
-        val vulvaOffCopy = scene.blossomVulvaPatchMesh.vertexData.copyOf()
-        scene.update(onState, includeLithotomyBody = true)
-        val vulvaOnCopy = scene.blossomVulvaPatchMesh.vertexData.copyOf()
-        val patchStride = DynamicGlMesh.FLOATS_PER_VERTEX
-        for (vi in 0 until scene.blossomVulvaPatchMesh.vertexCount) {
-            val base = vi * patchStride
-            val py = vulvaOffCopy[base + 1]
-            val posTol = if (py > -0.72f) 1e-4f else 5e-3f
-            val attrTol = if (py > -0.72f) 1e-4f else 2e-2f
-            for (c in 0..2) {
-                assertEquals(
-                    "Smooth buttock underside must not displace anterior vulva patch vertex $vi (y=$py) coord $c",
-                    vulvaOffCopy[base + c], vulvaOnCopy[base + c], posTol
-                )
-            }
-            for (c in 3 until patchStride) {
-                assertEquals(
-                    "Smooth buttock underside must preserve anterior vulva patch vertex $vi (y=$py) attr $c",
-                    vulvaOffCopy[base + c], vulvaOnCopy[base + c], attrTol
-                )
-            }
-        }
-        // Mattress contact pad under buttocks (y = -0.35, |x| = 0.65) stays stably rested against mattress
-        val padOff = BlossomSdfBodyBuilder.evaluateBodySdf(0.65f, -0.35f, BlossomBodyBuilder.MATTRESS_TOP_Z + 0.02f, false, true, false)
-        val padOn = BlossomSdfBodyBuilder.evaluateBodySdf(0.65f, -0.35f, BlossomBodyBuilder.MATTRESS_TOP_Z + 0.02f, false, true, true)
-        assertTrue("Cushion contact area beneath buttock must stay solidly rested (off=$padOff, on=$padOn)", kotlin.math.abs(padOn - padOff) < 0.06f)
-        scene.update(offState, includeLithotomyBody = true)
-        assertArrayEquals("Toggling Smooth buttock underside OFF must revert body bit-identically", bodyOffCopy, scene.blossomBodyMesh.vertexData, 0f)
-    }
-
-    @Test
     fun v36RelaxedHeldHandsVerification() {
         val scene = VulvaAnatomySceneMesh()
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -7764,9 +7337,9 @@ class BlossomGeometryUnitTest {
         val rxRatio = swellExt[0] / baseExt[0]
         val ryRatio = swellExt[1] / baseExt[1]
         val rzRatio = swellExt[2] / baseExt[2]
-        assertEquals("Glans X width must swell by ~20%", 1.20f, rxRatio, 0.015f)
-        assertEquals("Glans Y height must swell by ~20%", 1.20f, ryRatio, 0.015f)
-        assertEquals("Glans Z projection must swell by ~20%", 1.20f, rzRatio, 0.025f)
+        assertEquals("Glans X width must swell by ~27%", 1.27f, rxRatio, 0.015f)
+        assertEquals("Glans Y height must swell by ~27%", 1.27f, ryRatio, 0.015f)
+        assertEquals("Glans Z projection must swell by ~27%", 1.27f, rzRatio, 0.025f)
         assertEquals("Glans posterior anchor baseZ must stay rooted", baseExt[3], swellExt[3], 0.012f)
 
         // Return to arousalWetness = 0f reverts glans identically
@@ -7927,10 +7500,9 @@ class BlossomGeometryUnitTest {
                 betaSoftButtockTable = true,
                 betaSmoothVulvaSeam = true,
                 betaSmoothNeckSeam = true,
-                betaV36SmoothButtockUnderside = true,
                 betaRealismHipThighSwing = useIk
             )
-            val posedOff = posedOn.copy(betaV36SmoothButtockUnderside = false)
+            val posedOff = posedOn.copy(betaSoftButtockTable = false)
 
             // Reference meshes computed cleanly in 1 step from unposed rest caches
             freshOn.update(posedOn, includeLithotomyBody = true)
@@ -7938,14 +7510,14 @@ class BlossomGeometryUnitTest {
             val refOnVerts = freshOn.blossomBodyMesh.vertexData.copyOf()
             val refOffVerts = freshOff.blossomBodyMesh.vertexData.copyOf()
 
-            // Start live scene already posed, then toggle Smooth buttock underside ON/OFF 10 times!
+            // Start live scene already posed, then toggle pelvis/buttock beta ON/OFF 10 times!
             live.update(posedOn, includeLithotomyBody = true)
             repeat(10) {
                 live.update(posedOff, includeLithotomyBody = true)
                 live.update(posedOn, includeLithotomyBody = true)
             }
             assertArrayEquals(
-                "Toggling Smooth buttock underside 10x while legs/glutes are posed (IK=$useIk) must NOT compound-deform thighs or body (ON)",
+                "Toggling pelvis/buttock beta 10x while legs/glutes are posed (IK=$useIk) must NOT compound-deform thighs or body (ON)",
                 refOnVerts,
                 live.blossomBodyMesh.vertexData,
                 1e-4f
@@ -7953,7 +7525,7 @@ class BlossomGeometryUnitTest {
 
             live.update(posedOff, includeLithotomyBody = true)
             assertArrayEquals(
-                "Toggling Smooth buttock underside OFF after 10x cycles while posed (IK=$useIk) must match clean OFF pose identically",
+                "Toggling pelvis/buttock beta OFF after 10x cycles while posed (IK=$useIk) must match clean OFF pose identically",
                 refOffVerts,
                 live.blossomBodyMesh.vertexData,
                 1e-4f
@@ -8002,6 +7574,236 @@ class BlossomGeometryUnitTest {
                 1e-4f
             )
         }
+    }
+
+    @Test
+    fun v38OptimizationBitExactAndDirtyCommitInvariantsHold() {
+        // 1. Verify zero-allocation scalar IK helpers match Vec3/OrthoFrame originals bit-for-bit
+        val sol = BlossomArmIkRig.solveSideArmIk(
+            side = 1f,
+            poseProgress = 0.72f,
+            liveOuterSpread = 0.55f,
+            armMicroShift = 0.18f,
+            fingerMicroCurl = 0.42f
+        )
+        val a0 = BlossomArmIkRig.rotWorldAxis(sol.restUpper, sol.poseUpper, 1f, 0f, 0f)
+        val b0 = BlossomArmIkRig.rotWorldAxis(sol.restForearm, sol.poseForearm, 1f, 0f, 0f)
+        val a1 = BlossomArmIkRig.rotWorldAxis(sol.restUpper, sol.poseUpper, 0f, 1f, 0f)
+        val b1 = BlossomArmIkRig.rotWorldAxis(sol.restForearm, sol.poseForearm, 0f, 1f, 0f)
+        val tmp6 = FloatArray(6)
+        val samplePts = arrayOf(
+            floatArrayOf(1.65f, 3.10f, 0.22f, 0.48f, -0.32f, 0.8168231f),
+            floatArrayOf(1.92f, 2.45f, -0.18f, -0.60f, 0.50f, 0.6244998f),
+            floatArrayOf(1.40f, 1.85f, 0.35f, 0.12f, 0.98f, -0.1587451f)
+        )
+        for (sample in samplePts) {
+            val px = sample[0]; val py = sample[1]; val pz = sample[2]
+            val nx = sample[3]; val ny = sample[4]; val nz = sample[5]
+            // Direct frame transform parity
+            val localPt = sol.restHand.worldToLocalPoint(px, py, pz)
+            val expectedPt = sol.poseHand.localToWorldPoint(localPt.x, localPt.y, localPt.z)
+            val localDir = sol.restHand.worldToLocalDir(nx, ny, nz)
+            val expectedDir = sol.poseHand.localToWorldDir(localDir.x, localDir.y, localDir.z)
+            BlossomArmIkRig.transformPointAndNormalBetweenFrames(
+                sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6
+            )
+            assertEquals("transformPointAndNormalBetweenFrames px bit-exact", expectedPt.x, tmp6[0], 0f)
+            assertEquals("transformPointAndNormalBetweenFrames py bit-exact", expectedPt.y, tmp6[1], 0f)
+            assertEquals("transformPointAndNormalBetweenFrames pz bit-exact", expectedPt.z, tmp6[2], 0f)
+            assertEquals("transformPointAndNormalBetweenFrames nx bit-exact", expectedDir.x, tmp6[3], 0f)
+            assertEquals("transformPointAndNormalBetweenFrames ny bit-exact", expectedDir.y, tmp6[4], 0f)
+            assertEquals("transformPointAndNormalBetweenFrames nz bit-exact", expectedDir.z, tmp6[5], 0f)
+
+            // Blended joint transform parity across t values
+            for (t in floatArrayOf(0f, 0.25f, 0.5f, 0.78f, 1f)) {
+                val (refPos, refNorm) = BlossomArmIkRig.applyBlendedJointTransform(
+                    px = px, py = py, pz = pz,
+                    nx = nx, ny = ny, nz = nz,
+                    restA = sol.restUpper, poseA = sol.poseUpper,
+                    restB = sol.restForearm, poseB = sol.poseForearm,
+                    restPivot = sol.restForearm.origin, posePivot = sol.poseForearm.origin,
+                    t = t
+                )
+                BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
+                    px = px, py = py, pz = pz,
+                    nx = nx, ny = ny, nz = nz,
+                    restPivotX = sol.restForearm.origin.x, restPivotY = sol.restForearm.origin.y, restPivotZ = sol.restForearm.origin.z,
+                    posePivotX = sol.poseForearm.origin.x, posePivotY = sol.poseForearm.origin.y, posePivotZ = sol.poseForearm.origin.z,
+                    a0x = a0.x, a0y = a0.y, a0z = a0.z,
+                    b0x = b0.x, b0y = b0.y, b0z = b0.z,
+                    a1x = a1.x, a1y = a1.y, a1z = a1.z,
+                    b1x = b1.x, b1y = b1.y, b1z = b1.z,
+                    t = t,
+                    out6 = tmp6
+                )
+                assertEquals("Blended px bit-exact (t=$t)", refPos.x, tmp6[0], 0f)
+                assertEquals("Blended py bit-exact (t=$t)", refPos.y, tmp6[1], 0f)
+                assertEquals("Blended pz bit-exact (t=$t)", refPos.z, tmp6[2], 0f)
+                assertEquals("Blended nx bit-exact (t=$t)", refNorm.x, tmp6[3], 0f)
+                assertEquals("Blended ny bit-exact (t=$t)", refNorm.y, tmp6[4], 0f)
+                assertEquals("Blended nz bit-exact (t=$t)", refNorm.z, tmp6[5], 0f)
+            }
+        }
+
+        // 2. Verify zero-allocation breathing helper matches pair-returning API bit-for-bit
+        val dispOut = FloatArray(2)
+        val breathCases = listOf<Array<Any>>(
+            arrayOf(0.18f, 68f, 0f, false, 1f, false, false),
+            arrayOf(0.42f, 68f, 0.65f, true, 1.3f, false, false),
+            arrayOf(0.67f, 118f, 0.9f, false, 1.0f, false, false),
+            arrayOf(0.25f, 148f, 1.0f, false, 1.0f, true, false),
+            arrayOf(0.55f, 112f, 0.2f, false, 1.6f, false, true)
+        )
+        for (c in breathCases) {
+            val phase = c[0] as Float
+            val bpm = c[1] as Float
+            val stim = c[2] as Float
+            val sigh = c[3] as Boolean
+            val mult = c[4] as Float
+            val peak = c[5] as Boolean
+            val forceSigh = c[6] as Boolean
+            val (refChest, refAbd) = VulvaGlTextureView.evaluateHeartRateBreathingDisplacement(
+                phaseCycles = phase,
+                bpm = bpm,
+                stimulus = stim,
+                isSighCycle = sigh,
+                depthMultiplier = mult,
+                peakMode = peak,
+                forcePowerfulSigh = forceSigh
+            )
+            VulvaGlTextureView.evaluateHeartRateBreathingDisplacementInto(
+                phaseCycles = phase,
+                bpm = bpm,
+                stimulus = stim,
+                isSighCycle = sigh,
+                depthMultiplier = mult,
+                peakMode = peak,
+                forcePowerfulSigh = forceSigh,
+                outDisp = dispOut
+            )
+            assertEquals("Breath chest bit-exact (bpm=$bpm, peak=$peak)", refChest, dispOut[0], 0f)
+            assertEquals("Breath abdomen bit-exact (bpm=$bpm, peak=$peak)", refAbd, dispOut[1], 0f)
+        }
+
+        // 3. Verify HeadRigCache per-submesh dirty skipping & coalesced single commitVertices()
+        val live = VulvaAnatomySceneMesh()
+        val baseState = VulvaDeformationState(eyelidGazeTrack = 0f)
+        live.update(baseState, includeLithotomyBody = true)
+
+        // 3a. Idle blink should NOT re-upload body, hair, hair wisps, or eyes
+        val bodyVerBeforeBlink = live.blossomBodyMesh.vertexVersion
+        val hairVerBeforeBlink = live.blossomHairMesh.vertexVersion
+        val wispsVerBeforeBlink = live.blossomHairWispsMesh.vertexVersion
+        val eyesVerBeforeBlink = live.blossomEyesMesh.vertexVersion
+        val headVerBeforeBlink = live.blossomHeadMesh.vertexVersion
+        val lashVerBeforeBlink = live.blossomEyelashesMesh.vertexVersion
+
+        val blinkState = baseState.copy(eyeBlink = 0.85f)
+        live.update(blinkState, includeLithotomyBody = true)
+        assertEquals("Idle blink must NOT re-upload bodyMesh VBO", bodyVerBeforeBlink, live.blossomBodyMesh.vertexVersion)
+        assertEquals("Idle blink must NOT re-upload hairMesh VBO", hairVerBeforeBlink, live.blossomHairMesh.vertexVersion)
+        assertEquals("Idle blink must NOT re-upload hairWispsMesh VBO", wispsVerBeforeBlink, live.blossomHairWispsMesh.vertexVersion)
+        assertEquals("Idle blink must NOT re-upload eyesMesh VBO", eyesVerBeforeBlink, live.blossomEyesMesh.vertexVersion)
+        assertEquals("Idle blink must update headMesh exactly once", headVerBeforeBlink + 1, live.blossomHeadMesh.vertexVersion)
+        assertEquals("Idle blink must update eyelashesMesh exactly once", lashVerBeforeBlink + 1, live.blossomEyelashesMesh.vertexVersion)
+
+        val freshBlink = VulvaAnatomySceneMesh()
+        freshBlink.update(blinkState, includeLithotomyBody = true)
+        assertTrue("Idle blink headMesh must be bit-identical to fresh scene", live.blossomHeadMesh.vertexData.contentEquals(freshBlink.blossomHeadMesh.vertexData))
+        assertTrue("Idle blink eyelashesMesh must be bit-identical to fresh scene", live.blossomEyelashesMesh.vertexData.contentEquals(freshBlink.blossomEyelashesMesh.vertexData))
+
+        // 3b. Horizontal microsaccade with eyelidGazeTrack=0 must ONLY update eyesMesh
+        val bodyVerBeforeGaze = live.blossomBodyMesh.vertexVersion
+        val headVerBeforeGaze = live.blossomHeadMesh.vertexVersion
+        val hairVerBeforeGaze = live.blossomHairMesh.vertexVersion
+        val lashVerBeforeGaze = live.blossomEyelashesMesh.vertexVersion
+        val eyesVerBeforeGaze = live.blossomEyesMesh.vertexVersion
+
+        val gazeState = blinkState.copy(eyeGazeX = 0.6f)
+        live.update(gazeState, includeLithotomyBody = true)
+        assertEquals("Eye microsaccade must NOT re-upload bodyMesh", bodyVerBeforeGaze, live.blossomBodyMesh.vertexVersion)
+        assertEquals("Eye microsaccade must NOT re-upload headMesh", headVerBeforeGaze, live.blossomHeadMesh.vertexVersion)
+        assertEquals("Eye microsaccade must NOT re-upload hairMesh", hairVerBeforeGaze, live.blossomHairMesh.vertexVersion)
+        assertEquals("Eye microsaccade must NOT re-upload eyelashesMesh", lashVerBeforeGaze, live.blossomEyelashesMesh.vertexVersion)
+        assertEquals("Eye microsaccade must update eyesMesh exactly once", eyesVerBeforeGaze + 1, live.blossomEyesMesh.vertexVersion)
+
+        val freshGaze = VulvaAnatomySceneMesh()
+        freshGaze.update(gazeState, includeLithotomyBody = true)
+        assertTrue("Eye microsaccade eyesMesh must be bit-identical to fresh scene", live.blossomEyesMesh.vertexData.contentEquals(freshGaze.blossomEyesMesh.vertexData))
+
+        // 3c. Simultaneous peak climax frame (legs + glutes + arms + head + blink + mouth + glans swell)
+        // must coalesce bodyMesh & nailsMesh into EXACTLY ONE commitVertices() each, and match fresh scene bit-for-bit
+        val bodyVerBeforePeak = live.blossomBodyMesh.vertexVersion
+        val nailsVerBeforePeak = live.blossomNailsMesh.vertexVersion
+        val peakState = VulvaDeformationState(
+            leftOuter = 0.72f,
+            rightOuter = 0.68f,
+            leftInner = 0.64f,
+            rightInner = 0.60f,
+            hoodRetract = 0.55f,
+            leftLegSpread = -0.35f,
+            rightLegSpread = -0.32f,
+            leftKneeShift = 0.24f,
+            rightKneeShift = -0.18f,
+            leftToeWiggle = 0.78f,
+            rightToeWiggle = 0.64f,
+            leftGluteX = 0.35f,
+            leftGluteY = -0.22f,
+            rightGluteX = -0.30f,
+            rightGluteY = 0.26f,
+            selfSpreadPose = 0.85f,
+            leftArmShift = 0.25f,
+            rightArmShift = -0.20f,
+            leftFingerCurl = 0.50f,
+            rightFingerCurl = 0.45f,
+            headTurn = 0.42f,
+            headPitch = -0.36f,
+            headRollOffset = 0.14f,
+            eyeBlink = 0.92f,
+            eyeBlinkRightOffset = -0.05f,
+            eyeGazeX = 0.35f,
+            eyeGazeY = -0.25f,
+            mouthOpen = 0.72f,
+            arousalWetness = 0.95f,
+            eyelidGazeTrack = 1f,
+            betaRealismHipThighSwing = true,
+            betaRealismRelaxedHands = true,
+            betaRealismSoftRestingEyes = true
+        )
+        live.update(peakState, includeLithotomyBody = true)
+        assertEquals(
+            "Combined leg+glute+arm+head update must coalesce blossomBodyMesh into exactly 1 commit",
+            bodyVerBeforePeak + 1,
+            live.blossomBodyMesh.vertexVersion
+        )
+        assertEquals(
+            "Combined leg+arm update must coalesce blossomNailsMesh into exactly 1 commit",
+            nailsVerBeforePeak + 1,
+            live.blossomNailsMesh.vertexVersion
+        )
+
+        val freshPeak = VulvaAnatomySceneMesh()
+        freshPeak.update(peakState, includeLithotomyBody = true)
+        assertTrue("Peak blossomBodyMesh must match fresh scene bit-for-bit", live.blossomBodyMesh.vertexData.contentEquals(freshPeak.blossomBodyMesh.vertexData))
+        assertTrue("Peak blossomHeadMesh must match fresh scene bit-for-bit", live.blossomHeadMesh.vertexData.contentEquals(freshPeak.blossomHeadMesh.vertexData))
+        assertTrue("Peak blossomEyesMesh must match fresh scene bit-for-bit", live.blossomEyesMesh.vertexData.contentEquals(freshPeak.blossomEyesMesh.vertexData))
+        assertTrue("Peak blossomEyelashesMesh must match fresh scene bit-for-bit", live.blossomEyelashesMesh.vertexData.contentEquals(freshPeak.blossomEyelashesMesh.vertexData))
+        assertTrue("Peak blossomHairMesh must match fresh scene bit-for-bit", live.blossomHairMesh.vertexData.contentEquals(freshPeak.blossomHairMesh.vertexData))
+        assertTrue("Peak blossomHairWispsMesh must match fresh scene bit-for-bit", live.blossomHairWispsMesh.vertexData.contentEquals(freshPeak.blossomHairWispsMesh.vertexData))
+        assertTrue("Peak blossomToesMesh must match fresh scene bit-for-bit", live.blossomToesMesh.vertexData.contentEquals(freshPeak.blossomToesMesh.vertexData))
+        assertTrue("Peak blossomPalmsMesh must match fresh scene bit-for-bit", live.blossomPalmsMesh.vertexData.contentEquals(freshPeak.blossomPalmsMesh.vertexData))
+        assertTrue("Peak blossomHandsMesh must match fresh scene bit-for-bit", live.blossomHandsMesh.vertexData.contentEquals(freshPeak.blossomHandsMesh.vertexData))
+        assertTrue("Peak blossomNailsMesh must match fresh scene bit-for-bit", live.blossomNailsMesh.vertexData.contentEquals(freshPeak.blossomNailsMesh.vertexData))
+        assertTrue("Peak glansMesh must match fresh scene bit-for-bit", live.glansMesh.vertexData.contentEquals(freshPeak.glansMesh.vertexData))
+
+        // 3d. Toggling neck seam / soft hair beta flags must properly invalidate HeadRigCache
+        val toggledState = peakState.copy(betaSmoothNeckSeam = false, betaSoftHair = false)
+        live.update(toggledState, includeLithotomyBody = true)
+        val freshToggled = VulvaAnatomySceneMesh()
+        freshToggled.update(toggledState, includeLithotomyBody = true)
+        assertTrue("Neck seam toggle must match fresh bodyMesh bit-for-bit", live.blossomBodyMesh.vertexData.contentEquals(freshToggled.blossomBodyMesh.vertexData))
+        assertTrue("Neck seam toggle must match fresh headMesh bit-for-bit", live.blossomHeadMesh.vertexData.contentEquals(freshToggled.blossomHeadMesh.vertexData))
+        assertTrue("Soft hair toggle must match fresh hairMesh bit-for-bit", live.blossomHairMesh.vertexData.contentEquals(freshToggled.blossomHairMesh.vertexData))
     }
 
     private fun assertValidMesh(mesh: DynamicGlMesh) {

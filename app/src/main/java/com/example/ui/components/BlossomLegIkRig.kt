@@ -698,7 +698,8 @@ internal object BlossomLegIkRig {
         includeToesAndNails: Boolean,
         commitBody: Boolean,
         leftToeWiggle: Float,
-        rightToeWiggle: Float
+        rightToeWiggle: Float,
+        commitNails: Boolean = true
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -714,9 +715,31 @@ internal object BlossomLegIkRig {
         val rSol = pairSol.right
         val footFloorZ = BlossomBodyBuilder.MATTRESS_TOP_Z + 0.012f
 
+        // Precompute constant bone-pair delta-rotation columns once per side outside the ~10k-vertex loop
+        val lIdFem0 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.restFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lIdFem1 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.restFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val lFem0 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.poseFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lFem1 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.poseFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val lShn0 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restShin, lSol.poseShin, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lShn1 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restShin, lSol.poseShin, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val lFt0 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFoot, lSol.poseFoot, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lFt1 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFoot, lSol.poseFoot, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+
+        val rIdFem0 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.restFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rIdFem1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.restFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rFem0 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.poseFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rFem1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.poseFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rShn0 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restShin, rSol.poseShin, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rShn1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restShin, rSol.poseShin, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rFt0 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFoot, rSol.poseFoot, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rFt1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFoot, rSol.poseFoot, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+
+        val tmp6 = FloatArray(6)
+        val hasContactCompress = pairSol.maxContactCompression > 0.001f
+
         for (k in bIdx.indices) {
-            val side = bSides[k]
-            val sol = if (side < 0f) lSol else rSol
+            val isLeft = bSides[k] < 0f
+            val sol = if (isLeft) lSol else rSol
             val src = k * 6
             val x = bBase[src]; val y = bBase[src + 1]; val z = bBase[src + 2]
             val nx = bBase[src + 3]; val ny = bBase[src + 4]; val nz = bBase[src + 5]
@@ -732,138 +755,137 @@ internal object BlossomLegIkRig {
             val wShin = bShinW[k]
             val wFoot = bFootW[k]
 
-            var outPos: Vec3
-            var outNorm: Vec3
+            var outPx: Float
+            var outPy: Float
+            var outPz: Float
+            var outNx: Float
+            var outNy: Float
+            var outNz: Float
 
             if (wFoot >= 0.999f) {
                 // Pure foot/heel region: rigid cushion-grounded foot transform
-                val lp = sol.restFoot.worldToLocalPoint(x, y, z)
-                outPos = sol.poseFoot.localToWorldPoint(lp.x, lp.y, lp.z)
-                val ln = sol.restFoot.worldToLocalDir(nx, ny, nz)
-                outNorm = sol.poseFoot.localToWorldDir(ln.x, ln.y, ln.z)
+                BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFoot, sol.poseFoot, x, y, z, nx, ny, nz, tmp6)
+                outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+                outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             } else if (wShin <= 0.001f && wFoot <= 0.001f) {
                 // Pelvis -> Hip -> Femur region (preserves 3D pelvic collar & Seam D at wHip == 0!):
                 // Use spherical volume-preserving joint rotation around the authored hip pivot so
                 // the inner-thigh / groin transition never collapses or folds under deep adduction.
                 if (wHip >= 0.999f) {
-                    val lpF = sol.restFemur.worldToLocalPoint(x, y, z)
-                    val lnF = sol.restFemur.worldToLocalDir(nx, ny, nz)
-                    outPos = sol.poseFemur.localToWorldPoint(lpF.x, lpF.y, lpF.z)
-                    outNorm = sol.poseFemur.localToWorldDir(lnF.x, lnF.y, lnF.z)
+                    BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFemur, sol.poseFemur, x, y, z, nx, ny, nz, tmp6)
+                    outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+                    outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
                 } else {
-                    val (hipPos, hipNorm) = BlossomArmIkRig.applyBlendedJointTransform(
+                    val id0 = if (isLeft) lIdFem0 else rIdFem0
+                    val id1 = if (isLeft) lIdFem1 else rIdFem1
+                    val fem0 = if (isLeft) lFem0 else rFem0
+                    val fem1 = if (isLeft) lFem1 else rFem1
+                    BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
                         x, y, z, nx, ny, nz,
-                        restPivot = sol.hip,
-                        posePivot = sol.hip,
-                        restA = sol.restFemur,
-                        poseA = sol.restFemur,
-                        restB = sol.restFemur,
-                        poseB = sol.poseFemur,
-                        t = wHip
+                        sol.hip.x, sol.hip.y, sol.hip.z,
+                        sol.hip.x, sol.hip.y, sol.hip.z,
+                        id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
+                        id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
+                        wHip, tmp6
                     )
-                    outPos = hipPos
-                    outNorm = hipNorm
+                    outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+                    outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
                 }
             } else if (wFoot <= 0.001f) {
                 // Knee transition & shin region: volume-preserving joint blend around knee pivot!
-                val (legPos, legNorm) = if (wShin >= 0.999f) {
-                    val lpS = sol.restShin.worldToLocalPoint(x, y, z)
-                    val lnS = sol.restShin.worldToLocalDir(nx, ny, nz)
-                    Pair(
-                        sol.poseShin.localToWorldPoint(lpS.x, lpS.y, lpS.z),
-                        sol.poseShin.localToWorldDir(lnS.x, lnS.y, lnS.z)
-                    )
+                if (wShin >= 0.999f) {
+                    BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restShin, sol.poseShin, x, y, z, nx, ny, nz, tmp6)
                 } else {
-                    BlossomArmIkRig.applyBlendedJointTransform(
+                    val fem0 = if (isLeft) lFem0 else rFem0
+                    val fem1 = if (isLeft) lFem1 else rFem1
+                    val shn0 = if (isLeft) lShn0 else rShn0
+                    val shn1 = if (isLeft) lShn1 else rShn1
+                    BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
                         x, y, z, nx, ny, nz,
-                        restPivot = sol.restShin.origin,
-                        posePivot = sol.knee,
-                        restA = sol.restFemur,
-                        poseA = sol.poseFemur,
-                        restB = sol.restShin,
-                        poseB = sol.poseShin,
-                        t = wShin
+                        sol.restShin.origin.x, sol.restShin.origin.y, sol.restShin.origin.z,
+                        sol.knee.x, sol.knee.y, sol.knee.z,
+                        fem0.x, fem0.y, fem0.z, shn0.x, shn0.y, shn0.z,
+                        fem1.x, fem1.y, fem1.z, shn1.x, shn1.y, shn1.z,
+                        wShin, tmp6
                     )
                 }
                 if (wHip >= 0.999f) {
-                    outPos = legPos
-                    outNorm = legNorm
+                    outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+                    outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
                 } else {
-                    outPos = Vec3(
-                        x + (legPos.x - x) * wHip,
-                        y + (legPos.y - y) * wHip,
-                        z + (legPos.z - z) * wHip
-                    )
-                    outNorm = Vec3(
-                        nx + (legNorm.x - nx) * wHip,
-                        ny + (legNorm.y - ny) * wHip,
-                        nz + (legNorm.z - nz) * wHip
-                    )
+                    outPx = x + (tmp6[0] - x) * wHip
+                    outPy = y + (tmp6[1] - y) * wHip
+                    outPz = z + (tmp6[2] - z) * wHip
+                    outNx = nx + (tmp6[3] - nx) * wHip
+                    outNy = ny + (tmp6[4] - ny) * wHip
+                    outNz = nz + (tmp6[5] - nz) * wHip
                 }
             } else {
                 // Ankle transition region: volume-preserving blend between shin & grounded foot around ankle!
-                val (ankPos, ankNorm) = BlossomArmIkRig.applyBlendedJointTransform(
+                val shn0 = if (isLeft) lShn0 else rShn0
+                val shn1 = if (isLeft) lShn1 else rShn1
+                val ft0 = if (isLeft) lFt0 else rFt0
+                val ft1 = if (isLeft) lFt1 else rFt1
+                BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
                     x, y, z, nx, ny, nz,
-                    restPivot = sol.restFoot.origin,
-                    posePivot = sol.ankle,
-                    restA = sol.restShin,
-                    poseA = sol.poseShin,
-                    restB = sol.restFoot,
-                    poseB = sol.poseFoot,
-                    t = wFoot
+                    sol.restFoot.origin.x, sol.restFoot.origin.y, sol.restFoot.origin.z,
+                    sol.ankle.x, sol.ankle.y, sol.ankle.z,
+                    shn0.x, shn0.y, shn0.z, ft0.x, ft0.y, ft0.z,
+                    shn1.x, shn1.y, shn1.z, ft1.x, ft1.y, ft1.z,
+                    wFoot, tmp6
                 )
-                outPos = ankPos
-                outNorm = ankNorm
+                outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+                outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             }
 
             // Localized soft-tissue compression strictly at the active inner-thigh / knee contact patch!
             val hFem = bHFem[k]
-            if (pairSol.maxContactCompression > 0.001f && hFem in 0.16f..1.12f && wFoot < 0.05f) {
+            if (hasContactCompress && hFem in 0.16f..1.12f && wFoot < 0.05f) {
                 val baseComp = sampleStationCompression(sol.contactCompress, hFem)
                 if (baseComp > 0.001f) {
                     val uClamped = hFem.coerceIn(0f, 1f)
-                    val femurPt = sol.hip + (sol.knee - sol.hip) * uClamped
-                    val radialVec = outPos - femurPt
-                    val radialLen = radialVec.len().coerceAtLeast(1e-4f)
+                    val femurPtX = sol.hip.x + (sol.knee.x - sol.hip.x) * uClamped
+                    val femurPtY = sol.hip.y + (sol.knee.y - sol.hip.y) * uClamped
+                    val femurPtZ = sol.hip.z + (sol.knee.z - sol.hip.z) * uClamped
+                    val rvx = outPx - femurPtX
+                    val rvy = outPy - femurPtY
+                    val rvz = outPz - femurPtZ
+                    val radialLen = sqrt(rvx * rvx + rvy * rvy + rvz * rvz).coerceAtLeast(1e-4f)
                     val dirOther = sol.contactDirToOther
                     // Facing factor: +1 on the inner thigh surface facing the opposite leg, 0 on outer thigh
-                    val facingDot = (radialVec.dot(dirOther) / radialLen).coerceIn(-1f, 1f)
+                    val facingDot = ((rvx * dirOther.x + rvy * dirOther.y + rvz * dirOther.z) / radialLen).coerceIn(-1f, 1f)
                     val facingMask = smoothStep(0.05f, 0.95f, facingDot) * wHip
                     if (facingMask > 0.002f) {
                         val squash = baseComp * facingMask
                         // Flatten inward away from the opposite leg + gentle anterior/posterior volume conserve
-                        val antSwell = squash * 0.24f * (radialVec.z / radialLen)
-                        outPos = Vec3(
-                            outPos.x - dirOther.x * squash,
-                            outPos.y - dirOther.y * squash,
-                            outPos.z - dirOther.z * squash + antSwell
-                        )
+                        val antSwell = squash * 0.24f * (rvz / radialLen)
+                        outPx -= dirOther.x * squash
+                        outPy -= dirOther.y * squash
+                        outPz = outPz - dirOther.z * squash + antSwell
                         // Tilt surface normal gently toward the contact interface for realistic touch crease shading
-                        outNorm = Vec3(
-                            outNorm.x + dirOther.x * (0.28f * facingMask * (baseComp / MAX_SOFT_COMPRESS_PER_LEG)),
-                            outNorm.y + dirOther.y * (0.28f * facingMask * (baseComp / MAX_SOFT_COMPRESS_PER_LEG)),
-                            outNorm.z
-                        )
+                        val normTilt = 0.28f * facingMask * (baseComp / MAX_SOFT_COMPRESS_PER_LEG)
+                        outNx += dirOther.x * normTilt
+                        outNy += dirOther.y * normTilt
                     }
                 }
             }
 
             // Keep posterior thighs, lower shins & foot soles cleanly above the exam mattress
-            var finalZ = outPos.z
+            var finalZ = outPz
             if (y < -3.40f && finalZ < footFloorZ) {
                 finalZ = footFloorZ
-            } else if (outPos.y < -0.50f) {
-                val thighFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPos.y) + 0.005f
+            } else if (outPy < -0.50f) {
+                val thighFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPy) + 0.005f
                 if (finalZ < thighFloorZ) finalZ = thighFloorZ
             }
 
-            val nLen = outNorm.len().coerceAtLeast(1e-5f)
-            bData[dst] = outPos.x
-            bData[dst + 1] = outPos.y
+            val nLen = sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
+            bData[dst] = outPx
+            bData[dst + 1] = outPy
             bData[dst + 2] = finalZ
-            bData[dst + 3] = outNorm.x / nLen
-            bData[dst + 4] = outNorm.y / nLen
-            bData[dst + 5] = outNorm.z / nLen
+            bData[dst + 3] = outNx / nLen
+            bData[dst + 4] = outNy / nLen
+            bData[dst + 5] = outNz / nLen
         }
         if (commitBody) {
             bodyMesh.commitVertices()
@@ -875,7 +897,6 @@ internal object BlossomLegIkRig {
         val rightTw = rightToeWiggle.coerceIn(-1f, 1f)
         val hasToeWiggle = abs(leftTw) > 1e-4f || abs(rightTw) > 1e-4f
         val toeFloorZ = BlossomBodyBuilder.MATTRESS_TOP_Z + 0.014f
-        val toeScratch = FloatArray(6)
 
         // Drive toes from the EXACT SAME solved foot frame, with anatomical toe scrunch/curl layered cleanly!
         val tData = toesMesh.vertexData
@@ -892,10 +913,10 @@ internal object BlossomLegIkRig {
                 val tw = if (side < 0f) leftTw else rightTw
                 if (abs(tw) > 1e-4f) {
                     BlossomSdfBodyBuilder.applyToeScrunchOrWiggle(
-                        x, y, z, nx, ny, nz, side, tw, toeFloorZ, toeScratch
+                        x, y, z, nx, ny, nz, side, tw, toeFloorZ, tmp6
                     )
-                    x = toeScratch[0]; y = toeScratch[1]; z = toeScratch[2]
-                    nx = toeScratch[3]; ny = toeScratch[4]; nz = toeScratch[5]
+                    x = tmp6[0]; y = tmp6[1]; z = tmp6[2]
+                    nx = tmp6[3]; ny = tmp6[4]; nz = tmp6[5]
                 }
             }
 
@@ -904,17 +925,15 @@ internal object BlossomLegIkRig {
                 tData[dst] = x; tData[dst + 1] = y; tData[dst + 2] = z
                 tData[dst + 3] = nx; tData[dst + 4] = ny; tData[dst + 5] = nz
             } else {
-                val lp = sol.restFoot.worldToLocalPoint(x, y, z)
-                val wp = sol.poseFoot.localToWorldPoint(lp.x, lp.y, lp.z)
-                val ln = sol.restFoot.worldToLocalDir(nx, ny, nz)
-                val wn = sol.poseFoot.localToWorldDir(ln.x, ln.y, ln.z)
-                val nLen = wn.len().coerceAtLeast(1e-5f)
-                tData[dst] = wp.x
-                tData[dst + 1] = wp.y
-                tData[dst + 2] = max(wp.z, toeFloorZ)
-                tData[dst + 3] = wn.x / nLen
-                tData[dst + 4] = wn.y / nLen
-                tData[dst + 5] = wn.z / nLen
+                BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFoot, sol.poseFoot, x, y, z, nx, ny, nz, tmp6)
+                val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                tData[dst] = tmp6[0]
+                tData[dst + 1] = tmp6[1]
+                tData[dst + 2] = max(tmp6[2], toeFloorZ)
+                tData[dst + 3] = wnx / nLen
+                tData[dst + 4] = wny / nLen
+                tData[dst + 5] = wnz / nLen
             }
         }
         toesMesh.commitVertices()
@@ -935,10 +954,10 @@ internal object BlossomLegIkRig {
                 val tw = if (side < 0f) leftTw else rightTw
                 if (abs(tw) > 1e-4f) {
                     BlossomSdfBodyBuilder.applyToeScrunchOrWiggle(
-                        x, y, z, nx, ny, nz, side, tw, toeFloorZ + 0.004f, toeScratch
+                        x, y, z, nx, ny, nz, side, tw, toeFloorZ + 0.004f, tmp6
                     )
-                    x = toeScratch[0]; y = toeScratch[1]; z = toeScratch[2]
-                    nx = toeScratch[3]; ny = toeScratch[4]; nz = toeScratch[5]
+                    x = tmp6[0]; y = tmp6[1]; z = tmp6[2]
+                    nx = tmp6[3]; ny = tmp6[4]; nz = tmp6[5]
                 }
             }
 
@@ -947,19 +966,19 @@ internal object BlossomLegIkRig {
                 nData[dst] = x; nData[dst + 1] = y; nData[dst + 2] = z
                 nData[dst + 3] = nx; nData[dst + 4] = ny; nData[dst + 5] = nz
             } else {
-                val lp = sol.restFoot.worldToLocalPoint(x, y, z)
-                val wp = sol.poseFoot.localToWorldPoint(lp.x, lp.y, lp.z)
-                val ln = sol.restFoot.worldToLocalDir(nx, ny, nz)
-                val wn = sol.poseFoot.localToWorldDir(ln.x, ln.y, ln.z)
-                val nLen = wn.len().coerceAtLeast(1e-5f)
-                nData[dst] = wp.x
-                nData[dst + 1] = wp.y
-                nData[dst + 2] = max(wp.z, toeFloorZ + 0.004f)
-                nData[dst + 3] = wn.x / nLen
-                nData[dst + 4] = wn.y / nLen
-                nData[dst + 5] = wn.z / nLen
+                BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFoot, sol.poseFoot, x, y, z, nx, ny, nz, tmp6)
+                val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                nData[dst] = tmp6[0]
+                nData[dst + 1] = tmp6[1]
+                nData[dst + 2] = max(tmp6[2], toeFloorZ + 0.004f)
+                nData[dst + 3] = wnx / nLen
+                nData[dst + 4] = wny / nLen
+                nData[dst + 5] = wnz / nLen
             }
         }
-        nailsMesh.commitVertices()
+        if (commitNails) {
+            nailsMesh.commitVertices()
+        }
     }
 }

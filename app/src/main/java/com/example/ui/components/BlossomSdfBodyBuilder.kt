@@ -227,8 +227,7 @@ internal object BlossomSdfBodyBuilder {
         y: Float,
         z: Float,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false,
-        betaV36SmoothButtockUnderside: Boolean = false
+        betaSoftButtockTable: Boolean = false
     ): Float {
         val ax = abs(x)
 
@@ -322,7 +321,7 @@ internal object BlossomSdfBodyBuilder {
         // ---------------------------------------------------------------------
         // 2. DUAL-HEMISPHERE GLUTEAL MASS (SEAMLESSLY FUSED WITH PELVIS & THIGHS)
         // ---------------------------------------------------------------------
-        var dGlute = sdEllipsoid(
+        val dGlute = sdEllipsoid(
             px = ax - 0.78f,
             py = y - (-0.46f),
             pz = z - (-0.59f),
@@ -330,25 +329,6 @@ internal object BlossomSdfBodyBuilder {
             ry = 0.56f,
             rz = 0.52f
         )
-        // v36.0 Beta: Shape the exposed lower-posterior contour of each buttock cheek into a
-        // shallow convex arc peaking near mid-cheek and turning smoothly into the central cleft
-        // medially and upper hamstring laterally (strictly gated behind outsidePatchRim and
-        // fading smoothly to 0 inside PelvisBetaCache.inButtockZone).
-        if (betaV36SmoothButtockUnderside && y in -1.42f..-0.02f && ax < 1.68f && z < -0.22f) {
-            val v36UnderZone = smoothStep(-0.04f, -0.54f, y) *
-                smoothStep(-1.42f, -1.14f, y) *
-                (1f - smoothStep(1.36f, 1.66f, ax)) *
-                smoothStep(-0.22f, -0.60f, z) *
-                outsidePatchRim
-            if (v36UnderZone > 0.0005f) {
-                val apexX = 0.68f
-                val domeFull = -0.052f * exp(-((ax - apexX) / 0.25f).let { it * it })
-                val medT = ((apexX - ax) / 0.52f).coerceIn(0f, 1.35f)
-                val latT = ((ax - apexX) / 0.56f).coerceIn(0f, 1.40f)
-                val convexArchLift = 0.155f * medT * medT + 0.185f * latT * latT
-                dGlute += (domeFull + convexArchLift) * v36UnderZone
-            }
-        }
         // Natural gluteal cleft cradling the lower anus (-0.86 baseline, or -0.782 with betaShortPerineum: ~20% shorter)
         val cleftShiftY = if (betaShortPerineum) 0.078f else 0f
         val cleftMask = smoothStep(-0.42f + cleftShiftY, -0.88f + cleftShiftY, y) *
@@ -360,27 +340,11 @@ internal object BlossomSdfBodyBuilder {
         // the outer thigh (posterior-inferior only; no squared shelf against the mattress)
         if (betaSoftButtockTable && y in -1.34f..-0.62f && ax in 0.16f..1.38f && z < -0.10f) {
             val foldAboveMat = smoothStep(mattressSurfaceZ(y) + 0.04f, mattressSurfaceZ(y) + 0.18f, z)
-            val foldY35 = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
-            val fold35 = 0.028f *
-                exp(-((y - foldY35) / 0.105f).let { it * it }) *
-                smoothBell(ax, 0.26f, 1.08f, 0.22f) *
-                (1f - smoothStep(-0.46f, -0.10f, z)) *
-                foldAboveMat
-            if (betaV36SmoothButtockUnderside && outsidePatchRim > 0.0005f) {
-                // Follow the convex cheek arc gently at the anatomical glute-hamstring junction
-                // without flattening the convex mid-cheek apex visible at low foot-end pitches
-                val foldArch = ((ax - 0.66f) / 0.54f).let { it * it }
-                val foldY36 = -1.03f + 0.16f * foldArch
-                val fold36 = 0.015f *
-                    exp(-((y - foldY36) / 0.125f).let { it * it }) *
-                    smoothBell(ax, 0.24f, 1.06f, 0.24f) *
-                    (1f - smoothStep(-0.42f, -0.22f, z)) *
-                    smoothStep(-0.82f, -0.60f, z) *
-                    foldAboveMat
-                dPelvis += fold35 * (1f - outsidePatchRim) + fold36 * outsidePatchRim
-            } else {
-                dPelvis += fold35
-            }
+            val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
+            val foldBand = exp(-((y - foldY) / 0.105f).let { it * it })
+            val foldLat = smoothBell(ax, 0.26f, 1.08f, 0.22f)
+            val foldPost = 1f - smoothStep(-0.46f, -0.10f, z)
+            dPelvis += 0.028f * foldBand * foldLat * foldPost * foldAboveMat
         }
 
         // ---------------------------------------------------------------------
@@ -442,42 +406,13 @@ internal object BlossomSdfBodyBuilder {
         }
         val dFemur = fDist - rFem
 
-        // 3B. v35.0/v36.0 Smooth buttock-to-upper-hamstring saddle rounding each cheek organically into the
-        // upper posterior thigh without creating a flat horizontal or straight oblique underside shelf
-        val dGluteBridge = if (betaV36SmoothButtockUnderside) {
-            val bZone = smoothStep(-1.42f, -1.18f, y) *
-                (1f - smoothStep(1.42f, 1.68f, ax)) *
-                smoothStep(-0.22f, -0.46f, z) *
-                outsidePatchRim
-            if (bZone > 0.0005f) {
-                val bx0 = 0.96f - 0.02f * bZone; val by0 = -0.52f; val bz0 = -0.46f + 0.01f * bZone
-                val bx1 = 1.40f; val by1 = -1.14f; val bz1 = 0.04f
-                val bdx = bx1 - bx0; val bdy = by1 - by0; val bdz = bz1 - bz0
-                val bh = (((ax - bx0) * bdx + (y - by0) * bdy + (z - bz0) * bdz) /
-                    (bdx * bdx + bdy * bdy + bdz * bdz)).coerceIn(0f, 1f)
-                val archSin = sin(bh * PI.toFloat())
-                val cx = bx0 + bdx * bh
-                val cy = by0 + bdy * bh + 0.045f * archSin * bZone
-                val cz = bz0 + bdz * bh + 0.085f * archSin * bZone
-                val rBr = (0.445f + (0.415f - 0.445f) * bh) * bZone + (0.50f + (0.43f - 0.50f) * bh) * (1f - bZone)
-                val qx = ax - cx; val qy = y - cy; val qz = z - cz
-                sqrt(qx * qx + qy * qy + qz * qz) - rBr
-            } else {
-                sdCapsule(
-                    ax, y, z,
-                    0.96f, -0.52f, -0.46f,
-                    1.40f, -1.14f, 0.04f,
-                    0.50f, 0.43f
-                )
-            }
-        } else {
-            sdCapsule(
-                ax, y, z,
-                0.96f, -0.52f, -0.46f,
-                1.40f, -1.14f, 0.04f,
-                0.50f, 0.43f
-            )
-        }
+        // 3B. Smooth buttock-to-upper-hamstring saddle rounding each cheek organically into the upper posterior thigh
+        val dGluteBridge = sdCapsule(
+            ax, y, z,
+            0.96f, -0.52f, -0.46f,
+            1.40f, -1.14f, 0.04f,
+            0.50f, 0.43f
+        )
 
         // 3C. Crisp anatomical knee anchored directly to shared KNEE_BIND_* coordinates
         val dPatella = sdEllipsoid(
@@ -764,26 +699,11 @@ internal object BlossomSdfBodyBuilder {
 
         // Softly flatten posterior torso, buttocks, arms, palms & foot soles onto the reclined exam mattress
         val matPlane = (mattressSurfaceZ(y) + 0.005f) - z
-        val baseMatBlendK = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
+        val matBlendK = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
             val buttockTableZone = smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
             0.12f + 0.18f * buttockTableZone
         } else {
             0.12f
-        }
-        val matBlendK = if (betaV36SmoothButtockUnderside && outsidePatchRim > 0.0005f && y in -1.42f..0.24f && ax < 1.72f) {
-            // Keep a stable flattened cushion contact pad on the weight-bearing upper/mid buttock
-            // (y in -0.64..-0.04), while releasing matBlendK cleanly on the exposed lower-posterior
-            // cheek (y < -0.66) so matPlane never irons the curved underside into a flat horizontal edge.
-            val contactPadZone = if (betaSoftButtockTable) {
-                smoothBell(y, -0.68f, -0.04f, 0.22f) * (1f - smoothStep(1.16f, 1.62f, ax))
-            } else 0f
-            val lowerRelease = smoothStep(-0.62f, -0.88f, y) *
-                smoothStep(-1.42f, -1.16f, y) *
-                (1f - smoothStep(1.36f, 1.66f, ax))
-            val v36K = (0.12f + 0.10f * contactPadZone - 0.065f * lowerRelease).coerceAtLeast(0.055f)
-            baseMatBlendK * (1f - outsidePatchRim) + v36K * outsidePatchRim
-        } else {
-            baseMatBlendK
         }
         dBody = smax(dBody, matPlane, matBlendK)
 
@@ -817,8 +737,7 @@ internal object BlossomSdfBodyBuilder {
         y: Float,
         z: Float,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false,
-        betaV36SmoothButtockUnderside: Boolean = false
+        betaSoftButtockTable: Boolean = false
     ): BodySdfBreakdown {
         val ax = abs(x)
         val yc = y.coerceIn(-1.04f, 4.98f)
@@ -856,7 +775,7 @@ internal object BlossomSdfBodyBuilder {
         val dTorso = sqrt(max(dRadTorso, 0f).let { it * it } + max(dyTorso, 0f).let { it * it }) +
             min(max(dRadTorso, dyTorso), 0f) - capR
 
-        var dGlute = sdEllipsoid(
+        val dGlute = sdEllipsoid(
             px = ax - 0.78f,
             py = y - (-0.46f),
             pz = z - (-0.59f),
@@ -864,21 +783,6 @@ internal object BlossomSdfBodyBuilder {
             ry = 0.56f,
             rz = 0.52f
         )
-        if (betaV36SmoothButtockUnderside && y in -1.42f..-0.02f && ax < 1.68f && z < -0.22f) {
-            val v36UnderZone = smoothStep(-0.04f, -0.54f, y) *
-                smoothStep(-1.42f, -1.14f, y) *
-                (1f - smoothStep(1.36f, 1.66f, ax)) *
-                smoothStep(-0.22f, -0.60f, z) *
-                outsidePatchRim
-            if (v36UnderZone > 0.0005f) {
-                val apexX = 0.68f
-                val domeFull = -0.052f * exp(-((ax - apexX) / 0.25f).let { it * it })
-                val medT = ((apexX - ax) / 0.52f).coerceIn(0f, 1.35f)
-                val latT = ((ax - apexX) / 0.56f).coerceIn(0f, 1.40f)
-                val convexArchLift = 0.155f * medT * medT + 0.185f * latT * latT
-                dGlute += (domeFull + convexArchLift) * v36UnderZone
-            }
-        }
         val cleftShiftY = if (betaShortPerineum) 0.078f else 0f
         val cleftMask = smoothStep(-0.42f + cleftShiftY, -0.88f + cleftShiftY, y) *
             (1f - smoothStep(0.16f, 0.42f, z + 0.42f))
@@ -886,25 +790,11 @@ internal object BlossomSdfBodyBuilder {
         var dPelvis = smin(dTorso, dGlute, 0.36f) + cleftIndent
         if (betaSoftButtockTable && y in -1.34f..-0.62f && ax in 0.16f..1.38f && z < -0.10f) {
             val foldAboveMat = smoothStep(mattressSurfaceZ(y) + 0.04f, mattressSurfaceZ(y) + 0.18f, z)
-            val foldY35 = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
-            val fold35 = 0.028f *
-                exp(-((y - foldY35) / 0.105f).let { it * it }) *
-                smoothBell(ax, 0.26f, 1.08f, 0.22f) *
-                (1f - smoothStep(-0.46f, -0.10f, z)) *
-                foldAboveMat
-            if (betaV36SmoothButtockUnderside && outsidePatchRim > 0.0005f) {
-                val foldArch = ((ax - 0.66f) / 0.54f).let { it * it }
-                val foldY36 = -1.03f + 0.16f * foldArch
-                val fold36 = 0.015f *
-                    exp(-((y - foldY36) / 0.125f).let { it * it }) *
-                    smoothBell(ax, 0.24f, 1.06f, 0.24f) *
-                    (1f - smoothStep(-0.42f, -0.22f, z)) *
-                    smoothStep(-0.82f, -0.60f, z) *
-                    foldAboveMat
-                dPelvis += fold35 * (1f - outsidePatchRim) + fold36 * outsidePatchRim
-            } else {
-                dPelvis += fold35
-            }
+            val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
+            val foldBand = exp(-((y - foldY) / 0.105f).let { it * it })
+            val foldLat = smoothBell(ax, 0.26f, 1.08f, 0.22f)
+            val foldPost = 1f - smoothStep(-0.46f, -0.10f, z)
+            dPelvis += 0.028f * foldBand * foldLat * foldPost * foldAboveMat
         }
 
         val hx = HIP_PIVOT_AX; val hy = HIP_PIVOT_Y; val hz = HIP_PIVOT_Z
@@ -941,47 +831,14 @@ internal object BlossomSdfBodyBuilder {
                 smoothStep(0.06f, 0.88f, latDot) * 0.078f * upperThirdLatW
         }
         val dFemur = fDist - rFem
-        val dGluteBridge = if (betaV36SmoothButtockUnderside) {
-            val bZone = smoothStep(-1.42f, -1.18f, y) *
-                (1f - smoothStep(1.42f, 1.68f, ax)) *
-                smoothStep(-0.22f, -0.46f, z) *
-                outsidePatchRim
-            if (bZone > 0.0005f) {
-                val bx0 = 0.96f - 0.02f * bZone; val by0 = -0.52f; val bz0 = -0.46f + 0.01f * bZone
-                val bx1 = 1.40f; val by1 = -1.14f; val bz1 = 0.04f
-                val bdx = bx1 - bx0; val bdy = by1 - by0; val bdz = bz1 - bz0
-                val bh = (((ax - bx0) * bdx + (y - by0) * bdy + (z - bz0) * bdz) /
-                    (bdx * bdx + bdy * bdy + bdz * bdz)).coerceIn(0f, 1f)
-                val archSin = sin(bh * PI.toFloat())
-                val cx = bx0 + bdx * bh
-                val cy = by0 + bdy * bh + 0.045f * archSin * bZone
-                val cz = bz0 + bdz * bh + 0.085f * archSin * bZone
-                val rBr = (0.445f + (0.415f - 0.445f) * bh) * bZone + (0.50f + (0.43f - 0.50f) * bh) * (1f - bZone)
-                val qx = ax - cx; val qy = y - cy; val qz = z - cz
-                sqrt(qx * qx + qy * qy + qz * qz) - rBr
-            } else {
-                sdCapsule(ax, y, z, 0.96f, -0.52f, -0.46f, 1.40f, -1.14f, 0.04f, 0.50f, 0.43f)
-            }
-        } else {
-            sdCapsule(ax, y, z, 0.96f, -0.52f, -0.46f, 1.40f, -1.14f, 0.04f, 0.50f, 0.43f)
-        }
+        val dGluteBridge = sdCapsule(ax, y, z, 0.96f, -0.52f, -0.46f, 1.40f, -1.14f, 0.04f, 0.50f, 0.43f)
         val dBodyPreMat = smin(dPelvis, smin(dFemur, dGluteBridge, 0.24f), 0.42f)
         val matPlane = (mattressSurfaceZ(y) + 0.005f) - z
-        val baseMatBlendK = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
+        val matBlendK = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
             val buttockTableZone = smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
             0.12f + 0.18f * buttockTableZone
         } else 0.12f
-        val matBlendK = if (betaV36SmoothButtockUnderside && outsidePatchRim > 0.0005f && y in -1.42f..0.24f && ax < 1.72f) {
-            val contactPadZone = if (betaSoftButtockTable) {
-                smoothBell(y, -0.68f, -0.04f, 0.22f) * (1f - smoothStep(1.16f, 1.62f, ax))
-            } else 0f
-            val lowerRelease = smoothStep(-0.62f, -0.88f, y) *
-                smoothStep(-1.42f, -1.16f, y) *
-                (1f - smoothStep(1.36f, 1.66f, ax))
-            val v36K = (0.12f + 0.10f * contactPadZone - 0.065f * lowerRelease).coerceAtLeast(0.055f)
-            baseMatBlendK * (1f - outsidePatchRim) + v36K * outsidePatchRim
-        } else baseMatBlendK
-        val dBodyFinal = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+        val dBodyFinal = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable)
         return BodySdfBreakdown(
             dTorso = dTorso,
             yTorsoMin = yTorsoMin,
@@ -1238,15 +1095,14 @@ internal object BlossomSdfBodyBuilder {
         z: Float,
         eps: Float = 0.014f,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false,
-        betaV36SmoothButtockUnderside: Boolean = false
+        betaSoftButtockTable: Boolean = false
     ): FloatArray {
-        val dx = evaluateBodySdf(x + eps, y, z, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside) -
-            evaluateBodySdf(x - eps, y, z, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
-        val dy = evaluateBodySdf(x, y + eps, z, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside) -
-            evaluateBodySdf(x, y - eps, z, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
-        val dz = evaluateBodySdf(x, y, z + eps, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside) -
-            evaluateBodySdf(x, y, z - eps, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+        val dx = evaluateBodySdf(x + eps, y, z, betaShortPerineum, betaSoftButtockTable) -
+            evaluateBodySdf(x - eps, y, z, betaShortPerineum, betaSoftButtockTable)
+        val dy = evaluateBodySdf(x, y + eps, z, betaShortPerineum, betaSoftButtockTable) -
+            evaluateBodySdf(x, y - eps, z, betaShortPerineum, betaSoftButtockTable)
+        val dz = evaluateBodySdf(x, y, z + eps, betaShortPerineum, betaSoftButtockTable) -
+            evaluateBodySdf(x, y, z - eps, betaShortPerineum, betaSoftButtockTable)
         val len = sqrt(dx * dx + dy * dy + dz * dz)
         return if (len > 1e-6f) {
             floatArrayOf(dx / len, dy / len, dz / len)
@@ -1267,30 +1123,14 @@ internal object BlossomSdfBodyBuilder {
         ny: Float,
         nz: Float,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false,
-        betaV36SmoothButtockUnderside: Boolean = false
+        betaSoftButtockTable: Boolean = false
     ): Pair<Float, Float> {
         val ax = abs(x)
         val matZ = mattressSurfaceZ(y)
 
-        val matPatchOvalR = sqrt(
-            (ax / PATCH_RX).let { it * it } +
-                ((y - PATCH_CENTER_Y) / PATCH_RY).let { it * it }
-        )
-        val matOutsidePatchRim = max(
-            smoothStep(1.04f, 1.24f, matPatchOvalR),
-            smoothStep(-0.74f, -0.94f, z)
-        )
-
         // Contact AO where dorsal torso, buttocks & feet rest on the dark clinical exam mattress
         val buttockTableZone = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
-            val z35 = smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
-            if (betaV36SmoothButtockUnderside && matOutsidePatchRim > 0.0005f) {
-                val z36 = smoothBell(y, -0.68f, -0.04f, 0.22f) * (1f - smoothStep(1.16f, 1.62f, ax))
-                z35 * (1f - matOutsidePatchRim) + z36 * matOutsidePatchRim
-            } else {
-                z35
-            }
+            smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
         } else 0f
         val matAoSpan = 0.24f + 0.10f * buttockTableZone
         val matContact = (1f - smoothStep(0.02f, matAoSpan, z - matZ)) * smoothStep(0.10f, 0.72f, -nz)
@@ -1312,25 +1152,12 @@ internal object BlossomSdfBodyBuilder {
         // Beta 2: Subtle soft AO along the infragluteal fold under each buttock (fades smoothly outward)
         val infraglutealAo = if (betaSoftButtockTable && y in -1.32f..-0.62f && ax in 0.16f..1.38f && z < -0.10f) {
             val foldAboveMat = smoothStep(matZ + 0.04f, matZ + 0.18f, z)
-            val foldY35 = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
-            val ao35 = 1f - 0.13f *
-                exp(-((y - foldY35) / 0.100f).let { it * it }) *
+            val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
+            1f - 0.13f *
+                exp(-((y - foldY) / 0.100f).let { it * it }) *
                 smoothBell(ax, 0.26f, 1.08f, 0.22f) *
                 (1f - smoothStep(-0.46f, -0.10f, z)) *
                 foldAboveMat
-            if (betaV36SmoothButtockUnderside && matOutsidePatchRim > 0.0005f) {
-                val foldArch = ((ax - 0.66f) / 0.54f).let { it * it }
-                val foldY36 = -1.03f + 0.16f * foldArch
-                val ao36 = 1f - 0.080f *
-                    exp(-((y - foldY36) / 0.125f).let { it * it }) *
-                    smoothBell(ax, 0.24f, 1.06f, 0.24f) *
-                    (1f - smoothStep(-0.42f, -0.22f, z)) *
-                    smoothStep(-0.82f, -0.60f, z) *
-                    foldAboveMat
-                ao35 * (1f - matOutsidePatchRim) + ao36 * matOutsidePatchRim
-            } else {
-                ao35
-            }
         } else 1f
 
         // Subtle oblique inguinal crease tint & AO
@@ -1385,13 +1212,12 @@ internal object BlossomSdfBodyBuilder {
         x: Float,
         y: Float,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false,
-        betaV36SmoothButtockUnderside: Boolean = false
+        betaSoftButtockTable: Boolean = false
     ): SdfSurfaceSample {
         // Start comfortably in front of the anterior pelvis & inner thighs and sphere-trace backward along -Z
         var z = 1.40f
         for (step in 0 until 40) {
-            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable)
             if (abs(d) < 0.0006f) break
             z -= d.coerceIn(-0.22f, 0.38f)
             if (z < -1.30f) {
@@ -1401,10 +1227,10 @@ internal object BlossomSdfBodyBuilder {
         }
         // 5 Newton-Raphson polish iterations along Z for < 0.0001mm surface precision
         for (it in 0 until 5) {
-            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable)
             if (abs(d) < 0.0001f) break
-            val dz = (evaluateBodySdf(x, y, z + 0.006f, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside) -
-                evaluateBodySdf(x, y, z - 0.006f, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)) / 0.012f
+            val dz = (evaluateBodySdf(x, y, z + 0.006f, betaShortPerineum, betaSoftButtockTable) -
+                evaluateBodySdf(x, y, z - 0.006f, betaShortPerineum, betaSoftButtockTable)) / 0.012f
             if (abs(dz) > 0.10f) {
                 z -= (d / dz).coerceIn(-0.08f, 0.08f)
             } else {
@@ -1416,8 +1242,7 @@ internal object BlossomSdfBodyBuilder {
             y = y,
             z = z,
             betaShortPerineum = betaShortPerineum,
-            betaSoftButtockTable = betaSoftButtockTable,
-            betaV36SmoothButtockUnderside = betaV36SmoothButtockUnderside
+            betaSoftButtockTable = betaSoftButtockTable
         )
         val (ao, pigment) = evaluateBodyMaterial(
             x = x,
@@ -1427,8 +1252,7 @@ internal object BlossomSdfBodyBuilder {
             ny = n[1],
             nz = n[2],
             betaShortPerineum = betaShortPerineum,
-            betaSoftButtockTable = betaSoftButtockTable,
-            betaV36SmoothButtockUnderside = betaV36SmoothButtockUnderside
+            betaSoftButtockTable = betaSoftButtockTable
         )
         return SdfSurfaceSample(z, n[0], n[1], n[2], ao, pigment)
     }
@@ -2504,8 +2328,7 @@ internal object BlossomSdfBodyBuilder {
         betaShortPerineum: Boolean,
         betaSoftButtockTable: Boolean,
         betaSmoothVulvaSeam: Boolean,
-        betaBlendVulvaSeamColor: Boolean = false,
-        betaV36SmoothButtockUnderside: Boolean = false
+        betaBlendVulvaSeamColor: Boolean = false
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -2516,8 +2339,8 @@ internal object BlossomSdfBodyBuilder {
         val isAnts = pelvisCache.isAnteriorCollar
         val inButtocks = pelvisCache.inButtockZone
 
-        val bodyChanged = betaShortPerineum || betaSoftButtockTable || betaSmoothVulvaSeam || betaV36SmoothButtockUnderside
-        val sdfChanged = betaShortPerineum || betaSoftButtockTable || betaV36SmoothButtockUnderside
+        val bodyChanged = betaShortPerineum || betaSoftButtockTable || betaSmoothVulvaSeam
+        val sdfChanged = betaShortPerineum || betaSoftButtockTable
         val anusCenterY = if (betaShortPerineum) -0.782f else -0.86f
         val inPelvis = BooleanArray(bodyMesh.vertexCount)
         for (k in indices.indices) {
@@ -2554,19 +2377,18 @@ internal object BlossomSdfBodyBuilder {
 
             if (sdfChanged && inButtocks[k]) {
                 // Smooth damped projection onto toggled pelvic/buttock SDF
-                val nSteps = if (betaV36SmoothButtockUnderside) 6 else 4
-                for (it in 0 until nSteps) {
-                    val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+                for (it in 0 until 4) {
+                    val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable)
                     if (abs(dVal) < 0.0004f) break
-                    val norm = evaluateBodyNormal(px, py, pz, eps = 0.015f, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+                    val norm = evaluateBodyNormal(px, py, pz, eps = 0.015f, betaShortPerineum, betaSoftButtockTable)
                     val step = dVal.coerceIn(-0.07f, 0.07f)
                     px -= norm[0] * step
                     py -= norm[1] * step
                     pz -= norm[2] * step
                 }
-                val finalNorm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+                val finalNorm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable)
                 nx = finalNorm[0]; ny = finalNorm[1]; nz = finalNorm[2]
-                val mat = evaluateBodyMaterial(px, py, pz, nx, ny, nz, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+                val mat = evaluateBodyMaterial(px, py, pz, nx, ny, nz, betaShortPerineum, betaSoftButtockTable)
                 ao = mat.first; pig = mat.second
             }
 
@@ -2690,9 +2512,9 @@ internal object BlossomSdfBodyBuilder {
 
                     // Project smoothly back onto exact SDF=0 isosurface
                     for (it in 0 until 2) {
-                        val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+                        val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable)
                         if (abs(dVal) < 0.0002f) break
-                        val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+                        val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable)
                         val step = dVal.coerceIn(-0.04f, 0.04f)
                         px -= nrm[0] * step; py -= nrm[1] * step; pz -= nrm[2] * step
                     }
@@ -2703,8 +2525,8 @@ internal object BlossomSdfBodyBuilder {
                     if (!touched[k]) continue
                     val dst = indices[k] * stride
                     val px = tmpX[k]; val py = tmpY[k]; val pz = tmpZ[k]
-                    val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
-                    val mat = evaluateBodyMaterial(px, py, pz, nrm[0], nrm[1], nrm[2], betaShortPerineum, betaSoftButtockTable, betaV36SmoothButtockUnderside)
+                    val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable)
+                    val mat = evaluateBodyMaterial(px, py, pz, nrm[0], nrm[1], nrm[2], betaShortPerineum, betaSoftButtockTable)
                     bData[dst] = px
                     bData[dst + 1] = py
                     bData[dst + 2] = pz
@@ -2753,8 +2575,7 @@ internal object BlossomSdfBodyBuilder {
                         x = patchCache.baseX[i],
                         y = py,
                         betaShortPerineum = betaShortPerineum,
-                        betaSoftButtockTable = betaSoftButtockTable,
-                        betaV36SmoothButtockUnderside = betaV36SmoothButtockUnderside
+                        betaSoftButtockTable = betaSoftButtockTable
                     )
                     patchCache.baseZ[i] = sample.z
                     patchCache.baseNx[i] = sample.nx
@@ -3463,7 +3284,8 @@ internal object BlossomSdfBodyBuilder {
         rightLegTremor: Float = 0f,
         leftFootPlanted: Boolean = false,
         rightFootPlanted: Boolean = false,
-        heelTracker: BlossomLegIkRig.PlantedHeelTracker? = null
+        heelTracker: BlossomLegIkRig.PlantedHeelTracker? = null,
+        commitNails: Boolean = true
     ) {
         if (useHipAnchoredThighSwing) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
@@ -3486,7 +3308,8 @@ internal object BlossomSdfBodyBuilder {
                 includeToesAndNails = includeToesAndNails,
                 commitBody = commitBody,
                 leftToeWiggle = leftToeWiggle,
-                rightToeWiggle = rightToeWiggle
+                rightToeWiggle = rightToeWiggle,
+                commitNails = commitNails
             )
             return
         }
@@ -3650,7 +3473,9 @@ internal object BlossomSdfBodyBuilder {
             nData[dst + 4] = nx * sinA + ny * cosA
             nData[dst + 5] = nz
         }
-        nailsMesh.commitVertices()
+        if (commitNails) {
+            nailsMesh.commitVertices()
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -3760,7 +3585,8 @@ internal object BlossomSdfBodyBuilder {
         leftGluteX: Float,
         leftGluteY: Float,
         rightGluteX: Float,
-        rightGluteY: Float
+        rightGluteY: Float,
+        commitBody: Boolean = true
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -3824,7 +3650,9 @@ internal object BlossomSdfBodyBuilder {
             bData[dst + 4] = nny
             bData[dst + 5] = nnz
         }
-        bodyMesh.commitVertices()
+        if (commitBody) {
+            bodyMesh.commitVertices()
+        }
     }
 
     // -------------------------------------------------------------------------
