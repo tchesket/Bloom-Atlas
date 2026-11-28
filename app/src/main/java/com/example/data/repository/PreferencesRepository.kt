@@ -21,7 +21,9 @@ data class UserPreferencesState(
     val bookmarkedStudyNumbers: Set<Int> = emptySet(),
     val masteredMythIds: Set<String> = emptySet(),
     val audienceMode: AudienceMode = AudienceMode.EVERYONE,
-    val showExtraBetaOptions: Boolean = false
+    val showExtraBetaOptions: Boolean = false,
+    val talkToBlossomAlphaEnabled: Boolean = false,
+    val talkToBlossomVoiceEnabled: Boolean = true
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -32,6 +34,8 @@ class PreferencesRepository(private val context: Context) {
         val MASTERED_MYTHS = stringSetPreferencesKey("mastered_myths")
         val AUDIENCE_MODE = stringPreferencesKey("audience_mode")
         val SHOW_EXTRA_BETA_OPTIONS = booleanPreferencesKey("show_extra_beta_options")
+        val TALK_TO_BLOSSOM_ALPHA_ENABLED = booleanPreferencesKey("talk_to_blossom_alpha_enabled")
+        val TALK_TO_BLOSSOM_VOICE_ENABLED = booleanPreferencesKey("talk_to_blossom_voice_enabled")
     }
 
     val preferencesFlow: Flow<UserPreferencesState> = context.bloomDataStore.data.map { prefs ->
@@ -44,12 +48,16 @@ class PreferencesRepository(private val context: Context) {
         val audienceMode = AudienceMode.entries.firstOrNull { it.name == modeName }
             ?: AudienceMode.EVERYONE
         val showExtraBetaOptions = prefs[Keys.SHOW_EXTRA_BETA_OPTIONS] ?: false
+        val talkToBlossomAlphaEnabled = prefs[Keys.TALK_TO_BLOSSOM_ALPHA_ENABLED] ?: false
+        val talkToBlossomVoiceEnabled = prefs[Keys.TALK_TO_BLOSSOM_VOICE_ENABLED] ?: true
         UserPreferencesState(
             bookmarkedArticleIds = articleIds,
             bookmarkedStudyNumbers = studyNumbers,
             masteredMythIds = mythIds,
             audienceMode = audienceMode,
-            showExtraBetaOptions = showExtraBetaOptions
+            showExtraBetaOptions = showExtraBetaOptions,
+            talkToBlossomAlphaEnabled = talkToBlossomAlphaEnabled,
+            talkToBlossomVoiceEnabled = talkToBlossomVoiceEnabled
         )
     }
 
@@ -86,6 +94,18 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setShowExtraBetaOptions(show: Boolean) {
         context.bloomDataStore.edit { prefs ->
             prefs[Keys.SHOW_EXTRA_BETA_OPTIONS] = show
+        }
+    }
+
+    suspend fun setTalkToBlossomAlphaEnabled(enabled: Boolean) {
+        context.bloomDataStore.edit { prefs ->
+            prefs[Keys.TALK_TO_BLOSSOM_ALPHA_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setTalkToBlossomVoiceEnabled(enabled: Boolean) {
+        context.bloomDataStore.edit { prefs ->
+            prefs[Keys.TALK_TO_BLOSSOM_VOICE_ENABLED] = enabled
         }
     }
 }

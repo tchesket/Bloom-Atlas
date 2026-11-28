@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.data.ai.BlossomBodyContextSnapshot
+import kotlin.math.max
 
 /**
  * Scroll- and navigation-persistent session state for Blossom's 3D viewport (`InteractiveVulva3DCanvas`).
@@ -196,10 +198,11 @@ class BlossomViewportSessionState {
     var camTargetY: Float = 0.02f
     var camTargetZ: Float = 0.08f
 
-    // --- Effect re-entry guards (prevents scroll-back from re-triggering past Reset / HoldOpen / Settle) ---
+    // --- Effect re-entry guards (prevents scroll-back from re-triggering past Reset / HoldOpen / Settle / Talk actions) ---
     var lastHandledResetTrigger: Int = 0
     var lastObservedHoldOpen: Boolean? = null
     var lastHandledPosturalSettleTrigger: Int = 0
+    var lastHandledTalkActionToken: Int = 0
 
     // --- Floating 3-Tab Beta Lab UI state ---
     internal val showBetaMenuState = mutableStateOf(false)
@@ -412,5 +415,59 @@ class BlossomViewportSessionState {
         betaRealismHipThighSwing = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
+    }
+
+    // --- Live touch telemetry for Talk to Blossom (Alpha) body-state awareness ---
+    var lastTouchedRegionLabel: String = "none"
+    var lastTouchActionType: String = "none"
+    var lastTouchedRegionMs: Long = 0L
+
+    fun recordTouchTelemetry(regionLabel: String, actionType: String, nowMs: Long = System.currentTimeMillis()) {
+        lastTouchedRegionLabel = regionLabel
+        lastTouchActionType = actionType
+        lastTouchedRegionMs = nowMs
+    }
+
+    /**
+     * Captures a point-in-time snapshot of Blossom's live posture, touch recency, and physiology
+     * for context-aware conversational replies.
+     */
+    fun captureBodyContextSnapshot(
+        selectedPartName: String? = null,
+        nowMs: Long = System.currentTimeMillis()
+    ): BlossomBodyContextSnapshot {
+        val phase = when {
+            peakEpisodeActive -> "peak_climax"
+            peakPreEventActive -> "pre_event_buildup"
+            peakPostCooldownActive -> "post_peak_recovery"
+            else -> "resting"
+        }
+        val elapsedSec = if (lastTouchedRegionMs > 0L && nowMs >= lastTouchedRegionMs) {
+            ((nowMs - lastTouchedRegionMs) / 1000L).toInt()
+        } else {
+            null
+        }
+        return BlossomBodyContextSnapshot(
+            selfSpreadActive = blossomSpreadPoseActive || selfSpreadPose > 0.45f,
+            outerLabiaSpread = max(leftOuterSpread, rightOuterSpread).coerceIn(0f, 1f),
+            innerLabiaOpen = max(leftInnerOpen, rightInnerOpen).coerceIn(0f, 1f),
+            hoodRetraction = hoodRetraction.coerceIn(0f, 1f),
+            leftLegSpread = (leftLegSpread + settleLegL).coerceIn(-1f, 1f),
+            rightLegSpread = (rightLegSpread + settleLegR).coerceIn(-1f, 1f),
+            headTurn = (headTurn + idleHeadTurn + settleHeadTurn + peakHeadTurn).coerceIn(-1f, 1f),
+            headPitch = (headPitch + idleHeadPitch + settleHeadPitch + peakHeadPitch).coerceIn(-1f, 1f),
+            mouthOpen = max(peakMouthOpen, manualMouthOpen).coerceIn(0f, 1f),
+            eyesClosed = max(eyeBlink, eyeBlinkR) > 0.65f,
+            heartRateBpm = heartRateBpm,
+            touchStimulus = touchStimulus,
+            arousalWetness = arousalWetness,
+            peakPhase = phase,
+            lastTouchedRegion = lastTouchedRegionLabel,
+            lastTouchAction = lastTouchActionType,
+            secondsSinceLastTouch = elapsedSec,
+            selectedPartName = selectedPartName,
+            isFullBodyView = showExperimentalLegs,
+            camZoom = camZoom
+        )
     }
 }

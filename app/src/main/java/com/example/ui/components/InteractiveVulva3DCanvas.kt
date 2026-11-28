@@ -106,6 +106,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.ai.BlossomActionType
+import com.example.data.ai.BlossomEmotion
+import com.example.data.ai.BlossomTalkUiState
 import com.example.data.model.AnatomyPart
 import com.example.data.model.SensitivityTier
 import kotlinx.coroutines.Job
@@ -845,7 +848,17 @@ fun InteractiveVulva3DCanvas(
     onSelectPart: (String) -> Unit,
     modifier: Modifier = Modifier,
     showExtraBetaOptions: Boolean = false,
-    sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() }
+    sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
+    talkAlphaEnabled: Boolean = false,
+    talkVoiceEnabled: Boolean = true,
+    talkState: BlossomTalkUiState = BlossomTalkUiState(),
+    onSendTalkMessage: (String) -> Unit = {},
+    onRetryTalkMessage: () -> Unit = {},
+    onDismissTalkBubble: () -> Unit = {},
+    onToggleTalkVoice: () -> Unit = {},
+    onSetTalkListening: (Boolean, String) -> Unit = { _, _ -> },
+    onSetTalkSpeaking: (Boolean) -> Unit = {},
+    onShowTalkNotice: (String) -> Unit = {}
 ) {
     val isPreviewOrTest = LocalInspectionMode.current ||
         Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
@@ -2805,8 +2818,189 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Talk to Blossom (Alpha): execute embodied 3D actions & emotion palette on Blossom's live rig
+    LaunchedEffect(talkAlphaEnabled, talkState.actionBatch?.token) {
+        if (!talkAlphaEnabled) return@LaunchedEffect
+        val batch = talkState.actionBatch ?: return@LaunchedEffect
+        if (batch.token <= sessionState.lastHandledTalkActionToken) return@LaunchedEffect
+        sessionState.lastHandledTalkActionToken = batch.token
+
+        // Map conversational emotion onto Blossom's natural facial warmth, brow, and lip channels
+        launch {
+            val (tWarmth, tBrow, tLip, tLiving) = when (batch.emotion) {
+                BlossomEmotion.WARM -> listOf(0.42f, 0.14f, 0.28f, -1f)
+                BlossomEmotion.FLUSHED -> listOf(0.78f, 0.24f, 0.46f, 0.56f)
+                BlossomEmotion.PLAYFUL -> listOf(0.56f, 0.34f, 0.42f, -1f)
+                BlossomEmotion.SHY -> listOf(0.62f, 0.28f, 0.32f, -1f)
+                BlossomEmotion.FOCUSED -> listOf(0.22f, 0.18f, 0.16f, -1f)
+                BlossomEmotion.RELAXED -> listOf(0.30f, 0.08f, 0.36f, -1f)
+                BlossomEmotion.INTENSE -> listOf(0.90f, 0.48f, 0.62f, 0.78f)
+            }
+            val exprSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
+            launch { faceWarmth.animateTo(tWarmth, exprSpec) }
+            launch { faceBrow.animateTo(tBrow, exprSpec) }
+            launch { faceLipSoft.animateTo(tLip, exprSpec) }
+            if (tLiving >= 0f && livingWarmth.value < tLiving) {
+                launch { livingWarmth.animateTo(tLiving, tween(700, easing = FastOutSlowInEasing)) }
+            }
+        }
+
+        val smoothSpring = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow)
+        batch.actions.forEach { cmd ->
+            val amp = cmd.intensity.coerceIn(0.25f, 1.0f)
+            when (cmd.type) {
+                BlossomActionType.SPREAD_LABIA -> {
+                    blossomSpreadPoseActive = true
+                }
+                BlossomActionType.RELAX_HANDS -> {
+                    blossomSpreadPoseActive = false
+                }
+                BlossomActionType.SHAKE_HEAD_NO -> {
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch {
+                        val swing = (0.44f * amp).coerceIn(0.20f, 0.56f)
+                        headTurn.animateTo(-swing, tween(190, easing = FastOutSlowInEasing))
+                        headTurn.animateTo(swing, tween(230, easing = FastOutSlowInEasing))
+                        headTurn.animateTo(-swing * 0.72f, tween(210, easing = FastOutSlowInEasing))
+                        headTurn.animateTo(swing * 0.42f, tween(190, easing = FastOutSlowInEasing))
+                        headTurn.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+                    }
+                }
+                BlossomActionType.NOD_HEAD_YES -> {
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch {
+                        val dip = (0.32f * amp).coerceIn(0.16f, 0.44f)
+                        headPitch.animateTo(dip, tween(190, easing = FastOutSlowInEasing))
+                        headPitch.animateTo(-dip * 0.28f, tween(210, easing = FastOutSlowInEasing))
+                        headPitch.animateTo(dip * 0.80f, tween(200, easing = FastOutSlowInEasing))
+                        headPitch.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+                    }
+                }
+                BlossomActionType.TURN_HEAD_LEFT -> {
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch { headTurn.animateTo((-0.62f * amp).coerceIn(-0.90f, -0.18f), smoothSpring) }
+                }
+                BlossomActionType.TURN_HEAD_RIGHT -> {
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch { headTurn.animateTo((0.62f * amp).coerceIn(0.18f, 0.90f), smoothSpring) }
+                }
+                BlossomActionType.CENTER_HEAD -> {
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch { headTurn.animateTo(0f, smoothSpring) }
+                    launch { headPitch.animateTo(0f, smoothSpring) }
+                }
+                BlossomActionType.TILT_HEAD_UP -> {
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch { headPitch.animateTo((-0.52f * amp).coerceIn(-0.82f, -0.16f), smoothSpring) }
+                }
+                BlossomActionType.TILT_HEAD_DOWN -> {
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch { headPitch.animateTo((0.52f * amp).coerceIn(0.16f, 0.82f), smoothSpring) }
+                }
+                BlossomActionType.OPEN_MOUTH -> {
+                    val targetOpen = (0.36f + 0.56f * amp).coerceIn(0.32f, 0.96f)
+                    launch { manualMouthOpen.animateTo(targetOpen, tween(340, easing = FastOutSlowInEasing)) }
+                }
+                BlossomActionType.CLOSE_MOUTH -> {
+                    launch { manualMouthOpen.animateTo(0f, tween(300, easing = FastOutSlowInEasing)) }
+                }
+                BlossomActionType.SPREAD_LEGS -> {
+                    val targetSpread = (0.46f + 0.42f * amp).coerceIn(0.35f, 0.92f)
+                    launch { leftLegSpread.animateTo(targetSpread, smoothSpring) }
+                    launch { rightLegSpread.animateTo(targetSpread, smoothSpring) }
+                }
+                BlossomActionType.CLOSE_LEGS -> {
+                    val targetClose = (-0.32f - 0.26f * amp).coerceIn(-0.62f, -0.22f)
+                    launch { leftLegSpread.animateTo(targetClose, smoothSpring) }
+                    launch { rightLegSpread.animateTo(targetClose, smoothSpring) }
+                }
+                BlossomActionType.RELAX_LEGS -> {
+                    launch { leftLegSpread.animateTo(0f, smoothSpring) }
+                    launch { rightLegSpread.animateTo(0f, smoothSpring) }
+                }
+                BlossomActionType.CLOSE_EYES -> {
+                    launch {
+                        val jL = launch { eyeBlink.animateTo(0.98f, tween(220, easing = FastOutSlowInEasing)) }
+                        val jR = launch { eyeBlinkR.animateTo(0.98f, tween(220, easing = FastOutSlowInEasing)) }
+                        jL.join()
+                        jR.join()
+                        delay((1600L + (amp * 1100L)).toLong())
+                        val oL = launch { eyeBlink.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
+                        val oR = launch { eyeBlinkR.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
+                        oL.join()
+                        oR.join()
+                    }
+                }
+                BlossomActionType.OPEN_EYES -> {
+                    launch { eyeBlink.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+                    launch { eyeBlinkR.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+                }
+                BlossomActionType.LOOK_AT_CAMERA -> {
+                    launch { eyeGazeX.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                    launch { eyeGazeY.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                    launch { anticipationGazeX.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                    launch { anticipationGazeY.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                }
+                BlossomActionType.LOOK_DOWN -> {
+                    launch { eyeGazeY.animateTo((0.58f * amp).coerceIn(0.25f, 0.72f), tween(300, easing = FastOutSlowInEasing)) }
+                    launch {
+                        val nextPitch = (headPitch.value + 0.18f * amp).coerceIn(-0.80f, 0.72f)
+                        headPitch.animateTo(nextPitch, smoothSpring)
+                    }
+                }
+                BlossomActionType.DEEP_SIGH -> {
+                    postPeakSighCount = 1
+                    postPeakSighToken++
+                }
+                BlossomActionType.RESET_POSE -> {
+                    blossomSpreadPoseActive = false
+                    lastManualHeadDragMs = System.currentTimeMillis()
+                    launch { headTurn.animateTo(0f, smoothSpring) }
+                    launch { headPitch.animateTo(0f, smoothSpring) }
+                    launch { manualMouthOpen.animateTo(0f, tween(320, easing = FastOutSlowInEasing)) }
+                    launch { leftLegSpread.animateTo(0f, smoothSpring) }
+                    launch { rightLegSpread.animateTo(0f, smoothSpring) }
+                    launch { eyeGazeX.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
+                    launch { eyeGazeY.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
+                }
+            }
+        }
+    }
+
+    // Talk to Blossom (Alpha): subtle, natural lip cadence while spoken TTS reply plays
+    LaunchedEffect(talkAlphaEnabled, talkState.isSpeaking) {
+        if (!talkAlphaEnabled || !talkState.isSpeaking) return@LaunchedEffect
+        var droveMouth = false
+        try {
+            var step = 0
+            while (true) {
+                val targetLip = if (step % 2 == 0) 0.56f else 0.20f
+                val durMs = if (step % 2 == 0) 135 else 115
+                val lipJob = launch { breathLipEase.animateTo(targetLip, tween(durMs, easing = FastOutSlowInEasing)) }
+                if (!peakEpisodeActive && !peakPreEventActive && (droveMouth || manualMouthOpen.value < 0.22f)) {
+                    droveMouth = true
+                    val targetMouth = if (step % 2 == 0) (0.14f + (step % 3) * 0.03f) else 0.04f
+                    launch { manualMouthOpen.animateTo(targetMouth, tween(durMs, easing = FastOutSlowInEasing)) }
+                }
+                lipJob.join()
+                step++
+            }
+        } finally {
+            coroutineScope.launch {
+                breathLipEase.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                if (droveMouth && manualMouthOpen.value < 0.26f) {
+                    manualMouthOpen.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                }
+            }
+        }
+    }
+
     fun trigger3DSensory(part: AnatomyPart, nx: Float, ny: Float, isDrag: Boolean) {
         latestOnSelectPart(part.id)
+        sessionState.recordTouchTelemetry(
+            regionLabel = part.name,
+            actionType = if (isDrag) "gentle glide and stretch" else "tap"
+        )
         touchGlowX = nx
         touchGlowY = ny
         touchGlowColor = when (part.sensitivityTier) {
@@ -3083,6 +3277,10 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_BREAST,
                                                     TouchTargetZone.RIGHT_BREAST -> {
+                                                        sessionState.recordTouchTelemetry(
+                                                            regionLabel = if (zone == TouchTargetZone.LEFT_BREAST) "left breast" else "right breast",
+                                                            actionType = "touch"
+                                                        )
                                                         registerPhysiologicalStimulus(0.54f, isDragMotion = false)
                                                         if (latestHapticsEnabled) {
                                                             hapticsEngine.triggerTap(SensitivityTier.HIGH)
@@ -3090,6 +3288,10 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_GLUTE,
                                                     TouchTargetZone.RIGHT_GLUTE -> {
+                                                        sessionState.recordTouchTelemetry(
+                                                            regionLabel = if (zone == TouchTargetZone.LEFT_GLUTE) "left buttock" else "right buttock",
+                                                            actionType = "touch"
+                                                        )
                                                         registerPhysiologicalStimulus(0.26f, isDragMotion = false)
                                                         if (latestHapticsEnabled) {
                                                             hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -3098,6 +3300,14 @@ fun InteractiveVulva3DCanvas(
                                                     TouchTargetZone.LEFT_LEG,
                                                     TouchTargetZone.RIGHT_LEG,
                                                     TouchTargetZone.HEAD -> {
+                                                        sessionState.recordTouchTelemetry(
+                                                            regionLabel = when (zone) {
+                                                                TouchTargetZone.LEFT_LEG -> "left thigh and leg"
+                                                                TouchTargetZone.RIGHT_LEG -> "right thigh and leg"
+                                                                else -> if (hitResult.isLowerMouthChin) "lips and chin" else "face and head"
+                                                            },
+                                                            actionType = "touch"
+                                                        )
                                                         registerPhysiologicalStimulus(0.18f, isDragMotion = false)
                                                         if (latestHapticsEnabled) {
                                                             hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -4550,6 +4760,26 @@ fun InteractiveVulva3DCanvas(
                             }
                         }
                     }
+                }
+
+                // Opt-in Alpha overlay: minimal floating speech bubble + compact input pill
+                if (talkAlphaEnabled) {
+                    BlossomTalkOverlay(
+                        talkState = talkState,
+                        voiceEnabled = talkVoiceEnabled,
+                        heartRateBpm = heartRateBpm,
+                        arousalWetness = arousalWetness,
+                        onSendMessage = onSendTalkMessage,
+                        onRetry = onRetryTalkMessage,
+                        onDismissBubble = onDismissTalkBubble,
+                        onToggleVoice = onToggleTalkVoice,
+                        onListeningChanged = onSetTalkListening,
+                        onSpeakingChanged = onSetTalkSpeaking,
+                        onShowNotice = onShowTalkNotice,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
                 }
             }
         }

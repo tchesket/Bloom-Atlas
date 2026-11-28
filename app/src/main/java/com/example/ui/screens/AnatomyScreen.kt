@@ -104,7 +104,14 @@ fun AnatomyScreen(
     onReadArticle: (String) -> Unit,
     onOpenDiversity: () -> Unit,
     modifier: Modifier = Modifier,
-    blossomViewportState: BlossomViewportSessionState = remember { BlossomViewportSessionState() }
+    blossomViewportState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
+    onSendTalkMessage: (String) -> Unit = {},
+    onRetryTalkMessage: () -> Unit = {},
+    onDismissTalkBubble: () -> Unit = {},
+    onToggleTalkVoice: () -> Unit = {},
+    onSetTalkListening: (Boolean, String) -> Unit = { _, _ -> },
+    onSetTalkSpeaking: (Boolean) -> Unit = {},
+    onShowTalkNotice: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val hapticsEngine = remember(context) { AnatomyHapticsEngine(context) }
@@ -390,7 +397,17 @@ fun AnatomyScreen(
                             toneIndex = uiState.vulvaToneIndex,
                             onSelectPart = onSelectPart,
                             showExtraBetaOptions = uiState.showExtraBetaOptions,
-                            sessionState = blossomViewportState
+                            sessionState = blossomViewportState,
+                            talkAlphaEnabled = uiState.talkToBlossomAlphaEnabled,
+                            talkVoiceEnabled = uiState.talkToBlossomVoiceEnabled,
+                            talkState = uiState.talkState,
+                            onSendTalkMessage = onSendTalkMessage,
+                            onRetryTalkMessage = onRetryTalkMessage,
+                            onDismissTalkBubble = onDismissTalkBubble,
+                            onToggleTalkVoice = onToggleTalkVoice,
+                            onSetTalkListening = onSetTalkListening,
+                            onSetTalkSpeaking = onSetTalkSpeaking,
+                            onShowTalkNotice = onShowTalkNotice
                         )
                     } else {
                         InteractiveVulvaCanvas(

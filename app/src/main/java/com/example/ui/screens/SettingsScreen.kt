@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
@@ -53,6 +54,7 @@ import com.example.ui.viewmodel.AtlasUiState
 fun SettingsScreen(
     uiState: AtlasUiState,
     onSetShowExtraBetaOptions: (Boolean) -> Unit,
+    onSetTalkToBlossomAlphaEnabled: (Boolean) -> Unit = {},
     onToggleHaptics: () -> Unit,
     onAudienceModeChange: (AudienceMode) -> Unit,
     modifier: Modifier = Modifier
@@ -128,6 +130,72 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+        }
+
+        // Section 1B: Alpha Lab (Opt-In Experimental Features)
+        item {
+            SettingsSectionCard(
+                heading = stringResource(R.string.settings_alpha_heading),
+                icon = Icons.Filled.AutoAwesome
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            role = Role.Switch,
+                            onClick = { onSetTalkToBlossomAlphaEnabled(!uiState.talkToBlossomAlphaEnabled) }
+                        )
+                        .testTag("settings_toggle_talk_to_blossom_alpha")
+                        .semantics {
+                            contentDescription = "Talk to Blossom Alpha, " +
+                                if (uiState.talkToBlossomAlphaEnabled) "enabled" else "disabled"
+                        }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_talk_alpha_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "ALPHA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_talk_alpha_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.talkToBlossomAlphaEnabled,
+                        onCheckedChange = null,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
                 }
             }
         }

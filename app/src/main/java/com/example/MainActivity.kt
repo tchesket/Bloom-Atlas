@@ -63,6 +63,8 @@ import com.example.ui.viewmodel.AtlasViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure Firebase App Check with launch intent before Compose UI or ViewModels.
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             BloomAtlasTheme {
@@ -257,7 +259,14 @@ private fun TabContentHost(
                 onToggleHaptics = viewModel::toggleHaptics,
                 onToggleTouchExplore = viewModel::toggleTouchExplore,
                 onReadArticle = viewModel::openArticleById,
-                onOpenDiversity = { viewModel.selectTab(AtlasTab.DIVERSITY) }
+                onOpenDiversity = { viewModel.selectTab(AtlasTab.DIVERSITY) },
+                onSendTalkMessage = viewModel::sendTalkToBlossomMessage,
+                onRetryTalkMessage = viewModel::retryLastTalkMessage,
+                onDismissTalkBubble = viewModel::dismissTalkBubble,
+                onToggleTalkVoice = { viewModel.setTalkToBlossomVoiceEnabled(!uiState.talkToBlossomVoiceEnabled) },
+                onSetTalkListening = viewModel::setTalkListeningState,
+                onSetTalkSpeaking = viewModel::setTalkVoiceSpeaking,
+                onShowTalkNotice = viewModel::showTalkNotice
             )
             AtlasTab.DIVERSITY -> DiversityFeedScreen(
                 uiState = uiState,
@@ -294,6 +303,7 @@ private fun TabContentHost(
             AtlasTab.SETTINGS -> SettingsScreen(
                 uiState = uiState,
                 onSetShowExtraBetaOptions = viewModel::setShowExtraBetaOptions,
+                onSetTalkToBlossomAlphaEnabled = viewModel::setTalkToBlossomAlphaEnabled,
                 onToggleHaptics = viewModel::toggleHaptics,
                 onAudienceModeChange = viewModel::setAudienceMode
             )

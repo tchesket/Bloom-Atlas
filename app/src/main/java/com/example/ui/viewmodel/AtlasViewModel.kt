@@ -18,8 +18,16 @@ import com.example.data.repository.AnatomyContentData
 import com.example.data.repository.ArticlesAndResourcesData
 import com.example.data.repository.DiversityStudyGenerator
 import com.example.data.repository.PreferencesRepository
+import android.util.Log
+import com.example.data.ai.BlossomChatTurn
+import com.example.data.ai.BlossomTalkActionBatch
+import com.example.data.ai.BlossomTalkEngine
+import com.example.data.ai.BlossomTalkStatus
+import com.example.data.ai.BlossomTalkUiState
 import com.example.data.repository.WikimediaMediaRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -102,7 +110,10 @@ data class AtlasUiState(
     val bookmarkedArticleIds: Set<String> = emptySet(),
     val bookmarkedStudyNumbers: Set<Int> = emptySet(),
     val masteredMythIds: Set<String> = emptySet(),
-    val showExtraBetaOptions: Boolean = false
+    val showExtraBetaOptions: Boolean = false,
+    val talkToBlossomAlphaEnabled: Boolean = false,
+    val talkToBlossomVoiceEnabled: Boolean = true,
+    val talkState: BlossomTalkUiState = BlossomTalkUiState()
 ) {
     val currentViewParts: List<AnatomyPart>
         get() = AnatomyContentData.anatomyParts.filter { it.viewType == selectedView }
@@ -143,7 +154,10 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(AtlasUiState())
     val uiState: StateFlow<AtlasUiState> = _uiState.asStateFlow()
 
+    private val talkEngine = BlossomTalkEngine()
     private var photoLoadJob: Job? = null
+    private var talkJob: Job? = null
+    private var nextTalkActionToken: Int = 0
 
     init {
         loadInitialDiversityFeed(DiversityTrait.ALL)
@@ -156,7 +170,9 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
                         bookmarkedStudyNumbers = prefs.bookmarkedStudyNumbers,
                         masteredMythIds = prefs.masteredMythIds,
                         audienceMode = prefs.audienceMode,
-                        showExtraBetaOptions = prefs.showExtraBetaOptions
+                        showExtraBetaOptions = prefs.showExtraBetaOptions,
+                        talkToBlossomAlphaEnabled = prefs.talkToBlossomAlphaEnabled,
+                        talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled
                     )
                 }
             }
@@ -461,6 +477,175 @@ class AtlasViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showExtraBetaOptions = show) }
         viewModelScope.launch {
             preferencesRepository.setShowExtraBetaOptions(show)
+        }
+    }
+
+    fun setTalkToBlossomAlphaEnabled(enabled: Boolean) {
+        if (!enabled) {
+            talkJob?.cancel()
+            talkJob = null
+        }
+        _uiState.update { state ->
+            state.copy(
+                talkToBlossomAlphaEnabled = enabled,
+                talkState = if (enabled) state.talkState else BlossomTalkUiState()
+            )
+        }
+        viewModelScope.launch {
+            preferencesRepository.setTalkToBlossomAlphaEnabled(enabled)
+        }
+    }
+
+    fun setTalkToBlossomVoiceEnabled(enabled: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                talkToBlossomVoiceEnabled = enabled,
+                talkState = if (enabled) state.talkState else state.talkState.copy(isSpeaking = false)
+            )
+        }
+        viewModelScope.launch {
+            preferencesRepository.setTalkToBlossomVoiceEnabled(enabled)
+        }
+    }
+
+    fun setTalkListeningState(listening: Boolean, partial: String = "") {
+        _uiState.update { state ->
+            val current = state.talkState
+            val nextStatus = when {
+                listening -> BlossomTalkStatus.Listening
+                current.status is BlossomTalkStatus.Listening -> {
+                    if (current.latestReply != null && current.isBubbleVisible) {
+                        BlossomTalkStatus.ShowingReply
+                    } else {
+                        BlossomTalkStatus.Idle
+                    }
+                }
+                else -> current.status
+            }
+            state.copy(
+                talkState = current.copy(
+                    status = nextStatus,
+                    partialTranscript = if (listening) partial else ""
+                )
+            )
+        }
+    }
+
+    fun setTalkVoiceSpeaking(speaking: Boolean) {
+        _uiState.update { state ->
+            if (state.talkState.isSpeaking == speaking) state
+            else state.copy(talkState = state.talkState.copy(isSpeaking = speaking))
+        }
+    }
+
+    fun dismissTalkBubble() {
+        _uiState.update { state ->
+            state.copy(
+                talkState = state.talkState.copy(
+                    isBubbleVisible = false,
+                    status = if (state.talkState.status is BlossomTalkStatus.Thinking) {
+                        state.talkState.status
+                    } else {
+                        BlossomTalkStatus.Idle
+                    }
+                )
+            )
+        }
+    }
+
+    fun showTalkNotice(message: String) {
+        _uiState.update { state ->
+            state.copy(
+                talkState = state.talkState.copy(
+                    status = BlossomTalkStatus.Error(message),
+                    isBubbleVisible = true
+                )
+            )
+        }
+    }
+
+    fun retryLastTalkMessage() {
+        val last = _uiState.value.talkState.lastUserMessage ?: return
+        sendTalkToBlossomMessage(last)
+    }
+
+    fun sendTalkToBlossomMessage(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty() || !_uiState.value.talkToBlossomAlphaEnabled) return
+
+        val snapshot = blossomViewportState.captureBodyContextSnapshot(
+            selectedPartName = _uiState.value.selectedPart?.name
+        )
+        val priorHistory = _uiState.value.talkState.history
+
+        talkJob?.cancel()
+        talkJob = viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    talkState = state.talkState.copy(
+                        status = BlossomTalkStatus.Thinking,
+                        partialTranscript = "",
+                        lastUserMessage = text,
+                        isBubbleVisible = true,
+                        isSpeaking = false
+                    )
+                )
+            }
+            try {
+                val result = talkEngine.sendMessage(
+                    userMessage = text,
+                    snapshot = snapshot,
+                    history = priorHistory
+                )
+                val updatedHistory = (
+                    priorHistory +
+                        BlossomChatTurn("user", text) +
+                        BlossomChatTurn("model", result.reply)
+                    ).takeLast(BlossomTalkEngine.MAX_HISTORY_TURNS)
+                nextTalkActionToken += 1
+                val batch = BlossomTalkActionBatch(
+                    token = nextTalkActionToken,
+                    emotion = result.emotion,
+                    actions = result.actions
+                )
+                _uiState.update { state ->
+                    state.copy(
+                        talkState = state.talkState.copy(
+                            status = BlossomTalkStatus.ShowingReply,
+                            latestReply = result.reply,
+                            latestEmotion = result.emotion,
+                            latestActionsSummary = BlossomTalkEngine.formatActionsSummary(result.actions),
+                            history = updatedHistory,
+                            isBubbleVisible = true,
+                            actionBatch = batch
+                        )
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("AtlasViewModel", "Blossom reply timed out", e)
+                _uiState.update { state ->
+                    state.copy(
+                        talkState = state.talkState.copy(
+                            status = BlossomTalkStatus.Error("Blossom didn’t respond in time. Tap Retry to try again."),
+                            isBubbleVisible = true
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AtlasViewModel", "Talk to Blossom failed", e)
+                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Couldn’t reach Blossom right now. Check your connection and try again."
+                _uiState.update { state ->
+                    state.copy(
+                        talkState = state.talkState.copy(
+                            status = BlossomTalkStatus.Error(msg),
+                            isBubbleVisible = true
+                        )
+                    )
+                }
+            }
         }
     }
 }

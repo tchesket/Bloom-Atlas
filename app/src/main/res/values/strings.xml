@@ -68,5 +68,23 @@
     <string name="settings_haptics_desc">Feel region-specific touch sensations and rhythm pulses while interacting with the 3D model.</string>
     <string name="settings_audience_title">Reading Lens</string>
     <string name="settings_audience_desc">Tailors article framing in the Learn library.</string>
+    <string name="settings_alpha_heading">Alpha Lab</string>
+    <string name="settings_talk_alpha_title">Talk to Blossom (Alpha)</string>
+    <string name="settings_talk_alpha_desc">Experimental conversational mode over the 3D studio. Talk or type to Blossom—she senses live touch, heart rate, and posture, replies in the moment, and can perform requested movements. Uses cloud AI; voice input is optional.</string>
     <string name="settings_about_heading">About</string>
+
+    <!-- Talk to Blossom (Alpha) Overlay -->
+    <string name="talk_blossom_placeholder">Talk to Blossom…</string>
+    <string name="talk_blossom_listening">Listening…</string>
+    <string name="talk_blossom_thinking">Blossom is taking that in…</string>
+    <string name="talk_blossom_retry">Retry</string>
+    <string name="talk_blossom_mic_denied">Mic permission off — you can still type to Blossom anytime.</string>
+    <string name="talk_blossom_mic_unavailable">Voice dictation isn’t available on this device — typed chat is ready.</string>
+    <string name="cd_talk_mic_start">Start voice input</string>
+    <string name="cd_talk_mic_stop">Stop voice input</string>
+    <string name="cd_talk_voice_on">Blossom voice replies on, tap to mute</string>
+    <string name="cd_talk_voice_off">Blossom voice replies muted, tap to unmute</string>
+    <string name="cd_talk_send">Send message to Blossom</string>
+    <string name="cd_talk_dismiss_bubble">Dismiss Blossom speech bubble</string>
+    <string name="cd_talk_history_toggle">Toggle recent conversation history</string>
 </resources>
