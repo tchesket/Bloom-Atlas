@@ -150,8 +150,9 @@ class BlossomLegPivotRigTest {
 
         val examFrontCam = VulvaCamera3D(yawDeg = 0f, pitchDeg = 5f, zoom = 1.02f, targetY = 0.02f, targetZ = 0.08f)
         val wideFrontCam = VulvaCamera3D(yawDeg = 0f, pitchDeg = 13f, zoom = 0.140f, targetY = 1.05f, targetZ = -0.62f)
+        val armSet = scene.blossomArmSkinCache.bodyVertIndices.toHashSet()
 
-        // 1. Verify hip joint projects right beside the upper vulva in both front views (no joint relocation needed)
+        // 1. Verify default HIP_PIVOT (unchanged) and v46 Beta HIP_UPPER_PIVOT projections in front views
         val topLabiaZ = scene.sampleBodySurfaceZForTest(0.24f, 0.42f, restState, includeLithotomy = true)
         val glansZ = scene.sampleBodySurfaceZForTest(0f, 0.26f, restState, includeLithotomy = true)
         val midVulvaZ = scene.sampleBodySurfaceZForTest(0f, -0.06f, restState, includeLithotomy = true)
@@ -162,21 +163,31 @@ class BlossomLegPivotRigTest {
         val (_, wideTopLabiaY) = projectFrontScreen(0.24f, 0.42f, topLabiaZ, wideFrontCam)
         val (_, wideGlansY) = projectFrontScreen(0f, 0.26f, glansZ, wideFrontCam)
         val (_, wideHipY) = projectFrontScreen(BlossomLegIkRig.HIP_AX, BlossomLegIkRig.HIP_Y, BlossomLegIkRig.HIP_Z, wideFrontCam)
+        val (_, wideUpperHipY) = projectFrontScreen(BlossomLegIkRig.HIP_UPPER_AX, BlossomLegIkRig.HIP_UPPER_Y, BlossomLegIkRig.HIP_UPPER_Z, wideFrontCam)
+        val (_, wideIliacY) = projectFrontScreen(1.76f, 1.06f, 0.0f, wideFrontCam)
         val (_, wideCenterY) = projectFrontScreen(0f, -0.06f, midVulvaZ, wideFrontCam)
 
+        println("PROJECTION_WIDE topLabiaY=%.4f upperHipY=%.4f iliacY=%.4f defaultHipY=%.4f centerY=%.4f".format(
+            wideTopLabiaY, wideUpperHipY, wideIliacY, wideHipY, wideCenterY
+        ))
         assertTrue(
-            "HIP_PIVOT must project above vulva center & beside upper vulva in EXAM front view (hipY=$examHipY, glansY=$examGlansY, centerY=$examCenterY)",
+            "Default HIP_PIVOT must remain unchanged beside upper vulva in EXAM front view (hipY=$examHipY, glansY=$examGlansY, centerY=$examCenterY)",
             examHipY < examCenterY - 0.10f && abs(examHipY - examGlansY) < 0.03f
         )
         assertTrue(
-            "HIP_PIVOT must project right beside upper vulva in WIDE front view (hipY=$wideHipY, topLabiaY=$wideTopLabiaY, glansY=$wideGlansY, centerY=$wideCenterY)",
+            "Default HIP_PIVOT must remain unchanged in WIDE front view (hipY=$wideHipY, topLabiaY=$wideTopLabiaY, glansY=$wideGlansY)",
             wideHipY in (wideTopLabiaY - 0.01f)..(wideGlansY + 0.01f) && wideHipY < wideCenterY - 0.02f
         )
+        assertTrue(
+            "Beta HIP_UPPER_PIVOT must project right on the oblique hip-bone / inguinal band between iliac crest and top of vulva (iliacY=$wideIliacY, upperHipY=$wideUpperHipY, topLabiaY=$wideTopLabiaY)",
+            wideUpperHipY < wideTopLabiaY && wideUpperHipY > wideIliacY - 0.015f
+        )
 
-        fun nearestFrontVertex(tx: Float, ty: Float, tz: Float, minNz: Float = 0.0f): Int {
+        fun nearestBodyVertex(tx: Float, ty: Float, tz: Float, minNz: Float = -1.0f): Int {
             var best = -1
             var bestD2 = Float.POSITIVE_INFINITY
             for (i in 0 until body.vertexCount) {
+                if (armSet.contains(i)) continue
                 val b = i * stride
                 if (restVerts[b + 5] < minNz) continue
                 val dx = restVerts[b] - tx
@@ -191,15 +202,19 @@ class BlossomLegPivotRigTest {
             return best
         }
 
-        val idx1A = nearestFrontVertex(1.52f, 0.30f, 0.12f, minNz = -0.10f)  // Upper outer hip beside top of vulva
-        val idx1B = nearestFrontVertex(1.52f, 0.05f, 0.25f, minNz = 0.0f)    // Upper outer thigh beside glans / upper groin
-        val idx1C = nearestFrontVertex(1.62f, -0.25f, 0.40f, minNz = 0.0f)   // Upper outer thigh beside mid vulva
-        val idx2A = nearestFrontVertex(1.72f, -0.75f, 0.72f, minNz = 0.0f)   // Thigh just below upper outer thigh
-        val idx3Seam = nearestFrontVertex(0.62f, 0.10f, 0.35f, minNz = 0.10f) // Central pelvic seam (Seam D collar)
-        val idxOppLeft = nearestFrontVertex(-1.52f, 0.05f, 0.25f, minNz = 0.0f)
+        val idx0Above = nearestBodyVertex(1.65f, 1.25f, 0.05f, minNz = -0.20f)  // Above green iliac crest (stays with pelvis)
+        val idx1A = nearestBodyVertex(1.71f, 0.56f, 0.12f, minNz = -0.15f)      // Outer hip just below green hip-bone
+        val idx1M = nearestBodyVertex(1.25f, 0.35f, 0.72f, minNz = 0.20f)       // Anterior front upper thigh (dead center between green & red ovals)
+        val idx1B = nearestBodyVertex(1.78f, 0.30f, 0.18f, minNz = -0.15f)      // Upper outer thigh beside upper vulva / wrist level
+        val idx1C = nearestBodyVertex(1.62f, -0.25f, 0.40f, minNz = 0.0f)       // Upper outer thigh beside mid vulva
+        val idx2A = nearestBodyVertex(1.72f, -0.75f, 0.72f, minNz = 0.0f)       // Thigh just below upper outer thigh
+        val idx3Seam = nearestBodyVertex(0.62f, 0.10f, 0.35f, minNz = 0.10f)    // Central pelvic seam (Seam D collar)
+        val idxOppLeft = nearestBodyVertex(-1.78f, 0.30f, 0.18f, minNz = -0.15f)
 
         val probes = listOf(
-            "1A_UpperOuterHip" to idx1A,
+            "0_AboveGreenIliac" to idx0Above,
+            "1A_OuterBelowGreen" to idx1A,
+            "1M_AntMidHip" to idx1M,
             "1B_UpperOuterGroin" to idx1B,
             "1C_UpperOuterLow" to idx1C,
             "2A_ThighBelow" to idx2A,
@@ -278,6 +293,9 @@ class BlossomLegPivotRigTest {
             var innerFoldL = 0
             var innerFoldR = 0
             var hipZoneInvert = 0
+            var invMinAx = Float.POSITIVE_INFINITY; var invMaxAx = Float.NEGATIVE_INFINITY
+            var invMinY = Float.POSITIVE_INFINITY; var invMaxY = Float.NEGATIVE_INFINITY
+            var invMinZ = Float.POSITIVE_INFINITY; var invMaxZ = Float.NEGATIVE_INFINITY
             var maxEdgeStretch = 0f
             var worstStretchInfo = ""
             var t = 0
@@ -290,7 +308,7 @@ class BlossomLegPivotRigTest {
                 val mcx = (restVerts[c0] + restVerts[c1] + restVerts[c2]) / 3f
                 val mcy = (restVerts[c0 + 1] + restVerts[c1 + 1] + restVerts[c2 + 1]) / 3f
                 val mcz = (restVerts[c0 + 2] + restVerts[c1 + 2] + restVerts[c2 + 2]) / 3f
-                if (mcy > 0.90f || mcy < -1.40f) continue
+                if (mcy > 1.45f || mcy < -1.40f) continue
 
                 val re1x = restVerts[c1] - restVerts[c0]; val re1y = restVerts[c1 + 1] - restVerts[c0 + 1]; val re1z = restVerts[c1 + 2] - restVerts[c0 + 2]
                 val re2x = restVerts[c2] - restVerts[c0]; val re2y = restVerts[c2 + 1] - restVerts[c0 + 1]; val re2z = restVerts[c2 + 2] - restVerts[c0 + 2]
@@ -310,11 +328,15 @@ class BlossomLegPivotRigTest {
                     if (abs(mcx) in 0.45f..1.35f && mcy in -1.25f..0.05f && mcz > 0.35f && vnDot < 0f) {
                         if (mcx < 0f) innerFoldL++ else innerFoldR++
                     }
-                    if (abs(mcx) in 0.45f..2.20f && mcy in -1.25f..0.85f && vnDot < -0.05f) {
+                    if (abs(mcx) in 0.45f..2.20f && mcy in -1.25f..1.40f && !armSet.contains(j0) && vnDot < -0.05f) {
                         hipZoneInvert++
+                        val amcx = abs(mcx)
+                        if (amcx < invMinAx) invMinAx = amcx; if (amcx > invMaxAx) invMaxAx = amcx
+                        if (mcy < invMinY) invMinY = mcy; if (mcy > invMaxY) invMaxY = mcy
+                        if (mcz < invMinZ) invMinZ = mcz; if (mcz > invMaxZ) invMaxZ = mcz
                     }
                 }
-                if (mcy in -0.90f..0.85f) {
+                if (mcy in -0.90f..1.40f && !armSet.contains(j0) && !armSet.contains(j1) && !armSet.contains(j2)) {
                     val edges = arrayOf(intArrayOf(c0, c1), intArrayOf(c1, c2), intArrayOf(c2, c0))
                     for (e in edges) {
                         val a = e[0]; val b = e[1]
@@ -347,13 +369,16 @@ class BlossomLegPivotRigTest {
                     if (pen > worstMatPen) worstMatPen = pen
                 }
             }
-            println("INVARIANT %-28s collarDrift=%.6f rimDrift=%.6f innerFold=(L:%d,R:%d) hipInvert=%d maxStretch=%.3f(%s) matPen=%.4f".format(
-                label, maxCollarDrift, maxSeamRimDrift, innerFoldL, innerFoldR, hipZoneInvert, maxEdgeStretch, worstStretchInfo, worstMatPen
+            val invBox = if (hipZoneInvert > 0) {
+                " [ax=%.2f..%.2f y=%.2f..%.2f z=%.2f..%.2f]".format(invMinAx, invMaxAx, invMinY, invMaxY, invMinZ, invMaxZ)
+            } else ""
+            println("INVARIANT %-28s collarDrift=%.6f rimDrift=%.6f innerFold=(L:%d,R:%d) hipInvert=%d%s maxStretch=%.3f(%s) matPen=%.4f".format(
+                label, maxCollarDrift, maxSeamRimDrift, innerFoldL, innerFoldR, hipZoneInvert, invBox, maxEdgeStretch, worstStretchInfo, worstMatPen
             ))
             return MeshMetrics(maxCollarDrift, maxSeamRimDrift, innerFoldL, innerFoldR, hipZoneInvert, maxEdgeStretch, worstStretchInfo, worstMatPen)
         }
 
-        // Verify all poses with Beta ON & compare three points against Beta OFF
+        // Verify all poses with Beta ON & compare against Beta OFF
         val snapshotsOff = mutableMapOf<String, FloatArray>()
         val snapshotsOn = mutableMapOf<String, FloatArray>()
         for ((pName, basePose) in poseSpecs) {
@@ -376,19 +401,27 @@ class BlossomLegPivotRigTest {
             if (onM.worstMatPen >= 0.01f) failures += "ON_$pName: mattress penetration >= 0.01 (${onM.worstMatPen})"
         }
 
-        // Print OFF vs ON three-point motion for one-leg outward, one-leg inward, and full squeeze
-        val solOutR = BlossomLegIkRig.solveLegPairIk(0f, 0.75f, 0f, 0f).right
-        val solInR = BlossomLegIkRig.solveLegPairIk(0f, -0.30f, 0f, 0f).right
-        val solSqR = BlossomLegIkRig.solveLegPairIk(-0.84f, -0.84f, -1.12f, -1.12f).right
+        // Print OFF vs ON probe motion against each mode's own rigid femur transform
+        val solOutOffR = BlossomLegIkRig.solveLegPairIk(0f, 0.75f, 0f, 0f, useUpperThighPivot = false).right
+        val solInOffR = BlossomLegIkRig.solveLegPairIk(0f, -0.30f, 0f, 0f, useUpperThighPivot = false).right
+        val solSqOffR = BlossomLegIkRig.solveLegPairIk(-0.84f, -0.84f, -1.12f, -1.12f, useUpperThighPivot = false).right
 
-        println("=== OFF (v44) vs ON (v45 Beta) THREE-POINT MOTION ===")
+        val solOutOnR = BlossomLegIkRig.solveLegPairIk(0f, 0.75f, 0f, 0f, useUpperThighPivot = true).right
+        val solInOnR = BlossomLegIkRig.solveLegPairIk(0f, -0.30f, 0f, 0f, useUpperThighPivot = true).right
+        val solSqOnR = BlossomLegIkRig.solveLegPairIk(-0.84f, -0.84f, -1.12f, -1.12f, useUpperThighPivot = true).right
+
+        println("=== OFF (v44) vs ON (v46 Beta True Hip-Bone Pivot) PROBE MOTION ===")
         for ((name, idx) in probes) {
+            val b = idx * stride
             val slot = vertToSlot[idx]
             val wOff = if (slot >= 0) cache.bodyIkHipW[slot] else 0f
             val wOn = if (slot >= 0) cache.bodyIkUpperThighHipW[slot] else 0f
-            val rOut = rigidDispFor(idx, solOutR)
-            val rIn = rigidDispFor(idx, solInR)
-            val rSq = rigidDispFor(idx, solSqR)
+            val rOutOff = rigidDispFor(idx, solOutOffR)
+            val rInOff = rigidDispFor(idx, solInOffR)
+            val rSqOff = rigidDispFor(idx, solSqOffR)
+            val rOutOn = rigidDispFor(idx, solOutOnR)
+            val rInOn = rigidDispFor(idx, solInOnR)
+            val rSqOn = rigidDispFor(idx, solSqOnR)
 
             val offOut = actualDisp(snapshotsOff.getValue("OneLegOut(R+0.75)"), idx)
             val onOut = actualDisp(snapshotsOn.getValue("OneLegOut(R+0.75)"), idx)
@@ -399,13 +432,98 @@ class BlossomLegPivotRigTest {
 
             fun pct(d: Float, r: Float) = if (r > 1e-4f) d / r * 100f else 0f
             println(
-                "COMPARE %-20s w(OFF->ON)=%.3f->%.3f | oneOut=%.0f%%->%.0f%% oneIn=%.0f%%->%.0f%% fullSq=%.0f%%->%.0f%%".format(
-                    name, wOff, wOn, pct(offOut, rOut), pct(onOut, rOut), pct(offIn, rIn), pct(onIn, rIn), pct(offSq, rSq), pct(onSq, rSq)
+                "COMPARE %-20s (%.2f,%.2f,%.2f) w=%.3f->%.3f | oneOut=%.0f%%->%.0f%% (dx=%.3f->%.3f) oneIn=%.0f%%->%.0f%% fullSq=%.0f%%->%.0f%%".format(
+                    name, restVerts[b], restVerts[b + 1], restVerts[b + 2], wOff, wOn,
+                    pct(offOut, rOutOff), pct(onOut, rOutOn),
+                    snapshotsOff.getValue("OneLegOut(R+0.75)")[b] - restVerts[b],
+                    snapshotsOn.getValue("OneLegOut(R+0.75)")[b] - restVerts[b],
+                    pct(offIn, rInOff), pct(onIn, rInOn),
+                    pct(offSq, rSqOff), pct(onSq, rSqOn)
                 )
             )
         }
 
-        // Verify resting opposite leg stays calm during one-leg drag (no extra drift introduced by Beta ON)
+        // Outer silhouette continuity check (right side, excluding arms): confirms NO inward pinch above y=+0.26 and single-hip widening
+        fun outerSilhouetteX(arr: FloatArray, yCenter: Float, halfBand: Float = 0.08f): Float {
+            var maxX = Float.NEGATIVE_INFINITY
+            for (i in 0 until body.vertexCount) {
+                if (armSet.contains(i)) continue
+                val b = i * stride
+                val px = arr[b]; val py = arr[b + 1]
+                if (px > 0.35f && abs(py - yCenter) <= halfBand && px > maxX) {
+                    maxX = px
+                }
+            }
+            return maxX
+        }
+        val offOutArr = snapshotsOff.getValue("OneLegOut(R+0.75)")
+        val onOutArr = snapshotsOn.getValue("OneLegOut(R+0.75)")
+        val onWideArr = snapshotsOn.getValue("WideSpread")
+        println("=== OUTER SILHOUETTE PROFILE (Right hip->thigh, excluding arms) ===")
+        var prevDeltaOut = 0f
+        var maxPinchOnOut = 0f
+        var maxPinchOnWide = 0f
+        var yBand = 1.35f
+        while (yBand >= -1.50f - 1e-4f) {
+            val rx = outerSilhouetteX(restVerts, yBand)
+            val ox = outerSilhouetteX(offOutArr, yBand)
+            val nx = outerSilhouetteX(onOutArr, yBand)
+            val wx = outerSilhouetteX(onWideArr, yBand)
+            val dOff = ox - rx
+            val dOn = nx - rx
+            val dWide = wx - rx
+            println(
+                "SILHOUETTE y=%+.2f restX=%.3f | offOutX=%.3f(%+.3f) | onOutX=%.3f(%+.3f) | onWideX=%.3f(%+.3f)".format(
+                    yBand, rx, ox, dOff, nx, dOn, wx, dWide
+                )
+            )
+            if (yBand <= 0.75f + 1e-4f) {
+                if (-dOn > maxPinchOnOut) maxPinchOnOut = -dOn
+                if (-dWide > maxPinchOnWide) maxPinchOnWide = -dWide
+            }
+            if (yBand <= 0.90f && yBand >= -0.90f) {
+                if (dOn < prevDeltaOut - 0.025f) {
+                    failures += "Outer silhouette non-monotonic step at y=${"%.2f".format(yBand)} (dOn=$dOn < prev=$prevDeltaOut)"
+                }
+            }
+            prevDeltaOut = dOn
+            yBand -= 0.15f
+        }
+        if (maxPinchOnOut > 0.015f) failures += "ON OneLegOut pinched outer hip inward below y=+0.75 (maxPinch=$maxPinchOnOut)"
+        if (maxPinchOnWide > 0.015f) failures += "ON WideSpread pinched outer hip inward below y=+0.75 (maxPinch=$maxPinchOnWide)"
+
+        // Resting wrist/hand clearance check at WideSpread(+0.94): outer thigh must not clip into resting arm/wrist/hand
+        var minThighToArmDist = Float.POSITIVE_INFINITY
+        var worstPairInfo = ""
+        val rightArmVerts = armSet.filter { i ->
+            val b = i * stride
+            restVerts[b] > 1.50f && restVerts[b + 1] in -0.80f..0.85f
+        }
+        for (i in 0 until body.vertexCount) {
+            if (armSet.contains(i)) continue
+            val b = i * stride
+            val px = onWideArr[b]; val py = onWideArr[b + 1]; val pz = onWideArr[b + 2]
+            if (px < 1.35f || py !in -0.80f..0.85f) continue
+            for (ai in rightArmVerts) {
+                val ab = ai * stride
+                val dx = px - onWideArr[ab]
+                val dy = py - onWideArr[ab + 1]
+                val dz = pz - onWideArr[ab + 2]
+                val d = sqrt(dx * dx + dy * dy + dz * dz)
+                if (d < minThighToArmDist) {
+                    minThighToArmDist = d
+                    worstPairInfo = "thigh(%.2f,%.2f,%.2f)-arm(%.2f,%.2f,%.2f)".format(
+                        px, py, pz, onWideArr[ab], onWideArr[ab + 1], onWideArr[ab + 2]
+                    )
+                }
+            }
+        }
+        println("ARM_CLEARANCE_WIDE minDist=%.4f (%s)".format(minThighToArmDist, worstPairInfo))
+        if (minThighToArmDist < 0.02f) {
+            failures += "ON WideSpread outer thigh clipped resting arm/hand (minDist=$minThighToArmDist, $worstPairInfo)"
+        }
+
+        // Verify resting opposite leg stays stationary during one-leg drag
         for ((pName, restingSign) in listOf("OneLegOut(R+0.75)" to -1f, "OneLegIn(R-0.30)" to -1f, "OneLegOutLeft(L+0.75)" to +1f)) {
             val posedOff = snapshotsOff.getValue(pName)
             val posedOn = snapshotsOn.getValue(pName)
@@ -426,22 +544,28 @@ class BlossomLegPivotRigTest {
         }
         assertTrue("Mesh invariants failed:\n${failures.joinToString("\n")}", failures.isEmpty())
 
-        // Quantitative assertions proving the upper outer thigh now follows the femur sooner while Seam D stays pinned
+        // Quantitative assertions proving leg movement now starts right along the green hip-bone / inguinal line
+        val w0On = if (vertToSlot[idx0Above] >= 0) cache.bodyIkUpperThighHipW[vertToSlot[idx0Above]] else 0f
         val w1AOn = cache.bodyIkUpperThighHipW[vertToSlot[idx1A]]
+        val w1MOn = cache.bodyIkUpperThighHipW[vertToSlot[idx1M]]
         val w1BOn = cache.bodyIkUpperThighHipW[vertToSlot[idx1B]]
         val w1COn = cache.bodyIkUpperThighHipW[vertToSlot[idx1C]]
         val w2AOn = cache.bodyIkUpperThighHipW[vertToSlot[idx2A]]
-        assertTrue("1A_UpperOuterHip (beside VulvaTop) must follow smoothly with Beta ON (0.20..0.65), got $w1AOn", w1AOn in 0.20f..0.65f)
-        assertTrue("1B_UpperOuterGroin (beside upper vulva) must follow femur strongly with Beta ON (>= 0.72), got $w1BOn", w1BOn >= 0.72f)
-        assertTrue("Weight must ramp monotonically down the outer thigh (1A < 1B <= 1C <= 2A): $w1AOn, $w1BOn, $w1COn, $w2AOn",
-            w1AOn < w1BOn && w1BOn <= w1COn + 1e-4f && w1COn <= w2AOn + 1e-4f)
+        assertTrue("0_AboveGreenIliac (pelvis above hip-bone) must stay calm (<= 0.25), got $w0On", w0On <= 0.25f)
+        assertTrue("1A_OuterBelowGreen (outer hip just below green hip-bone) must follow strongly (>= 0.65), got $w1AOn", w1AOn >= 0.65f)
+        assertTrue("1M_AntMidHip (anterior front upper thigh between green & red ovals) must follow strongly (>= 0.50), got $w1MOn", w1MOn >= 0.50f)
+        assertTrue("1B_UpperOuterGroin (beside upper vulva) must follow femur strongly (>= 0.85), got $w1BOn", w1BOn >= 0.85f)
+        assertTrue("Weight must ramp monotonically from above iliac down the outer thigh (0 < 1A <= 1B <= 1C <= 2A): $w0On, $w1AOn, $w1BOn, $w1COn, $w2AOn",
+            w0On < w1AOn && w1AOn <= w1BOn + 1e-4f && w1BOn <= w1COn + 1e-4f && w1COn <= w2AOn + 1e-4f)
 
-        val on1BOutPct = actualDisp(snapshotsOn.getValue("OneLegOut(R+0.75)"), idx1B) / rigidDispFor(idx1B, solOutR)
-        val on1BInPct = actualDisp(snapshotsOn.getValue("OneLegIn(R-0.30)"), idx1B) / rigidDispFor(idx1B, solInR)
-        val on1BSqPct = actualDisp(snapshotsOn.getValue("FullSqueeze"), idx1B) / rigidDispFor(idx1B, solSqR)
-        assertTrue("1B_UpperOuterGroin must follow >= 72% of rigid femur on one-leg outward drag, got ${on1BOutPct * 100f}%", on1BOutPct >= 0.72f)
-        assertTrue("1B_UpperOuterGroin must follow >= 72% of rigid femur on one-leg inward drag, got ${on1BInPct * 100f}%", on1BInPct >= 0.72f)
-        assertTrue("1B_UpperOuterGroin must follow >= 72% of rigid femur on full squeeze, got ${on1BSqPct * 100f}%", on1BSqPct >= 0.72f)
+        val on1MOutPct = actualDisp(snapshotsOn.getValue("OneLegOut(R+0.75)"), idx1M) / rigidDispFor(idx1M, solOutOnR)
+        val on1BOutPct = actualDisp(snapshotsOn.getValue("OneLegOut(R+0.75)"), idx1B) / rigidDispFor(idx1B, solOutOnR)
+        val on1BInPct = actualDisp(snapshotsOn.getValue("OneLegIn(R-0.30)"), idx1B) / rigidDispFor(idx1B, solInOnR)
+        val on1BSqPct = actualDisp(snapshotsOn.getValue("FullSqueeze"), idx1B) / rigidDispFor(idx1B, solSqOnR)
+        assertTrue("1M_AntMidHip must follow >= 50% of rigid femur on one-leg outward drag, got ${on1MOutPct * 100f}%", on1MOutPct >= 0.50f)
+        assertTrue("1B_UpperOuterGroin must follow >= 85% of rigid femur on one-leg outward drag, got ${on1BOutPct * 100f}%", on1BOutPct >= 0.85f)
+        assertTrue("1B_UpperOuterGroin must follow >= 85% of rigid femur on one-leg inward drag, got ${on1BInPct * 100f}%", on1BInPct >= 0.85f)
+        assertTrue("1B_UpperOuterGroin must follow >= 85% of rigid femur on full squeeze, got ${on1BSqPct * 100f}%", on1BSqPct >= 0.85f)
         assertEquals("3_SeamD_Collar must stay 100% pinned at full squeeze", 0f, actualDisp(snapshotsOn.getValue("FullSqueeze"), idx3Seam), 1e-5f)
     }
 }
