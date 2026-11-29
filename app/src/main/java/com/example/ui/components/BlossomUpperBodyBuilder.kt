@@ -322,18 +322,21 @@ internal object BlossomUpperBodyBuilder {
         } else {
             (1f + 0.16f * (1f - smoothStep(0f, 0.22f, s))) * rootCapTuck
         }
-        val distalTaper = 1f - (if (isThumb) 0.10f else 0.12f) * smoothStep(0.14f, 0.88f, s)
+        val distalTaper = 1f - (if (isThumb) 0.13f else 0.17f) * smoothStep(0.14f, 0.86f, s)
         val jointProfile = if (isThumb) {
-            // Single sculpted thumb IP knuckle at s=0.58 + fleshy distal thumbpad
-            val ipJoint = 1f + 0.082f * exp(-((s - 0.58f) / 0.068f).let { it * it })
-            val padFull = 1f + 0.060f * exp(-((s - 0.81f) / 0.11f).let { it * it })
-            ipJoint * padFull
+            // Single sculpted thumb IP knuckle at s=0.58 + gentle proximal waist + fleshy distal thumbpad
+            val proxWaist = 1f - 0.026f * exp(-((s - 0.36f) / 0.095f).let { it * it })
+            val ipJoint = 1f + 0.080f * exp(-((s - 0.58f) / 0.068f).let { it * it })
+            val padFull = 1f + 0.064f * exp(-((s - 0.82f) / 0.11f).let { it * it })
+            proxWaist * ipJoint * padFull
         } else {
-            // Distinct anatomical PIP (s=0.48) & DIP (s=0.75) knuckles + plump rounded distal fingertip pad
-            val pipJoint = 1f + 0.092f * exp(-((s - 0.48f) / 0.058f).let { it * it })
-            val dipJoint = 1f + 0.060f * exp(-((s - 0.75f) / 0.052f).let { it * it })
-            val padFull = 1f + 0.056f * exp(-((s - 0.86f) / 0.09f).let { it * it })
-            pipJoint * dipJoint * padFull
+            // Subtle anatomical phalanx waisting between knuckles + sculpted PIP (s=0.48) & DIP (s=0.75) joints + plump fingertip pad
+            val proxWaist = 1f - 0.032f * exp(-((s - 0.30f) / 0.085f).let { it * it })
+            val midWaist = 1f - 0.024f * exp(-((s - 0.62f) / 0.068f).let { it * it })
+            val pipJoint = 1f + 0.088f * exp(-((s - 0.48f) / 0.056f).let { it * it })
+            val dipJoint = 1f + 0.058f * exp(-((s - 0.75f) / 0.050f).let { it * it })
+            val padFull = 1f + 0.062f * exp(-((s - 0.86f) / 0.09f).let { it * it })
+            proxWaist * midWaist * pipJoint * dipJoint * padFull
         }
         return Pair(rootFlare * distalTaper * jointProfile * tipScale, tipAngle)
     }
@@ -385,8 +388,8 @@ internal object BlossomUpperBodyBuilder {
                 // Proportionate adult feminine palm silhouette (wrist locked flush to forearm -> fuller natural metacarpal fan -> rounded knuckle web)
                 val wristPinch = -0.006f * exp(-((s - 0.12f) / 0.10f).let { it * it })
                 val relaxedDistalTaper = if (relaxedKnuckleOutline) 0.014f * smoothStep(0.62f, 0.94f, s) else 0f
-                val halfW = (0.226f + wristPinch + 0.088f * smoothStep(0.12f, 0.66f, s) - (0.024f + relaxedDistalTaper) * smoothStep(0.72f, 0.94f, s)) * wristTuck * capScale
-                val halfZ = (0.148f - 0.018f * smoothStep(0.06f, 0.44f, s) - 0.012f * smoothStep(0.56f, 0.88f, s)) * wristTuck * capScale
+                val halfW = (0.226f + wristPinch + 0.086f * smoothStep(0.12f, 0.66f, s) - (0.026f + relaxedDistalTaper) * smoothStep(0.72f, 0.94f, s)) * wristTuck * capScale
+                val halfZ = (0.146f - 0.022f * smoothStep(0.06f, 0.46f, s) - 0.016f * smoothStep(0.56f, 0.90f, s)) * wristTuck * capScale
                 val flatMix = smoothStep(0.16f, 0.46f, s)
 
                 for (c in 0 until cols) {
@@ -478,9 +481,20 @@ internal object BlossomUpperBodyBuilder {
                     var pz = czBase + localZ
                     if (pz < floorZ) pz = floorZ
 
+                    // Subtle anatomical palmar creases (thenar arc + distal transverse palm line) for lifelike palm shading
+                    val palmarFace = smoothStep(-0.18f, -0.82f, sinPhi) * palmEnv
+                    val thenarCrease = exp(-((s - (0.34f + 0.24f * (cosPhi + 0.45f).coerceIn(0f, 1f))) / 0.036f).let { it * it }) *
+                        smoothStep(0.10f, -0.58f, cosPhi) * palmarFace
+                    val transverseCrease = exp(-((s - (0.64f - 0.06f * cosPhi)) / 0.034f).let { it * it }) *
+                        (1f - smoothStep(0.58f, 0.92f, abs(cosPhi))) * palmarFace
+                    val palmCreaseAo = 0.075f * thenarCrease + 0.060f * transverseCrease
+
                     val palmAo = (1f - 0.14f * palmCup - 0.08f * smoothStep(0.20f, 0.90f, -sinPhi) -
-                        0.065f * interdigitalValley * dorsMask - 0.045f * thumbWebBridge * smoothStep(0.05f, 0.80f, sinPhi)).coerceIn(0.72f, 1f)
-                    val palmPigment = (0.04f + 0.038f * smoothStep(0.30f, 0.90f, sinPhi) * smoothStep(0.65f, 0.86f, s)).coerceIn(0f, 0.20f)
+                        0.072f * interdigitalValley * dorsMask - 0.048f * thumbWebBridge * smoothStep(0.05f, 0.80f, sinPhi) -
+                        palmCreaseAo).coerceIn(0.70f, 1f)
+                    val palmWarmHeel = (thenarS * thenarRad * thenarPalmar + hypoS * hypoUlnar * 0.7f) * palmEnv * 0.042f
+                    val palmPigment = (0.04f + 0.042f * smoothStep(0.30f, 0.90f, sinPhi) * smoothStep(0.65f, 0.86f, s) +
+                        palmWarmHeel).coerceIn(0f, 0.22f)
 
                     val lIdx = (r * cols + c) * stride
                     sideBuf[lIdx] = px
@@ -755,7 +769,7 @@ internal object BlossomUpperBodyBuilder {
             for (specIdx in fingerSpecs.indices) {
                 val spec = fingerSpecs[specIdx]
                 val baseVert = fingerIdx * vertsPerFinger
-                val flex = BlossomArmIkRig.fingerFlexForIndex(specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
+                val flex = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
 
                 for (r in 0 until rows) {
                     val s = fingerRowParameterS(r, rows, spec.isThumb)
@@ -778,8 +792,8 @@ internal object BlossomUpperBodyBuilder {
                     }
 
                     val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
-                    val shaftFlat = 1f - 0.045f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
-                    val padPlump = 0.89f + 0.16f * smoothStep(0.70f, 0.94f, s)
+                    val shaftFlat = 1f - 0.050f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
+                    val padPlump = 0.89f + 0.17f * smoothStep(0.70f, 0.94f, s)
                     val bendBoost = 1f + 0.55f * (abs(flex.pipFlexRad) / 1.4f).coerceIn(0f, 1f)
                     val nailBellS = smoothBell(s, 0.78f, 0.95f, 0.04f)
 
@@ -789,7 +803,9 @@ internal object BlossomUpperBodyBuilder {
 
                         val nailMask = nailBellS * smoothStep(0.45f, 0.92f, sinPhi) *
                             (1f - smoothStep(0.55f, 0.88f, abs(cosPhi)))
-                        val nailIndent = -0.0028f * nailMask
+                        val nailFold = nailBellS * smoothStep(0.32f, 0.78f, sinPhi) *
+                            exp(-((abs(cosPhi) - 0.62f) / 0.14f).let { it * it })
+                        val nailIndent = -0.0028f * nailMask - 0.0014f * nailFold
 
                         // Subtle anatomical D/squircle phalanx cross-section (gently flatter lateral/dorsal planes + plump palmar fingertip pads)
                         val sqCos = FINGER_SQ_COS_PHI[c]
@@ -798,11 +814,13 @@ internal object BlossomUpperBodyBuilder {
                         val localLat = spec.rLat * radScale * shapedCos
                         var localDors = spec.rZ * radScale * sinPhi + nailIndent
                         if (sinPhi < 0f) {
-                            // Softer fleshy pad on distal fingertip, slightly flatter palmar surface on proximal phalanx
-                            localDors *= padPlump
+                            // Softer fleshy pad on distal fingertip + subtle palmar PIP/DIP flexion creases
+                            val palmarCreaseIndent = (0.0024f * pipCrease + 0.0018f * dipCrease) *
+                                (0.70f + 0.30f * bendBoost) * (-sinPhi)
+                            localDors = localDors * padPlump + palmarCreaseIndent
                         } else {
                             // Gently flattened dorsal phalanx shaft + distinct dorsal bony knuckle prominence at PIP/IP & DIP
-                            localDors = localDors * shaftFlat + (0.0056f * pipCrease * bendBoost + 0.0035f * dipCrease * bendBoost) * sinPhi
+                            localDors = localDors * shaftFlat + (0.0052f * pipCrease * bendBoost + 0.0032f * dipCrease * bendBoost) * sinPhi
                         }
 
                         var px = spine.cx + spine.latX * localLat + spine.dorsX * localDors
@@ -844,13 +862,15 @@ internal object BlossomUpperBodyBuilder {
                         }
 
                         val interdigitalAo = 1f - abs(cosPhi) * 0.22f * (1f - smoothStep(0.08f, 0.62f, s))
-                        val padAo = 1f - smoothStep(0.10f, 0.85f, -sinPhi) * 0.26f
-                        val knuckleAo = 1f - (0.10f * pipCrease + 0.08f * dipCrease) * smoothStep(0.22f, 0.90f, sinPhi) -
-                            (0.08f * pipCrease + 0.06f * dipCrease) * smoothStep(0.22f, 0.85f, -sinPhi)
+                        val padAo = 1f - smoothStep(0.10f, 0.85f, -sinPhi) * 0.22f
+                        val knuckleAo = 1f - (0.09f * pipCrease + 0.07f * dipCrease) * smoothStep(0.22f, 0.90f, sinPhi) -
+                            (0.11f * pipCrease + 0.08f * dipCrease) * smoothStep(0.20f, 0.85f, -sinPhi) -
+                            0.065f * nailFold
                         val ao = (interdigitalAo * padAo * knuckleAo).coerceIn(0.40f, 1f)
                         val wetness = 0.052f
-                        val pigment = (0.05f + smoothStep(0.68f, 0.96f, s) * 0.085f +
-                            (pipCrease * 0.06f + dipCrease * 0.045f) * smoothStep(0.2f, 0.9f, sinPhi)).coerceIn(0f, 1f)
+                        val tipBlush = smoothStep(0.70f, 0.96f, s) * (0.078f + 0.032f * smoothStep(0.05f, 0.85f, -sinPhi))
+                        val pigment = (0.048f + tipBlush +
+                            (pipCrease * 0.058f + dipCrease * 0.045f) * smoothStep(0.2f, 0.9f, sinPhi)).coerceIn(0f, 1f)
 
                         val vIdx = (baseVert + r * cols + c) * stride
                         data[vIdx] = px; data[vIdx + 1] = py; data[vIdx + 2] = pz
@@ -891,7 +911,7 @@ internal object BlossomUpperBodyBuilder {
             for (specIdx in fingerSpecs.indices) {
                 val spec = fingerSpecs[specIdx]
                 val baseVert = nailIdx * vertsPerNail
-                val flex = BlossomArmIkRig.fingerFlexForIndex(specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
+                val flex = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
 
                 for (r in 0 until nailRows) {
                     val v = r.toFloat() / (nailRows - 1)
@@ -901,8 +921,8 @@ internal object BlossomUpperBodyBuilder {
                     val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
 
                     val vCentered = v * 2f - 1f
-                    val almondWidth = sqrt((1f - vCentered * vCentered * 0.34f).coerceAtLeast(0.32f))
-                    val nailArcHalf = if (spec.isThumb) 0.36f * PI.toFloat() else 0.31f * PI.toFloat()
+                    val almondWidth = sqrt((1f - vCentered * vCentered * 0.40f).coerceAtLeast(0.28f))
+                    val nailArcHalf = if (spec.isThumb) 0.35f * PI.toFloat() else 0.30f * PI.toFloat()
                     val radialW = cos(tipAngle * 0.60f)
                     val fwdW = sin(tipAngle * 0.60f)
 
@@ -929,10 +949,10 @@ internal object BlossomUpperBodyBuilder {
                         val cSign = if (cosPhi >= 0f) 1f else -1f
                         val sqCos = cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
                         val shapedCos = cosPhi * (1f - 0.36f * sectionW) + sqCos * (0.36f * sectionW)
-                        val shaftFlat = 1f - 0.045f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
+                        val shaftFlat = 1f - 0.050f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
 
-                        val edgeBevel = sin(v * PI.toFloat()).coerceAtLeast(0.15f) * cos(uCentered * PI.toFloat() * 0.46f)
-                        val plateLift = 0.0058f * (0.48f + 0.52f * edgeBevel)
+                        val edgeBevel = sin(v * PI.toFloat()).coerceAtLeast(0.14f) * cos(uCentered * PI.toFloat() * 0.46f)
+                        val plateLift = 0.0038f * (0.44f + 0.56f * edgeBevel)
                         val localLat = spec.rLat * radScale * shapedCos
                         val localDors = spec.rZ * radScale * sinPhi * shaftFlat
 

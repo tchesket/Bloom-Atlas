@@ -381,13 +381,13 @@ class OkHttpBlossomTransport(
                 object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
                         val elapsed = (safeElapsedRealtimeMs() - startMs).coerceAtLeast(0L)
-                        if (call.isCanceled() || cont.isCancelled) {
+                        val isTimeout = e is SocketTimeoutException || e is InterruptedIOException
+                        if (cont.isCancelled || (!isTimeout && call.isCanceled())) {
                             if (cont.isActive) {
                                 cont.resumeWithException(CancellationException("OpenAI request cancelled", e))
                             }
                             return
                         }
-                        val isTimeout = e is SocketTimeoutException || e is InterruptedIOException
                         val category = if (isTimeout) {
                             BlossomTalkErrorCategory.TIMEOUT
                         } else {

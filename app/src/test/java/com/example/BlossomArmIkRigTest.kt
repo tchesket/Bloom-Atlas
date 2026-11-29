@@ -515,6 +515,8 @@ class BlossomArmIkRigTest {
             var maxStepApproachL = 0f; var maxStepApproachR = 0f
             var maxStepContactL = 0f; var maxStepContactR = 0f
             var maxAccelApproach = 0f; var maxAccelContact = 0f
+            var minAllSdfFrom020 = Float.POSITIVE_INFINITY
+            var worstSdfDetail020 = ""
             var minAllSdfFrom048 = Float.POSITIVE_INFINITY
             var worstSdfDetail = ""
             var minContactDzL = Float.POSITIVE_INFINITY; var maxContactDzL = Float.NEGATIVE_INFINITY
@@ -532,7 +534,11 @@ class BlossomArmIkRigTest {
                 val lStats = measureIndexPad(0, st, includePatch3D = check3D)
                 val rStats = measureIndexPad(1, st, includePatch3D = check3D)
 
-                // 1. Track worst thigh/body clearance across all 10 fingers once hands clear resting-hip arc (p >= 0.48)
+                // 1. Track worst thigh/body clearance across all 10 fingers across full approach/hold/release (p >= 0.20)
+                if (p >= 0.20f && lStats.minAllFingersSdf < minAllSdfFrom020) {
+                    minAllSdfFrom020 = lStats.minAllFingersSdf
+                    worstSdfDetail020 = "$phase p=$p: ${lStats.worstFingerInfo}"
+                }
                 if (p >= 0.48f && lStats.minAllFingersSdf < minAllSdfFrom048) {
                     minAllSdfFrom048 = lStats.minAllFingersSdf
                     worstSdfDetail = "$phase p=$p: ${lStats.worstFingerInfo}"
@@ -642,6 +648,10 @@ class BlossomArmIkRigTest {
             }
 
             assertTrue(
+                "$label: all 10 fingers must clear thighs/body across approach, hold & release (p>=0.20, minSdf > 0.005), worst=$minAllSdfFrom020 ($worstSdfDetail020)",
+                minAllSdfFrom020 > 0.005f
+            )
+            assertTrue(
                 "$label: all 10 fingers must clear thighs/body for p>=0.48 (minSdf > 0.005), worst=$minAllSdfFrom048 ($worstSdfDetail)",
                 minAllSdfFrom048 > 0.005f
             )
@@ -709,11 +719,110 @@ class BlossomArmIkRigTest {
             assertTrue("$label: release to rest must restore vulva patch identically (< 1e-5), got $maxRestVulvaDiff", maxRestVulvaDiff < 1e-5f)
             assertTrue("$label: release to rest must restore hands identically (< 1e-4), got $maxRestHandsDiff", maxRestHandsDiff < 1e-4f)
 
+            // 6. Compare hold (p = 1.0) forearm-to-palm angle & palm orientation against 20cb4d768a (old) and v43 (previous)
+            fun solveReferenceHoldMetrics(
+                side: Float,
+                b3: BlossomArmIkRig.Vec3,
+                dorsalHint: BlossomArmIkRig.Vec3,
+                labialTarget: BlossomArmIkRig.Vec3
+            ): Pair<Float, Float> {
+                val s0 = BlossomArmIkRig.Vec3(side * BlossomArmIkRig.SHOULDER_AX, BlossomArmIkRig.SHOULDER_Y, BlossomArmIkRig.SHOULDER_Z)
+                val e0 = BlossomArmIkRig.Vec3(side * BlossomArmIkRig.ELBOW_AX, BlossomArmIkRig.ELBOW_Y, BlossomArmIkRig.ELBOW_Z)
+                val w0 = BlossomArmIkRig.Vec3(side * BlossomArmIkRig.WRIST_AX, BlossomArmIkRig.WRIST_Y, BlossomArmIkRig.WRIST_Z)
+                val shoulder = BlossomArmIkRig.Vec3(s0.x + side * 0.078f, s0.y - 0.17f, s0.z + 0.24f)
+                val maxReach = (BlossomArmIkRig.UPPER_ARM_LEN + BlossomArmIkRig.FOREARM_LEN) * 0.985f
+                val minReach = abs(BlossomArmIkRig.UPPER_ARM_LEN - BlossomArmIkRig.FOREARM_LEN) + 0.32f
+                val swRaw = b3 - shoulder
+                val swDistRaw = swRaw.len().coerceAtLeast(1e-5f)
+                val swDist = swDistRaw.coerceIn(minReach, maxReach)
+                val wrist = if (abs(swDist - swDistRaw) > 1e-5f) shoulder + swRaw * (swDist / swDistRaw) else b3
+                val swDir = (wrist - shoulder) * (1f / swDist)
+                val polePose = BlossomArmIkRig.Vec3(side * 0.66f, -0.08f, -0.75f).normalized()
+                val polePerp = (polePose - swDir * polePose.dot(swDir)).normalized()
+                val a = (BlossomArmIkRig.UPPER_ARM_LEN * BlossomArmIkRig.UPPER_ARM_LEN - BlossomArmIkRig.FOREARM_LEN * BlossomArmIkRig.FOREARM_LEN + swDist * swDist) / (2f * swDist)
+                val h = sqrt((BlossomArmIkRig.UPPER_ARM_LEN * BlossomArmIkRig.UPPER_ARM_LEN - a * a).coerceAtLeast(0f))
+                val elbow = shoulder + swDir * a + polePerp * h
+                val forearmY = (wrist - elbow).normalized()
+                val handY = (labialTarget - wrist).normalized()
+                val angleDeg = kotlin.math.acos(forearmY.dot(handY).coerceIn(-1f, 1f)) * (180f / kotlin.math.PI.toFloat())
+                val handX = handY.cross(dorsalHint).normalized()
+                val handZ = handX.cross(handY).normalized()
+                return angleDeg to handZ.z
+            }
+
+            val spreadT = (maxOuter / BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET).coerceIn(0f, 1.25f)
+            val lTargetHold = scene.computeOuterLabiaContactTarget(-1f, holdState)
+            val rTargetHold = scene.computeOuterLabiaContactTarget(+1f, holdState)
+            val lSolHold = BlossomArmIkRig.solveSideArmIk(-1f, 1.0f, maxOuter, contactTarget = lTargetHold)
+            val rSolHold = BlossomArmIkRig.solveSideArmIk(+1f, 1.0f, maxOuter, contactTarget = rTargetHold)
+
+            val lAngleV44 = BlossomArmIkRig.forearmToPalmAngleDeg(lSolHold)
+            val rAngleV44 = BlossomArmIkRig.forearmToPalmAngleDeg(rSolHold)
+
+            // Exact 20cb4d768a (old reference) hold formula
+            val (lAngleOld, lPalmZOld) = solveReferenceHoldMetrics(
+                side = -1f,
+                b3 = BlossomArmIkRig.Vec3(-(0.80f + 0.25f * spreadT), 1.24f - 0.02f * spreadT, 1.07f + 0.080f * spreadT),
+                dorsalHint = BlossomArmIkRig.Vec3((0.72f + 0.05f * spreadT), 0.18f, 0.67f).normalized(),
+                labialTarget = BlossomArmIkRig.Vec3(-(0.28f + 0.24f * spreadT), -0.06f - 0.02f * spreadT, 0.445f + 0.055f * spreadT)
+            )
+            val (rAngleOld, rPalmZOld) = solveReferenceHoldMetrics(
+                side = +1f,
+                b3 = BlossomArmIkRig.Vec3(+(0.80f + 0.25f * spreadT), 1.24f - 0.02f * spreadT, 1.07f + 0.080f * spreadT),
+                dorsalHint = BlossomArmIkRig.Vec3(-(0.72f + 0.05f * spreadT), 0.18f, 0.67f).normalized(),
+                labialTarget = BlossomArmIkRig.Vec3(+(0.28f + 0.24f * spreadT), -0.06f - 0.02f * spreadT, 0.445f + 0.055f * spreadT)
+            )
+
+            // Exact v43 (previous) hold formula (approximate absorbed labialTarget & steep b3/dorsalHint)
+            fun solveV43HoldMetrics(side: Float, target: BlossomArmIkRig.Vec3): Pair<Float, Float> {
+                val b3 = BlossomArmIkRig.Vec3(side * 0.60f, 1.22f, 1.34f)
+                val dorsal = BlossomArmIkRig.Vec3(-side * 0.96f, 0.42f, 0.16f).normalized()
+                // v43 pitched labialTarget aggressively toward contact target (85% X, 45% Y, 88% Z)
+                val baseLabial = BlossomArmIkRig.Vec3(side * 0.26f, -0.10f, 0.36f)
+                val approxPadShift = target - BlossomArmIkRig.Vec3(side * 0.28f, -0.08f, 0.45f)
+                val labial = BlossomArmIkRig.Vec3(
+                    baseLabial.x + approxPadShift.x * 0.85f,
+                    baseLabial.y + approxPadShift.y * 0.45f,
+                    baseLabial.z + approxPadShift.z * 0.88f
+                )
+                return solveReferenceHoldMetrics(side, b3, dorsal, labial)
+            }
+            val (lAngleV43, lPalmZV43) = solveV43HoldMetrics(-1f, lTargetHold)
+            val (rAngleV43, rPalmZV43) = solveV43HoldMetrics(+1f, rTargetHold)
+
+            assertTrue(
+                "$label: revised LEFT forearm-to-palm hold angle ($lAngleV44 deg) must be much closer to 20cb4d768a ($lAngleOld deg) than v43 ($lAngleV43 deg)",
+                abs(lAngleV44 - lAngleOld) < abs(lAngleV43 - lAngleOld) && lAngleV44 < lAngleV43 - 8f
+            )
+            assertTrue(
+                "$label: revised RIGHT forearm-to-palm hold angle ($rAngleV44 deg) must be much closer to 20cb4d768a ($rAngleOld deg) than v43 ($rAngleV43 deg)",
+                abs(rAngleV44 - rAngleOld) < abs(rAngleV43 - rAngleOld) && rAngleV44 < rAngleV43 - 8f
+            )
+            assertTrue(
+                "$label: revised palm dorsal normal must face softly forward rather than edge-on (axisZ.z > 0.35), got L=${lSolHold.poseHand.axisZ.z}, R=${rSolHold.poseHand.axisZ.z}",
+                lSolHold.poseHand.axisZ.z > 0.35f && rSolHold.poseHand.axisZ.z > 0.35f
+            )
+
+            // Report ring (#3) and little (#4) local curl adjustment at hold (verifying relaxed curl preserved unless needed)
+            val lRingBase = BlossomArmIkRig.fingerFlexForIndex(3, lSolHold.fingerCurlWeight, 0f, v3On)
+            val lRingRes = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(3, -1f, lSolHold, v3On)
+            val lPinkyBase = BlossomArmIkRig.fingerFlexForIndex(4, lSolHold.fingerCurlWeight, 0f, v3On)
+            val lPinkyRes = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(4, -1f, lSolHold, v3On)
+            val rRingBase = BlossomArmIkRig.fingerFlexForIndex(3, rSolHold.fingerCurlWeight, 0f, v3On)
+            val rRingRes = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(3, +1f, rSolHold, v3On)
+            val rPinkyBase = BlossomArmIkRig.fingerFlexForIndex(4, rSolHold.fingerCurlWeight, 0f, v3On)
+            val rPinkyRes = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(4, +1f, rSolHold, v3On)
+            fun totalDeg(f: BlossomArmIkRig.FingerFlexPose) = (f.mcpFlexRad + f.pipFlexRad + f.dipFlexRad) * (180f / kotlin.math.PI.toFloat())
+
             println(
                 "CONTACT_VERIFY $label: lDz=[${"%.4f".format(minContactDzL)}..${"%.4f".format(maxContactDzL)}], " +
                     "rDz=[${"%.4f".format(minContactDzR)}..${"%.4f".format(maxContactDzR)}], " +
                     "max3D=(L:${"%.4f".format(maxContact3DL)}, R:${"%.4f".format(maxContact3DR)}), " +
-                    "minAllFingersSdf(p>=0.48)=${"%.4f".format(minAllSdfFrom048)}, " +
+                    "minAllFingersSdf(p>=0.20)=${"%.4f".format(minAllSdfFrom020)} ($worstSdfDetail020), " +
+                    "minAllFingersSdf(p>=0.48)=${"%.4f".format(minAllSdfFrom048)} ($worstSdfDetail), " +
+                    "holdAngleDeg(old/v43/v44)=L(${"%.1f".format(lAngleOld)}/${"%.1f".format(lAngleV43)}/${"%.1f".format(lAngleV44)}) R(${"%.1f".format(rAngleOld)}/${"%.1f".format(rAngleV43)}/${"%.1f".format(rAngleV44)}), " +
+                    "palmDorsalZ(old/v43/v44)=L(${"%.2f".format(lPalmZOld)}/${"%.2f".format(lPalmZV43)}/${"%.2f".format(lSolHold.poseHand.axisZ.z)}) R(${"%.2f".format(rPalmZOld)}/${"%.2f".format(rPalmZV43)}/${"%.2f".format(rSolHold.poseHand.axisZ.z)}), " +
+                    "outerCurlDeg(base->res)=L[ring:${"%.1f".format(totalDeg(lRingBase))}->${"%.1f".format(totalDeg(lRingRes))},pinky:${"%.1f".format(totalDeg(lPinkyBase))}->${"%.1f".format(totalDeg(lPinkyRes))}] R[ring:${"%.1f".format(totalDeg(rRingBase))}->${"%.1f".format(totalDeg(rRingRes))},pinky:${"%.1f".format(totalDeg(rPinkyBase))}->${"%.1f".format(totalDeg(rPinkyRes))}], " +
                     "lIndent=${"%.4f".format(lIndentDelta)}, rIndent=${"%.4f".format(rIndentDelta)}, " +
                     "maxOutsideZDiff=${"%.6f".format(maxOutsideZDiff)}, " +
                     "maxStepApproach=(L:${"%.4f".format(maxStepApproachL)}, R:${"%.4f".format(maxStepApproachR)}), " +

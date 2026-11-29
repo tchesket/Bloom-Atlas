@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -385,24 +386,24 @@ internal object BlossomArmIkRig {
         )
 
         // 2. Cubic Bezier wrist approach trajectory (finishes cleanly by p = 0.64, before tissue spread starts at 0.66)
-        //    Elevated mid-arc control points + smooth sine lift keep all 10 fingers cleanly above the anterior thigh ridge
-        //    throughout approach and release (even with relaxedHands = true), while arriving identically at b3.
+        //    Hold anchor b3 and palm orientation preserve the natural 20cb4d768a reference posture, while elevated mid-arc
+        //    control points + smooth sine lift keep the hand gracefully above the anterior thigh during approach/release.
         val uArc = smoothStep(0.0f, 0.64f, p)
         val b0 = w0
-        val b1 = Vec3(side * 2.42f, 0.92f, 0.56f)
-        val b2 = Vec3(side * 1.06f, 1.72f, 1.94f)
-        val b3 = Vec3(side * 0.60f, 1.22f, 1.34f)
+        val b1 = Vec3(side * 2.58f, 1.32f, 0.92f)
+        val b2 = Vec3(side * 1.62f, 1.72f, 1.82f)
+        val b3 = Vec3(side * 0.80f, 1.24f, 1.07f)
         val wristArcBase = cubicBezier(b0, b1, b2, b3, uArc)
         val arcSin = sin(uArc * PI.toFloat())
-        val thighClearanceLift = 0.34f * arcSin
+        val thighClearanceLift = 0.36f * arcSin
         val wristArc = Vec3(wristArcBase.x, wristArcBase.y, wristArcBase.z + thighClearanceLift)
 
-        val orientT = smoothStep(0.12f, 0.62f, p)
+        val orientT = smoothStep(0.20f, 0.62f, p)
         // Begin curling ulnar fingers naturally while clearing the anterior thigh ridge, finishing before contact lock
         val fingerCurlWeight = smoothStep(0.18f, 0.58f, p)
-        // Smoothly engage surface-contact lock over p = 0.50 -> 0.64 (after clearing the anterior thigh ridge,
+        // Smoothly engage surface-contact lock over p = 0.46 -> 0.64 (after clearing the anterior thigh ridge,
         // and reaching full contact BEFORE outward tissue spread begins at p = 0.66)
-        val contactW = smoothStep(0.50f, 0.64f, p)
+        val contactW = smoothStep(0.46f, 0.64f, p)
 
         // Clamp helper strictly enforcing 2-bone reach envelope so UPPER_ARM_LEN & FOREARM_LEN remain exact
         val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
@@ -414,12 +415,12 @@ internal object BlossomArmIkRig {
             return if (abs(clamped - raw) > 1e-5f) shoulder + v * (clamped / raw) else candidate
         }
 
-        // Natural medial dorsal tilt (-side) with positive superior dorsal pitch (+y) lifts ulnar/ring/pinky fingers
-        // cleanly ABOVE and MEDIAL of the inner thighs (even in relaxedHands cascade at p = 1.0)
+        // Preserve the natural 20cb4d768a ~47 deg medial dorsal cant so palms read softly rounded from the front
+        // (never edge-on) and index/middle fingers angle diagonally inward onto the outer labia majora
         val spreadRollT = smoothStep(0.64f, 1.00f, p)
         val dorsalHint = lerpVec(
             Vec3(0f, 0f, 1f),
-            Vec3(-side * (0.90f + 0.06f * spreadRollT + 0.06f * arcSin), 0.42f, 0.16f).normalized(),
+            Vec3(-side * (0.72f + 0.05f * spreadRollT), 0.18f, 0.67f).normalized(),
             orientT
         ).normalized()
 
@@ -430,27 +431,18 @@ internal object BlossomArmIkRig {
         }
 
         var wrist = clampWristReach(wristArc)
-        // Keep mid-arc aim gently lifted above the thigh ridge, smoothly settling to the labial plane by p = 0.64
-        var labialTarget = Vec3(side * 0.28f, -0.06f + 0.36f * arcSin, 0.36f + 0.50f * arcSin)
+        // Keep the 20cb4d768a natural diagonal hand aim at hold (with smooth mid-arc lift vanishing by p = 0.64)
+        var labialTarget = Vec3(side * 0.28f, -0.06f + 0.56f * arcSin, 0.445f + 0.98f * arcSin)
         var poseHand = buildCandidateHandFrame(wrist, labialTarget)
 
-        // 3. Exact per-side outer-labial index-pad contact lock (zero hover gap, zero snap across approach/hold/release)
+        // 3. Exact per-side outer-labial index-pad contact lock via smallest pure wrist translation:
+        //    translating (wrist, labialTarget) rigidly together preserves the natural 20cb4d768a palm orientation
+        //    and relaxed forearm-to-palm angle while seating the index pad flush against the deformed outer labium.
         if (contactW > 1e-4f) {
             val resolvedTarget = contactTarget ?: defaultBaselineLabialContactTarget(side, liveOuterSpread)
             val pad0 = evaluateIndexPadContactPoint(side, restHand, poseHand, fingerCurlWeight)
             val desiredPad = pad0 + (resolvedTarget - pad0) * contactW
-            val totalDelta = desiredPad - pad0
 
-            // Absorb majority of Z descent & lateral spread into anatomical wrist pitch/deviation so wrist/palm/ring/pinky
-            // remain comfortably medial and elevated above the inner thighs while the index pad tracks the outer labia cleanly
-            labialTarget = Vec3(
-                labialTarget.x + totalDelta.x * 0.85f,
-                labialTarget.y + totalDelta.y * 0.45f,
-                labialTarget.z + totalDelta.z * 0.88f
-            )
-            poseHand = buildCandidateHandFrame(wrist, labialTarget)
-
-            // 2 fixed-point residual passes translating wrist & labialTarget together (preserves hand aim while locking exact pad surface)
             for (iter in 0 until 2) {
                 val padNow = evaluateIndexPadContactPoint(side, restHand, poseHand, fingerCurlWeight)
                 val residual = desiredPad - padNow
@@ -665,6 +657,97 @@ internal object BlossomArmIkRig {
                 )
             }
         }
+    }
+
+    /**
+     * Returns the anatomical forearm-to-palm flexion/deviation angle in degrees (`0 deg` = straight alignment).
+     */
+    internal fun forearmToPalmAngleDeg(sol: SideArmIkSolution): Float {
+        val d = sol.poseForearm.axisY.dot(sol.poseHand.axisY).coerceIn(-1f, 1f)
+        return acos(d) * (180f / PI.toFloat())
+    }
+
+    /**
+     * Resolves per-finger flexion while preserving the relaxed curl on ring (`3`) and little (`4`)
+     * fingers and applying ONLY the minimal local anatomical flexion/tuck needed where those outer
+     * digits would otherwise intersect the anterior thigh during approach, hold, or release.
+     *
+     * Thumb (`0`), index (`1`), and middle (`2`) fingers are never altered.
+     */
+    internal fun resolveLocalFingerFlexWithThighClearance(
+        specIdx: Int,
+        side: Float,
+        sol: SideArmIkSolution,
+        relaxedHands: Boolean
+    ): FingerFlexPose {
+        val baseFlex = fingerFlexForIndex(specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
+        if (!sol.isActivePose || specIdx < 3 || sol.poseProgress < 0.14f) {
+            return baseFlex
+        }
+        val spec = BlossomUpperBodyBuilder.BLOSSOM_FINGER_SPECS[specIdx]
+        val clearanceTarget = 0.014f
+
+        fun minFingerSdfForFlex(candFlex: FingerFlexPose): Float {
+            // Probe middle-to-tip envelope rings (s = 0.48..0.99) including palmar & ulnar surface offsets
+            val stations = floatArrayOf(0.48f, 0.62f, 0.75f, 0.86f, 0.94f, 0.99f)
+            var minSdf = Float.POSITIVE_INFINITY
+            for (s in stations) {
+                val (radScale, _) = BlossomUpperBodyBuilder.fingerRadiusProfile(s, isThumb = false)
+                val spine = BlossomUpperBodyBuilder.evaluateArticulatedFingerSpine(spec, side, s, candFlex)
+                val rL = spec.rLat * radScale
+                val rD = spec.rZ * radScale
+                // Check center, palmar surface (-dors), ulnar side (+lat), and dorsal surface (+dors)
+                for (k in 0 until 4) {
+                    val rx: Float
+                    val ry: Float
+                    val rz: Float
+                    when (k) {
+                        0 -> { rx = spine.cx - spine.dorsX * rD; ry = spine.cy - spine.dorsY * rD; rz = spine.cz - spine.dorsZ * rD }
+                        1 -> { rx = spine.cx + spine.latX * rL; ry = spine.cy + spine.latY * rL; rz = spine.cz + spine.latZ * rL }
+                        2 -> { rx = spine.cx - spine.latX * rL; ry = spine.cy - spine.latY * rL; rz = spine.cz - spine.latZ * rL }
+                        else -> { rx = spine.cx + spine.dorsX * rD; ry = spine.cy + spine.dorsY * rD; rz = spine.cz + spine.dorsZ * rD }
+                    }
+                    val localPt = sol.restHand.worldToLocalPoint(rx, ry, rz)
+                    val wPt = sol.poseHand.localToWorldPoint(localPt.x, localPt.y, localPt.z)
+                    val sdf = BlossomSdfBodyBuilder.evaluateBodySdf(wPt.x, wPt.y, wPt.z)
+                    if (sdf < minSdf) minSdf = sdf
+                }
+            }
+            return minSdf
+        }
+
+        // Fast path: untouched relaxed curl whenever the finger already clears the thigh cleanly
+        if (minFingerSdfForFlex(baseFlex) >= clearanceTarget) {
+            return baseFlex
+        }
+
+        // Minimal local anatomical flexion + gentle radial tuck (keeping ring/little distinct & never >165 deg hook)
+        val maxMcp = if (specIdx == 3) 1.32f else 1.36f
+        val maxPip = if (specIdx == 3) 1.46f else 1.50f
+        val maxDip = if (specIdx == 3) 0.56f else 0.64f
+        val radialTuck = if (specIdx == 3) -0.045f else -0.020f
+        fun flexAt(t: Float): FingerFlexPose = FingerFlexPose(
+            mcpFlexRad = (baseFlex.mcpFlexRad + (maxMcp - baseFlex.mcpFlexRad).coerceAtLeast(0f) * t),
+            pipFlexRad = (baseFlex.pipFlexRad + (maxPip - baseFlex.pipFlexRad).coerceAtLeast(0f) * t),
+            dipFlexRad = (baseFlex.dipFlexRad + (maxDip - baseFlex.dipFlexRad).coerceAtLeast(0f) * t),
+            splayRad = baseFlex.splayRad + radialTuck * t,
+            rollRad = baseFlex.rollRad
+        )
+
+        if (minFingerSdfForFlex(flexAt(1f)) < clearanceTarget) {
+            return flexAt(1f)
+        }
+        var lo = 0f
+        var hi = 1f
+        for (iter in 0 until 7) {
+            val mid = (lo + hi) * 0.5f
+            if (minFingerSdfForFlex(flexAt(mid)) >= clearanceTarget) {
+                hi = mid
+            } else {
+                lo = mid
+            }
+        }
+        return flexAt(hi)
     }
 
     /**
@@ -917,7 +1000,7 @@ internal object BlossomArmIkRig {
     ): Vec3 {
         val sol = solveSideArmIk(side, poseProgress, liveOuterSpread, contactTarget = contactTarget)
         val spec = BlossomUpperBodyBuilder.BLOSSOM_FINGER_SPECS[fingerIndex]
-        val flex = fingerFlexForIndex(fingerIndex, sol.fingerCurlWeight, relaxedHands = relaxedHands)
+        val flex = resolveLocalFingerFlexWithThighClearance(fingerIndex, side, sol, relaxedHands)
         val spine = BlossomUpperBodyBuilder.evaluateArticulatedFingerSpine(spec, side, 0.92f, flex)
         val localPt = sol.restHand.worldToLocalPoint(spine.cx, spine.cy, spine.cz)
         return sol.poseHand.localToWorldPoint(localPt.x, localPt.y, localPt.z)
