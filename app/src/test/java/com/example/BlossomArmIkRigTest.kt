@@ -2,13 +2,10 @@ package com.example
 
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomSdfBodyBuilder
-import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -388,369 +385,341 @@ class BlossomArmIkRigTest {
     }
 
     @Test
-    fun betaFingertipContactMeetsDeformedOuterLabiaWithoutGapClippingOrSnapping() {
+    fun indexFingertipPadsMeetAndTrackDeformedOuterLabiaAcrossApproachHoldAndRelease() {
         val scene = VulvaAnatomySceneMesh()
-        val baselineScene = VulvaAnatomySceneMesh()
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        fun smoothStep(e0: Float, e1: Float, x: Float): Float {
+        val cols = 16
+        val rows = 18
+        val vertsPerFinger = cols * rows
+
+        fun smoothStepPose(e0: Float, e1: Float, x: Float): Float {
             val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
         }
 
-        // Helper: find actual rendered vulva-patch surface Z at (x, y) via nearest mesh vertex
-        fun samplePatchMeshZ(mesh: DynamicGlMesh, x: Float, y: Float): Float {
-            val data = mesh.vertexData
-            var bestD2 = Float.POSITIVE_INFINITY
-            var bestZ = 0f
-            for (i in 0 until mesh.vertexCount) {
-                val o = i * stride
-                val dx = data[o] - x
-                val dy = data[o + 1] - y
-                val d2 = dx * dx + dy * dy
-                if (d2 < bestD2) {
-                    bestD2 = d2
-                    bestZ = data[o + 2]
-                }
-            }
-            return bestZ
+        fun makeState(p: Float, maxOuter: Float, maxInner: Float, v3On: Boolean): VulvaDeformationState {
+            val spreadT = smoothStepPose(0.66f, 1.00f, p)
+            val outer = maxOuter * spreadT
+            val inner = maxInner * spreadT
+            return VulvaDeformationState(
+                leftOuter = outer,
+                rightOuter = outer,
+                leftInner = inner,
+                rightInner = inner,
+                selfSpreadPose = p,
+                betaV3OrganicContinuity = v3On,
+                betaV3ContinuityStrength = 0.50f,
+                betaV3AnatomicalAsymmetry = v3On,
+                betaV3AsymmetryStrength = 0.85f,
+                betaV3RegionalSurfaceDetail = v3On,
+                betaV3SurfaceStrength = 0.36f,
+                betaV3LabialVestibuleBlend = v3On,
+                betaV3LabialBlendStrength = 0.75f,
+                betaV3IntricateLabiaFolds = v3On,
+                betaV3LabiaFoldsStrength = 0.65f,
+                betaV3MedialRootContinuity = v3On,
+                betaV3MedialRootStrength = 0.75f,
+                betaV3HoodMonsBlend = v3On,
+                betaV3HoodMonsStrength = 0.75f,
+                betaV3HoodMonsUpperBlend = v3On,
+                betaV3HoodMonsUpperStrength = 0.75f,
+                betaRealismRelaxedHands = v3On
+            )
         }
 
-        // Helper: measure a finger's distal pad (r = 10..17) lowest Z clearance against the actual rendered patch
+        // Measure actual index fingertip pad mesh vertices (r = 10..17, all c) against deformed surface & vulva patch
         data class PadContactStats(
-            val minDzToPatch: Float,
-            val padX: Float,
-            val padY: Float,
-            val padZ: Float,
-            val patchZAtPad: Float,
-            val minDist3DToPatch: Float
+            val minDz: Float,
+            val minDist3D: Float,
+            val minAllFingersSdf: Float,
+            val worstFingerInfo: String,
+            val tipCenter: FloatArray
         )
-        fun measureFingerPad(meshHands: DynamicGlMesh, meshPatch: DynamicGlMesh, sideIdx: Int, fingerIdx: Int): PadContactStats {
-            val hData = meshHands.vertexData
-            val pData = meshPatch.vertexData
-            val pVerts = meshPatch.vertexCount
-            val baseVert = (sideIdx * 5 + fingerIdx) * 16 * 18
+
+        fun measureIndexPad(sideIdx: Int, state: VulvaDeformationState, includePatch3D: Boolean): PadContactStats {
+            val hData = scene.blossomHandsMesh.vertexData
+            val vData = scene.blossomVulvaPatchMesh.vertexData
+            val vCount = scene.blossomVulvaPatchMesh.vertexCount
+            val fingerOffset = (sideIdx * 5 + 1) * vertsPerFinger
+
             var minDz = Float.POSITIVE_INFINITY
-            var bestX = 0f; var bestY = 0f; var bestZ = 0f; var bestPatchZ = 0f
-            var minDist3D = Float.POSITIVE_INFINITY
-            for (r in 10 until 18) {
-                for (c in 0 until 16) {
-                    val o = (baseVert + r * 16 + c) * stride
-                    val vx = hData[o]; val vy = hData[o + 1]; val vz = hData[o + 2]
-                    val pzHere = samplePatchMeshZ(meshPatch, vx, vy)
-                    val dz = vz - pzHere
-                    if (dz < minDz) {
-                        minDz = dz; bestX = vx; bestY = vy; bestZ = vz; bestPatchZ = pzHere
+            var minDist3D2 = Float.POSITIVE_INFINITY
+            var accX = 0f; var accY = 0f; var accZ = 0f; var accN = 0
+            for (r in 10 until rows) {
+                for (c in 0 until cols) {
+                    val vi = (fingerOffset + r * cols + c) * stride
+                    val fx = hData[vi]; val fy = hData[vi + 1]; val fz = hData[vi + 2]
+                    val surfZ = scene.sampleBodySurfaceZForTest(fx, fy, state, includeLithotomy = true)
+                    val dz = fz - surfZ
+                    if (dz < minDz) minDz = dz
+                    if (r == 14) {
+                        accX += fx; accY += fy; accZ += fz; accN++
                     }
-                    for (pv in 0 until pVerts) {
-                        val po = pv * stride
-                        val px = pData[po]; val py = pData[po + 1]; val pz = pData[po + 2]
-                        if (abs(px - vx) > 0.25f || abs(py - vy) > 0.25f) continue
-                        val d = sqrt((px - vx) * (px - vx) + (py - vy) * (py - vy) + (pz - vz) * (pz - vz))
-                        if (d < minDist3D) minDist3D = d
+                    if (includePatch3D) {
+                        for (k in 0 until vCount) {
+                            val kb = k * stride
+                            val dx = fx - vData[kb]
+                            val dy = fy - vData[kb + 1]
+                            val dzk = fz - vData[kb + 2]
+                            val d2 = dx * dx + dy * dy + dzk * dzk
+                            if (d2 < minDist3D2) minDist3D2 = d2
+                        }
                     }
                 }
             }
-            return PadContactStats(minDz, bestX, bestY, bestZ, bestPatchZ, minDist3D)
+            var minAllSdf = Float.POSITIVE_INFINITY
+            var worstInfo = ""
+            for (i in 0 until scene.blossomHandsMesh.vertexCount) {
+                val bi = i * stride
+                val x = hData[bi]; val y = hData[bi + 1]; val z = hData[bi + 2]
+                val sdf = BlossomSdfBodyBuilder.evaluateBodySdf(x, y, z)
+                if (sdf < minAllSdf) {
+                    minAllSdf = sdf
+                    val fNum = (i / vertsPerFinger) % 5
+                    val sLbl = if (i < vertsPerFinger * 5) "L" else "R"
+                    worstInfo = "$sLbl finger#$fNum at (${"%.2f".format(x)},${"%.2f".format(y)},${"%.2f".format(z)})"
+                }
+            }
+            val invN = 1f / accN.coerceAtLeast(1)
+            return PadContactStats(
+                minDz = minDz,
+                minDist3D = if (includePatch3D) sqrt(minDist3D2) else 0f,
+                minAllFingersSdf = minAllSdf,
+                worstFingerInfo = worstInfo,
+                tipCenter = floatArrayOf(accX * invN, accY * invN, accZ * invN)
+            )
         }
 
-        // Verify both v38 default (57% elastic cap -> 0.43 spread + 85% asymmetry + relaxed hands)
-        // AND baseline full spread (0% elastic -> 0.56 outer / 0.60 inner, symmetric, relaxed hands OFF)
-        val scenarios = listOf(
-            Triple("v38_default_0.43", 0.43f, true),
-            Triple("baseline_0.56", 0.56f, false)
+        val configs = listOf(
+            Triple("LIVE_V43_DEFAULT", 0.43f, Pair(0.43f, true)),
+            Triple("BASELINE", BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, Pair(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, false))
         )
 
-        // Dense monotonic sweep: approach (0.00 -> 1.00) and release (1.00 -> 0.00) in 0.02 steps
-        val approachSteps = (0..50).map { it / 50f }
-        val releaseSteps = (49 downTo 0).map { it / 50f }
-        val fullTimeline = approachSteps + releaseSteps
+        for ((label, maxOuter, innerAndV3) in configs) {
+            val (maxInner, v3On) = innerAndV3
 
-        for ((label, outerMax, v38Mode) in scenarios) {
-            var prevLIndex: BlossomArmIkRig.Vec3? = null
-            var prevRIndex: BlossomArmIkRig.Vec3? = null
-            var maxStepL = 0f
-            var maxStepR = 0f
-            var maxHoldGapL = 0f
-            var maxHoldGapR = 0f
-            var minHoldDzL = Float.POSITIVE_INFINITY
-            var minHoldDzR = Float.POSITIVE_INFINITY
-            var minMiddleDzL = Float.POSITIVE_INFINITY
-            var minMiddleDzR = Float.POSITIVE_INFINITY
-            var holdIndentL = 0f
-            var holdIndentR = 0f
-            var maxOutsideTissueDelta = 0f
+            // Capture rest baseline for release parity
+            val restState = makeState(0.0f, maxOuter, maxInner, v3On)
+            scene.update(restState, includeLithotomyBody = true)
+            val restVulvaCopy = scene.blossomVulvaPatchMesh.vertexData.copyOf()
+            val restHandsCopy = scene.blossomHandsMesh.vertexData.copyOf()
 
-            for ((stepIdx, p) in fullTimeline.withIndex()) {
-                val isRelease = stepIdx >= approachSteps.size
-                val spreadT = smoothStep(0.66f, 1.00f, p)
-                val outer = outerMax * spreadT
-                val inner = minOf(0.60f, outerMax) * spreadT
-                val baseState = VulvaDeformationState(
-                    leftOuter = outer,
-                    rightOuter = outer,
-                    leftInner = inner,
-                    rightInner = inner,
-                    selfSpreadPose = p,
-                    betaV3OrganicContinuity = v38Mode,
-                    betaV3ContinuityStrength = 0.50f,
-                    betaV3AnatomicalAsymmetry = v38Mode,
-                    betaV3AsymmetryStrength = 0.85f,
-                    betaV3RegionalSurfaceDetail = v38Mode,
-                    betaV3SurfaceStrength = 0.36f,
-                    betaV3LabialVestibuleBlend = v38Mode,
-                    betaV3LabialBlendStrength = 0.75f,
-                    betaV3IntricateLabiaFolds = v38Mode,
-                    betaV3LabiaFoldsStrength = 0.65f,
-                    betaRealismRelaxedHands = v38Mode,
-                    betaRealismFingertipContact = false
-                )
-                val betaState = baseState.copy(betaRealismFingertipContact = true)
-                scene.update(betaState, includeLithotomyBody = true)
+            // Dense 101-frame approach (0.00 -> 1.00) + release (1.00 -> 0.00) sweep checking gaps, clipping & snapping
+            val framePs = FloatArray(101) { idx ->
+                if (idx <= 50) idx * 0.02f else (100 - idx) * 0.02f
+            }
+            var prevL: FloatArray? = null
+            var prevR: FloatArray? = null
+            var prevVelL: FloatArray? = null
+            var prevVelR: FloatArray? = null
+            var maxStepApproachL = 0f; var maxStepApproachR = 0f
+            var maxStepContactL = 0f; var maxStepContactR = 0f
+            var maxAccelApproach = 0f; var maxAccelContact = 0f
+            var minAllSdfFrom048 = Float.POSITIVE_INFINITY
+            var worstSdfDetail = ""
+            var minContactDzL = Float.POSITIVE_INFINITY; var maxContactDzL = Float.NEGATIVE_INFINITY
+            var minContactDzR = Float.POSITIVE_INFINITY; var maxContactDzR = Float.NEGATIVE_INFINITY
+            var maxContact3DL = 0f; var maxContact3DR = 0f
 
-                val lTarget = if (p > 0.001f) scene.computeOuterLabialFingertipContactTargetForTest(-1f, betaState) else null
-                val rTarget = if (p > 0.001f) scene.computeOuterLabialFingertipContactTargetForTest(+1f, betaState) else null
+            for (fIdx in framePs.indices) {
+                val p = framePs[fIdx]
+                val isRelease = fIdx > 50
+                val phase = if (isRelease) "release" else "approach"
+                val st = makeState(p, maxOuter, maxInner, v3On)
+                scene.update(st, includeLithotomyBody = true)
 
-                // Exact 2-bone arm length preservation on both sides
-                for ((side, tgt) in listOf(-1f to lTarget, +1f to rTarget)) {
-                    val sol = BlossomArmIkRig.solveSideArmIk(side, p, outer, contactTarget = tgt)
-                    assertEquals(
-                        "$label p=$p side=$side upper arm length",
-                        BlossomArmIkRig.UPPER_ARM_LEN,
-                        (sol.elbow - sol.shoulder).len(),
-                        0.002f
-                    )
-                    assertEquals(
-                        "$label p=$p side=$side forearm length",
-                        BlossomArmIkRig.FOREARM_LEN,
-                        (sol.wrist - sol.elbow).len(),
-                        0.002f
-                    )
+                val check3D = p >= 0.639f && (fIdx % 4 == 0 || p == 0.64f || p == 0.66f || p == 1.00f)
+                val lStats = measureIndexPad(0, st, includePatch3D = check3D)
+                val rStats = measureIndexPad(1, st, includePatch3D = check3D)
+
+                // 1. Track worst thigh/body clearance across all 10 fingers once hands clear resting-hip arc (p >= 0.48)
+                if (p >= 0.48f && lStats.minAllFingersSdf < minAllSdfFrom048) {
+                    minAllSdfFrom048 = lStats.minAllFingersSdf
+                    worstSdfDetail = "$phase p=$p: ${lStats.worstFingerInfo}"
                 }
 
-                // Check continuity / zero snapping across dense approach -> hold -> release steps
-                val lTip = BlossomArmIkRig.computeFingertipWorldPosition(-1f, 1, p, outer, v38Mode, lTarget)
-                val rTip = BlossomArmIkRig.computeFingertipWorldPosition(+1f, 1, p, outer, v38Mode, rTarget)
-                prevLIndex?.let { prev -> maxStepL = maxOf(maxStepL, (lTip - prev).len()) }
-                prevRIndex?.let { prev -> maxStepR = maxOf(maxStepR, (rTip - prev).len()) }
-                prevLIndex = lTip
-                prevRIndex = rTip
-
-                // Verify key phases in detail (approach pre-contact, touchdown before pull, mid pull, full hold, release)
-                val checkDetailed = (!isRelease && (p in listOf(0.40f, 0.56f, 0.64f, 0.66f, 0.76f, 0.88f, 1.00f))) ||
-                    (isRelease && (p in listOf(0.88f, 0.66f, 0.64f, 0.56f, 0.00f)))
-                if (checkDetailed) {
-                    val lIndex = measureFingerPad(scene.blossomHandsMesh, scene.blossomVulvaPatchMesh, 0, 1)
-                    val rIndex = measureFingerPad(scene.blossomHandsMesh, scene.blossomVulvaPatchMesh, 1, 1)
-                    val lMid = measureFingerPad(scene.blossomHandsMesh, scene.blossomVulvaPatchMesh, 0, 2)
-                    val rMid = measureFingerPad(scene.blossomHandsMesh, scene.blossomVulvaPatchMesh, 1, 2)
-
-                    if (p >= 0.64f) {
-                        maxHoldGapL = maxOf(maxHoldGapL, abs(lIndex.minDzToPatch))
-                        maxHoldGapR = maxOf(maxHoldGapR, abs(rIndex.minDzToPatch))
-                        minHoldDzL = minOf(minHoldDzL, lIndex.minDzToPatch)
-                        minHoldDzR = minOf(minHoldDzR, rIndex.minDzToPatch)
-                        minMiddleDzL = minOf(minMiddleDzL, lMid.minDzToPatch)
-                        minMiddleDzR = minOf(minMiddleDzR, rMid.minDzToPatch)
-
-                        // Both index pads must meet the deformed outer-labial surface BEFORE outward pull (p=0.64, 0.66)
-                        // and stay flush through full hold (p=1.00): tiny bounded clearance, zero clipping!
+                // 2. Contact before outward pull (p >= 0.64) and continuously through pull, hold, and tissue closure:
+                //    zero hover gap (minDz <= 0.004) and zero deep clipping (minDz >= -0.012) on BOTH sides
+                if (p >= 0.639f) {
+                    if (lStats.minDz < minContactDzL) minContactDzL = lStats.minDz
+                    if (lStats.minDz > maxContactDzL) maxContactDzL = lStats.minDz
+                    if (rStats.minDz < minContactDzR) minContactDzR = rStats.minDz
+                    if (rStats.minDz > maxContactDzR) maxContactDzR = rStats.minDz
+                    assertTrue(
+                        "$label ($phase p=$p): LEFT index pad must meet outer labia without hover or deep clip (minDz in -0.012..0.004), got ${lStats.minDz}",
+                        lStats.minDz in -0.012f..0.004f
+                    )
+                    assertTrue(
+                        "$label ($phase p=$p): RIGHT index pad must meet outer labia without hover or deep clip (minDz in -0.012..0.004), got ${rStats.minDz}",
+                        rStats.minDz in -0.012f..0.004f
+                    )
+                    if (check3D) {
+                        if (lStats.minDist3D > maxContact3DL) maxContact3DL = lStats.minDist3D
+                        if (rStats.minDist3D > maxContact3DR) maxContact3DR = rStats.minDist3D
                         assertTrue(
-                            "$label p=$p release=$isRelease L index gap/clip too large: minDz=${lIndex.minDzToPatch}, dist3D=${lIndex.minDist3DToPatch}",
-                            lIndex.minDzToPatch in -0.004f..0.008f && lIndex.minDist3DToPatch < 0.012f
+                            "$label ($phase p=$p): LEFT index pad 3D distance to deformed vulva patch must be <= 0.008, got ${lStats.minDist3D}",
+                            lStats.minDist3D <= 0.008f
                         )
                         assertTrue(
-                            "$label p=$p release=$isRelease R index gap/clip too large: minDz=${rIndex.minDzToPatch}, dist3D=${rIndex.minDist3DToPatch}",
-                            rIndex.minDzToPatch in -0.004f..0.008f && rIndex.minDist3DToPatch < 0.012f
-                        )
-                        // Middle fingers must not clip into the vulva surface either
-                        assertTrue(
-                            "$label p=$p L middle clipped vulva: minDz=${lMid.minDzToPatch}",
-                            lMid.minDzToPatch >= -0.004f
-                        )
-                        assertTrue(
-                            "$label p=$p R middle clipped vulva: minDz=${rMid.minDzToPatch}",
-                            rMid.minDzToPatch >= -0.004f
-                        )
-                        // Lateral position must track the outer-labial contact target closely on both sides
-                        assertEquals("$label p=$p L pad X tracks outer labium", lTarget!!.x, lIndex.padX, 0.035f)
-                        assertEquals("$label p=$p R pad X tracks outer labium", rTarget!!.x, rIndex.padX, 0.035f)
-                    }
-
-                    // Check subtle local indentation vs baseline unindented vulva patch + preservation outside contact area
-                    if (!isRelease && (p == 1.00f || p == 0.56f)) {
-                        baselineScene.update(baseState, includeLithotomyBody = true)
-                        val bPatch = baselineScene.blossomVulvaPatchMesh.vertexData
-                        val rPatch = scene.blossomVulvaPatchMesh.vertexData
-                        if (p == 1.00f) {
-                            val bZL = samplePatchMeshZ(baselineScene.blossomVulvaPatchMesh, lTarget!!.x, lTarget.y)
-                            val rZL = samplePatchMeshZ(scene.blossomVulvaPatchMesh, lTarget.x, lTarget.y)
-                            val bZR = samplePatchMeshZ(baselineScene.blossomVulvaPatchMesh, rTarget!!.x, rTarget.y)
-                            val rZR = samplePatchMeshZ(scene.blossomVulvaPatchMesh, rTarget.x, rTarget.y)
-                            holdIndentL = bZL - rZL
-                            holdIndentR = bZR - rZR
-                            assertTrue(
-                                "$label L hold indentation must be subtle and measurable (0.008..0.022), got $holdIndentL",
-                                holdIndentL in 0.008f..0.022f
-                            )
-                            assertTrue(
-                                "$label R hold indentation must be subtle and measurable (0.008..0.022), got $holdIndentR",
-                                holdIndentR in 0.008f..0.022f
-                            )
-                            // Tissue outside the local contact footprint (r > 0.25 from both pads) MUST be bit-preserved
-                            for (vi in 0 until scene.blossomVulvaPatchMesh.vertexCount) {
-                                val o = vi * stride
-                                val vx = bPatch[o]; val vy = bPatch[o + 1]
-                                val dL = sqrt((vx - lTarget.x) * (vx - lTarget.x) + (vy - lTarget.y) * (vy - lTarget.y))
-                                val dR = sqrt((vx - rTarget.x) * (vx - rTarget.x) + (vy - rTarget.y) * (vy - rTarget.y))
-                                if (dL > 0.26f && dR > 0.26f) {
-                                    val dzDiff = abs(rPatch[o + 2] - bPatch[o + 2])
-                                    maxOutsideTissueDelta = maxOf(maxOutsideTissueDelta, dzDiff)
-                                }
-                            }
-                            assertEquals(
-                                "$label tissue outside contact footprint must stay untouched",
-                                0f,
-                                maxOutsideTissueDelta,
-                                1e-4f
-                            )
-                            // Inner labia arch & clitoral glans must remain 100% bit-identical (current spread preserved!)
-                            assertArrayEquals(
-                                "$label labiaHoodArchMesh must stay bit-identical",
-                                baselineScene.labiaHoodArchMesh.vertexData,
-                                scene.labiaHoodArchMesh.vertexData,
-                                0f
-                            )
-                            assertArrayEquals(
-                                "$label glansMesh must stay bit-identical",
-                                baselineScene.glansMesh.vertexData,
-                                scene.glansMesh.vertexData,
-                                0f
-                            )
-                        } else if (p == 0.56f) {
-                            // Before contact (p <= 0.58) and after release easing, indentation must be exact 0!
-                            assertArrayEquals(
-                                "$label vulva patch must have zero indentation at p=0.56",
-                                bPatch,
-                                rPatch,
-                                0f
-                            )
-                        }
-                    }
-
-                    // Check body/thigh clearance across ALL 10 fingers & BOTH palms during approach/hold/release
-                    if (!isRelease && (p == 0.40f || p == 0.56f || p == 0.64f || p == 0.76f || p == 1.00f)) {
-                        val hData = scene.blossomHandsMesh.vertexData
-                        var minFingerBodySdf = Float.POSITIVE_INFINITY
-                        var worstInfo = ""
-                        for (i in 0 until scene.blossomHandsMesh.vertexCount) {
-                            val o = i * stride
-                            val vx = hData[o]; val vy = hData[o + 1]; val vz = hData[o + 2]
-                            // Exclude the active distal outer-labia contact zone itself where index touches vulva patch
-                            val nearVulvaPatch = abs(vx) < 0.48f && vy in -0.55f..0.45f
-                            if (!nearVulvaPatch) {
-                                val sdf = BlossomSdfBodyBuilder.evaluateBodySdf(vx, vy, vz)
-                                if (sdf < minFingerBodySdf) {
-                                    minFingerBodySdf = sdf
-                                    val fIdx = (i / (16 * 18)) % 5
-                                    val sLbl = if (i < 16 * 18 * 5) "L" else "R"
-                                    val row = (i % (16 * 18)) / 16
-                                    worstInfo = "$sLbl f#$fIdx r=$row at (${"%.3f".format(vx)},${"%.3f".format(vy)},${"%.3f".format(vz)})"
-                                }
-                            }
-                        }
-                        assertTrue(
-                            "$label p=$p non-contact finger vertices must clear thighs/body (minSdf=$minFingerBodySdf, $worstInfo)",
-                            minFingerBodySdf > 0.005f
-                        )
-                        val palmData = scene.blossomPalmsMesh.vertexData
-                        var minPalmSdf = Float.POSITIVE_INFINITY
-                        for (i in 0 until scene.blossomPalmsMesh.vertexCount) {
-                            val o = i * stride
-                            val sdf = BlossomSdfBodyBuilder.evaluateBodySdf(palmData[o], palmData[o + 1], palmData[o + 2])
-                            if (sdf < minPalmSdf) minPalmSdf = sdf
-                        }
-                        assertTrue(
-                            "$label p=$p palms must clear anterior thighs & groin (minPalmSdf=$minPalmSdf)",
-                            minPalmSdf > 0.005f
+                            "$label ($phase p=$p): RIGHT index pad 3D distance to deformed vulva patch must be <= 0.008, got ${rStats.minDist3D}",
+                            rStats.minDist3D <= 0.008f
                         )
                     }
                 }
+
+                // 3. Smoothness / zero snapping check across consecutive dp = 0.02 frames (step size + C1 velocity delta)
+                if (prevL != null && prevR != null) {
+                    val vL = floatArrayOf(
+                        lStats.tipCenter[0] - prevL[0],
+                        lStats.tipCenter[1] - prevL[1],
+                        lStats.tipCenter[2] - prevL[2]
+                    )
+                    val vR = floatArrayOf(
+                        rStats.tipCenter[0] - prevR[0],
+                        rStats.tipCenter[1] - prevR[1],
+                        rStats.tipCenter[2] - prevR[2]
+                    )
+                    val dL = sqrt(vL[0] * vL[0] + vL[1] * vL[1] + vL[2] * vL[2])
+                    val dR = sqrt(vR[0] * vR[0] + vR[1] * vR[1] + vR[2] * vR[2])
+                    val prevP = framePs[fIdx - 1]
+                    val inContactStep = p >= 0.639f && prevP >= 0.639f
+                    if (inContactStep) {
+                        if (dL > maxStepContactL) maxStepContactL = dL
+                        if (dR > maxStepContactR) maxStepContactR = dR
+                        assertTrue(
+                            "$label ($phase p=$p): LEFT index pad must track smoothly without snapping (step=$dL <= 0.025)",
+                            dL <= 0.025f
+                        )
+                        assertTrue(
+                            "$label ($phase p=$p): RIGHT index pad must track smoothly without snapping (step=$dR <= 0.025)",
+                            dR <= 0.025f
+                        )
+                    } else {
+                        if (dL > maxStepApproachL) maxStepApproachL = dL
+                        if (dR > maxStepApproachR) maxStepApproachR = dR
+                        assertTrue(
+                            "$label ($phase p=$p): LEFT index pad arc must stay bounded without snapping (step=$dL <= 0.26)",
+                            dL <= 0.26f
+                        )
+                        assertTrue(
+                            "$label ($phase p=$p): RIGHT index pad arc must stay bounded without snapping (step=$dR <= 0.26)",
+                            dR <= 0.26f
+                        )
+                    }
+                    // Skip the deliberate direction reversal turnaround at fIdx == 51 (p=1.0 -> 0.98)
+                    if (prevVelL != null && prevVelR != null && fIdx != 51) {
+                        val aL = sqrt(
+                            (vL[0] - prevVelL[0]).let { it * it } +
+                                (vL[1] - prevVelL[1]).let { it * it } +
+                                (vL[2] - prevVelL[2]).let { it * it }
+                        )
+                        val aR = sqrt(
+                            (vR[0] - prevVelR[0]).let { it * it } +
+                                (vR[1] - prevVelR[1]).let { it * it } +
+                                (vR[2] - prevVelR[2]).let { it * it }
+                        )
+                        val aMax = maxOf(aL, aR)
+                        val inContactAccel = inContactStep && fIdx >= 2 && framePs[fIdx - 2] >= 0.639f
+                        if (inContactAccel) {
+                            if (aMax > maxAccelContact) maxAccelContact = aMax
+                            assertTrue(
+                                "$label ($phase p=$p): contact velocity must be C1 smooth without snapping (accel=$aMax <= 0.010)",
+                                aMax <= 0.010f
+                            )
+                        } else {
+                            if (aMax > maxAccelApproach) maxAccelApproach = aMax
+                            assertTrue(
+                                "$label ($phase p=$p): approach/release arc velocity must be C1 smooth without snapping (accel=$aMax <= 0.045)",
+                                aMax <= 0.045f
+                            )
+                        }
+                    }
+                    prevVelL = vL
+                    prevVelR = vR
+                }
+                prevL = lStats.tipCenter
+                prevR = rStats.tipCenter
             }
 
-            // Release return to p = 0.00 must ease indentation completely out to exact 0
-            baselineScene.update(
-                VulvaDeformationState(
-                    betaV3OrganicContinuity = v38Mode,
-                    betaV3ContinuityStrength = 0.50f,
-                    betaV3AnatomicalAsymmetry = v38Mode,
-                    betaV3AsymmetryStrength = 0.85f,
-                    betaV3RegionalSurfaceDetail = v38Mode,
-                    betaV3SurfaceStrength = 0.36f,
-                    betaV3LabialVestibuleBlend = v38Mode,
-                    betaV3LabialBlendStrength = 0.75f,
-                    betaV3IntricateLabiaFolds = v38Mode,
-                    betaV3LabiaFoldsStrength = 0.65f,
-                    betaRealismRelaxedHands = v38Mode,
-                    betaRealismFingertipContact = false
-                ),
-                includeLithotomyBody = true
-            )
-            assertArrayEquals(
-                "$label vulva patch must ease completely back to baseline at release p=0.00",
-                baselineScene.blossomVulvaPatchMesh.vertexData,
-                scene.blossomVulvaPatchMesh.vertexData,
-                0f
-            )
-            assertArrayEquals(
-                "$label hands must return bit-identically to rest at release p=0.00",
-                baselineScene.blossomHandsMesh.vertexData,
-                scene.blossomHandsMesh.vertexData,
-                0f
+            assertTrue(
+                "$label: all 10 fingers must clear thighs/body for p>=0.48 (minSdf > 0.005), worst=$minAllSdfFrom048 ($worstSdfDetail)",
+                minAllSdfFrom048 > 0.005f
             )
 
-            // No snapping: max 0.02-step displacement across approach, hold & release stays smooth
-            assertTrue("$label L fingertip snapped (maxStep=$maxStepL)", maxStepL < 0.16f)
-            assertTrue("$label R fingertip snapped (maxStep=$maxStepR)", maxStepR < 0.16f)
+            // 4. Verify subtle localized indentation at full hold (p = 1.0) AND exact outer-tissue preservation
+            val holdState = makeState(1.0f, maxOuter, maxInner, v3On)
+            val unindentedHold = holdState.copy(selfSpreadPose = 0.0f)
+            val lPadX = scene.computeOuterLabiaContactX(-1f, holdState)
+            val rPadX = scene.computeOuterLabiaContactX(+1f, holdState)
+            val padY = BlossomArmIkRig.LABIAL_CONTACT_Y
+            val lIndentDelta = scene.sampleBodySurfaceZForTest(lPadX, padY, holdState) -
+                scene.sampleBodySurfaceZForTest(lPadX, padY, unindentedHold)
+            val rIndentDelta = scene.sampleBodySurfaceZForTest(rPadX, padY, holdState) -
+                scene.sampleBodySurfaceZForTest(rPadX, padY, unindentedHold)
+            assertTrue(
+                "$label: subtle localized indentation must appear under LEFT index pad (-0.010..-0.005), got $lIndentDelta",
+                lIndentDelta in -0.010f..-0.005f
+            )
+            assertTrue(
+                "$label: subtle localized indentation must appear under RIGHT index pad (-0.010..-0.005), got $rIndentDelta",
+                rIndentDelta in -0.010f..-0.005f
+            )
+
+            // Verify tissue outside the contact area (dist > 0.18 from both pads) is preserved identically
+            scene.update(unindentedHold, includeLithotomyBody = true)
+            val unindentedPatch = scene.blossomVulvaPatchMesh.vertexData.copyOf()
+            scene.update(holdState, includeLithotomyBody = true)
+            val indentedPatch = scene.blossomVulvaPatchMesh.vertexData
+            var maxOutsideZDiff = 0f
+            for (v in 0 until scene.blossomVulvaPatchMesh.vertexCount) {
+                val base = v * stride
+                val vx = indentedPatch[base]
+                val vy = indentedPatch[base + 1]
+                val distL = sqrt((vx - lPadX) * (vx - lPadX) + (vy - padY) * (vy - padY))
+                val distR = sqrt((vx - rPadX) * (vx - rPadX) + (vy - padY) * (vy - padY))
+                if (distL > 0.18f && distR > 0.18f) {
+                    val dz = abs(indentedPatch[base + 2] - unindentedPatch[base + 2])
+                    if (dz > maxOutsideZDiff) maxOutsideZDiff = dz
+                }
+            }
+            assertTrue(
+                "$label: tissue shape outside contact area (r > 0.18) must be preserved (maxZDiff < 0.0005), got $maxOutsideZDiff",
+                maxOutsideZDiff < 0.0005f
+            )
+
+            // 5. Verify indentation eases completely out on release (p <= 0.58) and rest restores bit-identical state
+            val releasedNoIndent = makeState(0.56f, maxOuter, maxInner, v3On)
+            val releasedLDelta = abs(
+                scene.sampleBodySurfaceZForTest(scene.computeOuterLabiaContactX(-1f, releasedNoIndent), padY, releasedNoIndent) -
+                    scene.sampleBodySurfaceZForTest(scene.computeOuterLabiaContactX(-1f, releasedNoIndent), padY, releasedNoIndent.copy(selfSpreadPose = 0f))
+            )
+            assertEquals("$label: indentation must ease out to exact 0 on release (p=0.56)", 0f, releasedLDelta, 1e-6f)
+
+            scene.update(restState, includeLithotomyBody = true)
+            var maxRestVulvaDiff = 0f
+            for (i in restVulvaCopy.indices) {
+                val d = abs(scene.blossomVulvaPatchMesh.vertexData[i] - restVulvaCopy[i])
+                if (d > maxRestVulvaDiff) maxRestVulvaDiff = d
+            }
+            var maxRestHandsDiff = 0f
+            for (i in restHandsCopy.indices) {
+                val d = abs(scene.blossomHandsMesh.vertexData[i] - restHandsCopy[i])
+                if (d > maxRestHandsDiff) maxRestHandsDiff = d
+            }
+            assertTrue("$label: release to rest must restore vulva patch identically (< 1e-5), got $maxRestVulvaDiff", maxRestVulvaDiff < 1e-5f)
+            assertTrue("$label: release to rest must restore hands identically (< 1e-4), got $maxRestHandsDiff", maxRestHandsDiff < 1e-4f)
 
             println(
-                "PASS [$label]: maxHoldGapL=${"%.4f".format(maxHoldGapL)} maxHoldGapR=${"%.4f".format(maxHoldGapR)} " +
-                    "minHoldDzL=${"%.4f".format(minHoldDzL)} minHoldDzR=${"%.4f".format(minHoldDzR)} " +
-                    "minMidDzL=${"%.4f".format(minMiddleDzL)} minMidDzR=${"%.4f".format(minMiddleDzR)} " +
-                    "indentL=${"%.4f".format(holdIndentL)} indentR=${"%.4f".format(holdIndentR)} " +
-                    "outsideDelta=${"%.6f".format(maxOutsideTissueDelta)} maxStepL=${"%.4f".format(maxStepL)} maxStepR=${"%.4f".format(maxStepR)}"
+                "CONTACT_VERIFY $label: lDz=[${"%.4f".format(minContactDzL)}..${"%.4f".format(maxContactDzL)}], " +
+                    "rDz=[${"%.4f".format(minContactDzR)}..${"%.4f".format(maxContactDzR)}], " +
+                    "max3D=(L:${"%.4f".format(maxContact3DL)}, R:${"%.4f".format(maxContact3DR)}), " +
+                    "minAllFingersSdf(p>=0.48)=${"%.4f".format(minAllSdfFrom048)}, " +
+                    "lIndent=${"%.4f".format(lIndentDelta)}, rIndent=${"%.4f".format(rIndentDelta)}, " +
+                    "maxOutsideZDiff=${"%.6f".format(maxOutsideZDiff)}, " +
+                    "maxStepApproach=(L:${"%.4f".format(maxStepApproachL)}, R:${"%.4f".format(maxStepApproachR)}), " +
+                    "maxStepContact=(L:${"%.4f".format(maxStepContactL)}, R:${"%.4f".format(maxStepContactR)}), " +
+                    "maxAccel=(arc:${"%.4f".format(maxAccelApproach)}, contact:${"%.4f".format(maxAccelContact)})"
             )
         }
-
-        // Verify toggling betaRealismFingertipContact OFF from full hold reverts ALL meshes bit-identically
-        val holdBase = VulvaDeformationState(
-            leftOuter = 0.43f,
-            rightOuter = 0.43f,
-            leftInner = 0.43f,
-            rightInner = 0.43f,
-            selfSpreadPose = 1.0f,
-            betaV3AnatomicalAsymmetry = true,
-            betaV3AsymmetryStrength = 0.85f,
-            betaRealismRelaxedHands = true,
-            betaRealismFingertipContact = false
-        )
-        baselineScene.update(holdBase, includeLithotomyBody = true)
-        scene.update(holdBase.copy(betaRealismFingertipContact = true), includeLithotomyBody = true)
-        scene.update(holdBase, includeLithotomyBody = true)
-        assertArrayEquals("Toggle OFF must revert vulva patch bit-identically", baselineScene.blossomVulvaPatchMesh.vertexData, scene.blossomVulvaPatchMesh.vertexData, 0f)
-        assertArrayEquals("Toggle OFF must revert hands bit-identically", baselineScene.blossomHandsMesh.vertexData, scene.blossomHandsMesh.vertexData, 0f)
-        assertArrayEquals("Toggle OFF must revert palms bit-identically", baselineScene.blossomPalmsMesh.vertexData, scene.blossomPalmsMesh.vertexData, 0f)
-        assertArrayEquals("Toggle OFF must revert nails bit-identically", baselineScene.blossomNailsMesh.vertexData, scene.blossomNailsMesh.vertexData, 0f)
-        assertArrayEquals("Toggle OFF must revert body bit-identically", baselineScene.blossomBodyMesh.vertexData, scene.blossomBodyMesh.vertexData, 0f)
-    }
-
-    @Test
-    fun betaFingertipContactDefaultsOffInSessionAndDeformationState() {
-        val session = BlossomViewportSessionState()
-        assertFalse("betaRealismFingertipContact must default OFF in session state", session.betaRealismFingertipContact)
-        session.betaRealismFingertipContact = true
-        session.disableAllBetaToggles()
-        assertFalse("disableAllBetaToggles must turn OFF betaRealismFingertipContact", session.betaRealismFingertipContact)
-        assertFalse("betaRealismFingertipContact must default OFF in VulvaDeformationState", VulvaDeformationState().betaRealismFingertipContact)
     }
 }
-

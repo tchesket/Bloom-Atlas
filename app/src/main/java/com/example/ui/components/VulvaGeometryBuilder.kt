@@ -182,9 +182,7 @@ data class VulvaDeformationState(
     val rightFootPlanted: Boolean = false,
     // v36.0 Beta toggles (default false in base state for regression-test isolation; ON by default in UI session)
     val betaRealismRelaxedHands: Boolean = false,
-    val betaRealismSoftRestingEyes: Boolean = false,
-    // v41.0 Beta toggle (opt-in OFF by default): surface-locked index fingertip contact + subtle local pad indentation
-    val betaRealismFingertipContact: Boolean = false
+    val betaRealismSoftRestingEyes: Boolean = false
 )
 
 class DynamicGlMesh(
@@ -383,6 +381,7 @@ class VulvaAnatomySceneMesh {
     private var lastVulvaBetaV3HoodMonsUpperBlend = false
     private var lastVulvaBetaV3HoodMonsUpperStrength = Float.NaN
     private var lastVulvaBetaV3IntroitusRoundness = Float.NaN
+    private var lastVulvaSelfSpreadPose = Float.NaN
     private var lastBetaShortPerineum = false
     private var lastBetaSoftButtockTable = false
     private var lastBetaSmoothVulvaSeam = false
@@ -392,9 +391,6 @@ class VulvaAnatomySceneMesh {
     private var lastGlansArousalSwell = Float.NaN
     private var lastAppliedBetaRealismRelaxedHands: Boolean? = null
     private var lastAppliedBetaRealismSoftRestingEyes: Boolean? = null
-    private var lastAppliedBetaRealismFingertipContact: Boolean? = null
-    private var lastVulvaBetaRealismFingertipContact = false
-    private var lastVulvaSelfSpreadPose = Float.NaN
     private val blossomBreastsCache: BlossomUpperBodyBuilder.BlossomBreastsCache
     val blossomBreastsMesh = DynamicGlMesh(
         BlossomUpperBodyBuilder.BREAST_COLS * BlossomUpperBodyBuilder.BREAST_ROWS * 2,
@@ -770,20 +766,11 @@ class VulvaAnatomySceneMesh {
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
-                state.betaRealismFingertipContact != lastVulvaBetaRealismFingertipContact ||
-                (state.betaRealismFingertipContact && state.selfSpreadPose != lastVulvaSelfSpreadPose)
-            val leftContactTarget = if (state.betaRealismFingertipContact && state.selfSpreadPose > 0.001f) {
-                computeOuterLabialFingertipContactTarget(-1f, state)
-            } else {
-                null
-            }
-            val rightContactTarget = if (state.betaRealismFingertipContact && state.selfSpreadPose > 0.001f) {
-                computeOuterLabialFingertipContactTarget(+1f, state)
-            } else {
-                null
-            }
+                (state.selfSpreadPose != lastVulvaSelfSpreadPose &&
+                    (state.selfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
+                        lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
             if (vulvaNeedsUpdate) {
-                updateBlossomVulvaPatch(state, leftContactTarget, rightContactTarget)
+                updateBlossomVulvaPatch(state)
                 updateClitoralGlans(state, includeLithotomy = true)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                 markVulvaClean(state, includeLithotomy = true)
@@ -905,12 +892,17 @@ class VulvaAnatomySceneMesh {
                 state.leftFingerCurl != lastAppliedLeftFingerCurl ||
                 state.rightFingerCurl != lastAppliedRightFingerCurl ||
                 state.betaRealismRelaxedHands != lastAppliedBetaRealismRelaxedHands ||
-                state.betaRealismFingertipContact != lastAppliedBetaRealismFingertipContact ||
                 (state.selfSpreadPose > 0.001f &&
-                    (state.leftOuter != lastAppliedArmLeftOuter ||
-                        state.rightOuter != lastAppliedArmRightOuter ||
-                        (state.betaRealismFingertipContact && vulvaNeedsUpdate)))
+                    (vulvaNeedsUpdate ||
+                        state.leftOuter != lastAppliedArmLeftOuter ||
+                        state.rightOuter != lastAppliedArmRightOuter))
             if (armPoseNeedsUpdate) {
+                val leftContact = if (state.selfSpreadPose > 0.001f) {
+                    computeOuterLabiaContactTarget(-1f, state, includeLithotomy = true)
+                } else null
+                val rightContact = if (state.selfSpreadPose > 0.001f) {
+                    computeOuterLabiaContactTarget(+1f, state, includeLithotomy = true)
+                } else null
                 BlossomArmIkRig.applyArmAndHandPose(
                     bodyMesh = blossomBodyMesh,
                     palmsMesh = blossomPalmsMesh,
@@ -925,10 +917,10 @@ class VulvaAnatomySceneMesh {
                     leftFingerMicroCurl = state.leftFingerCurl,
                     rightFingerMicroCurl = state.rightFingerCurl,
                     relaxedHands = state.betaRealismRelaxedHands,
-                    leftContactTarget = leftContactTarget,
-                    rightContactTarget = rightContactTarget,
                     commitBody = false,
-                    commitNails = false
+                    commitNails = false,
+                    leftContactTarget = leftContact,
+                    rightContactTarget = rightContact
                 )
                 bodyMeshDirty = true
                 nailsMeshDirty = true
@@ -940,7 +932,6 @@ class VulvaAnatomySceneMesh {
                 lastAppliedLeftFingerCurl = state.leftFingerCurl
                 lastAppliedRightFingerCurl = state.rightFingerCurl
                 lastAppliedBetaRealismRelaxedHands = state.betaRealismRelaxedHands
-                lastAppliedBetaRealismFingertipContact = state.betaRealismFingertipContact
             }
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
@@ -1104,7 +1095,6 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3HoodMonsUpperBlend = state.betaV3HoodMonsUpperBlend
         lastVulvaBetaV3HoodMonsUpperStrength = state.betaV3HoodMonsUpperStrength
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
-        lastVulvaBetaRealismFingertipContact = state.betaRealismFingertipContact
         lastVulvaSelfSpreadPose = state.selfSpreadPose
     }
 
@@ -1165,85 +1155,52 @@ class VulvaAnatomySceneMesh {
         return sampleBodySurfaceZ(x, y, s, includeLithotomy)
     }
 
+    /**
+     * Evaluates the exact deformed outer-labial index-pad contact X coordinate on [side] (`-1f` left, `+1f` right)
+     * at [BlossomArmIkRig.LABIAL_CONTACT_Y], accounting for live outer/inner spread and v3 anatomical asymmetry.
+     */
+    internal fun computeOuterLabiaContactX(side: Float, s: VulvaDeformationState): Float {
+        val outer = if (side < 0f) s.leftOuter else s.rightOuter
+        val inner = if (side < 0f) s.leftInner else s.rightInner
+        val spread = outer * 0.22f + inner * 0.048f
+        val approxX = side * (CONTACT_REST_CREST_X + spread * CONTACT_ALMOND_CURVE)
+        val v3OvalX = approxX / BlossomSdfBodyBuilder.PATCH_RX
+        val v3OvalY = (BlossomArmIkRig.LABIAL_CONTACT_Y - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY
+        val v3OvalR = sqrt(v3OvalX * v3OvalX + v3OvalY * v3OvalY)
+        val v3PatchMask = 1f - smoothStep(0.72f, 0.89f, v3OvalR)
+        val asymS = if (s.betaV3AnatomicalAsymmetry) s.betaV3AsymmetryStrength.coerceIn(0f, 1f) * 3.0f * v3PatchMask else 0f
+        val crestAsym = if (asymS > 1e-5f) {
+            if (side < 0f) {
+                asymS * (0.011f * CONTACT_ALMOND_CURVE + 0.006f * CONTACT_LEFT_SIN * CONTACT_CLEFT_SPAN)
+            } else {
+                asymS * (-0.008f * CONTACT_ALMOND_CURVE + 0.005f * CONTACT_RIGHT_SIN * CONTACT_CLEFT_SPAN)
+            }
+        } else 0f
+        val crestX = side * (CONTACT_REST_CREST_X + spread * CONTACT_ALMOND_CURVE + crestAsym)
+        return crestX + side * BlossomArmIkRig.LABIAL_CONTACT_LATERAL_BIAS
+    }
+
+    /**
+     * Evaluates the exact 3D outer-labial contact target point for Blossom's index fingertip pad on [side]
+     * against the live deformed vulva surface (including subtle fingertip indentation when active).
+     */
+    internal fun computeOuterLabiaContactTarget(
+        side: Float,
+        s: VulvaDeformationState,
+        includeLithotomy: Boolean = true
+    ): BlossomArmIkRig.Vec3 {
+        val cx = computeOuterLabiaContactX(side, s)
+        val cy = BlossomArmIkRig.LABIAL_CONTACT_Y
+        val cz = sampleBodySurfaceZ(cx, cy, s, includeLithotomy)
+        return BlossomArmIkRig.Vec3(cx, cy, cz)
+    }
+
     internal fun evaluateVulvaDetailForTest(x: Float, y: Float, s: VulvaDeformationState): FloatArray {
         val sample = evaluateVulvaDetail(x, y, s, VulvaSurfaceSample())
         return floatArrayOf(sample.dz, sample.mucosa, sample.wetness, sample.ao, sample.pigment)
     }
 
     internal fun getVulvaPatchEdgeRForTest(): FloatArray = baselineVulvaPatchCache.edgeR.copyOf()
-
-    internal fun computeOuterLabialFingertipContactTargetForTest(
-        side: Float,
-        s: VulvaDeformationState
-    ): BlossomArmIkRig.FingertipContactTarget = computeOuterLabialFingertipContactTarget(side, s)
-
-    /**
-     * Computes the exact outer-labial surface contact point `(x, y, surfaceZ)` and smooth localized
-     * pad indentation depth for one index fingertip (`side = -1f` left, `+1f` right) on Blossom's
-     * actual deformed outer labia majora cushion.
-     */
-    private fun computeOuterLabialFingertipContactTarget(
-        side: Float,
-        s: VulvaDeformationState
-    ): BlossomArmIkRig.FingertipContactTarget {
-        val contactY = FINGER_PAD_CONTACT_Y
-        val tArch = ((contactY - (-0.54f)) / 1.06f).coerceIn(0f, 1f)
-        val almondCurve = sin(tArch * PI.toFloat()).let { sVal ->
-            val skewed = sin(Math.pow(tArch.toDouble(), 0.85).toFloat() * PI.toFloat())
-            (0.45f * sVal + 0.55f * skewed).coerceIn(0f, 1f)
-        }
-        val cleftSpan = smoothBell(contactY, -0.52f, 0.46f, 0.14f)
-        val restCrestX = 0.098f + 0.132f * almondCurve
-        val sideSpread = if (side < 0f) {
-            s.leftOuter * 0.22f + s.leftInner * 0.048f
-        } else {
-            s.rightOuter * 0.22f + s.rightInner * 0.048f
-        }
-        // Match evaluateVulvaDetail's exact asymmetry shift so left & right track their exact crests
-        val approxX = side * (restCrestX + sideSpread * almondCurve)
-        val v3OvalX = approxX / BlossomSdfBodyBuilder.PATCH_RX
-        val v3OvalY = (contactY - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY
-        val v3OvalR = sqrt(v3OvalX * v3OvalX + v3OvalY * v3OvalY)
-        val v3PatchMask = 1f - smoothStep(0.72f, 0.89f, v3OvalR)
-        val asymS = if (s.betaV3AnatomicalAsymmetry) s.betaV3AsymmetryStrength.coerceIn(0f, 1f) * 3.0f * v3PatchMask else 0f
-        val crestAsym = if (asymS > 1e-5f) {
-            if (side < 0f) {
-                -asymS * (0.011f * almondCurve + 0.006f * sin(contactY * 3.8f + 0.55f) * cleftSpan)
-            } else {
-                asymS * (-0.008f * almondCurve + 0.005f * sin(contactY * 4.3f - 1.15f) * cleftSpan)
-            }
-        } else {
-            0f
-        }
-        val crestX = approxX + crestAsym
-        // Place index pad squarely on the plump outer-labial cushion just lateral of the crest peak
-        val contactX = crestX + side * FINGER_PAD_CREST_LATERAL_OFFSET
-
-        val lut = resolveAnteriorLut(s)
-        val baseZ = evaluateCentralBaseCurveZ(contactX, contactY, includeLithotomy = true, lut = lut)
-        val rawDetail = evaluateVulvaDetail(contactX, contactY, s, scratchDetailSample)
-        val ex = contactX / BlossomSdfBodyBuilder.PATCH_RX
-        val ey = (contactY - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY
-        val edgeR = sqrt(ex * ex + ey * ey).coerceIn(0f, 1f)
-        val vMask = if (s.betaSmoothVulvaSeam) {
-            1f - quinticStep(
-                BlossomSdfBodyBuilder.SEAM_A_POS_FEATHER_START,
-                BlossomSdfBodyBuilder.SEAM_A_POS_FEATHER_END,
-                edgeR
-            )
-        } else {
-            1f - smoothStep(0.68f, 0.92f, edgeR)
-        }
-        val rawSurfaceZ = baseZ + rawDetail.dz * vMask
-        val indentWeight = smoothStep(0.58f, 0.72f, s.selfSpreadPose)
-        val indentDepth = FINGER_PAD_MAX_INDENT_DEPTH * indentWeight * vMask
-        return BlossomArmIkRig.FingertipContactTarget(
-            x = contactX,
-            y = contactY,
-            surfaceZ = rawSurfaceZ,
-            indentDepth = indentDepth
-        )
-    }
 
     // -------------------------------------------------------------------------
     // SHARED ANATOMICAL VULVA CORE (TEARDROP OUTER LABIA, CONCAVE VESTIBULE, ANUS)
@@ -1252,9 +1209,7 @@ class VulvaAnatomySceneMesh {
         x: Float,
         y: Float,
         s: VulvaDeformationState,
-        out: VulvaSurfaceSample = scratchDetailSample,
-        leftFingerContact: BlossomArmIkRig.FingertipContactTarget? = null,
-        rightFingerContact: BlossomArmIkRig.FingertipContactTarget? = null
+        out: VulvaSurfaceSample = scratchDetailSample
     ): VulvaSurfaceSample {
         val avgOuter = (s.leftOuter + s.rightOuter) * 0.5f
         val avgInner = (s.leftInner + s.rightInner) * 0.5f
@@ -1408,7 +1363,28 @@ class VulvaAnatomySceneMesh {
                 (1f - insideVestibule * 0.85f)
             (lSubtleRoll + rSubtleRoll + monsRoll) * surfS
         } else 0f
-        dz += leftCushion + rightCushion + antCommissure + postCommissure + outerCreaseL + outerCreaseR + majoraRegionalRelief
+        // Subtle localized soft-tissue indentation directly beneath Blossom's contacting index pads during self-spread
+        // (eases in smoothly as the pads seat/pull over p = 0.58 -> 0.72, eases cleanly back to exact 0 on release,
+        // and stays strictly localized on the outer labia without altering spread amount or surrounding tissue shape).
+        val fingerPadIndentMask = if (s.selfSpreadPose > SELF_SPREAD_INDENT_POSE_START) {
+            val indentW = smoothStep(SELF_SPREAD_INDENT_POSE_START, SELF_SPREAD_INDENT_POSE_FULL, s.selfSpreadPose)
+            val idy = (y - BlossomArmIkRig.LABIAL_CONTACT_Y) / SELF_SPREAD_INDENT_SIGMA_Y
+            val idy2 = idy * idy
+            if (indentW > 1e-5f && idy2 < 12f) {
+                val leftPadX = computeOuterLabiaContactX(-1f, s)
+                val rightPadX = computeOuterLabiaContactX(+1f, s)
+                val ldx = (x - leftPadX) / SELF_SPREAD_INDENT_SIGMA_X
+                val rdx = (x - rightPadX) / SELF_SPREAD_INDENT_SIGMA_X
+                val lR2 = ldx * ldx + idy2
+                val rR2 = rdx * rdx + idy2
+                val lG = if (lR2 < 12f) exp(-lR2) else 0f
+                val rG = if (rR2 < 12f) exp(-rR2) else 0f
+                val padMask = (1f - insideVestibule * 0.95f) * v3PatchMask
+                (lG + rG) * indentW * padMask
+            } else 0f
+        } else 0f
+        val fingerPadIndentDz = SELF_SPREAD_INDENT_DEPTH * fingerPadIndentMask
+        dz += leftCushion + rightCushion + antCommissure + postCommissure + outerCreaseL + outerCreaseR + majoraRegionalRelief - fingerPadIndentDz
 
         // Truly Concave Vestibular Basin: smooth inward bowl with zero harsh cliff edge.
         // Vulva Beta v2 Toggle 5 (Step 1 only) & Toggle 6 (Step 1 + Step 2): smoothly tapers
@@ -1691,7 +1667,8 @@ class VulvaAnatomySceneMesh {
         val rapheFlankAo = if (rapheSpan > 0.001f) {
             0.036f * exp(-(((abs(x) - 0.024f) / 0.013f).let { it * it })) * rapheSpan
         } else 0f
-        val ao = (1f - closedCleftDarkening - introAo - urethralAo - anusCenterAo - groinAo - sulcusAo - rapheFlankAo).coerceIn(0.08f, 1f)
+        val fingerContactAo = fingerPadIndentMask * 0.065f
+        val ao = (1f - closedCleftDarkening - introAo - urethralAo - anusCenterAo - groinAo - sulcusAo - rapheFlankAo - fingerContactAo).coerceIn(0.08f, 1f)
 
         // Slightly richer warm cutaneous pigmentation across labia majora cushions fading gently outward into thigh skin
         val pigmentFullnessCurve = if (s.betaSoftLabiaInteriorEdge) {
@@ -1759,39 +1736,10 @@ class VulvaAnatomySceneMesh {
             }
         }
 
-        // v41.0 Beta ("Fingertip labia contact"): tightly localized subtle depression & soft
-        // contact shadow directly under each index fingertip pad on the outer labia majora.
-        // Strictly gated off (0f diff) when toggle is OFF or outside the local contact footprint.
-        var finalAo = ao
-        if (leftFingerContact != null && leftFingerContact.indentDepth > 1e-5f) {
-            val ldx = (x - leftFingerContact.x) / FINGER_PAD_INDENT_SIGMA_X
-            val ldy = (y - leftFingerContact.y) / FINGER_PAD_INDENT_SIGMA_Y
-            val lr2 = ldx * ldx + ldy * ldy
-            if (lr2 < 12f) {
-                val labiaMask = (1f - insideVestibule) * v3PatchMask
-                val g = exp(-lr2) * labiaMask
-                dz -= leftFingerContact.indentDepth * g
-                val aoNorm = (leftFingerContact.indentDepth / FINGER_PAD_MAX_INDENT_DEPTH).coerceIn(0f, 1f)
-                finalAo = (finalAo - 0.14f * aoNorm * exp(-lr2 * 1.35f) * labiaMask).coerceIn(0.08f, 1f)
-            }
-        }
-        if (rightFingerContact != null && rightFingerContact.indentDepth > 1e-5f) {
-            val rdx = (x - rightFingerContact.x) / FINGER_PAD_INDENT_SIGMA_X
-            val rdy = (y - rightFingerContact.y) / FINGER_PAD_INDENT_SIGMA_Y
-            val rr2 = rdx * rdx + rdy * rdy
-            if (rr2 < 12f) {
-                val labiaMask = (1f - insideVestibule) * v3PatchMask
-                val g = exp(-rr2) * labiaMask
-                dz -= rightFingerContact.indentDepth * g
-                val aoNorm = (rightFingerContact.indentDepth / FINGER_PAD_MAX_INDENT_DEPTH).coerceIn(0f, 1f)
-                finalAo = (finalAo - 0.14f * aoNorm * exp(-rr2 * 1.35f) * labiaMask).coerceIn(0.08f, 1f)
-            }
-        }
-
         out.dz = dz
         out.mucosa = mucosa
         out.wetness = wetness
-        out.ao = finalAo
+        out.ao = ao
         out.pigment = pigment
         return out
     }
@@ -1850,17 +1798,11 @@ class VulvaAnatomySceneMesh {
     // -------------------------------------------------------------------------
     // 1B. BETA MODE: ULTRA-HD FLUSH-PROJECTED ANTERIOR VULVA PATCH ON UNIFIED SDF BODY
     // -------------------------------------------------------------------------
-    private fun updateBlossomVulvaPatch(
-        s: VulvaDeformationState,
-        leftFingerContact: BlossomArmIkRig.FingertipContactTarget? = null,
-        rightFingerContact: BlossomArmIkRig.FingertipContactTarget? = null
-    ) {
+    private fun updateBlossomVulvaPatch(s: VulvaDeformationState) {
         BlossomSdfBodyBuilder.updateBlossomVulvaPatch(
             mesh = blossomVulvaPatchMesh,
             cache = blossomVulvaPatchCache,
-            detailEvaluator = { x, y ->
-                evaluateVulvaDetail(x, y, s, scratchDetailSample, leftFingerContact, rightFingerContact)
-            },
+            detailEvaluator = { x, y -> evaluateVulvaDetail(x, y, s, scratchDetailSample) },
             computeNormals = ::computeGridNormals,
             leftGluteX = s.leftGluteX,
             leftGluteY = s.leftGluteY,
@@ -2625,23 +2567,12 @@ class VulvaAnatomySceneMesh {
         return t * t * (3f - 2f * t)
     }
 
-    private fun quinticStep(edge0: Float, edge1: Float, x: Float): Float {
-        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-        return t * t * t * (t * (t * 6f - 15f) + 10f)
-    }
-
     private fun smoothBell(x: Float, start: Float, end: Float, feather: Float): Float {
         return smoothStep(start - feather, start + feather, x) *
             (1f - smoothStep(end - feather, end + feather, x))
     }
 
     companion object {
-        // v41.0 Beta ("Fingertip labia contact") localized index-pad contact & subtle depression constants
-        internal const val FINGER_PAD_CONTACT_Y = 0.165f
-        internal const val FINGER_PAD_CREST_LATERAL_OFFSET = 0.012f
-        internal const val FINGER_PAD_MAX_INDENT_DEPTH = 0.015f
-        internal const val FINGER_PAD_INDENT_SIGMA_X = 0.062f
-        internal const val FINGER_PAD_INDENT_SIGMA_Y = 0.072f
         // Seam C (betaSoftLabiaInteriorEdge) constants: ~2x wider outer-edge falloff around labia interior
         internal const val SEAM_C_VEST_ELLIPSE_START = 0.38f
         internal const val SEAM_C_VEST_ELLIPSE_END = 1.74f
@@ -2669,6 +2600,30 @@ class VulvaAnatomySceneMesh {
         // Vulva Beta v2 Toggle 1: partition vulva patch triangles at edgeR = 0.88 (leaves 0.05 guard band
         // inside Seam D's ovalR = 0.93 cutoff and stays well outside labiaHoodArchMesh/glansMesh <= 0.72).
         internal const val VULVA_PATCH_SEAM_OFFSET_EDGE_R = 0.88f
+
+        // Self-spread index fingertip pad contact & subtle localized indentation constants (exact at y = LABIAL_CONTACT_Y)
+        internal const val SELF_SPREAD_INDENT_POSE_START = 0.58f
+        internal const val SELF_SPREAD_INDENT_POSE_FULL = 0.72f
+        internal const val SELF_SPREAD_INDENT_DEPTH = 0.0085f
+        internal const val SELF_SPREAD_INDENT_SIGMA_X = 0.044f
+        internal const val SELF_SPREAD_INDENT_SIGMA_Y = 0.052f
+        private val CONTACT_ALMOND_CURVE: Float = run {
+            val tArch = ((BlossomArmIkRig.LABIAL_CONTACT_Y - (-0.54f)) / 1.06f).coerceIn(0f, 1f)
+            val sVal = sin(tArch * PI.toFloat())
+            val skewed = sin(Math.pow(tArch.toDouble(), 0.85).toFloat() * PI.toFloat())
+            (0.45f * sVal + 0.55f * skewed).coerceIn(0f, 1f)
+        }
+        private val CONTACT_REST_CREST_X: Float = 0.098f + 0.132f * CONTACT_ALMOND_CURVE
+        private val CONTACT_CLEFT_SPAN: Float = run {
+            val y = BlossomArmIkRig.LABIAL_CONTACT_Y
+            val t0 = ((y - (-0.52f - 0.14f)) / (0.28f)).coerceIn(0f, 1f)
+            val s0 = t0 * t0 * (3f - 2f * t0)
+            val t1 = ((y - (0.46f - 0.14f)) / (0.28f)).coerceIn(0f, 1f)
+            val s1 = t1 * t1 * (3f - 2f * t1)
+            s0 * (1f - s1)
+        }
+        private val CONTACT_LEFT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 3.8f + 0.55f)
+        private val CONTACT_RIGHT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 4.3f - 1.15f)
 
         fun computeLandmark3D(partId: String, s: VulvaDeformationState): FloatArray {
             return when (partId) {

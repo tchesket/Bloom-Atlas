@@ -1053,7 +1053,6 @@ fun InteractiveVulva3DCanvas(
     var betaRealismHipThighSwing by sessionState.betaRealismHipThighSwingState
     var betaRealismRelaxedHands by sessionState.betaRealismRelaxedHandsState
     var betaRealismSoftRestingEyes by sessionState.betaRealismSoftRestingEyesState
-    var betaRealismFingertipContact by sessionState.betaRealismFingertipContactState
 
     var activePresetOrdinal by sessionState.activePresetOrdinalState
     val activePreset: CameraAnglePreset? = activePresetOrdinal?.let { CameraAnglePreset.entries.getOrNull(it) }
@@ -3819,8 +3818,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismSurfaceMicro) 1 else 0) +
                     (if (betaRealismHipThighSwing) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
-                    (if (betaRealismSoftRestingEyes) 1 else 0) +
-                    (if (betaRealismFingertipContact) 1 else 0)
+                    (if (betaRealismSoftRestingEyes) 1 else 0)
                 val activeLifelike2BetaCount =
                     (if (betaLife2EyelidTracking) 1 else 0) +
                     (if (betaLife2AsymmetricBlinking) 1 else 0) +
@@ -3836,8 +3834,7 @@ fun InteractiveVulva3DCanvas(
                 val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
                     activeLifelike2BetaCount
                 } else {
-                    (if (betaLife2ShowHeartRate) 1 else 0) +
-                        (if (betaRealismFingertipContact) 1 else 0)
+                    if (betaLife2ShowHeartRate) 1 else 0
                 }
                 val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
 
@@ -4050,21 +4047,6 @@ fun InteractiveVulva3DCanvas(
                                     .verticalScroll(panelScroll)
                             ) {
                                 if (!showExtraBetaOptions) {
-                                    VulvaBetaToggleRow(
-                                        title = "Fingertip labia contact",
-                                        subtitle = "Locks index pads flush to the deformed outer labia with subtle local indentation during spread",
-                                        checked = betaRealismFingertipContact,
-                                        tag = "toggle_beta_realism_fingertip_contact",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismFingertipContact = !betaRealismFingertipContact
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
                                     VulvaBetaToggleRow(
                                         title = "Show heart rate (BPM)",
                                         subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
@@ -4758,21 +4740,6 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismRelaxedHands = !betaRealismRelaxedHands
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Fingertip labia contact",
-                                        subtitle = "Locks index pads flush to the deformed outer labia with subtle local indentation during spread",
-                                        checked = betaRealismFingertipContact,
-                                        tag = "toggle_beta_realism_fingertip_contact",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismFingertipContact = !betaRealismFingertipContact
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -5594,7 +5561,6 @@ private fun BlossomGlViewportSync(
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,
         betaRealismRelaxedHands = sessionState.betaRealismRelaxedHands,
         betaRealismSoftRestingEyes = sessionState.betaRealismSoftRestingEyes,
-        betaRealismFingertipContact = sessionState.betaRealismFingertipContact,
         arousalWetness = sessionState.arousalWetness,
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
         rightLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeR.value else 0f,

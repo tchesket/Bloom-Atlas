@@ -30,6 +30,12 @@ internal object BlossomArmIkRig {
     const val SELF_SPREAD_OUTER_TARGET = 0.56f
     const val SELF_SPREAD_INNER_TARGET = 0.60f
 
+    // Shared outer-labial index fingertip pad contact reference constants (y = +0.165 sits on upper-mid outer labium)
+    internal const val LABIAL_CONTACT_Y = 0.165f
+    internal const val LABIAL_CONTACT_LATERAL_BIAS = 0.014f
+    internal const val LABIAL_CONTACT_ALMOND_CURVE = 0.8283435f
+    internal const val LABIAL_CONTACT_REST_CREST_X = 0.2073413f
+
     // Exact rest arm joint anchors matching BlossomSdfBodyBuilder.evaluateBodySdf()
     const val SHOULDER_AX = 1.34f
     const val SHOULDER_Y = 4.40f
@@ -139,17 +145,6 @@ internal object BlossomArmIkRig {
         val poseProgress: Float,
         val fingerMicroCurl: Float = 0f,
         val isActivePose: Boolean = false
-    )
-
-    /**
-     * Exact per-side outer-labial surface contact point `(x, y, surfaceZ)` and localized pad
-     * indentation depth for the v41.0 Beta "Fingertip labia contact" refinement.
-     */
-    internal data class FingertipContactTarget(
-        val x: Float,
-        val y: Float,
-        val surfaceZ: Float,
-        val indentDepth: Float
     )
 
     internal data class FingerFlexPose(
@@ -268,9 +263,10 @@ internal object BlossomArmIkRig {
      * Solves exact 2-bone analytical IK + natural 3-phase wrist choreography for one arm (`side = -1` left, `+1` right).
      *
      * Phases:
-     *  - `0.00 -> 0.45`: Lift wrists softly off the exam mattress and arc cleanly over anterior hips (+Z)
-     *  - `0.45 -> 0.68`: Glide wrists inward above upper groin while orienting palms & articulating fingers onto outer labia
-     *  - `0.68 -> 1.00`: Draw fingertips smoothly outward in lockstep with outer & inner labial spreading
+     *  - `0.00 -> 0.36`: Lift wrists softly off the exam mattress and arc cleanly over anterior hips (+Z)
+     *  - `0.36 -> 0.64`: Glide wrists inward while pitching and seating each index pad onto the actual deformed
+     *                    outer-labial surface BEFORE outward tissue spread starts at `p = 0.66`
+     *  - `0.64 -> 1.00`: Track the exact deformed per-side outer-labial contact point smoothly through pull & hold
      */
     fun solveSideArmIk(
         side: Float,
@@ -278,7 +274,7 @@ internal object BlossomArmIkRig {
         liveOuterSpread: Float,
         armMicroShift: Float = 0f,
         fingerMicroCurl: Float = 0f,
-        contactTarget: FingertipContactTarget? = null
+        contactTarget: Vec3? = null
     ): SideArmIkSolution {
         val p = poseProgress.coerceIn(0f, 1f)
         val microArm = armMicroShift.coerceIn(-1f, 1f)
@@ -388,114 +384,88 @@ internal object BlossomArmIkRig {
             s0.z + 0.24f * reachT + 0.020f * abs(microArm) * microFade
         )
 
-        // 2. Cubic Bezier wrist trajectory calibrated for lengthened anatomical feminine arms & hands
-        val uArc = smoothStep(0.0f, 0.68f, p)
+        // 2. Cubic Bezier wrist approach trajectory (finishes cleanly by p = 0.64, before tissue spread starts at 0.66)
+        //    Elevated mid-arc control points + smooth sine lift keep all 10 fingers cleanly above the anterior thigh ridge
+        //    throughout approach and release (even with relaxedHands = true), while arriving identically at b3.
+        val uArc = smoothStep(0.0f, 0.64f, p)
         val b0 = w0
-        val b1 = Vec3(side * 2.42f, 0.82f, 0.18f)
-        val b2 = Vec3(side * 1.66f, 1.48f, 1.10f)
-        val b3 = Vec3(side * 0.80f, 1.24f, 1.07f)
-        val wristArc = cubicBezier(b0, b1, b2, b3, uArc)
+        val b1 = Vec3(side * 2.42f, 0.92f, 0.56f)
+        val b2 = Vec3(side * 1.06f, 1.72f, 1.94f)
+        val b3 = Vec3(side * 0.60f, 1.22f, 1.34f)
+        val wristArcBase = cubicBezier(b0, b1, b2, b3, uArc)
+        val arcSin = sin(uArc * PI.toFloat())
+        val thighClearanceLift = 0.34f * arcSin
+        val wristArc = Vec3(wristArcBase.x, wristArcBase.y, wristArcBase.z + thighClearanceLift)
 
-        // 3. Synchronized lateral spread glide (Phase 3: 0.68 -> 1.00) calibrated to v19.0 40% elastic spread
-        val spreadT = smoothStep(0.68f, 1.00f, p)
-        val manualAdjust = if (p > 0.85f) {
-            ((liveOuterSpread - SELF_SPREAD_OUTER_TARGET).coerceIn(-0.22f, 0.26f) * 0.16f) * smoothStep(0.85f, 1.0f, p)
-        } else {
-            0f
+        val orientT = smoothStep(0.12f, 0.62f, p)
+        // Begin curling ulnar fingers naturally while clearing the anterior thigh ridge, finishing before contact lock
+        val fingerCurlWeight = smoothStep(0.18f, 0.58f, p)
+        // Smoothly engage surface-contact lock over p = 0.50 -> 0.64 (after clearing the anterior thigh ridge,
+        // and reaching full contact BEFORE outward tissue spread begins at p = 0.66)
+        val contactW = smoothStep(0.50f, 0.64f, p)
+
+        // Clamp helper strictly enforcing 2-bone reach envelope so UPPER_ARM_LEN & FOREARM_LEN remain exact
+        val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
+        val minReach = abs(UPPER_ARM_LEN - FOREARM_LEN) + 0.32f
+        fun clampWristReach(candidate: Vec3): Vec3 {
+            val v = candidate - shoulder
+            val raw = v.len().coerceAtLeast(1e-5f)
+            val clamped = raw.coerceIn(minReach, maxReach)
+            return if (abs(clamped - raw) > 1e-5f) shoulder + v * (clamped / raw) else candidate
         }
-        val lateralGlide = spreadT * 0.114f + manualAdjust
 
-        var wrist = Vec3(
-            wristArc.x + side * lateralGlide,
-            wristArc.y - 0.01f * spreadT,
-            wristArc.z + 0.080f * spreadT
-        )
-
-        val fingerCurlWeight = smoothStep(0.28f, 0.68f, p)
-        val effectiveMicroFinger = microFinger * (1f - p * 0.78f).coerceIn(0.15f, 1f)
-
-        // Baseline hand orientation (bit-identical when contactTarget == null)
-        val labialTarget = Vec3(
-            side * (0.28f + lateralGlide),
-            -0.06f,
-            0.445f + 0.055f * spreadT
-        )
-        val orientT = smoothStep(0.12f, 0.64f, p)
-        val dorsalHintBase = lerpVec(
+        // Natural medial dorsal tilt (-side) with positive superior dorsal pitch (+y) lifts ulnar/ring/pinky fingers
+        // cleanly ABOVE and MEDIAL of the inner thighs (even in relaxedHands cascade at p = 1.0)
+        val spreadRollT = smoothStep(0.64f, 1.00f, p)
+        val dorsalHint = lerpVec(
             Vec3(0f, 0f, 1f),
-            Vec3(-side * (0.72f + 0.05f * spreadT), 0.18f, 0.67f).normalized(),
+            Vec3(-side * (0.90f + 0.06f * spreadRollT + 0.06f * arcSin), 0.42f, 0.16f).normalized(),
             orientT
         ).normalized()
 
-        // Optional Beta refinement: lock index fingertip distal pad flush onto the actual deformed
-        // outer-labial surface before outward pull begins (p = 0.64 < 0.66) and track smoothly
-        // through hold and release without snapping or clipping.
-        var refinedHandY: Vec3? = null
-        var refinedDorsalHint: Vec3? = null
-        if (contactTarget != null) {
-            val orientLockT = smoothStep(0.18f, 0.64f, p)
-            val posLockT = smoothStep(0.28f, 0.64f, p)
-            if (orientLockT > 1e-5f) {
-                val desiredPad = Vec3(
-                    contactTarget.x,
-                    contactTarget.y,
-                    contactTarget.surfaceZ - contactTarget.indentDepth + 0.0045f
-                )
-                val lockedAim = Vec3(
-                    contactTarget.x,
-                    -0.06f,
-                    (contactTarget.surfaceZ + 0.22f).coerceIn(0.32f, 0.46f)
-                )
-                // Medial dorsal roll lifts the palmar-curled ulnar ring/pinky cascade cleanly above
-                // both anterior thighs (even on lower asymmetric labia) while keeping thumb/palm clear
-                val lockedDorsal = Vec3(-side * (0.97f + 0.015f * spreadT), 0.16f, 0.02f).normalized()
+        fun buildCandidateHandFrame(candWrist: Vec3, candLabialTarget: Vec3): OrthoFrame {
+            val targetHandY = (candLabialTarget - candWrist).normalized()
+            val handY = lerpVec(restHand.axisY, targetHandY, orientT).normalized()
+            return buildFrameFromYAndZHint(candWrist, handY, dorsalHint)
+        }
 
-                // 2-step fixed-point wrist solve aligns the exact lowest-Z surface point of the
-                // index distal fingertip dome directly onto desiredPad (< 0.0005 world-unit error).
-                var wLocked = wrist
-                var handYLocked = (lockedAim - wLocked).normalized()
-                for (iter in 0 until 2) {
-                    handYLocked = (lockedAim - wLocked).normalized()
-                    val iterFrame = buildFrameFromYAndZHint(wLocked, handYLocked, lockedDorsal)
-                    val padWorldAtIter = evaluateIndexPadLowestZWorldPoint(
-                        side = side,
-                        restHand = restHand,
-                        poseHand = iterFrame,
-                        curlWeight = fingerCurlWeight,
-                        microCurl = effectiveMicroFinger
-                    )
-                    val padOffsetFromWrist = padWorldAtIter - wLocked
-                    wLocked = desiredPad - padOffsetFromWrist
-                }
-                handYLocked = (lockedAim - wLocked).normalized()
-                // One final position pass with the converged hand orientation for exact contact lock
-                val finalFrame = buildFrameFromYAndZHint(wLocked, handYLocked, lockedDorsal)
-                val padWorldFinal = evaluateIndexPadLowestZWorldPoint(
-                    side = side,
-                    restHand = restHand,
-                    poseHand = finalFrame,
-                    curlWeight = fingerCurlWeight,
-                    microCurl = effectiveMicroFinger
-                )
-                wLocked = desiredPad - (padWorldFinal - wLocked)
+        var wrist = clampWristReach(wristArc)
+        // Keep mid-arc aim gently lifted above the thigh ridge, smoothly settling to the labial plane by p = 0.64
+        var labialTarget = Vec3(side * 0.28f, -0.06f + 0.36f * arcSin, 0.36f + 0.50f * arcSin)
+        var poseHand = buildCandidateHandFrame(wrist, labialTarget)
 
-                val baseHandY = lerpVec(restHand.axisY, (labialTarget - wrist).normalized(), orientT).normalized()
-                wrist = lerpVec(wrist, wLocked, posLockT)
-                refinedHandY = lerpVec(baseHandY, handYLocked, orientLockT).normalized()
-                refinedDorsalHint = lerpVec(dorsalHintBase, lockedDorsal, orientLockT).normalized()
+        // 3. Exact per-side outer-labial index-pad contact lock (zero hover gap, zero snap across approach/hold/release)
+        if (contactW > 1e-4f) {
+            val resolvedTarget = contactTarget ?: defaultBaselineLabialContactTarget(side, liveOuterSpread)
+            val pad0 = evaluateIndexPadContactPoint(side, restHand, poseHand, fingerCurlWeight)
+            val desiredPad = pad0 + (resolvedTarget - pad0) * contactW
+            val totalDelta = desiredPad - pad0
+
+            // Absorb majority of Z descent & lateral spread into anatomical wrist pitch/deviation so wrist/palm/ring/pinky
+            // remain comfortably medial and elevated above the inner thighs while the index pad tracks the outer labia cleanly
+            labialTarget = Vec3(
+                labialTarget.x + totalDelta.x * 0.85f,
+                labialTarget.y + totalDelta.y * 0.45f,
+                labialTarget.z + totalDelta.z * 0.88f
+            )
+            poseHand = buildCandidateHandFrame(wrist, labialTarget)
+
+            // 2 fixed-point residual passes translating wrist & labialTarget together (preserves hand aim while locking exact pad surface)
+            for (iter in 0 until 2) {
+                val padNow = evaluateIndexPadContactPoint(side, restHand, poseHand, fingerCurlWeight)
+                val residual = desiredPad - padNow
+                if (residual.len() < 1e-4f) break
+                val nextWrist = clampWristReach(wrist + residual)
+                val actualShift = nextWrist - wrist
+                wrist = nextWrist
+                labialTarget = labialTarget + actualShift
+                poseHand = buildCandidateHandFrame(wrist, labialTarget)
             }
         }
 
-        // Clamp wrist strictly within reachable 2-bone envelope (exact bone lengths preserved!)
-        val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
-        val minReach = abs(UPPER_ARM_LEN - FOREARM_LEN) + 0.32f
         val swVec = wrist - shoulder
-        val swDistRaw = swVec.len().coerceAtLeast(1e-5f)
-        val swDist = swDistRaw.coerceIn(minReach, maxReach)
-        if (abs(swDist - swDistRaw) > 1e-5f) {
-            wrist = shoulder + swVec * (swDist / swDistRaw)
-        }
-        val swDir = (wrist - shoulder) * (1f / swDist)
+        val swDist = swVec.len().coerceAtLeast(1e-5f)
+        val swDir = swVec * (1f / swDist)
 
         // 4. Analytical Law-of-Cosines Elbow Position — elbows rest relaxed DOWN toward the exam mattress (-Z)
         val restDir = (w0 - s0).normalized()
@@ -518,14 +488,6 @@ internal object BlossomArmIkRig {
         val poseUpper = buildBoneFrame(shoulder, elbow, Vec3(0f, 0f, 1f))
         val poseForearm = buildBoneFrame(elbow, wrist, Vec3(0f, 0f, 1f))
 
-        // Hand continues gracefully from wrist onto the outer labia majora with smooth orthonormal wrist blend
-        val poseHandY = refinedHandY ?: run {
-            val targetHandY = (labialTarget - wrist).normalized()
-            lerpVec(restHand.axisY, targetHandY, orientT).normalized()
-        }
-        val dorsalHint = refinedDorsalHint ?: dorsalHintBase
-        val poseHand = buildFrameFromYAndZHint(wrist, poseHandY, dorsalHint)
-
         // Measure smooth forearm twist angle aligning forearm dorsal normal with hand dorsal normal at the wrist
         val targetZOnForearm = (poseHand.axisZ - poseForearm.axisY * poseHand.axisZ.dot(poseForearm.axisY)).normalized()
         val cosTwist = poseForearm.axisZ.dot(targetZOnForearm).coerceIn(-1f, 1f)
@@ -546,92 +508,90 @@ internal object BlossomArmIkRig {
             wristTwistRad = wristTwistRad,
             fingerCurlWeight = fingerCurlWeight,
             poseProgress = p,
-            fingerMicroCurl = effectiveMicroFinger,
+            fingerMicroCurl = microFinger * (1f - p * 0.78f).coerceIn(0.15f, 1f),
             isActivePose = true
         )
     }
 
     /**
-     * Evaluates the smooth minimum-Z contact point on the index finger's distal palmar pad & rounded
-     * fingertip dome (`s in [0.80, 1.00]`) in posed world space so the finger meets the outer-labial
-     * surface flush with zero hover gap and zero tip clipping.
+     * Evaluates the exact smooth lowest-Z palmar surface contact point across the distal index fingertip
+     * pad & hemispherical dome (`r = 11..17`), matching [BlossomUpperBodyBuilder.updateArticulatedHandsInternal]
+     * cross-section geometry with a C-infinity softmin blend so ring transitions are completely snap-free.
      */
-    internal fun evaluateIndexPadLowestZWorldPoint(
+    private fun evaluateIndexPadContactPoint(
         side: Float,
         restHand: OrthoFrame,
         poseHand: OrthoFrame,
-        curlWeight: Float,
-        microCurl: Float = 0f
+        fingerCurlWeight: Float
     ): Vec3 {
         val spec = BlossomUpperBodyBuilder.BLOSSOM_FINGER_SPECS[1]
-        val flex = fingerFlexForIndex(1, curlWeight, microCurl, relaxedHands = false)
-        // Dense smooth scan across distal pad & rounded tip dome (15 samples along s in [0.80, 1.00])
-        val sampleCount = 15
-        val xs = FloatArray(sampleCount)
-        val ys = FloatArray(sampleCount)
-        val zs = FloatArray(sampleCount)
+        val flex = fingerFlexForIndex(1, fingerCurlWeight, microCurl = 0f, relaxedHands = false)
+        val rows = BlossomUpperBodyBuilder.FINGER_ROWS
+        val firstRow = 11
+        val count = rows - firstRow
+        val ptsX = FloatArray(count)
+        val ptsY = FloatArray(count)
+        val ptsZ = FloatArray(count)
         var minZ = Float.POSITIVE_INFINITY
-        for (k in 0 until sampleCount) {
-            val s = 0.80f + (0.20f * k) / (sampleCount - 1)
-            val (radScale, _) = BlossomUpperBodyBuilder.fingerRadiusProfile(s, isThumb = false)
-            val spine = BlossomUpperBodyBuilder.evaluateArticulatedFingerSpine(spec, side, s, flex)
-            val padPlump = 0.89f + 0.16f * smoothStep(0.70f, 0.94f, s)
-            val rL = spec.rLat * radScale
-            val rDPalmar = spec.rZ * radScale * padPlump
 
-            // Analytical direction on this ring minimizing world Z
-            val lLat = restHand.worldToLocalDir(spine.latX, spine.latY, spine.latZ)
-            val wLat = poseHand.localToWorldDir(lLat.x, lLat.y, lLat.z)
-            val lDors = restHand.worldToLocalDir(spine.dorsX, spine.dorsY, spine.dorsZ)
-            val wDors = poseHand.localToWorldDir(lDors.x, lDors.y, lDors.z)
-            val aLat = rL * wLat.z
-            val aDors = rDPalmar * wDors.z
-            val denom = sqrt(aLat * aLat + aDors * aDors)
-            val cosPhi: Float
-            val sinPhi: Float
-            if (denom > 1e-6f) {
-                cosPhi = -aLat / denom
-                sinPhi = -aDors / denom
-            } else {
-                cosPhi = 0f
-                sinPhi = -1f
-            }
-            val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
-            val cSign = if (cosPhi >= 0f) 1f else -1f
-            val sqCos = cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
-            val shapedCos = cosPhi * (1f - 0.36f * sectionW) + sqCos * (0.36f * sectionW)
-            val localLat = rL * shapedCos
-            val localDors = if (sinPhi < 0f) {
-                spec.rZ * radScale * sinPhi * padPlump
-            } else {
-                spec.rZ * radScale * sinPhi
-            }
-            val rx = spine.cx + spine.latX * localLat + spine.dorsX * localDors
-            val ry = spine.cy + spine.latY * localLat + spine.dorsY * localDors
-            val rz = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors
-            val localPt = restHand.worldToLocalPoint(rx, ry, rz)
-            val worldPt = poseHand.localToWorldPoint(localPt.x, localPt.y, localPt.z)
-            xs[k] = worldPt.x
-            ys[k] = worldPt.y
-            zs[k] = worldPt.z
-            if (worldPt.z < minZ) {
-                minZ = worldPt.z
-            }
+        for (i in 0 until count) {
+            val r = firstRow + i
+            val s = BlossomUpperBodyBuilder.fingerRowParameterS(r, rows, isThumb = false)
+            val spine = BlossomUpperBodyBuilder.evaluateArticulatedFingerSpine(spec, side, s, flex)
+            val radScale = BlossomUpperBodyBuilder.fingerRadiusProfile(s, isThumb = false).first
+            val padPlump = 0.89f + 0.16f * smoothStep(0.70f, 0.94f, s)
+
+            val cLocal = restHand.worldToLocalPoint(spine.cx, spine.cy, spine.cz)
+            val cW = poseHand.localToWorldPoint(cLocal.x, cLocal.y, cLocal.z)
+            val latLocal = restHand.worldToLocalDir(spine.latX, spine.latY, spine.latZ)
+            val latW = poseHand.localToWorldDir(latLocal.x, latLocal.y, latLocal.z)
+            val dorsLocal = restHand.worldToLocalDir(spine.dorsX, spine.dorsY, spine.dorsZ)
+            val dorsW = poseHand.localToWorldDir(dorsLocal.x, dorsLocal.y, dorsLocal.z)
+
+            val a = spec.rLat * radScale
+            val b = spec.rZ * radScale * padPlump
+            val alpha = -(a * latW.z)
+            val beta = -(b * dorsW.z)
+            val mag = sqrt(alpha * alpha + beta * beta).coerceAtLeast(1e-6f)
+            val cosPhi = alpha / mag
+            val sinPhi = (beta / mag).coerceAtMost(0f)
+
+            val px = cW.x + latW.x * (a * cosPhi) + dorsW.x * (b * sinPhi)
+            val py = cW.y + latW.y * (a * cosPhi) + dorsW.y * (b * sinPhi)
+            val pz = cW.z + latW.z * (a * cosPhi) + dorsW.z * (b * sinPhi)
+            ptsX[i] = px
+            ptsY[i] = py
+            ptsZ[i] = pz
+            if (pz < minZ) minZ = pz
         }
-        // C-infinity smooth soft-min centroid for (x, y) prevents discrete sample switching while exact
-        // minZ guarantees the entire distal pad dome stays strictly flush without penetrating below targetZ.
+
+        // Sharp C-infinity softmin (tau = 0.003f) picks the true lowest-Z pad surface without discrete ring switching
         var sumW = 0f
-        var sumX = 0f
-        var sumY = 0f
-        val invTemp = 1f / 0.0022f
-        for (k in 0 until sampleCount) {
-            val w = exp(-(zs[k] - minZ) * invTemp)
+        var accX = 0f
+        var accY = 0f
+        var accZ = 0f
+        for (i in 0 until count) {
+            val w = exp(-(ptsZ[i] - minZ) / 0.003f)
             sumW += w
-            sumX += xs[k] * w
-            sumY += ys[k] * w
+            accX += ptsX[i] * w
+            accY += ptsY[i] * w
+            accZ += ptsZ[i] * w
         }
-        val invW = if (sumW > 1e-6f) 1f / sumW else 1f
-        return Vec3(sumX * invW, sumY * invW, minZ)
+        val invW = 1f / sumW.coerceAtLeast(1e-6f)
+        return Vec3(accX * invW, accY * invW, accZ * invW)
+    }
+
+    /**
+     * Fallback baseline outer-labial contact target when [solveSideArmIk] is called standalone
+     * without a live [VulvaDeformationState] surface sample.
+     */
+    private fun defaultBaselineLabialContactTarget(side: Float, liveOuterSpread: Float): Vec3 {
+        val outer = liveOuterSpread.coerceIn(0f, 1f)
+        val spread = outer * 0.22f + outer * 0.048f
+        val crestX = side * (LABIAL_CONTACT_REST_CREST_X + spread * LABIAL_CONTACT_ALMOND_CURVE)
+        val contactX = crestX + side * LABIAL_CONTACT_LATERAL_BIAS
+        val contactZ = 0.159f + 0.015f * outer
+        return Vec3(contactX, LABIAL_CONTACT_Y, contactZ)
     }
 
     /**
@@ -726,10 +686,10 @@ internal object BlossomArmIkRig {
         leftFingerMicroCurl: Float = 0f,
         rightFingerMicroCurl: Float = 0f,
         relaxedHands: Boolean = false,
-        leftContactTarget: FingertipContactTarget? = null,
-        rightContactTarget: FingertipContactTarget? = null,
         commitBody: Boolean = true,
-        commitNails: Boolean = true
+        commitNails: Boolean = true,
+        leftContactTarget: Vec3? = null,
+        rightContactTarget: Vec3? = null
     ) {
         val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
         val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
@@ -953,7 +913,7 @@ internal object BlossomArmIkRig {
         poseProgress: Float,
         liveOuterSpread: Float,
         relaxedHands: Boolean = false,
-        contactTarget: FingertipContactTarget? = null
+        contactTarget: Vec3? = null
     ): Vec3 {
         val sol = solveSideArmIk(side, poseProgress, liveOuterSpread, contactTarget = contactTarget)
         val spec = BlossomUpperBodyBuilder.BLOSSOM_FINGER_SPECS[fingerIndex]

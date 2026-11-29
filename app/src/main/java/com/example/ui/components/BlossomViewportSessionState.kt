@@ -356,11 +356,6 @@ class BlossomViewportSessionState {
     internal val betaRealismSoftRestingEyesState = mutableStateOf(true)
     var betaRealismSoftRestingEyes: Boolean by betaRealismSoftRestingEyesState
 
-    // v41.0 Beta toggle (opt-in OFF by default so baseline stays bit-identical): surface-locked
-    // index fingertip contact and subtle local outer-labial pad indentation during self-spread
-    internal val betaRealismFingertipContactState = mutableStateOf(false)
-    var betaRealismFingertipContact: Boolean by betaRealismFingertipContactState
-
     /** Effective vulva elastic resistance (0f when toggled OFF while preserving last slider value). */
     val effectiveVulvaElasticity: Float
         get() = if (betaVulvaElasticityEnabled) {
@@ -420,7 +415,6 @@ class BlossomViewportSessionState {
         betaRealismHipThighSwing = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
-        betaRealismFingertipContact = false
     }
 
     // --- Live touch telemetry for Talk to Blossom (Alpha) body-state awareness ---
