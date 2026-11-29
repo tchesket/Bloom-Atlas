@@ -164,6 +164,7 @@ class BlossomTalkUnitTest {
         session.recordTouchTelemetry(
             regionLabel = "Clitoral Glans",
             actionType = "gentle glide and stretch",
+            isOngoing = false,
             nowMs = 10_000L
         )
 
@@ -174,15 +175,31 @@ class BlossomTalkUnitTest {
         val block = snapshot.toContextBlock()
 
         assertTrue(snapshot.selfSpreadActive)
+        assertFalse(snapshot.isTouchOngoing)
         assertEquals("peak_climax", snapshot.peakPhase)
         assertEquals(1, snapshot.secondsSinceLastTouch)
         assertTrue(block.contains("heart_rate=144bpm"))
         assertTrue(block.contains("phase=peak_climax"))
         assertTrue(block.contains("arousal_wetness=82%"))
-        assertTrue(block.contains("currently touching Clitoral Glans"))
+        assertTrue(block.contains("past gentle glide and stretch on Clitoral Glans (1s ago)"))
+        assertFalse(block.contains("currently touching"))
+        assertTrue(block.contains("exam_spread_pose_active=true"))
         assertTrue(block.contains("legs open wide"))
         assertTrue(block.contains("turned left, looking down"))
         assertTrue(block.contains("eyes=closed"))
+
+        // When contact is explicitly ongoing, context reports ongoing contact; clearing reverts to past event.
+        session.recordTouchTelemetry(
+            regionLabel = "Clitoral Glans",
+            actionType = "gentle glide and stretch",
+            isOngoing = true,
+            nowMs = 11_000L
+        )
+        val ongoingBlock = session.captureBodyContextSnapshot(nowMs = 11_200L).toContextBlock()
+        assertTrue(ongoingBlock.contains("ongoing contact on Clitoral Glans"))
+        session.clearOngoingTouch()
+        val afterLiftBlock = session.captureBodyContextSnapshot(nowMs = 11_500L).toContextBlock()
+        assertTrue(afterLiftBlock.contains("past gentle glide and stretch on Clitoral Glans"))
     }
 
     @Test
@@ -882,6 +899,229 @@ class BlossomTalkUnitTest {
             vm.uiState.value.talkState.history.map { it.text }
         )
         assertTrue(vm.uiState.value.talkState.actionBatch?.actions.orEmpty().isEmpty())
+    }
+
+    // --- v40.0 Focused fixes: independent pose entry points, selective context, past touch, prompt grounding ---
+
+    @Test
+    fun entryPoint1_poseOff_chatSpreadCommand_dispatchesSpreadLabiaOnceWithoutPhysiologyDump() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore("sk-v40-pose-off")
+        val transport = RecordingTransport { _, _, _ ->
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope(
+                    reply = "Sure, I’ll hold the spread pose for you.",
+                    emotion = "warm",
+                    actionsJson = """[{"type":"spread_labia","intensity":0.85}]"""
+                ),
+                requestId = "req_pose_cmd_1",
+                elapsedMs = 175L
+            )
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        // Start fresh with the exam spread pose OFF (button untouched) and non-zero physiology in background.
+        assertFalse(vm.blossomViewportState.blossomSpreadPoseActive)
+        vm.blossomViewportState.heartRateBpm = 104f
+        vm.blossomViewportState.arousalWetness = 0.42f
+        vm.blossomViewportState.touchStimulus = 0.35f
+
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Please do the spread pose")
+        advanceUntilIdle()
+
+        assertEquals(1, transport.requests.size)
+        val reqBody = JSONObject(transport.requests.single().bodyJson)
+        val userContent = reqBody.getJSONArray("input").getJSONObject(0).getString("content")
+        assertTrue(userContent.contains("exam_spread_pose_active=false"))
+        assertFalse(userContent.contains("heart_rate="))
+        assertFalse(userContent.contains("arousal_wetness="))
+        assertFalse(userContent.contains("touch_intensity="))
+        assertFalse(userContent.contains("outer_labia_open="))
+
+        val batch = vm.uiState.value.talkState.actionBatch
+        assertNotNull(batch)
+        assertEquals(1, batch!!.actions.size)
+        assertEquals(BlossomActionType.SPREAD_LABIA, batch.actions.single().type)
+    }
+
+    @Test
+    fun entryPoint2_manualPoseOn_askWhatPose_capturesActivePoseFlagWithoutUnrelatedPhysiology() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore("sk-v40-pose-on")
+        val transport = RecordingTransport { _, _, _ ->
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope(
+                    reply = "I’m holding the Ask Blossom to Spread exam pose right now.",
+                    emotion = "relaxed",
+                    actionsJson = "[]"
+                ),
+                requestId = "req_pose_query_1",
+                elapsedMs = 140L
+            )
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        // Start fresh and turn the pose ON manually (as if tapping the UI toggle button), with elevated physiology.
+        vm.blossomViewportState.blossomSpreadPoseActive = true
+        vm.blossomViewportState.leftOuterSpread = 0.78f
+        vm.blossomViewportState.leftInnerOpen = 0.64f
+        vm.blossomViewportState.heartRateBpm = 118f
+        vm.blossomViewportState.arousalWetness = 0.55f
+        vm.blossomViewportState.touchStimulus = 0.72f
+
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("What pose are you holding?")
+        advanceUntilIdle()
+
+        assertEquals(1, transport.requests.size)
+        val reqBody = JSONObject(transport.requests.single().bodyJson)
+        val userContent = reqBody.getJSONArray("input").getJSONObject(0).getString("content")
+        assertTrue(userContent.contains("exam_spread_pose_active=true"))
+        // Active pose alone must NOT dump unrelated physiology or unrequested percentages
+        assertFalse(userContent.contains("heart_rate="))
+        assertFalse(userContent.contains("arousal_wetness="))
+        assertFalse(userContent.contains("touch_intensity="))
+        assertFalse(userContent.contains("phase="))
+        assertFalse(userContent.contains("outer_labia_open="))
+        assertFalse(userContent.contains("Touch:"))
+        assertTrue(vm.uiState.value.talkState.actionBatch?.actions.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun touchFollowUp_howDoesThatFeelAfterTap_includesPastTouchContextWithoutUnrelatedPhysiology() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore("sk-v40-touch-feel")
+        val transport = RecordingTransport { _, _, _ ->
+            BlossomHttpResponse(
+                statusCode = 200,
+                body = buildCompletedEnvelope(
+                    reply = "I felt a tap on my right breast.",
+                    emotion = "warm",
+                    actionsJson = "[]"
+                ),
+                requestId = "req_touch_feel_1",
+                elapsedMs = 150L
+            )
+        }
+        val engine = BlossomTalkEngine(apiKeyStore = keyStore, transport = transport)
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        // Record a completed recent tap (finger already lifted -> isOngoing = false) plus non-resting physiology.
+        vm.blossomViewportState.recordTouchTelemetry(
+            regionLabel = "right breast",
+            actionType = "tap",
+            isOngoing = false,
+            nowMs = System.currentTimeMillis() - 1_000L
+        )
+        vm.blossomViewportState.heartRateBpm = 112f
+        vm.blossomViewportState.arousalWetness = 0.44f
+        vm.blossomViewportState.touchStimulus = 0.60f
+        vm.blossomViewportState.peakPreEventActive = true
+
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("How does that feel?")
+        advanceUntilIdle()
+
+        assertEquals(1, transport.requests.size)
+        val userContent = JSONObject(transport.requests.single().bodyJson)
+            .getJSONArray("input")
+            .getJSONObject(0)
+            .getString("content")
+
+        // Must include touch region, action, and age phrased as a past event
+        assertTrue(userContent.contains("Touch: past tap on right breast"))
+        assertTrue(userContent.contains("ago)"))
+        assertFalse(userContent.contains("currently touching"))
+        assertFalse(userContent.contains("ongoing contact"))
+        // Must NOT attach unrelated physiology or unrequested measurements on the word "feel"
+        assertFalse(userContent.contains("heart_rate="))
+        assertFalse(userContent.contains("arousal_wetness="))
+        assertFalse(userContent.contains("touch_intensity="))
+        assertFalse(userContent.contains("phase="))
+        assertFalse(userContent.contains("outer_labia_open="))
+        assertFalse(userContent.contains("Focused anatomy:"))
+    }
+
+    @Test
+    fun selectiveContext_attachesOnlyRequestedPhysiologyOrMeasurementsAndAvoidsFalseMatches() = runTest {
+        val richSnapshot = defaultRestingSnapshot().copy(
+            selfSpreadActive = true,
+            outerLabiaSpread = 0.74f,
+            innerLabiaOpen = 0.62f,
+            hoodRetraction = 0.45f,
+            heartRateBpm = 118f,
+            arousalWetness = 0.37f,
+            touchStimulus = 0.52f,
+            peakPhase = "pre_event_buildup",
+            lastTouchedRegion = "right side",
+            lastTouchAction = "tap",
+            secondsSinceLastTouch = 1,
+            isTouchOngoing = false
+        )
+
+        // 1. Heart rate question -> only heart_rate, no wetness/phase/touch/labia %
+        val hrSelection = BlossomTalkEngine.selectContextForMessage("What is your heart rate?", richSnapshot)
+        val hrBlock = richSnapshot.toContextBlock(hrSelection)
+        assertTrue(hrBlock.contains("heart_rate=118bpm"))
+        assertFalse(hrBlock.contains("arousal_wetness="))
+        assertFalse(hrBlock.contains("phase="))
+        assertFalse(hrBlock.contains("touch_intensity="))
+        assertFalse(hrBlock.contains("outer_labia_open="))
+        assertFalse(hrBlock.contains("Touch:"))
+
+        // 2. Wetness question -> only arousal_wetness
+        val wetSelection = BlossomTalkEngine.selectContextForMessage("How wet are you?", richSnapshot)
+        val wetBlock = richSnapshot.toContextBlock(wetSelection)
+        assertTrue(wetBlock.contains("arousal_wetness=37%"))
+        assertFalse(wetBlock.contains("heart_rate="))
+        assertFalse(wetBlock.contains("phase="))
+        assertFalse(wetBlock.contains("touch_intensity="))
+
+        // 3. Measurement question -> includes pose percentages without unrelated physiology
+        val measSelection = BlossomTalkEngine.selectContextForMessage(
+            "How open are your labia right now in percent?",
+            richSnapshot
+        )
+        val measBlock = richSnapshot.toContextBlock(measSelection)
+        assertTrue(measBlock.contains("exam_spread_pose_active=true"))
+        assertTrue(measBlock.contains("outer_labia_open=74%"))
+        assertTrue(measBlock.contains("inner_labia_open=62%"))
+        assertTrue(measBlock.contains("hood_retracted=45%"))
+        assertFalse(measBlock.contains("heart_rate="))
+        assertFalse(measBlock.contains("arousal_wetness="))
+
+        // 4. Ordinary greeting with active pose & recent tap -> minimal context (no pose/touch/physiology dump)
+        val hiSelection = BlossomTalkEngine.selectContextForMessage("Hi Blossom!", richSnapshot)
+        val hiBlock = richSnapshot.toContextBlock(hiSelection)
+        assertFalse(hiBlock.contains("heart_rate="))
+        assertFalse(hiBlock.contains("arousal_wetness="))
+        assertFalse(hiBlock.contains("Touch:"))
+        assertFalse(hiBlock.contains("Pose:"))
+
+        // 5. Substring guard: "speak" must not trigger "peak" phase telemetry
+        val speakSelection = BlossomTalkEngine.selectContextForMessage("Can you speak a little softer?", richSnapshot)
+        assertFalse(speakSelection.includePeakPhase)
+        assertFalse(speakSelection.hasAnyPhysiology)
+    }
+
+    @Test
+    fun productionSystemPrompt_groundsRealControlsCharacterDialogueAndMeasurements() {
+        val prompt = BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT
+        assertTrue(prompt.contains("Ask Blossom to Spread"))
+        assertTrue(prompt.contains("spread_labia"))
+        assertTrue(prompt.contains("relax_hands"))
+        assertTrue(prompt.contains("spread_legs"))
+        assertTrue(prompt.contains("exam_spread_pose_active=true"))
+        assertTrue(prompt.contains("I’m already holding that pose"))
+        assertTrue(prompt.contains("Can you do that pose?"))
+        assertTrue(prompt.contains("I felt a tap on my right side"))
+        assertTrue(prompt.contains("Mention simulation only when asked"))
+        assertTrue(prompt.contains("Give percentages only when the user asks for measurements"))
     }
 
     // --- Helpers ---

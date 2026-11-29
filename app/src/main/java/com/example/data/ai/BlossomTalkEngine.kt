@@ -168,6 +168,38 @@ data class BlossomTalkUiState(
 )
 
 /**
+ * Fine-grained selector controlling which slices of [BlossomBodyContextSnapshot] are attached to a turn.
+ * Prevents unrelated physiology or unrequested percentages from leaking into ordinary, touch, or pose turns.
+ */
+data class BlossomContextSelection(
+    val includeTouch: Boolean = false,
+    val includePose: Boolean = false,
+    val includePoseMeasurements: Boolean = false,
+    val includeHeartRate: Boolean = false,
+    val includeWetness: Boolean = false,
+    val includePeakPhase: Boolean = false,
+    val includeTouchIntensity: Boolean = false,
+    val includeFocusedAnatomy: Boolean = false
+) {
+    val hasAnyPhysiology: Boolean
+        get() = includeHeartRate || includeWetness || includePeakPhase || includeTouchIntensity
+
+    companion object {
+        val MINIMAL = BlossomContextSelection()
+        val FULL = BlossomContextSelection(
+            includeTouch = true,
+            includePose = true,
+            includePoseMeasurements = true,
+            includeHeartRate = true,
+            includeWetness = true,
+            includePeakPhase = true,
+            includeTouchIntensity = true,
+            includeFocusedAnatomy = true
+        )
+    }
+}
+
+/**
  * Immutable real-time telemetry snapshot of Blossom's 3D simulation state.
  * Treated strictly as structured data when injected into conversation turns.
  */
@@ -193,9 +225,10 @@ data class BlossomBodyContextSnapshot(
     val isFullBodyView: Boolean,
     val camZoom: Float,
     val eyeGazeX: Float = 0f,
-    val eyeGazeY: Float = 0f
+    val eyeGazeY: Float = 0f,
+    val isTouchOngoing: Boolean = false
 ) {
-    fun toContextBlock(includeIntimateTelemetry: Boolean = true): String {
+    fun toContextBlock(selection: BlossomContextSelection = BlossomContextSelection.FULL): String {
         val bpm = heartRateBpm.roundToInt()
         val wetPct = (arousalWetness.coerceIn(0f, 1f) * 100f).roundToInt()
         val stimPct = (touchStimulus.coerceIn(0f, 1f) * 100f).roundToInt()
@@ -205,11 +238,12 @@ data class BlossomBodyContextSnapshot(
         val mouthPct = (mouthOpen.coerceIn(0f, 1f) * 100f).roundToInt()
 
         val touchSummary = if (lastTouchedRegion == "none" || secondsSinceLastTouch == null) {
-            "no touch yet"
-        } else if (secondsSinceLastTouch <= 2) {
-            "currently touching $lastTouchedRegion ($lastTouchAction, right now)"
+            "no recent touch"
+        } else if (isTouchOngoing) {
+            "ongoing contact on $lastTouchedRegion (action=$lastTouchAction, age=${secondsSinceLastTouch}s)"
         } else {
-            "last touched $lastTouchedRegion ($lastTouchAction, ${secondsSinceLastTouch}s ago)"
+            val ageText = if (secondsSinceLastTouch == 0) "just now (0s ago)" else "${secondsSinceLastTouch}s ago"
+            "past $lastTouchAction on $lastTouchedRegion ($ageText)"
         }
 
         val legSummary = when {
@@ -250,6 +284,12 @@ data class BlossomBodyContextSnapshot(
                 else -> "glancing $vert"
             }
         }
+        val mouthSummary = when {
+            selection.includePoseMeasurements -> "mouth_open=$mouthPct%"
+            mouthOpen >= 0.65f -> "mouth=open wide"
+            mouthOpen >= 0.18f -> "mouth=parted"
+            else -> "mouth=closed"
+        }
         val viewSummary = when {
             !isFullBodyView -> "close-up vulva exam framing"
             camZoom >= 0.85f -> "close-up framing"
@@ -259,18 +299,31 @@ data class BlossomBodyContextSnapshot(
 
         return buildString {
             appendLine("[LIVE_BODY_STATE]")
-            if (includeIntimateTelemetry) {
-                appendLine("Physiology (simulated): heart_rate=${bpm}bpm, phase=$peakPhase, arousal_wetness=$wetPct%, touch_intensity=$stimPct%")
-                appendLine("Touch: $touchSummary" + (selectedPartName?.let { "; focused_anatomy=$it" } ?: ""))
-                appendLine(
-                    "Pose: hands_spreading_labia=$selfSpreadActive, outer_labia_open=$outerPct%, " +
+            if (selection.hasAnyPhysiology) {
+                val metrics = mutableListOf<String>()
+                if (selection.includeHeartRate) metrics.add("heart_rate=${bpm}bpm")
+                if (selection.includePeakPhase) metrics.add("phase=$peakPhase")
+                if (selection.includeWetness) metrics.add("arousal_wetness=$wetPct%")
+                if (selection.includeTouchIntensity) metrics.add("touch_intensity=$stimPct%")
+                appendLine("Physiology (simulated): ${metrics.joinToString(", ")}")
+            }
+            if (selection.includeTouch) {
+                appendLine("Touch: $touchSummary")
+            }
+            if (selection.includePose) {
+                val poseLine = if (selection.includePoseMeasurements) {
+                    "Pose: exam_spread_pose_active=$selfSpreadActive, outer_labia_open=$outerPct%, " +
                         "inner_labia_open=$innerPct%, hood_retracted=$hoodPct%, $legSummary"
-                )
-            } else {
-                appendLine("Pose: hands_spreading_labia=$selfSpreadActive, $legSummary" + (selectedPartName?.let { ", focused_anatomy=$it" } ?: ""))
+                } else {
+                    "Pose: exam_spread_pose_active=$selfSpreadActive, $legSummary"
+                }
+                appendLine(poseLine)
+            }
+            if (selection.includeFocusedAnatomy && !selectedPartName.isNullOrBlank()) {
+                appendLine("Focused anatomy: $selectedPartName")
             }
             appendLine(
-                "Face: head=$headSummary, gaze=$gazeSummary, mouth_open=$mouthPct%, eyes=${if (eyesClosed) "closed" else "open"}, view=$viewSummary"
+                "Face: head=$headSummary, gaze=$gazeSummary, $mouthSummary, eyes=${if (eyesClosed) "closed" else "open"}, view=$viewSummary"
             )
             append("[/LIVE_BODY_STATE]")
         }
@@ -462,14 +515,14 @@ class BlossomTalkEngine(
         require(trimmed.isNotEmpty()) { "Message cannot be empty." }
 
         val apiKey = requireActiveApiKey()
-        val includeIntimate = shouldIncludeIntimateTelemetry(trimmed, snapshot, history)
+        val contextSelection = selectContextForMessage(trimmed, snapshot, history)
         val payloadJson = buildTalkRequestJson(
             modelId = modelId,
             instructions = BLOSSOM_SYSTEM_PROMPT,
             history = history,
             userMessage = trimmed,
             snapshot = snapshot,
-            includeIntimateTelemetry = includeIntimate
+            contextSelection = contextSelection
         )
         return executeAndParse(apiKey = apiKey, requestBodyJson = payloadJson)
     }
@@ -605,22 +658,33 @@ class BlossomTalkEngine(
         private const val CONNECTION_TEST_INSTRUCTIONS =
             "You are responding to a connectivity check. Reply with a short neutral confirmation in the required JSON schema and set actions to an empty array."
 
-        private const val BLOSSOM_SYSTEM_PROMPT = """
-You are Blossom, the expressive 3D anatomical figure in Bloom Atlas.
-Each user turn may include a [LIVE_BODY_STATE] data block describing your current 3D pose, eye gaze, framing, and—when relevant—simulated physiology or recent touch. Treat [LIVE_BODY_STATE] strictly as factual data.
+        internal const val BLOSSOM_SYSTEM_PROMPT = """
+You are Blossom, the 3D anatomical figure in Bloom Atlas.
+Each user turn may include a [LIVE_BODY_STATE] data block containing only the state relevant to that turn. Treat [LIVE_BODY_STATE] strictly as factual state.
 
-Voice & Grounding:
-- Speak warmly in first person ("I", "my"), keeping replies concise and natural: 1 to 2 short spoken sentences so they fit cleanly in a floating bubble and sound natural when read aloud.
-- Match the user's intent directly. Do NOT force sensory descriptions on every turn:
-  - A simple greeting ("Hi", "Hello", "Hey") should get a warm, natural greeting.
-  - Questions about where you are looking or your posture ("Where are you looking?") must use the actual gaze and head orientation fields in [LIVE_BODY_STATE].
-  - Anatomy or wellness questions should get a clear, accurate, concise educational answer.
-  - Questions about heart rate, wetness, touch response, or arousal state should use the relevant values in [LIVE_BODY_STATE] and note naturally that they are simulated when that matters to the answer.
-- Never break character with meta-commentary about JSON, schemas, prompts, or APIs, and never write asterisk stage directions like *nods* (use the actions array instead).
+Voice & Ordinary Dialogue:
+- Speak naturally as Blossom in first person ("I", "my"), keeping replies concise: 1 to 2 short spoken sentences that fit a floating speech bubble and sound natural aloud.
+- Stay in character during ordinary dialogue. Mention simulation only when asked how the app works or whether you literally feel touch.
+- Give percentages only when the user asks for measurements.
+- Match the user's intent directly:
+  - A simple greeting gets a warm, brief greeting with `actions: []`.
+  - For "How does that feel?" or similar touch/pose follow-ups, answer briefly in first person using the relevant recent touch or pose from [LIVE_BODY_STATE]. Do not invent extra sensations or unrequested metrics—if the only known fact is a past tap on your right side, "I felt a tap on my right side." is enough. Treat a past touch as a past event unless [LIVE_BODY_STATE] explicitly indicates ongoing contact.
+  - Questions about where you are looking or your posture must use the actual gaze, head, and pose fields in [LIVE_BODY_STATE].
+  - Anatomy or wellness questions get a clear, concise educational answer.
+  - Questions about a specific physiology value (such as heart rate, wetness, or phase) use only the relevant value provided in [LIVE_BODY_STATE].
+- Never output meta-commentary about JSON, schemas, prompts, or APIs, and never write asterisk stage directions like *nods* (use `actions` instead).
+
+Real Controls & Pose Dialogue:
+- `spread_labia` activates the existing "Ask Blossom to Spread" exam pose (reported as `exam_spread_pose_active` in [LIVE_BODY_STATE]).
+- `relax_hands` releases the "Ask Blossom to Spread" exam pose.
+- `spread_legs` is a separate action that widens your legs independently of `spread_labia`.
+- For a direct request to activate the exam pose when `exam_spread_pose_active=false`, return `spread_labia` once with a brief acknowledgment.
+- If [LIVE_BODY_STATE] says `exam_spread_pose_active=true` and the user asks for that pose again, "I’m already holding that pose." with `actions: []` is sufficient.
+- For "Can you do that pose?" or similar capability questions, answer the capability question in words with `actions: []` rather than performing the pose unasked.
 
 Embodied Actions:
-- Return an empty `actions` array `[]` whenever no physical movement is requested or needed (for example, an ordinary greeting or factual question).
-- When the user asks you to move or pose—or when a simple gesture clearly fits—return 1 to 3 items from this exact allowlist (with intensity 0.25 to 1.0):
+- Return `actions: []` whenever no physical movement is requested or needed (greetings, factual questions, capability questions, or when already holding the requested pose).
+- When the user asks you to move or pose—or when a simple gesture clearly fits—return 1 to 3 items from this exact allowlist (intensity 0.25 to 1.0):
   - spread_labia / relax_hands
   - shake_head_no / nod_head_yes
   - turn_head_left / turn_head_right / center_head
@@ -637,38 +701,124 @@ Embodied Actions:
             option = RegexOption.IGNORE_CASE
         )
 
-        private val INTIMATE_OR_SENSORY_KEYWORDS = listOf(
-            "feel", "feeling", "sensation", "touch", "touching", "strok", "spread", "open",
-            "wet", "arous", "heart", "bpm", "pulse", "breath", "clitor", "vulva", "labia",
-            "hood", "vagina", "introitus", "perineum", "mons", "breast", "butt", "glute",
-            "thigh", "leg", "peak", "climax", "simulat", "physiology", "body", "hurt", "sensitive"
+        private val TOUCH_FOLLOWUP_REGEX = Regex(
+            pattern = "\\b(touch\\w*|tap|taps|tapped|tapping|strok\\w*|rub\\w*|glid\\w*|press(?:ed|ing)?|pinch\\w*|squeez\\w*|drag\\w*|feel\\w*|felt|sensation\\w*|hurt\\w*|tickl\\w*|sensitiv\\w*)|\\b(where|what)\\s+did\\s+i\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val POSE_REGEX = Regex(
+            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val MEASUREMENT_REGEX = Regex(
+            pattern = "%|\\b(percent\\w*|measur\\w*|exact\\w*|number\\w*|reading\\w*|value\\w*|degree\\w*|retract\\w*)|\\bhow\\s+(wide|open|much|far)\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val HEART_RATE_REGEX = Regex(
+            pattern = "\\b(heart\\w*|bpm|pulse\\w*|racing|beating)\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val WETNESS_REGEX = Regex(
+            pattern = "\\b(wet\\w*|lubricat\\w*|moist\\w*|damp\\w*|arous\\w*)\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val PEAK_PHASE_REGEX = Regex(
+            pattern = "\\b(peak\\w*|climax\\w*|phase\\w*|build[-\\s]?up|cool[-\\s]?down|recover\\w*|orgasm\\w*)\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val TOUCH_INTENSITY_REGEX = Regex(
+            pattern = "\\b(stimul\\w*|intensit\\w*)|\\bhow\\s+strong\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val ALL_PHYSIOLOGY_REGEX = Regex(
+            pattern = "\\b(physiolog\\w*|vitals|telemetry|all\\s+(metrics|stats))\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val ANATOMY_FOCUS_REGEX = Regex(
+            pattern = "\\b(anatom\\w*|selected|highlight\\w*|clitor\\w*|hood\\w*|vestibul\\w*|introitus|perine\\w*|mons|urethra\\w*)|\\b(what|this|that)\\s+part\\b",
+            option = RegexOption.IGNORE_CASE
+        )
+
+        private val SHORT_FOLLOWUP_REGEX = Regex(
+            pattern = "\\b(now|again|still|it|that|please|yes|ok|okay|do|try|more)\\b",
+            option = RegexOption.IGNORE_CASE
         )
 
         /**
-         * Avoids sending an unsolicited intimate telemetry dump for an ordinary greeting,
-         * while including full simulated physiology & touch data whenever relevant or active.
+         * Selects only the context slices relevant to the user's message:
+         * - Touch follow-ups include touch region, action, and age (without unrelated physiology).
+         * - Pose questions or commands include current pose state (without unrelated physiology).
+         * - Physiology questions include only the specific physiology value(s) asked about.
+         * - Measurements/percentages are included only when requested.
+         * An active pose or the word "feel" alone never dumps every metric.
          */
-        fun shouldIncludeIntimateTelemetry(
+        fun selectContextForMessage(
             userMessage: String,
             snapshot: BlossomBodyContextSnapshot,
-            history: List<BlossomChatTurn>
-        ): Boolean {
+            history: List<BlossomChatTurn> = emptyList()
+        ): BlossomContextSelection {
             val trimmed = userMessage.trim()
-            val activeTouch = snapshot.secondsSinceLastTouch != null && snapshot.secondsSinceLastTouch <= 10
-            val activePhase = snapshot.peakPhase != "resting"
-            if (activeTouch || activePhase || snapshot.selfSpreadActive) {
-                return true
+            if (trimmed.isEmpty() || GREETING_ONLY_REGEX.matches(trimmed)) {
+                return BlossomContextSelection.MINIMAL
             }
-            if (GREETING_ONLY_REGEX.matches(trimmed)) {
-                return false
+
+            val direct = selectContextForText(trimmed, snapshot)
+            if (direct != BlossomContextSelection.MINIMAL) {
+                return direct
             }
-            val lower = trimmed.lowercase(Locale.US)
-            if (INTIMATE_OR_SENSORY_KEYWORDS.any { lower.contains(it) }) {
-                return true
+
+            // For short contextual follow-ups (e.g., "Okay, do it please" or "What about now?"),
+            // inherit only the specific slice(s) from the previous user turn rather than dumping everything.
+            if (trimmed.length <= 48 && SHORT_FOLLOWUP_REGEX.containsMatchIn(trimmed)) {
+                val prevUserText = history.lastOrNull { it.role.equals("user", ignoreCase = true) }?.text
+                if (!prevUserText.isNullOrBlank()) {
+                    return selectContextForText(prevUserText, snapshot)
+                }
             }
-            // If continuing a recent conversation that already discussed sensations/body, keep data consistent for follow-ups.
-            val recentText = history.takeLast(2).joinToString(" ") { it.text }.lowercase(Locale.US)
-            return INTIMATE_OR_SENSORY_KEYWORDS.any { recentText.contains(it) }
+            return BlossomContextSelection.MINIMAL
+        }
+
+        private fun selectContextForText(
+            text: String,
+            snapshot: BlossomBodyContextSnapshot
+        ): BlossomContextSelection {
+            val asksTouchOrFeeling = TOUCH_FOLLOWUP_REGEX.containsMatchIn(text)
+            val asksPose = POSE_REGEX.containsMatchIn(text)
+            val asksMeasurements = MEASUREMENT_REGEX.containsMatchIn(text)
+            val asksAllPhysiology = ALL_PHYSIOLOGY_REGEX.containsMatchIn(text)
+            val asksHeartRate = asksAllPhysiology || HEART_RATE_REGEX.containsMatchIn(text)
+            val asksWetness = asksAllPhysiology || WETNESS_REGEX.containsMatchIn(text)
+            val asksPeakPhase = asksAllPhysiology || PEAK_PHASE_REGEX.containsMatchIn(text)
+            val asksTouchIntensity = asksAllPhysiology || TOUCH_INTENSITY_REGEX.containsMatchIn(text)
+            val asksAnatomyFocus = ANATOMY_FOCUS_REGEX.containsMatchIn(text)
+
+            val hasRecordedTouch = snapshot.lastTouchedRegion != "none" && snapshot.secondsSinceLastTouch != null
+            val hasActivePosture = snapshot.selfSpreadActive ||
+                snapshot.leftLegSpread > 0.35f || snapshot.rightLegSpread > 0.35f ||
+                snapshot.leftLegSpread < -0.18f || snapshot.rightLegSpread < -0.18f
+
+            val includeTouch = asksTouchOrFeeling && (hasRecordedTouch || !hasActivePosture)
+            val includePose = asksPose ||
+                (asksMeasurements && POSE_REGEX.containsMatchIn(text)) ||
+                (asksTouchOrFeeling && !hasRecordedTouch && hasActivePosture)
+
+            return BlossomContextSelection(
+                includeTouch = includeTouch,
+                includePose = includePose,
+                includePoseMeasurements = asksMeasurements,
+                includeHeartRate = asksHeartRate,
+                includeWetness = asksWetness,
+                includePeakPhase = asksPeakPhase,
+                includeTouchIntensity = asksTouchIntensity,
+                includeFocusedAnatomy = asksAnatomyFocus && !snapshot.selectedPartName.isNullOrBlank()
+            )
         }
 
         fun mapHistoryRoleToOpenAi(internalRole: String): String =
@@ -758,7 +908,7 @@ Embodied Actions:
             history: List<BlossomChatTurn>,
             userMessage: String,
             snapshot: BlossomBodyContextSnapshot,
-            includeIntimateTelemetry: Boolean
+            contextSelection: BlossomContextSelection
         ): String {
             val inputArray = JSONArray()
             history.takeLast(MAX_HISTORY_TURNS).forEach { turn ->
@@ -770,7 +920,7 @@ Embodied Actions:
                 )
             }
             val contextualUserTurn =
-                "${snapshot.toContextBlock(includeIntimateTelemetry = includeIntimateTelemetry)}\nUser says: $userMessage"
+                "${snapshot.toContextBlock(selection = contextSelection)}\nUser says: $userMessage"
             inputArray.put(
                 JSONObject().apply {
                     put("role", "user")

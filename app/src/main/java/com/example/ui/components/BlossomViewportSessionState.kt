@@ -421,11 +421,22 @@ class BlossomViewportSessionState {
     var lastTouchedRegionLabel: String = "none"
     var lastTouchActionType: String = "none"
     var lastTouchedRegionMs: Long = 0L
+    var isTouchOngoing: Boolean = false
 
-    fun recordTouchTelemetry(regionLabel: String, actionType: String, nowMs: Long = System.currentTimeMillis()) {
+    fun recordTouchTelemetry(
+        regionLabel: String,
+        actionType: String,
+        isOngoing: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
         lastTouchedRegionLabel = regionLabel
         lastTouchActionType = actionType
         lastTouchedRegionMs = nowMs
+        isTouchOngoing = isOngoing
+    }
+
+    fun clearOngoingTouch() {
+        isTouchOngoing = false
     }
 
     /**
@@ -467,6 +478,7 @@ class BlossomViewportSessionState {
             lastTouchedRegion = lastTouchedRegionLabel,
             lastTouchAction = lastTouchActionType,
             secondsSinceLastTouch = elapsedSec,
+            isTouchOngoing = isTouchOngoing,
             selectedPartName = selectedPartName,
             isFullBodyView = showExperimentalLegs,
             camZoom = camZoom

@@ -2997,11 +2997,18 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    fun trigger3DSensory(part: AnatomyPart, nx: Float, ny: Float, isDrag: Boolean) {
+    fun trigger3DSensory(
+        part: AnatomyPart,
+        nx: Float,
+        ny: Float,
+        isDrag: Boolean,
+        isOngoing: Boolean = false
+    ) {
         latestOnSelectPart(part.id)
         sessionState.recordTouchTelemetry(
             regionLabel = part.name,
-            actionType = if (isDrag) "gentle glide and stretch" else "tap"
+            actionType = if (isDrag) "gentle glide and stretch" else "tap",
+            isOngoing = isOngoing
         )
         touchGlowX = nx
         touchGlowY = ny
@@ -3083,30 +3090,32 @@ fun InteractiveVulva3DCanvas(
                                 var touchedElasticZone = false
                                 var touchedSettleableZone = false
 
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val w = size.width.toFloat().coerceAtLeast(1f)
-                                    val h = size.height.toFloat().coerceAtLeast(1f)
-                                    val pressed = event.changes.filter { it.pressed }
-                                    activePointerCount = pressed.size
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val w = size.width.toFloat().coerceAtLeast(1f)
+                                        val h = size.height.toFloat().coerceAtLeast(1f)
+                                        val pressed = event.changes.filter { it.pressed }
+                                        activePointerCount = pressed.size
 
-                                    val activeIds = pressed.map { it.id }.toSet()
-                                    val removedIds = tracks.keys.filter { it !in activeIds }
-                                    for (rid in removedIds) {
-                                        tracks.remove(rid)?.mouthHoldJob?.cancel()
-                                    }
+                                        val activeIds = pressed.map { it.id }.toSet()
+                                        val removedIds = tracks.keys.filter { it !in activeIds }
+                                        for (rid in removedIds) {
+                                            tracks.remove(rid)?.mouthHoldJob?.cancel()
+                                        }
 
-                                    if (pressed.isEmpty()) {
-                                        lastPinchDist = -1f
-                                        lastPinchMidY = -1f
-                                        if (!latestOrbitMode && !latestHoldOpen && touchedElasticZone) {
-                                            springBackTissue(resetLegs = false)
+                                        if (pressed.isEmpty()) {
+                                            sessionState.clearOngoingTouch()
+                                            lastPinchDist = -1f
+                                            lastPinchMidY = -1f
+                                            if (!latestOrbitMode && !latestHoldOpen && touchedElasticZone) {
+                                                springBackTissue(resetLegs = false)
+                                            }
+                                            if (!latestOrbitMode && touchedSettleableZone && latestBetaLife2PosturalSettling) {
+                                                posturalSettleTrigger++
+                                            }
+                                            break
                                         }
-                                        if (!latestOrbitMode && touchedSettleableZone && latestBetaLife2PosturalSettling) {
-                                            posturalSettleTrigger++
-                                        }
-                                        break
-                                    }
 
                                     if (latestOrbitMode) {
                                         activePresetOrdinal = null
@@ -3281,7 +3290,8 @@ fun InteractiveVulva3DCanvas(
                                                     TouchTargetZone.RIGHT_BREAST -> {
                                                         sessionState.recordTouchTelemetry(
                                                             regionLabel = if (zone == TouchTargetZone.LEFT_BREAST) "left breast" else "right breast",
-                                                            actionType = "touch"
+                                                            actionType = "tap",
+                                                            isOngoing = true
                                                         )
                                                         registerPhysiologicalStimulus(0.54f, isDragMotion = false)
                                                         if (latestHapticsEnabled) {
@@ -3292,7 +3302,8 @@ fun InteractiveVulva3DCanvas(
                                                     TouchTargetZone.RIGHT_GLUTE -> {
                                                         sessionState.recordTouchTelemetry(
                                                             regionLabel = if (zone == TouchTargetZone.LEFT_GLUTE) "left buttock" else "right buttock",
-                                                            actionType = "touch"
+                                                            actionType = "tap",
+                                                            isOngoing = true
                                                         )
                                                         registerPhysiologicalStimulus(0.26f, isDragMotion = false)
                                                         if (latestHapticsEnabled) {
@@ -3308,7 +3319,8 @@ fun InteractiveVulva3DCanvas(
                                                                 TouchTargetZone.RIGHT_LEG -> "right thigh and leg"
                                                                 else -> if (hitResult.isLowerMouthChin) "lips and chin" else "face and head"
                                                             },
-                                                            actionType = "touch"
+                                                            actionType = "tap",
+                                                            isOngoing = true
                                                         )
                                                         registerPhysiologicalStimulus(0.18f, isDragMotion = false)
                                                         if (latestHapticsEnabled) {
@@ -3331,7 +3343,7 @@ fun InteractiveVulva3DCanvas(
                                                         registerPhysiologicalStimulus(vulvaSens, isDragMotion = false)
                                                         if (hit != null) {
                                                             lastHitPartId = hit.id
-                                                            trigger3DSensory(hit, startLocal.x, startLocal.y, isDrag = false)
+                                                            trigger3DSensory(hit, startLocal.x, startLocal.y, isDrag = false, isOngoing = true)
                                                         }
                                                     }
                                                 }
@@ -3521,7 +3533,7 @@ fun InteractiveVulva3DCanvas(
                                                             ) {
                                                                 lastHitPartId = dragHit.id
                                                                 lastDragFeedbackMs = nowMs
-                                                                trigger3DSensory(dragHit, curLocal.x, curLocal.y, isDrag = true)
+                                                                trigger3DSensory(dragHit, curLocal.x, curLocal.y, isDrag = true, isOngoing = true)
                                                             }
                                                         }
                                                     }
@@ -3604,6 +3616,9 @@ fun InteractiveVulva3DCanvas(
                                             }
                                         }
                                     }
+                                }
+                                } finally {
+                                    sessionState.clearOngoingTouch()
                                 }
                             }
                         }
