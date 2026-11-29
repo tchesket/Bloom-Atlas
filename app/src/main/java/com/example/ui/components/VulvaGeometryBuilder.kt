@@ -182,7 +182,9 @@ data class VulvaDeformationState(
     val rightFootPlanted: Boolean = false,
     // v36.0 Beta toggles (default false in base state for regression-test isolation; ON by default in UI session)
     val betaRealismRelaxedHands: Boolean = false,
-    val betaRealismSoftRestingEyes: Boolean = false
+    val betaRealismSoftRestingEyes: Boolean = false,
+    // v45.0 Beta toggle (OFF by default in both base state & UI session so existing behavior stays bit-identical)
+    val betaRealismUpperThighPivot: Boolean = false
 )
 
 class DynamicGlMesh(
@@ -305,6 +307,7 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedLeftToeWiggle = Float.NaN
     private var lastAppliedRightToeWiggle = Float.NaN
     private var lastAppliedBetaRealismHipThighSwing: Boolean? = null
+    private var lastAppliedBetaRealismUpperThighPivot: Boolean? = null
     private var lastAppliedLeftLegTremor = Float.NaN
     private var lastAppliedRightLegTremor = Float.NaN
     private var lastAppliedLeftFootPlanted: Boolean? = null
@@ -803,12 +806,13 @@ class VulvaAnatomySceneMesh {
             val toesChanged = state.leftToeWiggle != lastAppliedLeftToeWiggle ||
                 state.rightToeWiggle != lastAppliedRightToeWiggle
             val hipThighSwingChanged = state.betaRealismHipThighSwing != lastAppliedBetaRealismHipThighSwing
+            val upperThighPivotChanged = state.betaRealismUpperThighPivot != lastAppliedBetaRealismUpperThighPivot
             val tremorChanged = state.leftLegTremor != lastAppliedLeftLegTremor ||
                 state.rightLegTremor != lastAppliedRightLegTremor
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
-                hipThighSwingChanged || tremorChanged || footPlantedChanged
+                hipThighSwingChanged || upperThighPivotChanged || tremorChanged || footPlantedChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
                 state.rightGluteX != lastAppliedRightGluteX ||
@@ -843,6 +847,7 @@ class VulvaAnatomySceneMesh {
                     leftToeWiggle = state.leftToeWiggle,
                     rightToeWiggle = state.rightToeWiggle,
                     useHipAnchoredThighSwing = state.betaRealismHipThighSwing,
+                    useUpperThighPivot = state.betaRealismUpperThighPivot,
                     leftLegTremor = state.leftLegTremor,
                     rightLegTremor = state.rightLegTremor,
                     leftFootPlanted = state.leftFootPlanted,
@@ -877,6 +882,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedLeftToeWiggle = state.leftToeWiggle
                 lastAppliedRightToeWiggle = state.rightToeWiggle
                 lastAppliedBetaRealismHipThighSwing = state.betaRealismHipThighSwing
+                lastAppliedBetaRealismUpperThighPivot = state.betaRealismUpperThighPivot
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
                 lastAppliedLeftFootPlanted = state.leftFootPlanted

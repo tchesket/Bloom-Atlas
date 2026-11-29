@@ -699,14 +699,15 @@ internal object BlossomLegIkRig {
         commitBody: Boolean,
         leftToeWiggle: Float,
         rightToeWiggle: Float,
-        commitNails: Boolean = true
+        commitNails: Boolean = true,
+        useUpperThighPivot: Boolean = false
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
         val bIdx = cache.bodyVertIndices
         val bBase = cache.bodyBasePosNorm
         val bSides = cache.bodySides
-        val bHipW = cache.bodyIkHipW
+        val bHipW = if (useUpperThighPivot) cache.bodyIkUpperThighHipW else cache.bodyIkHipW
         val bShinW = cache.bodyIkShinW
         val bFootW = cache.bodyIkFootW
         val bHFem = cache.bodyIkHFem
@@ -745,15 +746,15 @@ internal object BlossomLegIkRig {
             val nx = bBase[src + 3]; val ny = bBase[src + 4]; val nz = bBase[src + 5]
             val dst = bIdx[k] * stride
 
-            if (sol.isRestPose) {
+            val wHip = bHipW[k]
+            val wShin = bShinW[k]
+            val wFoot = bFootW[k]
+
+            if (sol.isRestPose || (wHip <= 0.0001f && wShin <= 0.0001f && wFoot <= 0.0001f)) {
                 bData[dst] = x; bData[dst + 1] = y; bData[dst + 2] = z
                 bData[dst + 3] = nx; bData[dst + 4] = ny; bData[dst + 5] = nz
                 continue
             }
-
-            val wHip = bHipW[k]
-            val wShin = bShinW[k]
-            val wFoot = bFootW[k]
 
             var outPx: Float
             var outPy: Float

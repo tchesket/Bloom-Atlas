@@ -1051,6 +1051,7 @@ fun InteractiveVulva3DCanvas(
     var betaRealismFacialMicro by sessionState.betaRealismFacialMicroState
     var betaRealismSurfaceMicro by sessionState.betaRealismSurfaceMicroState
     var betaRealismHipThighSwing by sessionState.betaRealismHipThighSwingState
+    var betaRealismUpperThighPivot by sessionState.betaRealismUpperThighPivotState
     var betaRealismRelaxedHands by sessionState.betaRealismRelaxedHandsState
     var betaRealismSoftRestingEyes by sessionState.betaRealismSoftRestingEyesState
 
@@ -3817,6 +3818,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismFacialMicro) 1 else 0) +
                     (if (betaRealismSurfaceMicro) 1 else 0) +
                     (if (betaRealismHipThighSwing) 1 else 0) +
+                    (if (betaRealismUpperThighPivot) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
                 val activeLifelike2BetaCount =
@@ -3834,7 +3836,8 @@ fun InteractiveVulva3DCanvas(
                 val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
                     activeLifelike2BetaCount
                 } else {
-                    if (betaLife2ShowHeartRate) 1 else 0
+                    (if (betaLife2ShowHeartRate) 1 else 0) +
+                        (if (betaRealismUpperThighPivot) 1 else 0)
                 }
                 val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
 
@@ -4055,6 +4058,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaLife2ShowHeartRate = !betaLife2ShowHeartRate
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Natural upper-thigh hip pivot",
+                                        subtitle = "Upper outer thigh follows the hip joint sooner while keeping the pelvic seam pinned",
+                                        checked = betaRealismUpperThighPivot,
+                                        tag = "toggle_beta_realism_upper_thigh_pivot",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismUpperThighPivot = !betaRealismUpperThighPivot
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -4511,7 +4529,7 @@ fun InteractiveVulva3DCanvas(
                                     )
                                 } else {
                                     Text(
-                                        text = "Next-gen realism (all ON by default except Heart Rate HUD)",
+                                        text = "Next-gen realism (all ON by default except Heart Rate HUD & Upper-thigh hip pivot)",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -4725,6 +4743,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismHipThighSwing = !betaRealismHipThighSwing
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Natural upper-thigh hip pivot",
+                                        subtitle = "Upper outer thigh follows the hip joint sooner while keeping the pelvic seam pinned",
+                                        checked = betaRealismUpperThighPivot,
+                                        tag = "toggle_beta_realism_upper_thigh_pivot",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismUpperThighPivot = !betaRealismUpperThighPivot
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -5556,6 +5589,7 @@ private fun BlossomGlViewportSync(
         betaRealismFacialMicro = sessionState.betaRealismFacialMicro,
         betaRealismSurfaceMicro = sessionState.betaRealismSurfaceMicro,
         betaRealismHipThighSwing = betaRealismHipThighSwing,
+        betaRealismUpperThighPivot = sessionState.betaRealismUpperThighPivot,
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,

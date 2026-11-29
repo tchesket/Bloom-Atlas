@@ -350,6 +350,10 @@ class BlossomViewportSessionState {
     internal val betaRealismHipThighSwingState = mutableStateOf(true)
     var betaRealismHipThighSwing: Boolean by betaRealismHipThighSwingState
 
+    // v45.0 Opt-in Beta toggle (OFF by default so existing leg behavior stays 100% unaffected until toggled ON)
+    internal val betaRealismUpperThighPivotState = mutableStateOf(false)
+    var betaRealismUpperThighPivot: Boolean by betaRealismUpperThighPivotState
+
     internal val betaRealismRelaxedHandsState = mutableStateOf(true)
     var betaRealismRelaxedHands: Boolean by betaRealismRelaxedHandsState
 
@@ -413,6 +417,7 @@ class BlossomViewportSessionState {
         betaRealismFacialMicro = false
         betaRealismSurfaceMicro = false
         betaRealismHipThighSwing = false
+        betaRealismUpperThighPivot = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
     }
