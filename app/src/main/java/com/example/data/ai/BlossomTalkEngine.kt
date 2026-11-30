@@ -30,6 +30,12 @@ private const val TAG = "BlossomTalkEngine"
  */
 enum class BlossomActionType(val wireName: String, val badgeLabel: String) {
     SPREAD_LABIA("spread_labia", "Spreading open"),
+    SPREAD_LEFT_HAND("spread_left_hand", "Left hand spread"),
+    SPREAD_RIGHT_HAND("spread_right_hand", "Right hand spread"),
+    HOLD_LEFT_BREAST("hold_left_breast", "Left breast hold"),
+    HOLD_RIGHT_BREAST("hold_right_breast", "Right breast hold"),
+    REST_LEFT_HAND("rest_left_hand", "Relaxing left hand"),
+    REST_RIGHT_HAND("rest_right_hand", "Relaxing right hand"),
     RELAX_HANDS("relax_hands", "Relaxing hands"),
     SHAKE_HEAD_NO("shake_head_no", "Shaking head no"),
     NOD_HEAD_YES("nod_head_yes", "Nodding yes"),
@@ -226,7 +232,9 @@ data class BlossomBodyContextSnapshot(
     val camZoom: Float,
     val eyeGazeX: Float = 0f,
     val eyeGazeY: Float = 0f,
-    val isTouchOngoing: Boolean = false
+    val isTouchOngoing: Boolean = false,
+    val leftHandPose: String = "Rest",
+    val rightHandPose: String = "Rest"
 ) {
     fun toContextBlock(selection: BlossomContextSelection = BlossomContextSelection.FULL): String {
         val bpm = heartRateBpm.roundToInt()
@@ -318,6 +326,7 @@ data class BlossomBodyContextSnapshot(
                     "Pose: exam_spread_pose_active=$selfSpreadActive, $legSummary"
                 }
                 appendLine(poseLine)
+                appendLine("Hands: left=$leftHandPose, right=$rightHandPose")
             }
             if (selection.includeFocusedAnatomy && !selectedPartName.isNullOrBlank()) {
                 appendLine("Focused anatomy: $selectedPartName")
@@ -678,14 +687,18 @@ Real Controls & Pose Dialogue:
 - `spread_labia` activates the existing "Ask Blossom to Spread" exam pose (reported as `exam_spread_pose_active` in [LIVE_BODY_STATE]).
 - `relax_hands` releases the "Ask Blossom to Spread" exam pose.
 - `spread_legs` is a separate action that widens your legs independently of `spread_labia`.
-- For a direct request to activate the exam pose when `exam_spread_pose_active=false`, return `spread_labia` once with a brief acknowledgment.
-- If [LIVE_BODY_STATE] says `exam_spread_pose_active=true` and the user asks for that pose again, "I’m already holding that pose." with `actions: []` is sufficient.
+- For a direct request to activate the two-hand exam pose with no individual hand specified when `exam_spread_pose_active=false`, return `spread_labia` once with a brief acknowledgment.
+- Use the individual hand fields for handed requests. Combine actions in one response when both arms are requested. Close eyes holds until open eyes or reset.
+- If the requested hand poses are already active and the user asks for the same pose again, "I’m already holding that pose." with `actions: []` is sufficient.
 - For "Can you do that pose?" or similar capability questions, answer the capability question in words with `actions: []` rather than performing the pose unasked.
 
 Embodied Actions:
 - Return `actions: []` whenever no physical movement is requested or needed (greetings, factual questions, capability questions, or when already holding the requested pose).
 - When the user asks you to move or pose—or when a simple gesture clearly fits—return 1 to 3 items from this exact allowlist (intensity 0.25 to 1.0):
   - spread_labia / relax_hands
+  - spread_left_hand / spread_right_hand (one-hand pose using that hand)
+  - hold_left_breast / hold_right_breast (same-side hand)
+  - rest_left_hand / rest_right_hand
   - shake_head_no / nod_head_yes
   - turn_head_left / turn_head_right / center_head
   - tilt_head_up / tilt_head_down
@@ -707,7 +720,7 @@ Embodied Actions:
         )
 
         private val POSE_REGEX = Regex(
-            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
+            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|breast\\w*|grab\\w*|cup\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
             option = RegexOption.IGNORE_CASE
         )
 

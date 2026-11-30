@@ -78,8 +78,16 @@ class BlossomViewportSessionState {
     var lastManualHeadDragMs: Long by lastManualHeadDragMsState
 
     // --- Self-spread pose & breathing cycle continuity ---
-    internal val blossomSpreadPoseActiveState = mutableStateOf(false)
-    var blossomSpreadPoseActive: Boolean by blossomSpreadPoseActiveState
+    internal val leftHand = ArmTrack()
+    internal val rightHand = ArmTrack()
+    var eyesHeldClosed by mutableStateOf(false)
+    var blossomSpreadPoseActive: Boolean
+        get() = leftHand.requested.spreads || rightHand.requested.spreads
+        set(active) {
+            val pose = if (active) ArmMovement.SINGLE_SPREAD else ArmMovement.REST
+            leftHand.requested = pose
+            rightHand.requested = pose
+        }
     var selfSpreadPose: Float = 0f
     var breathPhase: Float = 0f
 
@@ -140,8 +148,6 @@ class BlossomViewportSessionState {
     // gradually decays back to baseline 0.0 over ~30s after the main event ends)
     internal val arousalWetnessState = mutableFloatStateOf(0f)
     var arousalWetness: Float by arousalWetnessState
-    var peakWetnessPreStart: Float = 0f
-    var peakWetnessDecayStartMs: Long = 0L
 
     // v33.0 Planted-heel contact state for 2-bone analytical leg IK
     internal val leftFootPlantedState = mutableStateOf(false)
@@ -189,14 +195,15 @@ class BlossomViewportSessionState {
     internal val legacyVulvaModeState = mutableStateOf(false)
     var legacyVulvaMode: Boolean by legacyVulvaModeState
 
-    // --- Camera state snapshot (defaults to Exam Front full-body framing) ---
-    internal val activePresetOrdinalState = mutableStateOf<Int?>(0)
+    // --- Camera state snapshot (defaults to the Full Body preset) ---
+    private val defaultCamera = CameraAnglePreset.FULL_LEGS.resolveCamera(true)
+    internal val activePresetOrdinalState = mutableStateOf<Int?>(CameraAnglePreset.FULL_LEGS.ordinal)
     var activePresetOrdinal: Int? by activePresetOrdinalState
-    var camYaw: Float = 0f
-    var camPitch: Float = 5f
-    var camZoom: Float = 1.02f
-    var camTargetY: Float = 0.02f
-    var camTargetZ: Float = 0.08f
+    var camYaw: Float = defaultCamera.yawDeg
+    var camPitch: Float = defaultCamera.pitchDeg
+    var camZoom: Float = defaultCamera.zoom
+    var camTargetY: Float = defaultCamera.targetY
+    var camTargetZ: Float = defaultCamera.targetZ
 
     // --- Effect re-entry guards (prevents scroll-back from re-triggering past Reset / HoldOpen / Settle / Talk actions) ---
     var lastHandledResetTrigger: Int = 0
@@ -271,7 +278,7 @@ class BlossomViewportSessionState {
     internal val betaV3IntroitusRoundnessState = mutableFloatStateOf(0.53f)
     var betaV3IntroitusRoundness: Float by betaV3IntroitusRoundnessState
 
-    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.37f)
+    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.40f)
     var betaV3PeakWetnessIntensity: Float by betaV3PeakWetnessIntensityState
 
     internal val betaVulvaElasticityEnabledState = mutableStateOf(true)
@@ -351,6 +358,7 @@ class BlossomViewportSessionState {
     var betaRealismHipThighSwing: Boolean by betaRealismHipThighSwingState
 
     // v45.0 Opt-in Beta toggle (OFF by default so existing leg behavior stays 100% unaffected until toggled ON)
+    var frontThighFollow by mutableStateOf(false)
     internal val betaRealismUpperThighPivotState = mutableStateOf(false)
     var betaRealismUpperThighPivot: Boolean by betaRealismUpperThighPivotState
 
@@ -418,6 +426,7 @@ class BlossomViewportSessionState {
         betaRealismSurfaceMicro = false
         betaRealismHipThighSwing = false
         betaRealismUpperThighPivot = false
+        frontThighFollow = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
     }
@@ -475,10 +484,12 @@ class BlossomViewportSessionState {
             eyeGazeX = (eyeGazeX + anticipationGazeX).coerceIn(-1f, 1f),
             eyeGazeY = (eyeGazeY + anticipationGazeY).coerceIn(-1f, 1f),
             mouthOpen = max(peakMouthOpen, manualMouthOpen).coerceIn(0f, 1f),
-            eyesClosed = max(eyeBlink, eyeBlinkR) > 0.65f,
+            eyesClosed = eyesHeldClosed || max(eyeBlink, eyeBlinkR) > 0.65f,
+            leftHandPose = leftHand.placement.movement.label,
+            rightHandPose = rightHand.placement.movement.label,
             heartRateBpm = heartRateBpm,
             touchStimulus = touchStimulus,
-            arousalWetness = arousalWetness,
+            arousalWetness = arousalWetness * betaV3PeakWetnessIntensity,
             peakPhase = phase,
             lastTouchedRegion = lastTouchedRegionLabel,
             lastTouchAction = lastTouchActionType,

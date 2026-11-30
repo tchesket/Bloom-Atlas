@@ -7,7 +7,6 @@ import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.components.DynamicGlMesh
-import com.example.ui.components.PEAK_WETNESS_RETURN_DURATION_MS
 import com.example.ui.components.VULVA_ELASTIC_DEFAULT_RESISTANCE
 import com.example.ui.components.VULVA_ELASTIC_MAX_RESISTANCE
 import com.example.ui.components.vulvaElasticHoodMax
@@ -19,7 +18,7 @@ import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.VulvaGlTextureView
 import com.example.ui.components.buildPeakToeScrunchEvents
-import com.example.ui.components.computeArousalWetness
+import com.example.ui.components.responseAtHeartRate
 import com.example.ui.components.computeBlinkIntervalRangeMs
 import com.example.ui.components.computePreEventToeScrunchTargets
 import org.junit.Assert.assertArrayEquals
@@ -6051,7 +6050,7 @@ class BlossomGeometryUnitTest {
         // v38.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 37%, Elastic resistance 57%
         assertEquals(0.30f, session.betaV3InnerTissueSheenStrength, 1e-5f)
         assertEquals(0.53f, session.betaV3IntroitusRoundness, 1e-5f)
-        assertEquals(0.37f, session.betaV3PeakWetnessIntensity, 1e-5f)
+        assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
         assertEquals(0.57f, session.betaVulvaElasticity, 1e-5f)
         assertEquals(0f, session.arousalWetness, 0f)
 
@@ -6116,42 +6115,13 @@ class BlossomGeometryUnitTest {
 
     @Test
     fun v33PostClimaxHeavySighsAndArousalWetnessLifecycle() {
-        // 1. Dynamic arousal wetness lifecycle:
-        //    - Pre-event (8s): dramatic concave surge from baseline -> 1.0f
-        //    - Main event (16s): pinned at maximum 1.0f
-        //    - Post-event (~30s): gradual smooth return from 1.0f -> 0.0f
-        assertEquals(30_000L, PEAK_WETNESS_RETURN_DURATION_MS)
-        val wStart = computeArousalWetness(preEventActive = true, preEventElapsedMs = 0L, preStartWetness = 0f, peakEpisodeActive = false, decayElapsedMs = 0L, hasActiveDecay = false)
-        val wQuarterPre = computeArousalWetness(preEventActive = true, preEventElapsedMs = 2_000L, preStartWetness = 0f, peakEpisodeActive = false, decayElapsedMs = 0L, hasActiveDecay = false)
-        val wMidPre = computeArousalWetness(preEventActive = true, preEventElapsedMs = 4_000L, preStartWetness = 0f, peakEpisodeActive = false, decayElapsedMs = 0L, hasActiveDecay = false)
-        val wEndPre = computeArousalWetness(preEventActive = true, preEventElapsedMs = 8_000L, preStartWetness = 0f, peakEpisodeActive = false, decayElapsedMs = 0L, hasActiveDecay = false)
-        assertEquals(0f, wStart, 1e-6f)
-        assertTrue("Early pre-event wetness should surge noticeably (~0.45..0.65), got $wQuarterPre", wQuarterPre in 0.45f..0.65f)
-        assertTrue("Mid pre-event wetness should surge dramatically (~0.75..0.90), got $wMidPre", wMidPre in 0.75f..0.90f && wMidPre > wQuarterPre)
-        assertEquals(1f, wEndPre, 1e-5f)
-
-        // Re-triggering mid-decay starts smoothly from current wetness without dropping backward
-        val wRetriggerStart = computeArousalWetness(preEventActive = true, preEventElapsedMs = 0L, preStartWetness = 0.45f, peakEpisodeActive = false, decayElapsedMs = 0L, hasActiveDecay = false)
-        assertEquals(0.45f, wRetriggerStart, 1e-5f)
-
-        // Main event stays pinned at maximum 1.0f
-        val wMain = computeArousalWetness(preEventActive = false, preEventElapsedMs = 0L, preStartWetness = 0f, peakEpisodeActive = true, decayElapsedMs = 0L, hasActiveDecay = false)
-        assertEquals(1f, wMain, 0f)
-
-        // Post-event 30s gradual return to baseline
-        val wDecay0 = computeArousalWetness(false, 0L, 0f, false, decayElapsedMs = 0L, hasActiveDecay = true)
-        val wDecay10 = computeArousalWetness(false, 0L, 0f, false, decayElapsedMs = 10_000L, hasActiveDecay = true)
-        val wDecay15 = computeArousalWetness(false, 0L, 0f, false, decayElapsedMs = 15_000L, hasActiveDecay = true)
-        val wDecay25 = computeArousalWetness(false, 0L, 0f, false, decayElapsedMs = 25_000L, hasActiveDecay = true)
-        val wDecay30 = computeArousalWetness(false, 0L, 0f, false, decayElapsedMs = 30_000L, hasActiveDecay = true)
-        val wDecay40 = computeArousalWetness(false, 0L, 0f, false, decayElapsedMs = 40_000L, hasActiveDecay = true)
-        assertEquals(1f, wDecay0, 1e-5f)
-        assertTrue("Wetness must decay monotonically across 30s (1.0 > $wDecay10 > $wDecay15 > $wDecay25 > 0.0)",
-            wDecay10 in 0.55f..0.85f && wDecay15 in 0.35f..0.65f && wDecay25 in 0.04f..0.25f &&
-                wDecay10 > wDecay15 && wDecay15 > wDecay25
-        )
-        assertEquals(0f, wDecay30, 1e-6f)
-        assertEquals(0f, wDecay40, 1e-6f)
+        for ((atTrigger, atPeak) in listOf(0.37f to 0.40f, 0.27f to 0.35f)) {
+            assertEquals(0f, responseAtHeartRate(66f, atTrigger, atPeak), 1e-6f)
+            assertEquals(atTrigger / 2f, responseAtHeartRate(101f, atTrigger, atPeak), 1e-6f)
+            assertEquals(atTrigger, responseAtHeartRate(136f, atTrigger, atPeak), 1e-6f)
+            assertEquals((atTrigger + atPeak) / 2f, responseAtHeartRate(144f, atTrigger, atPeak), 1e-6f)
+            assertEquals(atPeak, responseAtHeartRate(156f, atTrigger, atPeak), 1e-6f)
+        }
 
         // 2. Post-climax deep heavy recovery sigh breath waveform must be deeper than both baseline
         //    breathing and standard casual sighs (depthMultiplier 2.34f vs 1.72f vs 1.0f)
@@ -7318,7 +7288,7 @@ class BlossomGeometryUnitTest {
         val glansBaseVerts = scene.glansMesh.vertexData.copyOf()
         val baseExt = meshExtents(scene.glansMesh)
 
-        val peakSwellPose = basePose.copy(arousalWetness = 1.0f)
+        val peakSwellPose = basePose.copy(arousalWetness = 1.0f, glansSwelling = 0.35f)
         scene.update(peakSwellPose, includeLithotomyBody = true)
         assertValidMesh(scene.glansMesh)
         val swellExt = meshExtents(scene.glansMesh)
@@ -7337,9 +7307,9 @@ class BlossomGeometryUnitTest {
         val rxRatio = swellExt[0] / baseExt[0]
         val ryRatio = swellExt[1] / baseExt[1]
         val rzRatio = swellExt[2] / baseExt[2]
-        assertEquals("Glans X width must swell by ~27%", 1.27f, rxRatio, 0.015f)
-        assertEquals("Glans Y height must swell by ~27%", 1.27f, ryRatio, 0.015f)
-        assertEquals("Glans Z projection must swell by ~27%", 1.27f, rzRatio, 0.025f)
+        assertEquals("Glans X width must swell by ~35%", 1.35f, rxRatio, 0.015f)
+        assertEquals("Glans Y height must swell by ~35%", 1.35f, ryRatio, 0.015f)
+        assertEquals("Glans Z projection must swell by ~35%", 1.35f, rzRatio, 0.025f)
         assertEquals("Glans posterior anchor baseZ must stay rooted", baseExt[3], swellExt[3], 0.012f)
 
         // Return to arousalWetness = 0f reverts glans identically

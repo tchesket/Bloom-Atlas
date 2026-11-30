@@ -51,6 +51,8 @@ data class VulvaDeformationState(
     val breastSize: Float = 0.50f,
     val leftLegSpread: Float = 0f,
     val rightLegSpread: Float = 0f,
+    val leftArmPlacement: ArmPlacement? = null,
+    val rightArmPlacement: ArmPlacement? = null,
     val selfSpreadPose: Float = 0f,
     val headTurn: Float = 0f,
     val headPitch: Float = 0f,
@@ -175,6 +177,7 @@ data class VulvaDeformationState(
     val betaV3PeakWetnessIntensity: Float = 1.0f,
     // v33.0 Dynamic physiological arousal wetness (0..1; ramps in pre-event, peaks at 1.0, decays over ~30s)
     val arousalWetness: Float = 0f,
+    val glansSwelling: Float = 0f,
     // v33.0 2-bone leg IK tremor & planted-heel contact signals (0f / false at rest)
     val leftLegTremor: Float = 0f,
     val rightLegTremor: Float = 0f,
@@ -184,6 +187,7 @@ data class VulvaDeformationState(
     val betaRealismRelaxedHands: Boolean = false,
     val betaRealismSoftRestingEyes: Boolean = false,
     // v45.0 Beta toggle (OFF by default in both base state & UI session so existing behavior stays bit-identical)
+    val frontThighFollow: Boolean = false,
     val betaRealismUpperThighPivot: Boolean = false
 )
 
@@ -307,6 +311,7 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedLeftToeWiggle = Float.NaN
     private var lastAppliedRightToeWiggle = Float.NaN
     private var lastAppliedBetaRealismHipThighSwing: Boolean? = null
+    private var lastFrontThighFollow: Boolean? = null
     private var lastAppliedBetaRealismUpperThighPivot: Boolean? = null
     private var lastAppliedLeftLegTremor = Float.NaN
     private var lastAppliedRightLegTremor = Float.NaN
@@ -317,6 +322,8 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedLeftGluteY = Float.NaN
     private var lastAppliedRightGluteX = Float.NaN
     private var lastAppliedRightGluteY = Float.NaN
+    private var lastLeftArmPlacement: ArmPlacement? = null
+    private var lastRightArmPlacement: ArmPlacement? = null
     private var lastAppliedSelfSpreadPose = Float.NaN
     private var lastAppliedArmLeftOuter = Float.NaN
     private var lastAppliedArmRightOuter = Float.NaN
@@ -777,11 +784,11 @@ class VulvaAnatomySceneMesh {
                 updateClitoralGlans(state, includeLithotomy = true)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                 markVulvaClean(state, includeLithotomy = true)
-                lastGlansArousalSwell = state.arousalWetness
-            } else if (state.arousalWetness != lastGlansArousalSwell) {
-                // Lightweight glans-only update for smooth ~27% clitoral swelling across pre-event -> peak -> 30s recovery
+                lastGlansArousalSwell = state.glansSwelling
+            } else if (state.glansSwelling != lastGlansArousalSwell) {
+                // Lightweight glans-only update for heart-rate-linked clitoral swelling
                 updateClitoralGlans(state, includeLithotomy = true)
-                lastGlansArousalSwell = state.arousalWetness
+                lastGlansArousalSwell = state.glansSwelling
             }
 
             val breastsChanged = state.leftBreastX != lastAppliedBreastLeftX ||
@@ -812,7 +819,7 @@ class VulvaAnatomySceneMesh {
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
-                hipThighSwingChanged || upperThighPivotChanged || tremorChanged || footPlantedChanged
+                hipThighSwingChanged || state.frontThighFollow != lastFrontThighFollow || upperThighPivotChanged || tremorChanged || footPlantedChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
                 state.rightGluteX != lastAppliedRightGluteX ||
@@ -847,6 +854,7 @@ class VulvaAnatomySceneMesh {
                     leftToeWiggle = state.leftToeWiggle,
                     rightToeWiggle = state.rightToeWiggle,
                     useHipAnchoredThighSwing = state.betaRealismHipThighSwing,
+                    frontThighFollow = state.frontThighFollow,
                     useUpperThighPivot = state.betaRealismUpperThighPivot,
                     leftLegTremor = state.leftLegTremor,
                     rightLegTremor = state.rightLegTremor,
@@ -882,6 +890,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedLeftToeWiggle = state.leftToeWiggle
                 lastAppliedRightToeWiggle = state.rightToeWiggle
                 lastAppliedBetaRealismHipThighSwing = state.betaRealismHipThighSwing
+                lastFrontThighFollow = state.frontThighFollow
                 lastAppliedBetaRealismUpperThighPivot = state.betaRealismUpperThighPivot
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
@@ -892,7 +901,11 @@ class VulvaAnatomySceneMesh {
                 lastAppliedRightGluteX = state.rightGluteX
                 lastAppliedRightGluteY = state.rightGluteY
             }
+            val eitherHandOnBreast = state.leftArmPlacement?.movement == ArmMovement.BREAST_HOLD ||
+                state.rightArmPlacement?.movement == ArmMovement.BREAST_HOLD
             val armPoseNeedsUpdate = state.selfSpreadPose != lastAppliedSelfSpreadPose ||
+                state.leftArmPlacement != lastLeftArmPlacement || state.rightArmPlacement != lastRightArmPlacement ||
+                (eitherHandOnBreast && breastsChanged) ||
                 state.leftArmShift != lastAppliedLeftArmShift ||
                 state.rightArmShift != lastAppliedRightArmShift ||
                 state.leftFingerCurl != lastAppliedLeftFingerCurl ||
@@ -903,10 +916,12 @@ class VulvaAnatomySceneMesh {
                         state.leftOuter != lastAppliedArmLeftOuter ||
                         state.rightOuter != lastAppliedArmRightOuter))
             if (armPoseNeedsUpdate) {
-                val leftContact = if (state.selfSpreadPose > 0.001f) {
+                val needsSpreadTarget = state.selfSpreadPose > 0.001f ||
+                    state.leftArmPlacement?.movement?.spreads == true || state.rightArmPlacement?.movement?.spreads == true
+                val leftContact = if (needsSpreadTarget) {
                     computeOuterLabiaContactTarget(-1f, state, includeLithotomy = true)
                 } else null
-                val rightContact = if (state.selfSpreadPose > 0.001f) {
+                val rightContact = if (needsSpreadTarget) {
                     computeOuterLabiaContactTarget(+1f, state, includeLithotomy = true)
                 } else null
                 BlossomArmIkRig.applyArmAndHandPose(
@@ -916,6 +931,9 @@ class VulvaAnatomySceneMesh {
                     nailsMesh = blossomNailsMesh,
                     cache = blossomArmSkinCache,
                     poseProgress = state.selfSpreadPose,
+                    leftPlacement = state.leftArmPlacement,
+                    rightPlacement = state.rightArmPlacement,
+                    breastMesh = blossomBreastsMesh,
                     leftOuterSpread = state.leftOuter,
                     rightOuterSpread = state.rightOuter,
                     leftArmMicroShift = state.leftArmShift,
@@ -930,6 +948,8 @@ class VulvaAnatomySceneMesh {
                 )
                 bodyMeshDirty = true
                 nailsMeshDirty = true
+                lastLeftArmPlacement = state.leftArmPlacement
+                lastRightArmPlacement = state.rightArmPlacement
                 lastAppliedSelfSpreadPose = state.selfSpreadPose
                 lastAppliedArmLeftOuter = state.leftOuter
                 lastAppliedArmRightOuter = state.rightOuter
@@ -1829,10 +1849,9 @@ class VulvaAnatomySceneMesh {
         // Anchored directly onto the exact recessed upper vestibule floor so there is ZERO gap!
         val floorZ = sampleBodySurfaceZ(0f, centerY, s, includeLithotomy)
         val baseZ = floorZ - 0.008f
-        // v38.0 Physiological clitoral glans engorgement: swells smoothly by ~27% during pre-event,
-        // stays swollen throughout the main event, and returns gradually over ~30s afterward.
-        val glansSwell = s.arousalWetness.coerceIn(0f, 1f)
-        val swellScale = 1f + 0.27f * glansSwell
+        // Scale all three axes equally as the simulated heart rate rises and falls.
+        val swellScale = 1f + s.glansSwelling.coerceIn(0f, 0.35f)
+        val glansSwell = s.glansSwelling / 0.35f
         val rx = (0.034f + s.hoodRetract * 0.004f) * swellScale
         val ry = (0.045f + s.hoodRetract * 0.005f) * swellScale
         val rz = 0.042f * swellScale

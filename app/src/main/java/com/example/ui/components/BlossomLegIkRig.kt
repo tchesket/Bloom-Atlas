@@ -754,7 +754,8 @@ internal object BlossomLegIkRig {
         leftToeWiggle: Float,
         rightToeWiggle: Float,
         commitNails: Boolean = true,
-        useUpperThighPivot: Boolean = false
+        useUpperThighPivot: Boolean = false,
+        frontThighFollow: Boolean = false
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -801,7 +802,7 @@ internal object BlossomLegIkRig {
             val nx = bBase[src + 3]; val ny = bBase[src + 4]; val nz = bBase[src + 5]
             val dst = bIdx[k] * stride
 
-            val wHip = bHipW[k]
+            val wHip = if (frontThighFollow) max(bHipW[k], cache.frontThighWeights[k]) else bHipW[k]
             val wShin = bShinW[k]
             val wFoot = bFootW[k]
 

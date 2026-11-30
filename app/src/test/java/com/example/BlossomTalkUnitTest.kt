@@ -180,7 +180,7 @@ class BlossomTalkUnitTest {
         assertEquals(1, snapshot.secondsSinceLastTouch)
         assertTrue(block.contains("heart_rate=144bpm"))
         assertTrue(block.contains("phase=peak_climax"))
-        assertTrue(block.contains("arousal_wetness=82%"))
+        assertTrue(block.contains("arousal_wetness=33%"))
         assertTrue(block.contains("past gentle glide and stretch on Clitoral Glans (1s ago)"))
         assertFalse(block.contains("currently touching"))
         assertTrue(block.contains("exam_spread_pose_active=true"))
