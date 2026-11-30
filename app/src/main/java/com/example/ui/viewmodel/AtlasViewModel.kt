@@ -20,6 +20,7 @@ import com.example.data.repository.DiversityStudyGenerator
 import com.example.data.repository.PreferencesRepository
 import com.example.data.ai.AndroidKeystoreOpenAiKeyStore
 import com.example.data.ai.BlossomChatTurn
+import com.example.data.ai.BlossomLlmProvider
 import com.example.data.ai.BlossomTalkActionBatch
 import com.example.data.ai.BlossomTalkEngine
 import com.example.data.ai.BlossomTalkErrorCategory
@@ -132,6 +133,7 @@ data class AtlasUiState(
     val showExtraBetaOptions: Boolean = false,
     val talkToBlossomAlphaEnabled: Boolean = false,
     val talkToBlossomVoiceEnabled: Boolean = true,
+    val talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI,
     val openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.NOT_SET,
     val openAiKeyFeedback: String? = null,
     val openAiConnectionTestState: OpenAiConnectionTestState = OpenAiConnectionTestState.Idle,
@@ -219,7 +221,8 @@ class AtlasViewModel private constructor(
                             audienceMode = prefs.audienceMode,
                             showExtraBetaOptions = prefs.showExtraBetaOptions,
                             talkToBlossomAlphaEnabled = prefs.talkToBlossomAlphaEnabled,
-                            talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled
+                            talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled,
+                            talkLlmProvider = prefs.talkLlmProvider
                         )
                     }
                 }
@@ -570,6 +573,37 @@ class AtlasViewModel private constructor(
         }
     }
 
+    fun setTalkLlmProvider(provider: BlossomLlmProvider) {
+        if (_uiState.value.talkLlmProvider == provider) return
+        cancelInFlightTalkRequest()
+        cancelInFlightConnectionTest()
+        _uiState.update { state ->
+            val currentErrCat = (state.talkState.status as? BlossomTalkStatus.Error)?.category
+            val clearStaleTalkError = state.talkState.status is BlossomTalkStatus.Thinking ||
+                (provider == BlossomLlmProvider.GEMINI && currentErrCat in setOf(
+                    BlossomTalkErrorCategory.MISSING_KEY,
+                    BlossomTalkErrorCategory.KEY_NEEDS_REENTRY,
+                    BlossomTalkErrorCategory.UNAUTHORIZED
+                ))
+            state.copy(
+                talkLlmProvider = provider,
+                openAiConnectionTestState = OpenAiConnectionTestState.Idle,
+                talkState = if (clearStaleTalkError) {
+                    state.talkState.copy(
+                        status = BlossomTalkStatus.Idle,
+                        isBubbleVisible = false,
+                        isSpeaking = false
+                    )
+                } else {
+                    state.talkState
+                }
+            )
+        }
+        viewModelScope.launch {
+            preferencesRepository.setTalkLlmProvider(provider)
+        }
+    }
+
     fun saveOpenAiApiKey(rawKey: String): Boolean {
         cancelInFlightTalkRequest()
         cancelInFlightConnectionTest()
@@ -626,20 +660,23 @@ class AtlasViewModel private constructor(
     }
 
     fun testOpenAiConnection() {
-        val status = apiKeyStore.getStatus()
-        if (status != OpenAiKeyStatus.SAVED) {
-            val message = if (status == OpenAiKeyStatus.NEEDS_REENTRY) {
-                BlossomTalkEngine.KEY_NEEDS_REENTRY_MESSAGE
-            } else {
-                BlossomTalkEngine.MISSING_KEY_MESSAGE
+        val provider = _uiState.value.talkLlmProvider
+        if (provider == BlossomLlmProvider.OPENAI) {
+            val status = apiKeyStore.getStatus()
+            if (status != OpenAiKeyStatus.SAVED) {
+                val message = if (status == OpenAiKeyStatus.NEEDS_REENTRY) {
+                    BlossomTalkEngine.KEY_NEEDS_REENTRY_MESSAGE
+                } else {
+                    BlossomTalkEngine.MISSING_KEY_MESSAGE
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        openAiKeyStatus = status,
+                        openAiConnectionTestState = OpenAiConnectionTestState.Failure(message = message)
+                    )
+                }
+                return
             }
-            _uiState.update { state ->
-                state.copy(
-                    openAiKeyStatus = status,
-                    openAiConnectionTestState = OpenAiConnectionTestState.Failure(message = message)
-                )
-            }
-            return
         }
 
         cancelInFlightConnectionTest()
@@ -649,7 +686,7 @@ class AtlasViewModel private constructor(
                 state.copy(openAiConnectionTestState = OpenAiConnectionTestState.Testing)
             }
             val result = try {
-                talkEngine.testConnection()
+                talkEngine.testConnection(provider = provider)
             } catch (e: CancellationException) {
                 throw e
             }
@@ -748,36 +785,41 @@ class AtlasViewModel private constructor(
         val text = rawText.trim()
         if (text.isEmpty() || !_uiState.value.talkToBlossomAlphaEnabled) return
 
-        // Validate key presence BEFORE starting any spinner or network call.
-        val keyStatus = apiKeyStore.getStatus()
-        if (keyStatus != OpenAiKeyStatus.SAVED) {
-            cancelInFlightTalkRequest()
-            val category = if (keyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
-                BlossomTalkErrorCategory.KEY_NEEDS_REENTRY
-            } else {
-                BlossomTalkErrorCategory.MISSING_KEY
-            }
-            val message = if (keyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
-                BlossomTalkEngine.KEY_NEEDS_REENTRY_MESSAGE
-            } else {
-                BlossomTalkEngine.MISSING_KEY_MESSAGE
-            }
-            _uiState.update { state ->
-                state.copy(
-                    openAiKeyStatus = keyStatus,
-                    talkState = state.talkState.copy(
-                        status = BlossomTalkStatus.Error(
-                            message = message,
-                            retryable = false,
-                            category = category
-                        ),
-                        partialTranscript = "",
-                        isBubbleVisible = true,
-                        isSpeaking = false
+        val provider = _uiState.value.talkLlmProvider
+
+        // Validate OpenAI key presence BEFORE starting any spinner or network call.
+        // Built-in Gemini uses Firebase AI Logic + App Check and needs no API key.
+        if (provider == BlossomLlmProvider.OPENAI) {
+            val keyStatus = apiKeyStore.getStatus()
+            if (keyStatus != OpenAiKeyStatus.SAVED) {
+                cancelInFlightTalkRequest()
+                val category = if (keyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
+                    BlossomTalkErrorCategory.KEY_NEEDS_REENTRY
+                } else {
+                    BlossomTalkErrorCategory.MISSING_KEY
+                }
+                val message = if (keyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {
+                    BlossomTalkEngine.KEY_NEEDS_REENTRY_MESSAGE
+                } else {
+                    BlossomTalkEngine.MISSING_KEY_MESSAGE
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        openAiKeyStatus = keyStatus,
+                        talkState = state.talkState.copy(
+                            status = BlossomTalkStatus.Error(
+                                message = message,
+                                retryable = false,
+                                category = category
+                            ),
+                            partialTranscript = "",
+                            isBubbleVisible = true,
+                            isSpeaking = false
+                        )
                     )
-                )
+                }
+                return
             }
-            return
         }
 
         val snapshot = blossomViewportState.captureBodyContextSnapshot(
@@ -790,7 +832,11 @@ class AtlasViewModel private constructor(
         talkJob = viewModelScope.launch {
             _uiState.update { state ->
                 state.copy(
-                    openAiKeyStatus = OpenAiKeyStatus.SAVED,
+                    openAiKeyStatus = if (provider == BlossomLlmProvider.OPENAI) {
+                        OpenAiKeyStatus.SAVED
+                    } else {
+                        state.openAiKeyStatus
+                    },
                     talkState = state.talkState.copy(
                         status = BlossomTalkStatus.Thinking,
                         partialTranscript = "",
@@ -804,7 +850,8 @@ class AtlasViewModel private constructor(
                 val result = talkEngine.sendMessage(
                     userMessage = text,
                     snapshot = snapshot,
-                    history = priorHistory
+                    history = priorHistory,
+                    provider = provider
                 )
                 if (requestId != activeTalkRequestId || !_uiState.value.talkToBlossomAlphaEnabled) {
                     return@launch
@@ -862,7 +909,7 @@ class AtlasViewModel private constructor(
                     state.copy(
                         talkState = state.talkState.copy(
                             status = BlossomTalkStatus.Error(
-                                message = "Couldn’t reach OpenAI right now. Check your connection and tap Retry.",
+                                message = "Couldn’t reach ${provider.displayLabel} right now. Check your connection and tap Retry.",
                                 retryable = true,
                                 category = BlossomTalkErrorCategory.UNKNOWN
                             ),

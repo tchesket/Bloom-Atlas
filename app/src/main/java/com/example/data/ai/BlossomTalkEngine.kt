@@ -518,60 +518,110 @@ class OkHttpBlossomTransport(
 }
 
 /**
- * OpenAI Responses API conversational and embodied-action engine for "Talk to Blossom (Alpha)".
- * Reads the active user-entered credential at request time and validates strict structured JSON output.
+ * Multi-provider conversational and embodied-action engine for "Talk to Blossom (Alpha)".
+ * Supports both OpenAI (user API key via Responses API) and built-in Gemini (Firebase AI Logic),
+ * sharing identical live body context selection, system prompt, and strict structured JSON parsing.
  */
 class BlossomTalkEngine(
     private val apiKeyStore: OpenAiApiKeyStore,
     private val transport: BlossomHttpTransport = OkHttpBlossomTransport(),
     private val endpointUrl: String = OPENAI_RESPONSES_URL,
-    private val modelId: String = DEFAULT_MODEL_ID
+    private val modelId: String = DEFAULT_MODEL_ID,
+    private val geminiBackend: BlossomGeminiBackend = FirebaseAiBlossomGeminiBackend()
 ) {
 
     suspend fun sendMessage(
         userMessage: String,
         snapshot: BlossomBodyContextSnapshot,
-        history: List<BlossomChatTurn>
+        history: List<BlossomChatTurn>,
+        provider: BlossomLlmProvider = BlossomLlmProvider.OPENAI
     ): BlossomTalkTurnResponse {
         val trimmed = userMessage.trim()
         require(trimmed.isNotEmpty()) { "Message cannot be empty." }
 
-        val apiKey = requireActiveApiKey()
         val contextSelection = selectContextForMessage(trimmed, snapshot, history)
-        val payloadJson = buildTalkRequestJson(
-            modelId = modelId,
-            instructions = BLOSSOM_SYSTEM_PROMPT,
-            history = history,
-            userMessage = trimmed,
-            snapshot = snapshot,
-            contextSelection = contextSelection
-        )
-        return executeAndParse(apiKey = apiKey, requestBodyJson = payloadJson)
+        return when (provider) {
+            BlossomLlmProvider.OPENAI -> {
+                val apiKey = requireActiveApiKey()
+                val payloadJson = buildTalkRequestJson(
+                    modelId = modelId,
+                    instructions = BLOSSOM_SYSTEM_PROMPT,
+                    history = history,
+                    userMessage = trimmed,
+                    snapshot = snapshot,
+                    contextSelection = contextSelection
+                )
+                executeAndParse(apiKey = apiKey, requestBodyJson = payloadJson)
+            }
+
+            BlossomLlmProvider.GEMINI -> {
+                val contextualUserTurn =
+                    "${snapshot.toContextBlock(selection = contextSelection)}\nUser says: $trimmed"
+                executeAndParseGemini(
+                    operation = "sendMessage",
+                    call = {
+                        geminiBackend.generateTurnJson(
+                            instructions = BLOSSOM_SYSTEM_PROMPT,
+                            history = history,
+                            userTurnText = contextualUserTurn
+                        )
+                    }
+                )
+            }
+        }
     }
 
     /**
-     * Runs a tiny neutral request through the exact same endpoint, model, credentials,
-     * strict JSON schema, and response parser used by Talk — with no chat history or body snapshot.
+     * Runs a tiny neutral request through the active provider's endpoint/model, strict JSON schema,
+     * and response parser used by Talk — with no chat history or body snapshot.
      */
-    suspend fun testConnection(): BlossomConnectionTestResult {
+    suspend fun testConnection(
+        provider: BlossomLlmProvider = BlossomLlmProvider.OPENAI
+    ): BlossomConnectionTestResult {
         return try {
-            val apiKey = requireActiveApiKey()
-            val payloadJson = buildConnectionTestRequestJson(modelId = modelId)
-            val parsed = executeAndParse(apiKey = apiKey, requestBodyJson = payloadJson)
-            val diag = parsed.diagnostics ?: BlossomTalkDiagnostics(
-                category = BlossomTalkErrorCategory.UNKNOWN,
-                httpStatus = 200
-            )
-            val ms = diag.elapsedMs
-            BlossomConnectionTestResult(
-                success = true,
-                message = "Connected to OpenAI ($modelId) in ${ms}ms.",
-                diagnostics = diag
-            )
+            when (provider) {
+                BlossomLlmProvider.OPENAI -> {
+                    val apiKey = requireActiveApiKey()
+                    val payloadJson = buildConnectionTestRequestJson(modelId = modelId)
+                    val parsed = executeAndParse(apiKey = apiKey, requestBodyJson = payloadJson)
+                    val diag = parsed.diagnostics ?: BlossomTalkDiagnostics(
+                        category = BlossomTalkErrorCategory.UNKNOWN,
+                        httpStatus = 200
+                    )
+                    val ms = diag.elapsedMs
+                    BlossomConnectionTestResult(
+                        success = true,
+                        message = "Connected to OpenAI ($modelId) in ${ms}ms.",
+                        diagnostics = diag
+                    )
+                }
+
+                BlossomLlmProvider.GEMINI -> {
+                    val parsed = executeAndParseGemini(
+                        operation = "testConnection",
+                        call = {
+                            geminiBackend.testConnectionJson(
+                                instructions = CONNECTION_TEST_INSTRUCTIONS,
+                                prompt = "Connection check."
+                            )
+                        }
+                    )
+                    val diag = parsed.diagnostics ?: BlossomTalkDiagnostics(
+                        category = BlossomTalkErrorCategory.UNKNOWN,
+                        httpStatus = 200
+                    )
+                    val ms = diag.elapsedMs
+                    BlossomConnectionTestResult(
+                        success = true,
+                        message = "Connected to Gemini (${geminiBackend.modelId}) in ${ms}ms.",
+                        diagnostics = diag
+                    )
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: BlossomTalkException) {
-            logSafeFailure("testConnection", e.diagnostics)
+            logSafeFailure("testConnection(${provider.wireName})", e.diagnostics)
             BlossomConnectionTestResult(
                 success = false,
                 message = e.userMessage,
@@ -579,13 +629,61 @@ class BlossomTalkEngine(
             )
         } catch (e: Exception) {
             val diag = BlossomTalkDiagnostics(category = BlossomTalkErrorCategory.UNKNOWN)
-            logSafeFailure("testConnection", diag)
+            logSafeFailure("testConnection(${provider.wireName})", diag)
             BlossomConnectionTestResult(
                 success = false,
-                message = "Connection test failed unexpectedly. Check your key and network.",
+                message = "Connection test failed unexpectedly. Check your network and try again.",
                 diagnostics = diag
             )
         }
+    }
+
+    private suspend fun executeAndParseGemini(
+        operation: String,
+        call: suspend () -> BlossomGeminiResult
+    ): BlossomTalkTurnResponse {
+        val result = try {
+            call()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: BlossomTalkException) {
+            logSafeFailure("gemini.$operation", e.diagnostics)
+            throw e
+        } catch (e: Exception) {
+            val classified = FirebaseAiBlossomGeminiBackend.classifyGeminiException(
+                e = e,
+                elapsedMs = 0L,
+                modelId = geminiBackend.modelId
+            )
+            logSafeFailure("gemini.$operation", classified.diagnostics)
+            throw classified
+        }
+
+        val parsed = try {
+            // Structured JSON guaranteed directly by Firebase AI responseSchema (no markdown stripping).
+            parseStructuredResponse(result.text)
+        } catch (e: Exception) {
+            val diag = BlossomTalkDiagnostics(
+                category = BlossomTalkErrorCategory.MALFORMED_OUTPUT,
+                elapsedMs = result.elapsedMs
+            )
+            logSafeFailure("gemini.parseStructured", diag)
+            throw BlossomTalkException(
+                category = BlossomTalkErrorCategory.MALFORMED_OUTPUT,
+                userMessage = "Received an unexpected response format from Gemini. Tap Retry to try again.",
+                retryable = true,
+                diagnostics = diag,
+                cause = e
+            )
+        }
+
+        return parsed.copy(
+            diagnostics = BlossomTalkDiagnostics(
+                category = BlossomTalkErrorCategory.UNKNOWN,
+                httpStatus = 200,
+                elapsedMs = result.elapsedMs
+            )
+        )
     }
 
     private fun requireActiveApiKey(): String {
@@ -677,7 +775,7 @@ class BlossomTalkEngine(
         const val KEY_NEEDS_REENTRY_MESSAGE =
             "Your saved OpenAI API key couldn’t be unlocked on this device. Re-enter it in Settings → Alpha Lab."
 
-        private const val CONNECTION_TEST_INSTRUCTIONS =
+        internal const val CONNECTION_TEST_INSTRUCTIONS =
             "You are responding to a connectivity check. Reply with a short neutral confirmation in the required JSON schema and set actions to an empty array."
 
         internal const val BLOSSOM_SYSTEM_PROMPT = """

@@ -968,6 +968,7 @@ fun InteractiveVulva3DCanvas(
     sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
     talkAlphaEnabled: Boolean = false,
     talkVoiceEnabled: Boolean = true,
+    talkLlmProvider: com.example.data.ai.BlossomLlmProvider = com.example.data.ai.BlossomLlmProvider.OPENAI,
     openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.SAVED,
     talkState: BlossomTalkUiState = BlossomTalkUiState(),
     onSendTalkMessage: (String) -> Unit = {},
@@ -5586,6 +5587,7 @@ fun InteractiveVulva3DCanvas(
                         onListeningChanged = onSetTalkListening,
                         onSpeakingChanged = onSetTalkSpeaking,
                         onShowNotice = onShowTalkNotice,
+                        talkLlmProvider = talkLlmProvider,
                         openAiKeyStatus = openAiKeyStatus,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

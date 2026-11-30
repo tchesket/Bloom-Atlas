@@ -10,13 +10,17 @@ import com.example.data.ai.BlossomActionType
 import com.example.data.ai.BlossomBodyContextSnapshot
 import com.example.data.ai.BlossomChatTurn
 import com.example.data.ai.BlossomEmotion
+import com.example.data.ai.BlossomGeminiBackend
+import com.example.data.ai.BlossomGeminiResult
 import com.example.data.ai.BlossomHttpResponse
 import com.example.data.ai.BlossomHttpTransport
+import com.example.data.ai.BlossomLlmProvider
 import com.example.data.ai.BlossomTalkDiagnostics
 import com.example.data.ai.BlossomTalkEngine
 import com.example.data.ai.BlossomTalkErrorCategory
 import com.example.data.ai.BlossomTalkException
 import com.example.data.ai.BlossomTalkStatus
+import com.example.data.ai.FirebaseAiBlossomGeminiBackend
 import com.example.data.ai.OkHttpBlossomTransport
 import com.example.data.ai.OpenAiApiKeyStore
 import com.example.data.ai.OpenAiKeyStatus
@@ -1256,6 +1260,152 @@ class BlossomTalkUnitTest {
 
     private fun JSONArray.toStringList(): List<String> =
         (0 until length()).map { getString(it) }
+
+    // --- v49.0 OpenAI vs Built-in Gemini (Firebase AI Logic) provider switching ---
+
+    @Test
+    fun v49GeminiProvider_routesWithoutOpenAiKey_andParsesEmbodiedActions() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore(null) // Explicitly NO OpenAI key configured
+        val openAiTransport = RecordingTransport { _, _, _ ->
+            throw AssertionError("OpenAI transport must not be called when Gemini provider is selected")
+        }
+        val geminiBackend = RecordingGeminiBackend(
+            turnResponder = { _, _, _ ->
+                BlossomGeminiResult(
+                    text = """{"reply":"Sure, I’ll close my eyes and rest my right hand there.","emotion":"warm","actions":[{"type":"close_eyes","intensity":0.85},{"type":"grab_right_breast","intensity":0.9}]}""",
+                    elapsedMs = 142L
+                )
+            },
+            testResponder = { _, _ ->
+                BlossomGeminiResult(
+                    text = """{"reply":"Gemini ready.","emotion":"relaxed","actions":[]}""",
+                    elapsedMs = 95L
+                )
+            }
+        )
+        val engine = BlossomTalkEngine(
+            apiKeyStore = keyStore,
+            transport = openAiTransport,
+            geminiBackend = geminiBackend
+        )
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        assertEquals(BlossomLlmProvider.OPENAI, vm.uiState.value.talkLlmProvider)
+        vm.setTalkLlmProvider(BlossomLlmProvider.GEMINI)
+        assertEquals(BlossomLlmProvider.GEMINI, vm.uiState.value.talkLlmProvider)
+
+        // Connection test succeeds under Gemini without any OpenAI key
+        vm.testOpenAiConnection()
+        advanceUntilIdle()
+        val testSuccess = vm.uiState.value.openAiConnectionTestState as OpenAiConnectionTestState.Success
+        assertTrue(testSuccess.message.contains("Connected to Gemini (${FirebaseAiBlossomGeminiBackend.DEFAULT_GEMINI_MODEL_ID})"))
+        assertEquals(1, geminiBackend.testCalls.size)
+        assertEquals(0, openAiTransport.requests.size)
+
+        // Chat turn succeeds under Gemini without any OpenAI key and dispatches actions cleanly
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Close your eyes and cup your right breast")
+        advanceUntilIdle()
+
+        assertEquals(0, openAiTransport.requests.size)
+        assertEquals(1, geminiBackend.turnCalls.size)
+        assertTrue(geminiBackend.turnCalls.single().userTurnText.contains("[LIVE_BODY_STATE]"))
+        assertEquals(BlossomTalkStatus.ShowingReply, vm.uiState.value.talkState.status)
+        assertEquals(
+            "Sure, I’ll close my eyes and rest my right hand there.",
+            vm.uiState.value.talkState.latestReply
+        )
+        val actions = vm.uiState.value.talkState.actionBatch?.actions.orEmpty()
+        assertEquals(
+            listOf(BlossomActionType.CLOSE_EYES, BlossomActionType.GRAB_RIGHT_BREAST),
+            actions.map { it.type }
+        )
+    }
+
+    @Test
+    fun v49GeminiProvider_clearsMissingKeyErrorOnSwitch_andClassifiesErrorsCleanly() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val keyStore = FakeApiKeyStore(null)
+        val openAiTransport = RecordingTransport { _, _, _ ->
+            throw AssertionError("OpenAI transport should not be called")
+        }
+        val geminiBackend = RecordingGeminiBackend(
+            turnResponder = { _, _, _ ->
+                throw RuntimeException("HTTP 403 App Check token rejected")
+            },
+            testResponder = { _, _ ->
+                BlossomGeminiResult(
+                    text = """{"reply":"OK","emotion":"warm","actions":[]}""",
+                    elapsedMs = 60L
+                )
+            }
+        )
+        val engine = BlossomTalkEngine(
+            apiKeyStore = keyStore,
+            transport = openAiTransport,
+            geminiBackend = geminiBackend
+        )
+        val vm = AtlasViewModel.createForTesting(app, keyStore, engine)
+
+        // Under OpenAI with no key, sending shows MISSING_KEY error
+        vm.setTalkToBlossomAlphaEnabled(true)
+        vm.sendTalkToBlossomMessage("Hello")
+        advanceUntilIdle()
+        val missingKeyErr = vm.uiState.value.talkState.status as BlossomTalkStatus.Error
+        assertEquals(BlossomTalkErrorCategory.MISSING_KEY, missingKeyErr.category)
+
+        // Switching to Gemini clears the stale MISSING_KEY bubble immediately
+        vm.setTalkLlmProvider(BlossomLlmProvider.GEMINI)
+        assertEquals(BlossomTalkStatus.Idle, vm.uiState.value.talkState.status)
+        assertFalse(vm.uiState.value.talkState.isBubbleVisible)
+
+        // Gemini 403 / App Check error surfaces transparently
+        vm.sendTalkToBlossomMessage("Hello")
+        advanceUntilIdle()
+        val geminiErr = vm.uiState.value.talkState.status as BlossomTalkStatus.Error
+        assertEquals(BlossomTalkErrorCategory.FORBIDDEN_OR_MODEL_ACCESS, geminiErr.category)
+        assertFalse(geminiErr.retryable)
+
+        // Switching back to OpenAI re-enforces OpenAI key gate
+        vm.setTalkLlmProvider(BlossomLlmProvider.OPENAI)
+        vm.sendTalkToBlossomMessage("Hello again")
+        advanceUntilIdle()
+        val openAiErr = vm.uiState.value.talkState.status as BlossomTalkStatus.Error
+        assertEquals(BlossomTalkErrorCategory.MISSING_KEY, openAiErr.category)
+    }
+
+    private data class CapturedGeminiTurn(
+        val instructions: String,
+        val history: List<BlossomChatTurn>,
+        val userTurnText: String
+    )
+
+    private class RecordingGeminiBackend(
+        override val modelId: String = FirebaseAiBlossomGeminiBackend.DEFAULT_GEMINI_MODEL_ID,
+        private val turnResponder: suspend (String, List<BlossomChatTurn>, String) -> BlossomGeminiResult,
+        private val testResponder: suspend (String, String) -> BlossomGeminiResult
+    ) : BlossomGeminiBackend {
+        val turnCalls = mutableListOf<CapturedGeminiTurn>()
+        val testCalls = mutableListOf<Pair<String, String>>()
+
+        override suspend fun generateTurnJson(
+            instructions: String,
+            history: List<BlossomChatTurn>,
+            userTurnText: String
+        ): BlossomGeminiResult {
+            turnCalls.add(CapturedGeminiTurn(instructions, history, userTurnText))
+            return turnResponder(instructions, history, userTurnText)
+        }
+
+        override suspend fun testConnectionJson(
+            instructions: String,
+            prompt: String
+        ): BlossomGeminiResult {
+            testCalls.add(instructions to prompt)
+            return testResponder(instructions, prompt)
+        }
+    }
 
     private data class CapturedRequest(
         val url: String,

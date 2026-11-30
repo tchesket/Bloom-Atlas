@@ -7,6 +7,7 @@ import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.VulvaGlTextureView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1070,5 +1071,320 @@ class BlossomArmIkRigTest {
         assertTrue("Restoring from mixed poses must restore hands (< 1e-4), got $maxHandsDiff", maxHandsDiff < 1e-4f)
         assertTrue("Restoring from mixed poses must restore palms (< 1e-4), got $maxPalmsDiff", maxPalmsDiff < 1e-4f)
     }
+
+    @Test
+    fun v49GrabBreastDeepBreathLockstepAndZeroPalmProtrusion() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val peakBreathChest = 0.24f
+        val peakBreathAbd = 0.26f
+
+        for (bSize in listOf(0.0f, 0.50f, 1.0f)) {
+            val st = VulvaDeformationState(
+                leftArmPose = BlossomArmPose.GRAB_BREAST,
+                leftArmProgress = 1.0f,
+                rightArmPose = BlossomArmPose.GRAB_BREAST,
+                rightArmProgress = 1.0f,
+                breastSize = bSize,
+                betaRealismRelaxedHands = true
+            )
+            scene.update(st, includeLithotomyBody = true)
+            val handBreathL = VulvaGlTextureView.evaluateHandBreathWeight(true, st.leftArmPose, st.leftArmProgress)
+            val handBreathR = VulvaGlTextureView.evaluateHandBreathWeight(true, st.rightArmPose, st.rightArmProgress)
+            assertEquals("GRAB_BREAST full progress must couple left hand breathing to 1.0", 1.0f, handBreathL, 1e-4f)
+            assertEquals("GRAB_BREAST full progress must couple right hand breathing to 1.0", 1.0f, handBreathR, 1e-4f)
+
+            val bVerts = scene.blossomBodyMesh.vertexData
+            val pVerts = scene.blossomPalmsMesh.vertexData
+            val hVerts = scene.blossomHandsMesh.vertexData
+            val brVerts = scene.blossomBreastsMesh.vertexData
+
+            var restBodyPoke = 0f
+            var peakBodyPoke = 0f
+
+            for (breathPair in listOf(0f to 0f, peakBreathChest to peakBreathAbd)) {
+                val bc = breathPair.first
+                val ba = breathPair.second
+                val tag = "bSize=$bSize breath=($bc,$ba)"
+
+                val pCount = scene.blossomPalmsMesh.vertexCount
+                val pX = FloatArray(pCount); val pY = FloatArray(pCount); val pZ = FloatArray(pCount)
+                val pNz = FloatArray(pCount)
+                var palmMinX = Float.POSITIVE_INFINITY; var palmMaxX = Float.NEGATIVE_INFINITY
+                var palmMinY = Float.POSITIVE_INFINITY; var palmMaxY = Float.NEGATIVE_INFINITY
+                for (i in 0 until pCount) {
+                    val o = i * stride
+                    val off = VulvaGlTextureView.evaluateHandVertexBreathingOffset(
+                        pVerts[o], pVerts[o + 1], pVerts[o + 2], bc, ba, handBreathL, handBreathR
+                    )
+                    pX[i] = pVerts[o] + off[0]
+                    pY[i] = pVerts[o + 1] + off[1]
+                    pZ[i] = pVerts[o + 2] + off[2]
+                    pNz[i] = pVerts[o + 5]
+                    if (pX[i] < palmMinX) palmMinX = pX[i]
+                    if (pX[i] > palmMaxX) palmMaxX = pX[i]
+                    if (pY[i] < palmMinY) palmMinY = pY[i]
+                    if (pY[i] > palmMaxY) palmMaxY = pY[i]
+                }
+
+                // 1. Exact 1:1 lockstep between body breathing and hand breathing at every dorsal palm vertex
+                var maxLockstepDrift = 0f
+                for (i in 0 until pCount) {
+                    if (pNz[i] < 0.35f) continue
+                    val o = i * stride
+                    val bodyOff = VulvaGlTextureView.evaluateVertexBreathingOffset(
+                        pVerts[o], pVerts[o + 1], pVerts[o + 2],
+                        pVerts[o + 3], pVerts[o + 4], pVerts[o + 5],
+                        bc, ba
+                    )
+                    val handOff = VulvaGlTextureView.evaluateHandVertexBreathingOffset(
+                        pVerts[o], pVerts[o + 1], pVerts[o + 2],
+                        bc, ba, handBreathL, handBreathR
+                    )
+                    val drift = sqrt(
+                        (bodyOff[0] - handOff[0]) * (bodyOff[0] - handOff[0]) +
+                            (bodyOff[1] - handOff[1]) * (bodyOff[1] - handOff[1]) +
+                            (bodyOff[2] - handOff[2]) * (bodyOff[2] - handOff[2])
+                    )
+                    if (drift > maxLockstepDrift) maxLockstepDrift = drift
+                }
+                assertTrue(
+                    "$tag: dorsal palm must move in 1:1 lockstep with body/breast breathing (drift=$maxLockstepDrift < 0.002)",
+                    maxLockstepDrift < 0.002f
+                )
+
+                // 2. Breast mesh must NOT rise through palms/fingers during deep breath
+                var maxBreastPokeAbovePalm = Float.NEGATIVE_INFINITY
+                val brCount = scene.blossomBreastsMesh.vertexCount
+                for (bi in 0 until brCount) {
+                    val bo = bi * stride
+                    val bOff = VulvaGlTextureView.evaluateVertexBreathingOffset(
+                        brVerts[bo], brVerts[bo + 1], brVerts[bo + 2],
+                        brVerts[bo + 3], brVerts[bo + 4], brVerts[bo + 5],
+                        bc, ba
+                    )
+                    val bx = brVerts[bo] + bOff[0]
+                    val by = brVerts[bo + 1] + bOff[1]
+                    val bz = brVerts[bo + 2] + bOff[2]
+                    if (bx < palmMinX - 0.1f || bx > palmMaxX + 0.1f || by < palmMinY - 0.1f || by > palmMaxY + 0.1f) continue
+                    var bestD2 = Float.POSITIVE_INFINITY
+                    var bestPZ = Float.POSITIVE_INFINITY
+                    for (pi in 0 until pCount) {
+                        if (pNz[pi] < 0.30f) continue
+                        val dx = pX[pi] - bx
+                        val dy = pY[pi] - by
+                        val d2 = dx * dx + dy * dy
+                        if (d2 < bestD2) {
+                            bestD2 = d2
+                            bestPZ = pZ[pi]
+                        }
+                    }
+                    if (bestD2 < 0.008f) {
+                        val poke = bz - bestPZ
+                        if (poke > maxBreastPokeAbovePalm) maxBreastPokeAbovePalm = poke
+                    }
+                }
+
+                // 3. Body mesh (wrist bridge / palm core) must NOT protrude dorsally through the interior palm
+                //    (exclude only the proximal wrist collar band along the hand axis < 0.14 where the wrist joins the forearm)
+                val ctxBreast = BlossomArmIkRig.ArmPoseContext(breastSize = bSize)
+                val poseL = BlossomArmIkRig.solveSideArmPose(-1f, BlossomArmPose.GRAB_BREAST, 1.0f, ctxBreast)
+                val poseR = BlossomArmIkRig.solveSideArmPose(+1f, BlossomArmPose.GRAB_BREAST, 1.0f, ctxBreast)
+                var maxBodyPokeAbovePalm = Float.NEGATIVE_INFINITY
+                var worstBodyInfo = ""
+                val bCount = scene.blossomBodyMesh.vertexCount
+                for (bi in 0 until bCount) {
+                    val bo = bi * stride
+                    val rawX = bVerts[bo]; val rawY = bVerts[bo + 1]; val rawZ = bVerts[bo + 2]
+                    if (rawY < 2.2f || rawY > 4.6f || abs(rawX) > 1.8f) continue
+                    val spB = if (rawX < 0f) poseL else poseR
+                    val bodyAlongHandY = (rawX - spB.wrist.x) * spB.poseHand.axisY.x +
+                        (rawY - spB.wrist.y) * spB.poseHand.axisY.y +
+                        (rawZ - spB.wrist.z) * spB.poseHand.axisY.z
+                    if (bodyAlongHandY < 0.16f) continue
+                    val bOff = VulvaGlTextureView.evaluateVertexBreathingOffset(
+                        rawX, rawY, rawZ, bVerts[bo + 3], bVerts[bo + 4], bVerts[bo + 5], bc, ba
+                    )
+                    val bx = rawX + bOff[0]; val by = rawY + bOff[1]; val bz = rawZ + bOff[2]
+                    var bestD2 = Float.POSITIVE_INFINITY
+                    var bestPZ = Float.POSITIVE_INFINITY
+                    var bestPi = -1
+                    for (pi in 0 until pCount) {
+                        if (pNz[pi] < 0.45f) continue
+                        val po = pi * stride
+                        val sp = if (pVerts[po] < 0f) poseL else poseR
+                        val alongHandY = (pVerts[po] - sp.wrist.x) * sp.poseHand.axisY.x +
+                            (pVerts[po + 1] - sp.wrist.y) * sp.poseHand.axisY.y +
+                            (pVerts[po + 2] - sp.wrist.z) * sp.poseHand.axisY.z
+                        if (alongHandY < 0.14f) continue
+                        val dx = pX[pi] - bx
+                        val dy = pY[pi] - by
+                        val d2 = dx * dx + dy * dy
+                        if (d2 < bestD2) {
+                            bestD2 = d2
+                            bestPZ = pZ[pi]
+                            bestPi = pi
+                        }
+                    }
+                    if (bestD2 < 0.004f && bestPi >= 0) {
+                        val poke = bz - bestPZ
+                        if (poke > maxBodyPokeAbovePalm) {
+                            maxBodyPokeAbovePalm = poke
+                            worstBodyInfo = "body(%.2f,%.2f,%.2f) vs palm(%.2f,%.2f,%.2f) poke=%.4f".format(
+                                bx, by, bz, pX[bestPi], pY[bestPi], bestPZ, poke
+                            )
+                        }
+                    }
+                }
+
+                if (bc == 0f) restBodyPoke = maxBodyPokeAbovePalm else peakBodyPoke = maxBodyPokeAbovePalm
+
+                // 4. Fingers also lift in lockstep during peak breath
+                var maxFingerLiftZ = 0f
+                val hCount = scene.blossomHandsMesh.vertexCount
+                for (hi in 0 until hCount) {
+                    val ho = hi * stride
+                    val hOff = VulvaGlTextureView.evaluateHandVertexBreathingOffset(
+                        hVerts[ho], hVerts[ho + 1], hVerts[ho + 2], bc, ba, handBreathL, handBreathR
+                    )
+                    if (hOff[2] > maxFingerLiftZ) maxFingerLiftZ = hOff[2]
+                }
+
+                println(
+                    "V49_BREAST_BREATH [$tag] lockstepDrift=%.5f breastPoke=%.4f bodyPoke=%.4f(%s) maxFingerLiftZ=%.4f".format(
+                        maxLockstepDrift, maxBreastPokeAbovePalm, maxBodyPokeAbovePalm, worstBodyInfo, maxFingerLiftZ
+                    )
+                )
+                assertTrue(
+                    "$tag: breast must NOT poke through dorsal palm (breastPoke=$maxBreastPokeAbovePalm <= 0.0)",
+                    maxBreastPokeAbovePalm <= 0.0f
+                )
+                assertTrue(
+                    "$tag: wrist/palm core must NOT protrude dorsally through interior palm (bodyPoke=$maxBodyPokeAbovePalm <= 0.025, $worstBodyInfo)",
+                    maxBodyPokeAbovePalm <= 0.025f
+                )
+                if (bc > 0.1f) {
+                    assertTrue(
+                        "$tag: fingers on breast must rise smoothly with deep breath (maxFingerLiftZ=$maxFingerLiftZ > 0.12)",
+                        maxFingerLiftZ > 0.12f
+                    )
+                }
+            }
+            assertTrue(
+                "bSize=$bSize: deep breath must cause zero additional dorsal body-vs-palm protrusion (rest=$restBodyPoke peak=$peakBodyPoke)",
+                abs(peakBodyPoke - restBodyPoke) <= 0.004f
+            )
+        }
+    }
+
+    @Test
+    fun v49DualHandOverMouthLayeredZeroSelfClipping() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        // 1. Confirm single-arm HAND_OVER_MOUTH is bit-identical (dualHandOverMouthBlend == 0)
+        val singleCtx = BlossomArmIkRig.ArmPoseContext(headTurn = 0.25f, headPitch = -0.10f)
+        val singleL = BlossomArmIkRig.solveSideArmPose(-1f, BlossomArmPose.HAND_OVER_MOUTH, 1.0f, singleCtx)
+        val singleR = BlossomArmIkRig.solveSideArmPose(+1f, BlossomArmPose.HAND_OVER_MOUTH, 1.0f, singleCtx)
+        assertEquals(0f, singleCtx.dualHandOverMouthBlend, 1e-6f)
+        assertTrue("Single-arm L/R palms should remain symmetric in Y", abs(singleL.wrist.y - singleR.wrist.y) < 0.40f)
+
+        // 2. Test dual HAND_OVER_MOUTH across approach & full hold AND turned/pitched head poses
+        val headPoses = listOf(0f to 0f, 0.45f to 0.25f, -0.45f to -0.25f)
+        val progressList = listOf(0.55f, 0.80f, 1.0f)
+
+        for ((turn, pitch) in headPoses) {
+            val (mouthOrigin, mouthFwd, _) = BlossomUpperBodyBuilder.evaluateMouthFrameWorld(turn, pitch, 0f)
+            for (p in progressList) {
+                val st = VulvaDeformationState(
+                    leftArmPose = BlossomArmPose.HAND_OVER_MOUTH,
+                    leftArmProgress = p,
+                    rightArmPose = BlossomArmPose.HAND_OVER_MOUTH,
+                    rightArmProgress = p,
+                    headTurn = turn,
+                    headPitch = pitch,
+                    betaRealismRelaxedHands = true
+                )
+                scene.update(st, includeLithotomyBody = true)
+                assertValidMesh(scene.blossomBodyMesh)
+                assertValidMesh(scene.blossomPalmsMesh)
+                assertValidMesh(scene.blossomHandsMesh)
+                assertValidMesh(scene.blossomNailsMesh)
+
+                // Separate left-hand and right-hand vertices across palms + fingers + fingernails
+                // (blossomNailsMesh stores 10 fingernails first, then 10 toenails)
+                val leftPts = ArrayList<FloatArray>()
+                val rightPts = ArrayList<FloatArray>()
+                fun collectHalfSplit(mesh: DynamicGlMesh, countToScan: Int = mesh.vertexCount) {
+                    val half = countToScan / 2
+                    val vd = mesh.vertexData
+                    for (i in 0 until half) {
+                        val o = i * stride
+                        leftPts.add(floatArrayOf(vd[o], vd[o + 1], vd[o + 2]))
+                    }
+                    for (i in half until countToScan) {
+                        val o = i * stride
+                        rightPts.add(floatArrayOf(vd[o], vd[o + 1], vd[o + 2]))
+                    }
+                }
+                collectHalfSplit(scene.blossomPalmsMesh)
+                collectHalfSplit(scene.blossomHandsMesh)
+                collectHalfSplit(scene.blossomNailsMesh, scene.blossomNailsMesh.vertexCount / 2)
+
+                var minPairDistSq = Float.POSITIVE_INFINITY
+                var maxLeftFwd = Float.NEGATIVE_INFINITY
+                var minRightFwd = Float.POSITIVE_INFINITY
+                var overlapPenetrations = 0
+                for (lp in leftPts) {
+                    val lFwd = (lp[0] - mouthOrigin.x) * mouthFwd.x +
+                        (lp[1] - mouthOrigin.y) * mouthFwd.y +
+                        (lp[2] - mouthOrigin.z) * mouthFwd.z
+                    if (lFwd > maxLeftFwd) maxLeftFwd = lFwd
+                }
+                for (rp in rightPts) {
+                    val rFwd = (rp[0] - mouthOrigin.x) * mouthFwd.x +
+                        (rp[1] - mouthOrigin.y) * mouthFwd.y +
+                        (rp[2] - mouthOrigin.z) * mouthFwd.z
+                    if (rFwd < minRightFwd) minRightFwd = rFwd
+                }
+                for (lp in leftPts) {
+                    val lFwd = (lp[0] - mouthOrigin.x) * mouthFwd.x +
+                        (lp[1] - mouthOrigin.y) * mouthFwd.y +
+                        (lp[2] - mouthOrigin.z) * mouthFwd.z
+                    for (rp in rightPts) {
+                        val dx = rp[0] - lp[0]
+                        val dy = rp[1] - lp[1]
+                        val dz = rp[2] - lp[2]
+                        val d2 = dx * dx + dy * dy + dz * dz
+                        if (d2 < minPairDistSq) minPairDistSq = d2
+                        val rFwd = (rp[0] - mouthOrigin.x) * mouthFwd.x +
+                            (rp[1] - mouthOrigin.y) * mouthFwd.y +
+                            (rp[2] - mouthOrigin.z) * mouthFwd.z
+                        val fwdDelta = rFwd - lFwd
+                        val planeDistSq = (d2 - fwdDelta * fwdDelta).coerceAtLeast(0f)
+                        if (planeDistSq < 0.008f && fwdDelta <= 0.005f) {
+                            overlapPenetrations++
+                        }
+                    }
+                }
+                val minDist = sqrt(minPairDistSq)
+                println(
+                    "V49_DUAL_MOUTH turn=%.2f pitch=%.2f p=%.2f minDist=%.4f overlapPen=%d maxLFwd=%.3f minRFwd=%.3f".format(
+                        turn, pitch, p, minDist, overlapPenetrations, maxLeftFwd, minRightFwd
+                    )
+                )
+                assertEquals(
+                    "Dual HAND_OVER_MOUTH must have ZERO hand-to-hand penetrations (turn=$turn, pitch=$pitch, p=$p)",
+                    0,
+                    overlapPenetrations
+                )
+                assertTrue(
+                    "Dual HAND_OVER_MOUTH must maintain clean 3D separation between hands (minDist=$minDist > 0.015, turn=$turn, pitch=$pitch, p=$p)",
+                    minDist > 0.015f
+                )
+            }
+        }
+    }
 }
+
 

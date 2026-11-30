@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.ai.configureAppCheck
 import com.example.data.model.AtlasTab
 import com.example.ui.screens.AnatomyScreen
 import com.example.ui.screens.ArticleDetailScreen
@@ -63,6 +64,7 @@ import com.example.ui.viewmodel.AtlasViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             BloomAtlasTheme {
@@ -302,6 +304,7 @@ private fun TabContentHost(
                 uiState = uiState,
                 onSetShowExtraBetaOptions = viewModel::setShowExtraBetaOptions,
                 onSetTalkToBlossomAlphaEnabled = viewModel::setTalkToBlossomAlphaEnabled,
+                onSetTalkLlmProvider = viewModel::setTalkLlmProvider,
                 onSaveOpenAiApiKey = viewModel::saveOpenAiApiKey,
                 onRemoveOpenAiApiKey = viewModel::removeOpenAiApiKey,
                 onTestOpenAiConnection = viewModel::testOpenAiConnection,

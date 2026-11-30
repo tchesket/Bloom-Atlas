@@ -204,6 +204,7 @@ class VulvaGlTextureView(
     private var uBreathChestLoc = -1
     private var uBreathAbdomenLoc = -1
     private var uAllowBreathingLoc = -1
+    private var uHandBreathWeightLoc = -1
     private var uBetaSmoothNeckSeamLoc = -1
     private var uBetaSoftHairLoc = -1
     private var uBetaSmoothBodyHoleLoc = -1
@@ -571,6 +572,7 @@ class VulvaGlTextureView(
         uBreathChestLoc = GLES20.glGetUniformLocation(program, "uBreathChest")
         uBreathAbdomenLoc = GLES20.glGetUniformLocation(program, "uBreathAbdomen")
         uAllowBreathingLoc = GLES20.glGetUniformLocation(program, "uAllowBreathing")
+        uHandBreathWeightLoc = GLES20.glGetUniformLocation(program, "uHandBreathWeight")
         uBetaSmoothNeckSeamLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothNeckSeam")
         uBetaSoftHairLoc = GLES20.glGetUniformLocation(program, "uBetaSoftHair")
         uBetaSmoothBodyHoleLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothBodyHole")
@@ -824,6 +826,11 @@ class VulvaGlTextureView(
         }
         GLES20.glUniform1f(uBreathChestLoc, breathDispOut[0])
         GLES20.glUniform1f(uBreathAbdomenLoc, breathDispOut[1])
+        val handBreathL = evaluateHandBreathWeight(legsMode, currentDeform.leftArmPose, currentDeform.leftArmProgress)
+        val handBreathR = evaluateHandBreathWeight(legsMode, currentDeform.rightArmPose, currentDeform.rightArmProgress)
+        if (uHandBreathWeightLoc >= 0) {
+            GLES20.glUniform2f(uHandBreathWeightLoc, handBreathL, handBreathR)
+        }
         GLES20.glUniform1f(uShoulderRelaxLLoc, if (legsMode) currentDeform.shoulderRelaxL else 0f)
         GLES20.glUniform1f(uShoulderRelaxRLoc, if (legsMode) currentDeform.shoulderRelaxR else 0f)
         GLES20.glUniform1f(uBetaLifeWarmthLoc, if (legsMode) currentDeform.livingWarmth.coerceIn(0f, 1f) else 0f)
@@ -1104,9 +1111,16 @@ class VulvaGlTextureView(
                 val allowPubic = (materialType < 0.5f) &&
                     (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.pelvisMesh)
                 GLES20.glUniform1f(uAllowPubicHairLoc, if (allowPubic) 1.0f else 0.0f)
-                val allowBreath = legsMode && (materialType < 0.5f) &&
-                    (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomBreastsMesh)
-                GLES20.glUniform1f(uAllowBreathingLoc, if (allowBreath) 1.0f else 0.0f)
+                val isHandBreathMesh = legsMode && (
+                    (materialType < 0.5f && (glMesh === mesh.blossomPalmsMesh || glMesh === mesh.blossomHandsMesh)) ||
+                        (materialType > 3.5f && materialType < 4.5f && glMesh === mesh.blossomNailsMesh)
+                    )
+                val allowBreathMode = when {
+                    legsMode && materialType < 0.5f && (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomBreastsMesh) -> 1.0f
+                    isHandBreathMesh && (handBreathL > 0.0001f || handBreathR > 0.0001f) -> 2.0f
+                    else -> 0.0f
+                }
+                GLES20.glUniform1f(uAllowBreathingLoc, allowBreathMode)
                 val useSmoothBodyHole = legsMode && materialType < 0.5f &&
                     currentDeform.betaSmoothBodyHoleCutoff && glMesh === mesh.blossomBodyMesh
                 GLES20.glUniform1f(uBetaSmoothBodyHoleLoc, if (useSmoothBodyHole) 1.0f else 0.0f)
@@ -1863,6 +1877,73 @@ class VulvaGlTextureView(
         }
 
         /**
+         * Per-side hand breathing coupling weight (0..1) so palms, fingers, and nails ride in 1:1
+         * lockstep with the ribcage, breasts, and wrist/palm core in `blossomBodyMesh` whenever
+         * Blossom's hands rest on her breasts (`GRAB_BREAST`) or transit across her chest
+         * (`HAND_OVER_MOUTH`, where `chestEnv` naturally drops to 0 once at the mouth).
+         */
+        internal fun evaluateHandBreathWeight(
+            legsMode: Boolean,
+            pose: BlossomArmPose,
+            progress: Float
+        ): Float {
+            if (!legsMode) return 0f
+            if (pose != BlossomArmPose.GRAB_BREAST && pose != BlossomArmPose.HAND_OVER_MOUTH) return 0f
+            val t = ((progress - 0.05f) / 0.20f).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+
+        /**
+         * Exact CPU mirror of the VERTEX_SHADER `uAllowBreathing == 2.0` hand/palm/nail breathing
+         * displacement (matches `blossomBodyMesh` / `blossomBreastsMesh` with `abdNrmMask = 1.0`
+         * so palmar and dorsal vertices move rigidly together without flattening the palm).
+         */
+        internal fun evaluateHandVertexBreathingOffset(
+            x: Float,
+            y: Float,
+            z: Float,
+            breathChest: Float,
+            breathAbdomen: Float,
+            handBreathL: Float,
+            handBreathR: Float
+        ): FloatArray {
+            if (handBreathL <= 1e-4f && handBreathR <= 1e-4f) return floatArrayOf(0f, 0f, 0f)
+            fun glSmoothStep(e0: Float, e1: Float, v: Float): Float {
+                val t = ((v - e0) / (e1 - e0)).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
+            }
+            val sideMix = glSmoothStep(-0.08f, 0.08f, x)
+            val breathScale = handBreathL + (handBreathR - handBreathL) * sideMix
+            if (breathScale <= 1e-4f) return floatArrayOf(0f, 0f, 0f)
+
+            val ax = kotlin.math.abs(x)
+            val sgnX = when {
+                x > 0f -> 1f
+                x < 0f -> -1f
+                else -> 0f
+            }
+            val zAboveMat = z - BlossomBodyBuilder.mattressSurfaceZ(y)
+
+            val abdLatMask = 1f - glSmoothStep(0.96f, 1.48f, ax)
+            val abdFrontMask = glSmoothStep(0.68f, 1.18f, zAboveMat)
+            val abdMask = abdLatMask * abdFrontMask
+            val abdEnv = glSmoothStep(0.86f, 1.58f, y) * (1f - glSmoothStep(2.42f, 3.02f, y))
+
+            val chestLatMask = 1f - glSmoothStep(1.26f, 1.52f, ax)
+            val chestDepthMask = glSmoothStep(0.18f, 0.96f, zAboveMat)
+            val chestMask = chestLatMask * chestDepthMask
+            val chestEnv = glSmoothStep(2.15f, 3.05f, y) * (1f - glSmoothStep(4.32f, 4.92f, y))
+            val ribLatMask = glSmoothStep(0.22f, 0.98f, ax) * (1f - glSmoothStep(1.30f, 1.52f, ax)) *
+                glSmoothStep(0.20f, 0.72f, zAboveMat)
+
+            val liftZ = (breathAbdomen * abdEnv * abdMask + breathChest * chestEnv * chestMask) * breathScale
+            val liftY = (breathChest * chestEnv * chestMask * 0.24f - breathAbdomen * abdEnv * abdMask * 0.08f) * breathScale
+            val latRib = (breathChest * chestEnv * ribLatMask * 0.36f +
+                breathAbdomen * abdEnv * abdMask * glSmoothStep(0.14f, 0.78f, ax) * 0.18f) * sgnX * breathScale
+            return floatArrayOf(latRib, liftY, liftZ)
+        }
+
+        /**
          * Exact CPU mirror of the VERTEX_SHADER Lifelike Beta subtle shoulder relaxation offset.
          * Strictly localized to the trapezius ridge (y > 4.56, ax > 0.62) and deltoid/upper-arm
          * shoulder cap (ax > 1.40, y in 3.45..5.18) so breasts, neck, head, forearms & vulva are
@@ -1945,6 +2026,7 @@ class VulvaGlTextureView(
             uniform float uBreathChest;
             uniform float uBreathAbdomen;
             uniform float uAllowBreathing;
+            uniform vec2 uHandBreathWeight;
             uniform float uShoulderRelaxL;
             uniform float uShoulderRelaxR;
 
@@ -1970,21 +2052,25 @@ class VulvaGlTextureView(
                 vec3 nrm = normalize(aNormal);
 
                 if (uAllowBreathing > 0.5) {
-                    // Strictly isolate natural breathing expansion to torso, ribcage, breasts & abdomen
-                    // (back remains pinned to exam cushion; arms, hands, head & vulva stay 100% undisturbed)
+                    // Mode 1.0: torso, ribcage, breasts & abdomen (back pinned to exam cushion)
+                    // Mode 2.0: chest-coupled hands/palms/nails riding in 1:1 lockstep with breasts & wrist core
+                    float isHandMode = step(1.5, uAllowBreathing);
+                    float sideMix = smoothstep(-0.08, 0.08, pos.x);
+                    float breathScale = mix(1.0, mix(uHandBreathWeight.x, uHandBreathWeight.y, sideMix), isHandMode);
                     float ax = abs(pos.x);
                     float zAboveMat = pos.z - mattressZ(pos.y);
 
                     // 1. Soft diaphragmatic abdominal rise (y ~ 0.9..3.0, handing off cleanly to ribcage below breasts)
                     float abdLatMask = 1.0 - smoothstep(0.96, 1.48, ax);
-                    float abdFrontMask = smoothstep(-0.10, 0.34, nrm.z) * smoothstep(0.68, 1.18, zAboveMat);
+                    float abdNrmMask = mix(smoothstep(-0.10, 0.34, nrm.z), 1.0, isHandMode);
+                    float abdFrontMask = abdNrmMask * smoothstep(0.68, 1.18, zAboveMat);
                     float abdMask = abdLatMask * abdFrontMask;
                     float abdEnv = smoothstep(0.86, 1.58, pos.y) * (1.0 - smoothstep(2.42, 3.02, pos.y));
 
                     // 2. True thoracic ribcage expansion (y ~ 2.2..4.9): depth mask saturates cleanly to 1.0
                     //    AT the anterior chest wall beneath the breasts (zAboveMat >= 0.96, independent of nrm.z!)
                     //    so the entire ribcage expands anteriorly (+Z), superiorly (+Y pump-handle) & laterally
-                    //    (±X bucket-handle) while the breasts ride rigidly on the chest with ZERO Z-stretching!
+                    //    (±X bucket-handle) while breasts and breast-resting hands ride rigidly with ZERO clipping!
                     float chestLatMask = 1.0 - smoothstep(1.26, 1.52, ax);
                     float chestDepthMask = smoothstep(0.18, 0.96, zAboveMat);
                     float chestMask = chestLatMask * chestDepthMask;
@@ -1992,33 +2078,35 @@ class VulvaGlTextureView(
                     float ribLatMask = smoothstep(0.22, 0.98, ax) * (1.0 - smoothstep(1.30, 1.52, ax)) *
                                        smoothstep(0.20, 0.72, zAboveMat);
 
-                    float liftZ = uBreathAbdomen * abdEnv * abdMask + uBreathChest * chestEnv * chestMask;
-                    float liftY = uBreathChest * chestEnv * chestMask * 0.24 - uBreathAbdomen * abdEnv * abdMask * 0.08;
+                    float liftZ = (uBreathAbdomen * abdEnv * abdMask + uBreathChest * chestEnv * chestMask) * breathScale;
+                    float liftY = (uBreathChest * chestEnv * chestMask * 0.24 - uBreathAbdomen * abdEnv * abdMask * 0.08) * breathScale;
                     float latRib = (uBreathChest * chestEnv * ribLatMask * 0.36 +
-                                    uBreathAbdomen * abdEnv * abdMask * smoothstep(0.14, 0.78, ax) * 0.18) * sign(pos.x);
+                                    uBreathAbdomen * abdEnv * abdMask * smoothstep(0.14, 0.78, ax) * 0.18) * sign(pos.x) * breathScale;
 
                     pos += vec3(latRib, liftY, liftZ);
-                    // Subtle matching normal breath on abdomen & ribcage without warping breast specular shape
-                    nrm = normalize(nrm + vec3(
-                        latRib * 0.48,
-                        uBreathAbdomen * abdEnv * abdMask * 0.58 - uBreathChest * chestEnv * chestMask * 0.24,
-                        0.0
-                    ));
+                    if (isHandMode < 0.5) {
+                        // Subtle matching normal breath on abdomen & ribcage without warping breast specular shape
+                        nrm = normalize(nrm + vec3(
+                            latRib * 0.48,
+                            uBreathAbdomen * abdEnv * abdMask * 0.58 - uBreathChest * chestEnv * chestMask * 0.24,
+                            0.0
+                        ));
 
-                    // Lifelike Beta: Subtle asymmetric shoulder / trapezius / deltoid relaxation (0.0 when disabled)
-                    if (abs(uShoulderRelaxL) > 0.0001 || abs(uShoulderRelaxR) > 0.0001) {
-                        float trapMask = smoothstep(0.62, 1.08, ax) * (1.0 - smoothstep(1.86, 2.30, ax)) *
-                                         smoothstep(4.56, 4.82, aPos.y) * (1.0 - smoothstep(4.98, 5.22, aPos.y));
-                        float deltoidMask = smoothstep(1.40, 1.66, ax) * (1.0 - smoothstep(2.16, 2.52, ax)) *
-                                            smoothstep(3.45, 4.08, aPos.y) * (1.0 - smoothstep(4.86, 5.18, aPos.y));
-                        float shZMask = smoothstep(0.14, 0.56, zAboveMat);
-                        float shMask = clamp(trapMask * 0.76 + deltoidMask, 0.0, 1.0) * shZMask;
-                        float sideRelax = (aPos.x < 0.0) ? uShoulderRelaxL : uShoulderRelaxR;
-                        pos += vec3(
-                            sideRelax * 0.014 * shMask * sign(aPos.x),
-                            -sideRelax * 0.068 * shMask,
-                            -sideRelax * 0.036 * shMask
-                        );
+                        // Lifelike Beta: Subtle asymmetric shoulder / trapezius / deltoid relaxation (0.0 when disabled)
+                        if (abs(uShoulderRelaxL) > 0.0001 || abs(uShoulderRelaxR) > 0.0001) {
+                            float trapMask = smoothstep(0.62, 1.08, ax) * (1.0 - smoothstep(1.86, 2.30, ax)) *
+                                             smoothstep(4.56, 4.82, aPos.y) * (1.0 - smoothstep(4.98, 5.22, aPos.y));
+                            float deltoidMask = smoothstep(1.40, 1.66, ax) * (1.0 - smoothstep(2.16, 2.52, ax)) *
+                                                smoothstep(3.45, 4.08, aPos.y) * (1.0 - smoothstep(4.86, 5.18, aPos.y));
+                            float shZMask = smoothstep(0.14, 0.56, zAboveMat);
+                            float shMask = clamp(trapMask * 0.76 + deltoidMask, 0.0, 1.0) * shZMask;
+                            float sideRelax = (aPos.x < 0.0) ? uShoulderRelaxL : uShoulderRelaxR;
+                            pos += vec3(
+                                sideRelax * 0.014 * shMask * sign(aPos.x),
+                                -sideRelax * 0.068 * shMask,
+                                -sideRelax * 0.036 * shMask
+                            );
+                        }
                     }
                 }
 

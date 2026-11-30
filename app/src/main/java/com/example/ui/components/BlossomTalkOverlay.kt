@@ -78,6 +78,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.ai.BlossomLlmProvider
 import com.example.data.ai.BlossomTalkEngine
 import com.example.data.ai.BlossomTalkStatus
 import com.example.data.ai.BlossomTalkUiState
@@ -105,6 +106,7 @@ fun BlossomTalkOverlay(
     onSpeakingChanged: (Boolean) -> Unit,
     onShowNotice: (String) -> Unit,
     modifier: Modifier = Modifier,
+    talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI,
     openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.SAVED
 ) {
     val context = LocalContext.current
@@ -181,7 +183,7 @@ fun BlossomTalkOverlay(
 
     val isListening = talkState.status == BlossomTalkStatus.Listening
     val isThinking = talkState.status == BlossomTalkStatus.Thinking
-    val keyReady = openAiKeyStatus == OpenAiKeyStatus.SAVED
+    val keyReady = talkLlmProvider == BlossomLlmProvider.GEMINI || openAiKeyStatus == OpenAiKeyStatus.SAVED
     val canSubmit = (draftText.trim().isNotEmpty() || !keyReady) && !isThinking
 
     fun missingKeyGuidance(): String = if (openAiKeyStatus == OpenAiKeyStatus.NEEDS_REENTRY) {

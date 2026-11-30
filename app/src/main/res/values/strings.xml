@@ -71,6 +71,13 @@
     <string name="settings_alpha_heading">Alpha Lab</string>
     <string name="settings_talk_alpha_title">Talk to Blossom (Alpha)</string>
     <string name="settings_talk_alpha_desc">Experimental conversational mode over the 3D studio. Type or use the mic to talk with Blossom—she stays aware of your live pose and simulation state, replies in the moment, and can perform requested movements.</string>
+    <string name="settings_llm_provider_title">AI provider</string>
+    <string name="settings_llm_provider_desc">Choose which model powers Talk to Blossom. Switch between your OpenAI API key and built-in Gemini anytime.</string>
+    <string name="settings_llm_provider_openai">OpenAI</string>
+    <string name="settings_llm_provider_gemini">Gemini</string>
+    <string name="settings_gemini_title">Gemini (Built-in)</string>
+    <string name="settings_gemini_status_ready">Ready</string>
+    <string name="settings_gemini_desc">Powered by Firebase AI Logic (gemini-3.8-flash). No API key required—Talk sends your message, recent conversation, and relevant simulation state directly to Gemini.</string>
     <string name="settings_openai_key_title">OpenAI API key</string>
     <string name="settings_openai_key_desc">Talk sends your message, recent conversation, and relevant simulation state to OpenAI using this key’s API account. Stored encrypted on this device only and excluded from backups.</string>
     <string name="settings_openai_key_placeholder">Paste OpenAI API key</string>

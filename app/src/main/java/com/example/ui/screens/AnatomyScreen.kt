@@ -400,6 +400,7 @@ fun AnatomyScreen(
                             sessionState = blossomViewportState,
                             talkAlphaEnabled = uiState.talkToBlossomAlphaEnabled,
                             talkVoiceEnabled = uiState.talkToBlossomVoiceEnabled,
+                            talkLlmProvider = uiState.talkLlmProvider,
                             openAiKeyStatus = uiState.openAiKeyStatus,
                             talkState = uiState.talkState,
                             onSendTalkMessage = onSendTalkMessage,

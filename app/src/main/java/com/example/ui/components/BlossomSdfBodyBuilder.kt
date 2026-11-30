@@ -274,12 +274,20 @@ internal object BlossomSdfBodyBuilder {
             smoothStep(-0.74f, -0.94f, z)
         )
         val postBackFactor = smoothStep(-0.52f, -0.98f, z) * outsidePatchRim
-        val postArchGate = smoothStep(-0.46f, -0.82f, z) * outsidePatchRim
         val postCapLift = smoothStep(-0.38f, -1.00f, y) * postBackFactor
-        val latArchLift = 0.46f * smoothStep(0.30f, 0.88f, ax) * postArchGate
+        // Keep lateral posterior buttock-underside arch strictly posterior (z < -0.58) so it rounds
+        // the buttock underside off the table without carving an upward notch at the groin root.
+        val latArchLift = 0.46f * smoothStep(0.42f, 0.92f, ax) * smoothStep(-0.58f, -0.90f, z) * outsidePatchRim
+        // v49.0 Groin/pelvic-underside arch rounding: tucks the overhanging central-posterior
+        // dTorso bottom cap (ax = 0.0..0.48, y < -0.94, z < -0.42) monotonically highest at the
+        // midline and tapering smoothly down into the inner thigh root so the top of the thigh gap
+        // forms ONE smooth concave arch with ZERO overhanging pelvic lobes and ZERO side horns.
+        // Strictly inactive above y = -0.94 or anterior to z = -0.42, preserving 100% of the
+        // vulva, perineum, anus (y = -0.86), and Seam D (ovalR <= 0.90).
+        val bottomCapTuck = 0.25f * smoothStep(-0.40f, -0.62f, z) * (1f - 0.62f * smoothStep(0.24f, 0.62f, ax))
         val zSpineEff = zSpine + 0.24f * postCapLift
         val rzTorsoEff = (rzTorso * (1f - 0.52f * postCapLift)).coerceAtLeast(0.16f)
-        val yTorsoMin = -1.04f + latArchLift + 0.30f * postBackFactor * (1f - 0.45f * (1f - smoothStep(0.08f, 0.36f, ax)))
+        val yTorsoMin = -1.04f + latArchLift + bottomCapTuck + 0.28f * postBackFactor
         val dRadTorso = sdEllipse2D(ax, z - zSpineEff, (rxTorso - capR).coerceAtLeast(0.14f), (rzTorsoEff - capR).coerceAtLeast(0.08f))
         val dyTorso = max(y - 4.98f, yTorsoMin - y)
         var dTorso = sqrt(max(dRadTorso, 0f).let { it * it } + max(dyTorso, 0f).let { it * it }) +
@@ -770,12 +778,12 @@ internal object BlossomSdfBodyBuilder {
             smoothStep(-0.74f, -0.94f, z)
         )
         val postBackFactor = smoothStep(-0.52f, -0.98f, z) * outsidePatchRim
-        val postArchGate = smoothStep(-0.46f, -0.82f, z) * outsidePatchRim
         val postCapLift = smoothStep(-0.38f, -1.00f, y) * postBackFactor
-        val latArchLift = 0.46f * smoothStep(0.30f, 0.88f, ax) * postArchGate
+        val latArchLift = 0.46f * smoothStep(0.42f, 0.92f, ax) * smoothStep(-0.58f, -0.90f, z) * outsidePatchRim
+        val bottomCapTuck = 0.25f * smoothStep(-0.40f, -0.62f, z) * (1f - 0.62f * smoothStep(0.24f, 0.62f, ax))
         val zSpineEff = zSpine + 0.24f * postCapLift
         val rzTorsoEff = (rzTorso * (1f - 0.52f * postCapLift)).coerceAtLeast(0.16f)
-        val yTorsoMin = -1.04f + latArchLift + 0.30f * postBackFactor * (1f - 0.45f * (1f - smoothStep(0.08f, 0.36f, ax)))
+        val yTorsoMin = -1.04f + latArchLift + bottomCapTuck + 0.28f * postBackFactor
         val dRadTorso = sdEllipse2D(ax, z - zSpineEff, (rxTorso - capR).coerceAtLeast(0.14f), (rzTorsoEff - capR).coerceAtLeast(0.08f))
         val dyTorso = max(y - 4.98f, yTorsoMin - y)
         val dTorso = sqrt(max(dRadTorso, 0f).let { it * it } + max(dyTorso, 0f).let { it * it }) +

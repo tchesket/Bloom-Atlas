@@ -156,7 +156,8 @@ internal object BlossomArmIkRig {
         val breastShiftY: Float = 0f,
         val headTurn: Float = 0f,
         val headPitch: Float = 0f,
-        val headRollOffset: Float = 0f
+        val headRollOffset: Float = 0f,
+        val dualHandOverMouthBlend: Float = 0f
     )
 
     internal data class SideArmIkSolution(
@@ -683,6 +684,13 @@ internal object BlossomArmIkRig {
                     headPitch = ctx.headPitch,
                     headRollOffset = ctx.headRollOffset
                 )
+                val mouthRight = mouthUp.cross(mouthFwd).normalized()
+                val dual = ctx.dualHandOverMouthBlend.coerceIn(0f, 1f)
+                val dualLayerOffset = if (side < 0f) {
+                    mouthRight * (-0.08f * dual) + mouthUp * (-0.04f * dual)
+                } else {
+                    mouthFwd * (0.34f * dual) + mouthRight * (0.14f * dual) + mouthUp * (0.04f * dual)
+                }
                 val reachT = smoothStep(0.05f, 0.75f, p)
                 shoulder = Vec3(
                     s0.x + side * (0.060f * reachT + 0.010f * microArm * microFade),
@@ -694,8 +702,9 @@ internal object BlossomArmIkRig {
                 val transitZ = max(mouthOrigin.z + 0.72f, breastTarget.apexZ + 0.88f)
                 val b0 = w0
                 val b1 = Vec3(side * 2.82f, 2.38f, max(w0.z + 1.32f, breastTarget.apexZ + 0.78f))
-                val b2 = Vec3(side * 2.02f, 4.38f, transitZ)
-                val b3 = mouthOrigin + mouthFwd * 0.24f - mouthUp * 0.66f + Vec3(side * 0.38f, 0f, 0f)
+                val b2Base = Vec3(side * 2.02f, 4.38f, transitZ)
+                val b2 = if (side > 0f && dual > 0f) b2Base + mouthFwd * (0.22f * dual) else b2Base
+                val b3 = mouthOrigin + mouthFwd * 0.24f - mouthUp * 0.66f + Vec3(side * 0.38f, 0f, 0f) + dualLayerOffset
                 val wristBase = cubicBezier(b0, b1, b2, b3, uArc)
                 wrist = clampWristReach(shoulder, Vec3(wristBase.x, wristBase.y, wristBase.z + 0.24f * arcSin))
                 orientT = smoothStep(0.16f, 0.74f, p)
@@ -706,7 +715,7 @@ internal object BlossomArmIkRig {
                     orientT
                 ).normalized()
                 handAimTarget = mouthOrigin + mouthFwd * (0.14f + 0.26f * arcSin) +
-                    mouthUp * 0.20f + Vec3(-side * 0.08f, 0f, 0f)
+                    mouthUp * 0.20f + Vec3(-side * 0.08f, 0f, 0f) + dualLayerOffset
                 polePose = Vec3(side * 0.84f, -0.22f, 0.50f).normalized()
                 checkBreastClearance = true
             }
@@ -800,14 +809,22 @@ internal object BlossomArmIkRig {
             BlossomArmPose.HAND_OVER_MOUTH -> {
                 val contactW = smoothStep(0.60f, 0.90f, p)
                 if (contactW > 1e-4f) {
-                    val (mouthOrigin, mouthFwd, _) = BlossomUpperBodyBuilder.evaluateMouthFrameWorld(
+                    val (mouthOrigin, mouthFwd, mouthUp) = BlossomUpperBodyBuilder.evaluateMouthFrameWorld(
                         headTurn = ctx.headTurn,
                         headPitch = ctx.headPitch,
                         headRollOffset = ctx.headRollOffset
                     )
+                    val mouthRight = mouthUp.cross(mouthFwd).normalized()
+                    val dual = ctx.dualHandOverMouthBlend.coerceIn(0f, 1f)
+                    val dualLayerOffset = if (side < 0f) {
+                        mouthRight * (-0.08f * dual) + mouthUp * (-0.04f * dual)
+                    } else {
+                        mouthFwd * (0.34f * dual) + mouthRight * (0.14f * dual) + mouthUp * (0.04f * dual)
+                    }
                     // Seat the upper palm / base of fingers cleanly in front of Blossom's lips so the
-                    // cupped hand covers the mouth naturally and tracks head turn/pitch.
-                    val desiredCover = mouthOrigin + mouthFwd * 0.145f
+                    // cupped hand covers the mouth naturally and tracks head turn/pitch; when both hands
+                    // cover the mouth, layer the right hand cleanly anterior to the left hand.
+                    val desiredCover = mouthOrigin + mouthFwd * 0.145f + dualLayerOffset
                     fun mouthCoverCenter(hand: OrthoFrame): Vec3 =
                         hand.origin + hand.axisY * 0.62f - hand.axisZ * 0.055f
                     val curCover0 = mouthCoverCenter(poseHand)
@@ -1422,8 +1439,15 @@ internal object BlossomArmIkRig {
         commitBody: Boolean = true,
         commitNails: Boolean = true
     ) {
-        val leftSol = solveSideArmPose(-1f, leftPose, leftProgress, leftCtx, leftArmMicroShift, leftFingerMicroCurl)
-        val rightSol = solveSideArmPose(+1f, rightPose, rightProgress, rightCtx, rightArmMicroShift, rightFingerMicroCurl)
+        val dualMouthBlend = if (leftPose == BlossomArmPose.HAND_OVER_MOUTH && rightPose == BlossomArmPose.HAND_OVER_MOUTH) {
+            smoothStep(0.15f, 0.50f, min(leftProgress, rightProgress))
+        } else {
+            0f
+        }
+        val effLeftCtx = if (dualMouthBlend > 0f) leftCtx.copy(dualHandOverMouthBlend = dualMouthBlend) else leftCtx
+        val effRightCtx = if (dualMouthBlend > 0f) rightCtx.copy(dualHandOverMouthBlend = dualMouthBlend) else rightCtx
+        val leftSol = solveSideArmPose(-1f, leftPose, leftProgress, effLeftCtx, leftArmMicroShift, leftFingerMicroCurl)
+        val rightSol = solveSideArmPose(+1f, rightPose, rightProgress, effRightCtx, rightArmMicroShift, rightFingerMicroCurl)
         applySolvedArmAndHandPose(
             bodyMesh = bodyMesh,
             palmsMesh = palmsMesh,

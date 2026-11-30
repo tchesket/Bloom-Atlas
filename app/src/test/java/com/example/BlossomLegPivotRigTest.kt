@@ -1087,5 +1087,232 @@ class BlossomLegPivotRigTest {
         assertEquals("Wide spread + labia touch must have 0 vulva patch foldovers", 0, widePatchFolds)
         assertTrue("Wide spread + labia touch Seam D lockstep gap must stay tiny (< 0.025, got $wideMaxSeamGap)", wideMaxSeamGap < 0.025f)
     }
+
+    @Test
+    fun v49GroinUndersideSilhouetteHasSmoothArchAndZeroHorns() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val body = scene.blossomBodyMesh
+        val patch = scene.blossomVulvaPatchMesh
+        val bindHole = scene.blossomBodyBindHoleData
+
+        // Rest snapshot for rest-coord lookup
+        scene.update(VulvaDeformationState(betaRealismHipThighSwing = true), includeLithotomyBody = true)
+        val restBodyVerts = body.vertexData.copyOf()
+        val restPatchVerts = patch.vertexData.copyOf()
+
+        fun projectWithDepth(
+            x: Float, y: Float, z: Float,
+            cam: VulvaCamera3D, aspect: Float = 0.72f
+        ): FloatArray {
+            val radius = 2.82f / cam.zoom.coerceIn(0.10f, 1.95f)
+            val yawRad = Math.toRadians(cam.yawDeg.toDouble()).toFloat()
+            val pitchRad = Math.toRadians(cam.pitchDeg.toDouble()).toFloat()
+            val eyeX = radius * cos(pitchRad) * sin(yawRad)
+            val eyeY = cam.targetY + radius * sin(pitchRad)
+            val eyeZ = cam.targetZ + radius * cos(pitchRad) * cos(yawRad)
+            var fx = 0f - eyeX; var fy = cam.targetY - eyeY; var fz = cam.targetZ - eyeZ
+            val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
+            fx /= fLen; fy /= fLen; fz /= fLen
+            var sx = -fz; var sy = 0f; var sz = fx
+            val sLen = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-6f)
+            sx /= sLen; sy /= sLen; sz /= sLen
+            val ux = sy * fz - sz * fy; val uy = sz * fx - sx * fz; val uz = sx * fy - sy * fx
+            val px = x - eyeX; val py = y - eyeY; val pz = z - eyeZ
+            val vx = px * sx + py * sy + pz * sz
+            val vy = px * ux + py * uy + pz * uz
+            val vz = -(px * fx + py * fy + pz * fz)
+            val fProj = 1f / tan(Math.toRadians(20.0)).toFloat()
+            val w = (-vz).coerceAtLeast(1e-4f)
+            val ndcX = (vx * (fProj / aspect)) / w
+            val ndcY = (vy * fProj) / w
+            return floatArrayOf((ndcX + 1f) * 0.5f, (1f - ndcY) * 0.5f, w)
+        }
+
+        // Rasterize body (respecting Seam D discard) + vulva patch into a cropped screen window
+        fun analyzePose(
+            label: String,
+            state: VulvaDeformationState,
+            cam: VulvaCamera3D,
+            xMin: Float, xMax: Float,
+            yMin: Float, yMax: Float,
+            gw: Int = 120, gh: Int = 60,
+            printAscii: Boolean = true
+        ): IntArray {
+            scene.update(state, includeLithotomyBody = true)
+            val bVerts = body.vertexData
+            val pVerts = patch.vertexData
+            val owner = CharArray(gw * gh) { ' ' }
+            val triId = IntArray(gw * gh) { -1 }
+            val zBuf = FloatArray(gw * gh) { Float.POSITIVE_INFINITY }
+
+            fun rasterMesh(mesh: DynamicGlMesh, verts: FloatArray, tag: Char, checkHole: Boolean) {
+                val vc = mesh.vertexCount
+                val sx = FloatArray(vc); val sy = FloatArray(vc); val sw = FloatArray(vc)
+                for (i in 0 until vc) {
+                    val o = i * stride
+                    val p = projectWithDepth(verts[o], verts[o + 1], verts[o + 2], cam)
+                    sx[i] = (p[0] - xMin) / (xMax - xMin) * (gw - 1)
+                    sy[i] = (p[1] - yMin) / (yMax - yMin) * (gh - 1)
+                    sw[i] = p[2]
+                }
+                val ib = mesh.indexBuffer
+                ib.position(0)
+                var ti = 0
+                while (ti + 2 < mesh.indexCount) {
+                    val i0 = ib.get(ti).toInt() and 0xFFFF
+                    val i1 = ib.get(ti + 1).toInt() and 0xFFFF
+                    val i2 = ib.get(ti + 2).toInt() and 0xFFFF
+                    val tNum = ti / 3
+                    ti += 3
+                    val ax = sx[i0]; val ay = sy[i0]
+                    val bx = sx[i1]; val by = sy[i1]
+                    val cx = sx[i2]; val cy = sy[i2]
+                    val minPx = maxOf(0, kotlin.math.floor(minOf(ax, bx, cx)).toInt())
+                    val maxPx = minOf(gw - 1, kotlin.math.ceil(maxOf(ax, bx, cx)).toInt())
+                    val minPy = maxOf(0, kotlin.math.floor(minOf(ay, by, cy)).toInt())
+                    val maxPy = minOf(gh - 1, kotlin.math.ceil(maxOf(ay, by, cy)).toInt())
+                    if (minPx > maxPx || minPy > maxPy) continue
+                    val area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+                    if (abs(area) < 1e-6f) continue
+                    val invArea = 1f / area
+                    for (py in minPy..maxPy) {
+                        val fy = py + 0.5f
+                        for (px in minPx..maxPx) {
+                            val fx = px + 0.5f
+                            val w0 = ((bx - fx) * (cy - fy) - (by - fy) * (cx - fx)) * invArea
+                            val w1 = ((cx - fx) * (ay - fy) - (cy - fy) * (ax - fx)) * invArea
+                            val w2 = 1f - w0 - w1
+                            if (w0 >= -1e-4f && w1 >= -1e-4f && w2 >= -1e-4f) {
+                                if (checkHole) {
+                                    val h0 = i0 * 4; val h1 = i1 * 4; val h2 = i2 * 4
+                                    val hx = bindHole[h0] * w0 + bindHole[h1] * w1 + bindHole[h2] * w2
+                                    val hy = bindHole[h0 + 1] * w0 + bindHole[h1 + 1] * w1 + bindHole[h2 + 1] * w2
+                                    val hz = bindHole[h0 + 2] * w0 + bindHole[h1 + 2] * w1 + bindHole[h2 + 2] * w2
+                                    val hw = bindHole[h0 + 3] * w0 + bindHole[h1 + 3] * w1 + bindHole[h2 + 3] * w2
+                                    val ovalR = sqrt(hx * hx + hy * hy)
+                                    if (hz > -0.92f && hw > 0.04f && ovalR < 0.90f) continue
+                                }
+                                val depth = sw[i0] * w0 + sw[i1] * w1 + sw[i2] * w2
+                                val idx = py * gw + px
+                                if (depth < zBuf[idx]) {
+                                    zBuf[idx] = depth
+                                    owner[idx] = tag
+                                    triId[idx] = tNum
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            rasterMesh(body, bVerts, 'B', checkHole = state.betaSmoothBodyHoleCutoff)
+            rasterMesh(patch, pVerts, 'P', checkHole = false)
+
+            // Analyze interior gap runs between left and right thighs per row
+            var topEmptyRow = -1
+            var splitRows = 0
+            var maxSingleSideStep = 0
+            var prevStart = -1
+            var prevEnd = -1
+            var lowerGapWidth = 0
+            var maxGapWidth = 0
+            val splitDetails = ArrayList<String>()
+            for (py in 0 until gh) {
+                var firstFill = -1
+                var lastFill = -1
+                for (px in 0 until gw) {
+                    if (owner[py * gw + px] != ' ') {
+                        if (firstFill < 0) firstFill = px
+                        lastFill = px
+                    }
+                }
+                if (firstFill >= 0 && lastFill > firstFill) {
+                    val runs = ArrayList<IntRange>()
+                    var px = firstFill
+                    while (px <= lastFill) {
+                        if (owner[py * gw + px] == ' ') {
+                            val runStart = px
+                            while (px <= lastFill && owner[py * gw + px] == ' ') px++
+                            runs.add(runStart until px)
+                        } else {
+                            px++
+                        }
+                    }
+                    if (runs.isNotEmpty()) {
+                        if (topEmptyRow < 0) topEmptyRow = py
+                        if (runs.size > 1) {
+                            splitRows++
+                            splitDetails.add("row=$py runs=$runs")
+                        }
+                        val mainRun = runs.maxByOrNull { it.last - it.first }!!
+                        val w = mainRun.last - mainRun.first + 1
+                        if (w > maxGapWidth) maxGapWidth = w
+                        if (prevStart >= 0 && py <= topEmptyRow + 12) {
+                            val stepL = abs(mainRun.first - prevStart)
+                            val stepR = abs(mainRun.last - prevEnd)
+                            maxSingleSideStep = maxOf(maxSingleSideStep, stepL, stepR)
+                        }
+                        prevStart = mainRun.first
+                        prevEnd = mainRun.last
+                        if (py == gh - 2) {
+                            lowerGapWidth = w
+                        }
+                    }
+                }
+            }
+            if (printAscii) {
+                println("=== SILHOUETTE [$label] topRow=$topEmptyRow splitRows=$splitRows maxStep=$maxSingleSideStep lowerGap=$lowerGapWidth maxGap=$maxGapWidth ===")
+            }
+            return intArrayOf(topEmptyRow, splitRows, maxSingleSideStep, lowerGapWidth, maxGapWidth)
+        }
+
+        val fullBodyCam = VulvaCamera3D(yawDeg = 0f, pitchDeg = 13f, zoom = 0.140f, targetY = 1.05f, targetZ = -0.62f)
+        val low34Cam = VulvaCamera3D(yawDeg = 28f, pitchDeg = -20f, zoom = 0.28f, targetY = -0.55f, targetZ = -0.25f)
+
+        data class SilhouetteCase(
+            val label: String,
+            val state: VulvaDeformationState,
+            val cam: VulvaCamera3D,
+            val xMin: Float, val xMax: Float,
+            val yMin: Float, val yMax: Float
+        )
+
+        val cases = listOf(
+            SilhouetteCase("REST_OFF", VulvaDeformationState(betaRealismHipThighSwing = true, betaRealismFullFrontThigh = false), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("REST_ON", VulvaDeformationState(betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("INWARD_030_ON", VulvaDeformationState(leftLegSpread = -0.30f, rightLegSpread = -0.30f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("CLOSE_055_OFF", VulvaDeformationState(leftLegSpread = -0.55f, rightLegSpread = -0.55f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = false), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("CLOSE_055_ON", VulvaDeformationState(leftLegSpread = -0.55f, rightLegSpread = -0.55f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("ASYM_LIN040_ROUT055_ON", VulvaDeformationState(leftLegSpread = -0.40f, rightLegSpread = 0.55f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("ASYM_LOUT055_RIN040_ON", VulvaDeformationState(leftLegSpread = 0.55f, rightLegSpread = -0.40f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("WIDE_075_ON", VulvaDeformationState(leftLegSpread = 0.75f, rightLegSpread = 0.75f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), fullBodyCam, 0.39f, 0.61f, 0.615f, 0.675f),
+            SilhouetteCase("LOW34_REST", VulvaDeformationState(betaRealismHipThighSwing = true, betaRealismFullFrontThigh = false), low34Cam, 0.32f, 0.68f, 0.52f, 0.68f),
+            SilhouetteCase("LOW34_CLOSE_055_ON", VulvaDeformationState(leftLegSpread = -0.55f, rightLegSpread = -0.55f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), low34Cam, 0.32f, 0.68f, 0.52f, 0.68f),
+            SilhouetteCase("LOW34_ASYM", VulvaDeformationState(leftLegSpread = -0.40f, rightLegSpread = 0.55f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true), low34Cam, 0.32f, 0.68f, 0.52f, 0.68f)
+        )
+
+        val lowerGaps = HashMap<String, Int>()
+        for (c in cases) {
+            val stats = analyzePose(c.label, c.state, c.cam, c.xMin, c.xMax, c.yMin, c.yMax, gw = 100, gh = 36, printAscii = true)
+            val topRow = stats[0]
+            val splitRows = stats[1]
+            val maxStep = stats[2]
+            val lowerGap = stats[3]
+            val maxGap = stats[4]
+            lowerGaps[c.label] = lowerGap
+            assertTrue("${c.label}: expected open thigh gap below pelvis (topRow=$topRow maxGap=$maxGap)", topRow in 1 until 34 && maxGap > 8)
+            assertEquals("${c.label}: groin underside must have ZERO horn/spike split rows", 0, splitRows)
+            assertTrue("${c.label}: upper groin contour must curve smoothly without abrupt sideways ledge (maxStep=$maxStep <= 10)", maxStep <= 10)
+        }
+
+        val closeGap = lowerGaps["CLOSE_055_ON"]!!
+        val restGap = lowerGaps["REST_ON"]!!
+        val wideGap = lowerGaps["WIDE_075_ON"]!!
+        assertTrue("Thigh gap must open & close naturally (close=$closeGap < rest=$restGap < wide=$wideGap)", closeGap < restGap && restGap < wideGap)
+    }
 }
+
+
+
 

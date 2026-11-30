@@ -63,6 +63,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.ai.BlossomLlmProvider
 import com.example.data.ai.OpenAiKeyStatus
 import com.example.data.model.AudienceMode
 import com.example.ui.viewmodel.AtlasUiState
@@ -74,6 +75,7 @@ fun SettingsScreen(
     uiState: AtlasUiState,
     onSetShowExtraBetaOptions: (Boolean) -> Unit,
     onSetTalkToBlossomAlphaEnabled: (Boolean) -> Unit = {},
+    onSetTalkLlmProvider: (BlossomLlmProvider) -> Unit = {},
     onSaveOpenAiApiKey: (String) -> Boolean = { false },
     onRemoveOpenAiApiKey: () -> Unit = {},
     onTestOpenAiConnection: () -> Unit = {},
@@ -225,14 +227,35 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                 )
 
-                OpenAiApiKeySettingsBlock(
-                    keyStatus = uiState.openAiKeyStatus,
-                    keyFeedback = uiState.openAiKeyFeedback,
-                    connectionTestState = uiState.openAiConnectionTestState,
-                    onSaveKey = onSaveOpenAiApiKey,
-                    onRemoveKey = onRemoveOpenAiApiKey,
-                    onTestConnection = onTestOpenAiConnection
+                LlmProviderSelectorBlock(
+                    selectedProvider = uiState.talkLlmProvider,
+                    onSelectProvider = onSetTalkLlmProvider
                 )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+
+                when (uiState.talkLlmProvider) {
+                    BlossomLlmProvider.OPENAI -> {
+                        OpenAiApiKeySettingsBlock(
+                            keyStatus = uiState.openAiKeyStatus,
+                            keyFeedback = uiState.openAiKeyFeedback,
+                            connectionTestState = uiState.openAiConnectionTestState,
+                            onSaveKey = onSaveOpenAiApiKey,
+                            onRemoveKey = onRemoveOpenAiApiKey,
+                            onTestConnection = onTestOpenAiConnection
+                        )
+                    }
+
+                    BlossomLlmProvider.GEMINI -> {
+                        GeminiBuiltInSettingsBlock(
+                            connectionTestState = uiState.openAiConnectionTestState,
+                            onTestConnection = onTestOpenAiConnection
+                        )
+                    }
+                }
             }
         }
 
@@ -645,6 +668,178 @@ private fun OpenAiApiKeySettingsBlock(
                 }
                 Text(
                     text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("settings_openai_test_result")
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LlmProviderSelectorBlock(
+    selectedProvider: BlossomLlmProvider,
+    onSelectProvider: (BlossomLlmProvider) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("settings_llm_provider_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.settings_llm_provider_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.settings_llm_provider_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            BlossomLlmProvider.entries.forEach { provider ->
+                val selected = selectedProvider == provider
+                val label = when (provider) {
+                    BlossomLlmProvider.OPENAI -> stringResource(R.string.settings_llm_provider_openai)
+                    BlossomLlmProvider.GEMINI -> stringResource(R.string.settings_llm_provider_gemini)
+                }
+                val icon = when (provider) {
+                    BlossomLlmProvider.OPENAI -> Icons.Filled.Key
+                    BlossomLlmProvider.GEMINI -> Icons.Filled.AutoAwesome
+                }
+                FilterChip(
+                    selected = selected,
+                    onClick = { onSelectProvider(provider) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_llm_provider_${provider.wireName}"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeminiBuiltInSettingsBlock(
+    connectionTestState: OpenAiConnectionTestState,
+    onTestConnection: () -> Unit
+) {
+    val isTesting = connectionTestState is OpenAiConnectionTestState.Testing
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("settings_gemini_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(R.string.settings_gemini_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.testTag("settings_gemini_status")
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_gemini_status_ready),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
+        }
+
+        Text(
+            text = stringResource(R.string.settings_gemini_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        OutlinedButton(
+            onClick = onTestConnection,
+            enabled = !isTesting,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("settings_gemini_test")
+        ) {
+            if (isTesting) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = stringResource(R.string.settings_openai_key_testing))
+            } else {
+                Text(text = stringResource(R.string.settings_openai_key_test))
+            }
+        }
+
+        when (connectionTestState) {
+            OpenAiConnectionTestState.Idle,
+            OpenAiConnectionTestState.Testing -> Unit
+
+            is OpenAiConnectionTestState.Success -> {
+                Text(
+                    text = connectionTestState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("settings_openai_test_result")
+                )
+            }
+
+            is OpenAiConnectionTestState.Failure -> {
+                Text(
+                    text = connectionTestState.message,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("settings_openai_test_result")
