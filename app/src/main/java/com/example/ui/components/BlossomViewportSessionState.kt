@@ -81,6 +81,43 @@ class BlossomViewportSessionState {
     internal val blossomSpreadPoseActiveState = mutableStateOf(false)
     var blossomSpreadPoseActive: Boolean by blossomSpreadPoseActiveState
     var selfSpreadPose: Float = 0f
+    var eventGestures by mutableStateOf(false)
+    var gestureLeft by mutableStateOf<Boolean?>(null)
+    var gestureReleaseMs by mutableLongStateOf(0L)
+    var lastRoutine = -1
+    var previewingGesture by mutableStateOf(false)
+
+    fun endGesture() {
+        when (gestureLeft) {
+            true -> if (leftArmPose == BlossomArmPose.HAND_OVER_MOUTH) leftArmPose = BlossomArmPose.REST
+            false -> if (rightArmPose == BlossomArmPose.HAND_OVER_MOUTH) rightArmPose = BlossomArmPose.REST
+            null -> Unit
+        }
+        gestureLeft = null
+        previewingGesture = false
+    }
+
+    fun startGesture(now: Long, preview: Boolean) {
+        endGesture()
+        if (blossomSpreadPoseActive) return
+        val leftFree = leftArmPose == BlossomArmPose.REST
+        val rightFree = rightArmPose == BlossomArmPose.REST
+        if (!leftFree && !rightFree) return
+        // A quiet event gives the gesture some variation across repeated cycles.
+        val random = kotlin.random.Random.Default
+        val routine = if (preview) lastRoutine.coerceIn(0, 1) else {
+            val options = listOf(0, 0, 1, 1, 2).filter { it != lastRoutine }
+            options.random(random)
+        }
+        lastRoutine = routine
+        if (routine == 2) return
+        val left = leftFree && (!rightFree || random.nextBoolean())
+        gestureLeft = left
+        previewingGesture = preview
+        gestureReleaseMs = now + PEAK_PRE_EVENT_DURATION_MS + if (routine == 0) 350L else 2100L
+        if (left) leftArmPose = BlossomArmPose.HAND_OVER_MOUTH else rightArmPose = BlossomArmPose.HAND_OVER_MOUTH
+    }
+
     internal val leftArmPoseState = mutableStateOf(BlossomArmPose.REST)
     var leftArmPose: BlossomArmPose by leftArmPoseState
     internal val rightArmPoseState = mutableStateOf(BlossomArmPose.REST)
@@ -402,6 +439,8 @@ class BlossomViewportSessionState {
      * preserving toggle-gated strength slider values so re-enabling any toggle restores the user's prior tuning.
      */
     fun disableAllBetaToggles() {
+        eventGestures = false
+        endGesture()
         betaV3OrganicContinuity = false
         betaV3SoftPigmentation = false
         betaV3AnatomicalAsymmetry = false

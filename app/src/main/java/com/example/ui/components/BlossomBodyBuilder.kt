@@ -119,10 +119,9 @@ internal object BlossomBodyBuilder {
                 val shoulderShadow = exp(-((ax / 1.72f).let { it * it } + ((y - 4.75f) / 0.85f).let { it * it })) * 0.46f
                 val armShadow = exp(-(((ax - 2.08f) / 0.52f).let { it * it } + ((y - 2.20f) / 2.55f).let { it * it })) * 0.42f
                 val headShadow = exp(-((ax / 0.84f).let { it * it } + ((y - 6.76f) / 0.80f).let { it * it })) * 0.52f
-                val footShadow = exp(-(((ax - 1.84f) / 0.56f).let { it * it } + ((y + 5.02f) / 1.08f).let { it * it })) * 0.58f
                 val maxContactShadow = max(
                     max(buttockShadow, waistShadow),
-                    max(max(shoulderShadow, armShadow), max(headShadow, footShadow))
+                    max(max(shoulderShadow, armShadow), headShadow)
                 )
                 val undersideAo = 1f - 0.48f * smoothStep(0.10f, 0.85f, -cosT)
                 val ao = ((1f - maxContactShadow * isTopFace) * undersideAo).coerceIn(0.16f, 1f)

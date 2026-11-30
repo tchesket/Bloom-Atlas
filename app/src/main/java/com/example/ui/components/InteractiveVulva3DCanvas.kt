@@ -1375,6 +1375,7 @@ fun InteractiveVulva3DCanvas(
     val latestPeakEpisodeActive by rememberUpdatedState(peakEpisodeActive)
 
     fun setTwoHandSpreadActive(active: Boolean) {
+        sessionState.endGesture()
         if (active) {
             blossomSpreadPoseActive = true
             leftArmPose = BlossomArmPose.SPREAD_LABIA_2H
@@ -1387,6 +1388,7 @@ fun InteractiveVulva3DCanvas(
     }
 
     fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose) {
+        if (sessionState.gestureLeft == isLeft) sessionState.endGesture()
         val (nextLeft, nextRight, nextTwoHand) = resolveSideArmPoseTransition(
             currentLeft = leftArmPose,
             currentRight = rightArmPose,
@@ -1828,8 +1830,16 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    LaunchedEffect(sessionState.gestureLeft, sessionState.gestureReleaseMs, showExperimentalLegs) {
+        if (sessionState.gestureLeft != null) {
+            if (showExperimentalLegs) delay((sessionState.gestureReleaseMs - System.currentTimeMillis()).coerceAtLeast(0L))
+            sessionState.endGesture()
+        }
+    }
+
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > sessionState.lastHandledResetTrigger) {
+            sessionState.endGesture()
             sessionState.lastHandledResetTrigger = resetTrigger
             blossomSpreadPoseActive = false
             leftArmPose = BlossomArmPose.REST
@@ -1896,6 +1906,8 @@ fun InteractiveVulva3DCanvas(
                 heartRateBpm >= PEAK_EPISODE_TRIGGER_BPM && nowMs >= peakRefractoryUntilMs
             ) {
                 peakPreEventActive = true
+                sessionState.endGesture()
+                if (sessionState.eventGestures) sessionState.startGesture(nowMs, preview = false)
                 peakPreEventStartMs = nowMs
                 peakPreEventStartBpm = heartRateBpm.coerceIn(PEAK_EPISODE_TRIGGER_BPM, PEAK_PRE_EVENT_TARGET_BPM)
                 peakRecoveryHoldUntilMs = 0L
@@ -4885,6 +4897,24 @@ fun InteractiveVulva3DCanvas(
                                         onValueChange = { betaV3PeakWetnessIntensity = it }
                                     )
                                 } else if (betaMenuTab == 1) {
+                                    VulvaBetaToggleRow(
+                                        title = "Event gestures",
+                                        subtitle = "A free hand can cover the mouth before the peak",
+                                        checked = sessionState.eventGestures, tag = "event_gestures",
+                                        compact = true, onToggle = {
+                                            sessionState.eventGestures = !sessionState.eventGestures
+                                            if (!sessionState.eventGestures) sessionState.endGesture()
+                                        }
+                                    )
+                                    androidx.compose.material3.TextButton(
+                                        enabled = sessionState.previewingGesture || (!peakPreEventActive && !peakEpisodeActive &&
+                                            !blossomSpreadPoseActive && (leftArmPose == BlossomArmPose.REST || rightArmPose == BlossomArmPose.REST)),
+                                        onClick = {
+                                            if (sessionState.previewingGesture) sessionState.endGesture()
+                                            else sessionState.startGesture(System.currentTimeMillis(), preview = true)
+                                        }
+                                    ) { Text(if (sessionState.previewingGesture) "Stop preview" else "Preview mouth-cover gesture") }
+
                                     Text(
                                         text = "Subtle, irregular micro-behaviors (ON by default)",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),

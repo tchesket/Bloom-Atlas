@@ -223,6 +223,7 @@ class VulvaGlTextureView(
     private var uBetaV3MedialRootContinuityLoc = -1
     private var uIsLabiaArchMeshLoc = -1
     private var uBetaRealismFlags1Loc = -1
+    private var uHeelCentersLoc = -1
     private var uBetaRealismFlags2Loc = -1
     private var uBetaRealismPoseLoc = -1
     private var uBetaRealismFlags3Loc = -1
@@ -591,6 +592,7 @@ class VulvaGlTextureView(
         uBetaV3MedialRootContinuityLoc = GLES20.glGetUniformLocation(program, "uBetaV3MedialRootContinuity")
         uIsLabiaArchMeshLoc = GLES20.glGetUniformLocation(program, "uIsLabiaArchMesh")
         uBetaRealismFlags1Loc = GLES20.glGetUniformLocation(program, "uBetaRealismFlags1")
+        uHeelCentersLoc = GLES20.glGetUniformLocation(program, "uHeelCenters")
         uBetaRealismFlags2Loc = GLES20.glGetUniformLocation(program, "uBetaRealismFlags2")
         uBetaRealismPoseLoc = GLES20.glGetUniformLocation(program, "uBetaRealismPose")
         uBetaRealismFlags3Loc = GLES20.glGetUniformLocation(program, "uBetaRealismFlags3")
@@ -870,6 +872,10 @@ class VulvaGlTextureView(
             if (legsMode && currentDeform.betaRealismEyesAndLashes) 1.0f else 0.0f,
             if (legsMode && currentDeform.betaRealismContactShadows) 1.0f else 0.0f
         )
+        val skin = mesh.blossomBodyMesh.vertexData
+        val lh = mesh.heelOffsets[0]
+        val rh = mesh.heelOffsets[1]
+        GLES20.glUniform4f(uHeelCentersLoc, skin[lh], skin[lh + 1], skin[rh], skin[rh + 1])
         GLES20.glUniform4f(
             uBetaRealismFlags2Loc,
             if (legsMode && currentDeform.betaRealismDynamicCreases) 1.0f else 0.0f,
@@ -2181,6 +2187,7 @@ class VulvaGlTextureView(
             uniform float uIsLabiaArchMesh;
             uniform float uIsGlansMesh;
             uniform vec4 uBetaRealismFlags1; // x=layeredHair, y=hoodMonsUpperBlend, z=eyesAndLashes, w=contactShadows
+            uniform vec4 uHeelCenters;
             uniform vec4 uBetaRealismFlags2; // x=dynamicCreases, y=headTurn, z=leftLegSpread, w=rightLegSpread
             uniform vec4 uBetaRealismPose;   // x=selfSpreadPose, y=leftKneeShift, z=rightKneeShift, w=eyeBlink
             uniform vec4 uBetaRealismFlags3; // x=hoodMonsBlend, y=facialMicro, z=hoodRetract, w=surfaceMicro
@@ -2700,14 +2707,12 @@ class VulvaGlTextureView(
                     if (uBetaRealismFlags1.w > 0.5) {
                         // v27.0 Soft Contact Shadows & Cushion Weight Grounding:
                         // Pose-aware contact AO beneath head/hair, shoulders, back, glutes, resting arms (fading with selfSpreadPose),
-                        // and moving calves/heels (tracking leftLegSpread & rightLegSpread), plus soft weight-tension linen ripples.
+                        // and moving heels (tracked on the posed mesh), plus soft weight-tension linen ripples.
                         float topMask = smoothstep(0.20, 0.62, N.z);
                         float cx = vWorldPos.x;
                         float cy = vWorldPos.y;
                         float acx = abs(cx);
                         float spreadPose = uBetaRealismPose.x;
-                        float lLeg = uBetaRealismFlags2.z;
-                        float rLeg = uBetaRealismFlags2.w;
 
                         float shHead = exp(-sq(cx / 0.88) - sq((cy - 6.38) / 0.84)) * 0.44;
                         float shHair = exp(-sq((acx - 0.72) / 0.55) - sq((cy - 5.62) / 0.68)) * 0.26;
@@ -2716,10 +2721,8 @@ class VulvaGlTextureView(
                         float armGround = 1.0 - spreadPose * 0.86;
                         float shArms = exp(-sq((acx - 1.92) / 0.48) - sq((cy - 1.75) / 1.38)) * 0.30 * armGround;
                         // Dynamic thigh-to-heel contact shadows tracking live leg spread choreography
-                        float leftHeelX = -1.28 - lLeg * 0.58;
-                        float rightHeelX = 1.28 + rLeg * 0.58;
-                        float shCalfL = exp(-sq((cx - leftHeelX) / 0.52) - sq((cy + 4.45) / 1.15)) * 0.40;
-                        float shCalfR = exp(-sq((cx - rightHeelX) / 0.52) - sq((cy + 4.45) / 1.15)) * 0.40;
+                        float shCalfL = exp(-sq((cx - uHeelCenters.x) / 0.48) - sq((cy - uHeelCenters.y) / 0.72)) * 0.48;
+                        float shCalfR = exp(-sq((cx - uHeelCenters.z) / 0.48) - sq((cy - uHeelCenters.w) / 0.72)) * 0.48;
 
                         float totalContact = clamp(max(max(shHead, shHair), max(max(shBack, shGlute), max(shArms, max(shCalfL, shCalfR)))), 0.0, 0.54) * topMask;
                         clothAo = clamp(clothAo * (1.0 - totalContact), 0.10, 1.0);

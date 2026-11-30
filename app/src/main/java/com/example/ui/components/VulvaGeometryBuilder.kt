@@ -291,6 +291,7 @@ class VulvaAnatomySceneMesh {
     val pelvisMesh = DynamicGlMesh(pelvisCols * pelvisRows, (pelvisCols - 1) * (pelvisRows - 1) * 6)
 
     // 1B. Beta Mode: Blossom's Full Head-to-Toe Unified SDF Body + Toes + Sculpted Palms + Fingers + 20 Nails + Live Breasts + Head/Eyes/Hair + Ultra-HD Vulva Patch
+    val heelOffsets = IntArray(2)
     val blossomBodyMesh: DynamicGlMesh
     // Unposed bind-pose Seam D pelvic opening coordinates per vertex of blossomBodyMesh:
     // vec4(bindX / PATCH_RX, (bindY - PATCH_CENTER_Y) / PATCH_RY, bindZ, bindNz).
@@ -584,6 +585,24 @@ class VulvaAnatomySceneMesh {
 
         // Build Blossom's full head-to-toe unified watertight SDF body, limbs, sculpted palms, fingers, 20 nails, breasts, head, eyes, hair & exam cushion ONCE
         blossomBodyMesh = BlossomSdfBodyBuilder.buildUnifiedBodyMesh()
+        // Keep a bind-surface landmark for each heel. Read the posed XYZ from the same
+        // vertex after skinning, including during planted-foot and independent leg motion.
+        val skin = blossomBodyMesh.vertexData
+        for (i in heelOffsets.indices) {
+            val x = if (i == 0) -BlossomLegIkRig.HEEL_AX else BlossomLegIkRig.HEEL_AX
+            var closest = Float.POSITIVE_INFINITY
+            for (v in 0 until blossomBodyMesh.vertexCount) {
+                val offset = v * DynamicGlMesh.FLOATS_PER_VERTEX
+                val dx = skin[offset] - x
+                val dy = skin[offset + 1] - BlossomLegIkRig.HEEL_Y
+                val dz = skin[offset + 2] - BlossomLegIkRig.HEEL_Z
+                val distance = dx * dx + dy * dy + dz * dz
+                if (distance < closest) {
+                    closest = distance
+                    heelOffsets[i] = offset
+                }
+            }
+        }
         blossomToesMesh = BlossomSdfBodyBuilder.buildBlossomToesMesh()
         blossomPalmsMesh = BlossomUpperBodyBuilder.buildBlossomPalmsMesh()
         blossomHandsMesh = BlossomUpperBodyBuilder.buildBlossomHandsMesh()
