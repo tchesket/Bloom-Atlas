@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/independent-arm-movements
+      - feature/event-gesture-preview
 
 jobs:
   build:
