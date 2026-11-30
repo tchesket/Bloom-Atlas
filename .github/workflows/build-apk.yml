@@ -20,14 +20,35 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Make Gradle executable
-        run: chmod +x gradlew
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Install Android SDK
+        run: |
+          sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+
+      - name: Generate debug signing key
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Build APK
-        run: ./gradlew assembleDebug
+        run: gradle :app:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bloom-Atlas-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          name: Bloom-Atlas-v47-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
