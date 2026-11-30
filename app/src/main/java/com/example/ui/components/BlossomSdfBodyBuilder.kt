@@ -184,6 +184,12 @@ internal object BlossomSdfBodyBuilder {
         val seamMeshPigment = FloatArray(count)
         val hasSeamMatch = BooleanArray(count)
 
+        // Exact rest-pelvis posed snapshot (6 floats/vert: x,y,z,nx,ny,nz) populated by updateBlossomVulvaPatch
+        // so v48.0 betaRealismFullFrontThigh can co-deform the outer peripheral thigh-skirt of the patch in lockstep
+        // with blossomBodyMesh across Seam D and restore bit-identically when toggled OFF.
+        val posedRestPosNorm = FloatArray(count * 6)
+        var hasPosedRestSnapshot: Boolean = false
+
         fun copyFrom(src: BlossomVulvaPatchCache) {
             System.arraycopy(src.baseX, 0, baseX, 0, count)
             System.arraycopy(src.baseY, 0, baseY, 0, count)
@@ -2161,6 +2167,19 @@ internal object BlossomSdfBodyBuilder {
             }
         }
 
+        val restSnap = cache.posedRestPosNorm
+        for (i in 0 until cache.count) {
+            val src = i * stride
+            val dst = i * 6
+            restSnap[dst] = data[src]
+            restSnap[dst + 1] = data[src + 1]
+            restSnap[dst + 2] = data[src + 2]
+            restSnap[dst + 3] = data[src + 3]
+            restSnap[dst + 4] = data[src + 4]
+            restSnap[dst + 5] = data[src + 5]
+        }
+        cache.hasPosedRestSnapshot = true
+
         mesh.commitVertices()
     }
 
@@ -2919,6 +2938,13 @@ internal object BlossomSdfBodyBuilder {
     const val HIP_UPPER_PIVOT_Y = 0.80f
     const val HIP_UPPER_PIVOT_Z = -0.20f
 
+    // v48.0 Beta ("Full front-thigh hip mobility"): true anatomical medial acetabulum hip-socket
+    // pivot (~57% of pelvic half-width, behind the inguinal ligament) so both inner and outer upper
+    // thighs swing cleanly together when legs close shut or spread wide. Strictly gated behind Beta ON.
+    const val HIP_FULL_FRONT_AX = 0.94f
+    const val HIP_FULL_FRONT_Y = 0.72f
+    const val HIP_FULL_FRONT_Z = -0.20f
+
     const val KNEE_BIND_AX = 1.88425f
     const val KNEE_BIND_Y = -2.51391f
     const val KNEE_BIND_Z = 1.65127f
@@ -2931,8 +2957,61 @@ internal object BlossomSdfBodyBuilder {
     const val HEEL_BIND_Y = -4.06f
 
     const val MAX_LEG_SPREAD_RAD = 0.25f
-    const val MANUAL_MIN_LEG_SPREAD = -0.30f
+    const val MANUAL_MIN_LEG_SPREAD = -0.88f
     const val PEAK_MIN_LEG_SPREAD = -1.00f
+
+    /**
+     * Shared v48.0 C1-smooth upper-thigh + inner-thigh skinning weight evaluated IDENTICALLY on both
+     * `blossomBodyMesh` and the peripheral outer skin skirt of `blossomVulvaPatchMesh`.
+     *
+     * Shrinks the stationary pelvic anchor from the oversized `0.64 x 1.02` patch oval directly down
+     * to the true anatomical groin crease / labia majora / mons / perineum / anus contour so:
+     *  - Labia majora, labia minora, clitoral hood/glans, vestibule, mons/pubic hair, perineum, and
+     *    anus stay 100% stationary (`w == 0`) with ZERO drift or clipping.
+     *  - The ENTIRE upper-inner and upper-front thigh moves continuously with the femur in both
+     *    wide spreads and closed-shut squeezes, with ZERO Seam D gap and ZERO triangle foldover.
+     */
+    internal fun evaluateFullFrontThighHipWeight(x: Float, y: Float, z: Float): Float {
+        if (y > 1.42f) return 0f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 0f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 0f
+
+        // Anatomical groin-crease half-width tightly framing the outer labia majora & mons above
+        // y = -0.36f, tapering smoothly inward below the posterior labial commissure to protect
+        // the narrow perineum & anus (|x| <= 0.20f) while freeing the inner-upper thigh beside them.
+        val groinT = ((y + 0.66f) / 1.54f).coerceIn(0f, 1f)
+        val groinLineX = 0.35f + 0.19f * groinT * groinT + 0.04f * groinT
+        val belowLabia = smoothStep(-0.36f, -0.74f, y)
+        val baseAnchorRx = groinLineX * (1f - belowLabia) + 0.20f * belowLabia
+
+        // Guaranteed-monotonic lateral ramp: widens gently below the labia where the hip lever arm
+        // is longer so dx'/dx stays strictly > 0 across BOTH blossomBodyMesh and blossomVulvaPatchMesh
+        // even at full -0.88/-1.08 deep squeeze (ZERO triangle foldovers!).
+        val lateralSpan = 0.62f + 0.14f * belowLabia
+        val lateralExcess = (ax - baseAnchorRx).coerceAtLeast(0f)
+        val lateralT = (lateralExcess / lateralSpan).coerceIn(0f, 1f)
+        val lateralGuard = 0.72f * lateralT + 0.28f * (lateralT * lateralT * (3f - 2f * lateralT))
+
+        // Below the anus (y < -1.04..-1.34), smoothly release inner thigh tissue while keeping the
+        // exact midline (|x| < 0.18) stationary so the bottom of the vulva patch never tears or folds.
+        val belowAnusFree = smoothStep(-1.04f, -1.34f, y) * smoothStep(0.18f, 0.62f, ax)
+        val pelvicAnchorGuard = max(lateralGuard, belowAnusFree)
+
+        // Oblique anatomical inguinal crease from beside mons (+0.46) up to iliac hip-bone (+1.14)
+        val fullYInguinal = 0.46f + 0.68f * smoothStep(0.50f, 1.68f, ax)
+        val upperPelvisGuard = smoothStep(fullYInguinal + 0.28f, fullYInguinal - 0.28f, y)
+
+        // Gently ease ONLY the flat posterior buttock resting on the mattress (keeps front/inner/outer thigh 100% free)
+        val postButtockAnchor = smoothStep(-0.46f, -0.82f, z) *
+            smoothStep(-1.02f, -0.54f, y) *
+            (1f - smoothStep(0.95f, 1.52f, ax))
+        val buttockMul = 1f - 0.55f * postButtockAnchor
+
+        val lowerLimbFull = smoothStep(-1.18f, -1.78f, y)
+        val w = max(upperPelvisGuard * pelvicAnchorGuard * buttockMul, lowerLimbFull).coerceIn(0f, 1f)
+        return if (w > 0.001f) w else 0f
+    }
 
     class LegSkinCache(
         val bodyVertIndices: IntArray,
@@ -2946,10 +3025,12 @@ internal object BlossomSdfBodyBuilder {
         val bodyHipSwingKneeNormalTilt: FloatArray,
         val bodyIkHipW: FloatArray,
         val bodyIkUpperThighHipW: FloatArray,
+        val bodyIkFullFrontThighHipW: FloatArray,
         val bodyIkShinW: FloatArray,
         val bodyIkFootW: FloatArray,
         val bodyIkHFem: FloatArray,
         val bodyIkUpperThighHFem: FloatArray,
+        val bodyIkFullFrontThighHFem: FloatArray,
         val toesBasePosNorm: FloatArray,
         val toesSides: FloatArray,
         val toeNailStartVert: Int,
@@ -2976,10 +3057,12 @@ internal object BlossomSdfBodyBuilder {
         val hipSwingKneeTiltBuf = FloatArray(bodyMesh.vertexCount)
         val ikHipWBuf = FloatArray(bodyMesh.vertexCount)
         val ikUpperThighHipWBuf = FloatArray(bodyMesh.vertexCount)
+        val ikFullFrontThighHipWBuf = FloatArray(bodyMesh.vertexCount)
         val ikShinWBuf = FloatArray(bodyMesh.vertexCount)
         val ikFootWBuf = FloatArray(bodyMesh.vertexCount)
         val ikHFemBuf = FloatArray(bodyMesh.vertexCount)
         val ikUpperThighHFemBuf = FloatArray(bodyMesh.vertexCount)
+        val ikFullFrontThighHFemBuf = FloatArray(bodyMesh.vertexCount)
         var count = 0
 
         // Femur bone vector in +X half-space (Hip -> Knee) from shared bind joints
@@ -2993,6 +3076,12 @@ internal object BlossomSdfBodyBuilder {
         val fdyU = KNEE_BIND_Y - HIP_UPPER_PIVOT_Y
         val fdzU = KNEE_BIND_Z - HIP_UPPER_PIVOT_Z
         val fLenU2 = fdxU * fdxU + fdyU * fdyU + fdzU * fdzU
+
+        // v48.0 Beta anatomical medial acetabulum femur bone vector -> Knee
+        val fdxF = KNEE_BIND_AX - HIP_FULL_FRONT_AX
+        val fdyF = KNEE_BIND_Y - HIP_FULL_FRONT_Y
+        val fdzF = KNEE_BIND_Z - HIP_FULL_FRONT_Z
+        val fLenF2 = fdxF * fdxF + fdyF * fdyF + fdzF * fdzF
 
         // Tibia bone vector in +X half-space (Knee -> Ankle) for 2-bone IK ankle/foot transition
         val tdx = ANKLE_BIND_AX - KNEE_BIND_AX
@@ -3034,15 +3123,16 @@ internal object BlossomSdfBodyBuilder {
             val collarSurfaceZ = 0.56f
             val collarDzNorm = max(0f, z - collarSurfaceZ) / 0.30f
             val collarDist3d = sqrt(ovalR * ovalR + collarDzNorm * collarDzNorm)
-            if (collarDist3d <= 1.05f) continue
+            val inLegacyCollar = collarDist3d <= 1.05f
 
             val hFem = ((ax - HIP_PIVOT_AX) * fdx + (y - HIP_PIVOT_Y) * fdy + (z - HIP_PIVOT_Z) * fdz) / fLen2
             val hFemUpper = ((ax - HIP_UPPER_PIVOT_AX) * fdxU + (y - HIP_UPPER_PIVOT_Y) * fdyU + (z - HIP_UPPER_PIVOT_Z) * fdzU) / fLenU2
+            val hFemFull = ((ax - HIP_FULL_FRONT_AX) * fdxF + (y - HIP_FULL_FRONT_Y) * fdyF + (z - HIP_FULL_FRONT_Z) * fdzF) / fLenF2
             val patchGuard = smoothStep(1.05f, 1.68f, collarDist3d)
             val groinYGuard = smoothStep(0.38f, -0.58f, y)
             val femRamp = smoothStep(0.10f, 0.54f, hFem)
             val lowerLimbFull = smoothStep(-1.25f, -1.98f, y)
-            val w = if (inUpperBetaBand) 0f else max(femRamp * groinYGuard, lowerLimbFull) * patchGuard
+            val w = if (inLegacyCollar || inUpperBetaBand) 0f else max(femRamp * groinYGuard, lowerLimbFull) * patchGuard
 
             // v30.0–v34.0 Beta ("Hip-anchored thigh swing" + 2-bone IK): preserves exact 3D pelvic collar
             // guard (collarDist3d <= 1.05 pinned) while smoothly distributing hip-joint skinning from the
@@ -3052,7 +3142,7 @@ internal object BlossomSdfBodyBuilder {
             val hipSwingPelvisGuard = smoothStep(0.42f, -0.14f, y)
             val hipSwingFemRamp = smoothStep(-0.04f, 0.34f, hFem)
             val wHipSwingFull = max(hipSwingFemRamp * hipSwingPelvisGuard, lowerLimbFull) * patchGuard
-            val wHipSwing = if (inUpperBetaBand) 0f else w + (wHipSwingFull - w) * lateralFemurFactor
+            val wHipSwing = if (inLegacyCollar || inUpperBetaBand) 0f else w + (wHipSwingFull - w) * lateralFemurFactor
 
             // v34.0 Two-bone IK hip-socket weight: single unified C1-smooth field (zero lateral X-cliff!)
             // that keeps Seam D / pelvic collar (collarDist3d <= 1.05) strictly pinned, accounts for BOTH
@@ -3069,14 +3159,9 @@ internal object BlossomSdfBodyBuilder {
             val ikPatchGuard = 0.45f * ikGuardT + 0.55f * (ikGuardT * ikGuardT * (3f - 2f * ikGuardT))
             val ikPelvisYGuard = smoothStep(0.42f, -0.24f, y)
             val ikFemRamp = smoothStep(-0.04f, 0.36f, hFem)
-            val wIkHip = if (inUpperBetaBand) 0f else max(ikFemRamp * ikPelvisYGuard, lowerLimbFull) * ikPatchGuard
+            val wIkHip = if (inLegacyCollar || inUpperBetaBand) 0f else max(ikFemRamp * ikPelvisYGuard, lowerLimbFull) * ikPatchGuard
 
-            // v46.0 Beta ("Natural upper-thigh hip pivot"): aligns the leg skinning boundary directly
-            // with the oblique anatomical inguinal crease from beside the top of the vulva (+0.44)
-            // up-outward to the iliac hip-bone (+1.08), paired with the true hip-socket pivot
-            // (HIP_UPPER_PIVOT_*), so the thigh swings cleanly from the hip-bone with zero secondary
-            // lower bulge while keeping Seam D (collarDist3d <= 1.05) pinned and inner-thigh squeeze
-            // foldover at 0/0.
+            // v46.0 internal legacy pivot weight (kept for bit-identical test coverage)
             val yInguinal = 0.44f + 0.64f * smoothStep(0.62f, 1.76f, ax)
             val upperPelvisYGuard = smoothStep(yInguinal + 0.28f, yInguinal - 0.34f, y)
             val upperFemRamp = smoothStep(-0.14f, 0.14f, hFemUpper)
@@ -3087,9 +3172,13 @@ internal object BlossomSdfBodyBuilder {
             val upperCollarExcess = (upperIkCollarDist - 1.07f).coerceAtLeast(0f)
             val upperGuardT = (upperCollarExcess * zDamp / 1.68f).coerceIn(0f, 1f)
             val upperPatchGuard = 0.45f * upperGuardT + 0.55f * (upperGuardT * upperGuardT * (3f - 2f * upperGuardT))
-            val wIkUpperThigh = max(upperFemRamp * upperPelvisYGuard, lowerLimbFull) * upperPatchGuard
+            val wIkUpperThigh = if (inLegacyCollar) 0f else max(upperFemRamp * upperPelvisYGuard, lowerLimbFull) * upperPatchGuard
 
-            if (w > 0.001f || wHipSwing > 0.001f || wIkHip > 0.001f || wIkUpperThigh > 0.001f) {
+            // v48.0 Beta ("Full front-thigh hip mobility"): shared C1 weight across both blossomBodyMesh
+            // and the peripheral outer skin skirt of blossomVulvaPatchMesh!
+            val wIkFullFrontThigh = evaluateFullFrontThighHipWeight(x, y, z)
+
+            if (w > 0.001f || wHipSwing > 0.001f || wIkHip > 0.001f || wIkUpperThigh > 0.001f || wIkFullFrontThigh > 0.001f) {
                 // Planted-foot knee/upper-leg shift weight: 0 at pelvis & vulva, rises smoothly to 1.0 at knee,
                 // and tapers cleanly back to 0.0 above ankle/foot (y <= -3.86) so feet stay 100% planted!
                 val ankleAnchor = smoothStep(-3.86f, -2.56f, y)
@@ -3123,10 +3212,12 @@ internal object BlossomSdfBodyBuilder {
                 hipSwingKneeTiltBuf[count] = tiltDirHipSwing
                 ikHipWBuf[count] = if (wIkHip > 0.001f) wIkHip.coerceIn(0f, 1f) else 0f
                 ikUpperThighHipWBuf[count] = if (wIkUpperThigh > 0.001f) wIkUpperThigh.coerceIn(0f, 1f) else 0f
+                ikFullFrontThighHipWBuf[count] = if (wIkFullFrontThigh > 0.001f) wIkFullFrontThigh.coerceIn(0f, 1f) else 0f
                 ikShinWBuf[count] = wIkShin
                 ikFootWBuf[count] = wIkFoot
                 ikHFemBuf[count] = hFem
                 ikUpperThighHFemBuf[count] = hFemUpper
+                ikFullFrontThighHFemBuf[count] = hFemFull
                 count++
             }
         }
@@ -3141,10 +3232,12 @@ internal object BlossomSdfBodyBuilder {
         val bodyHipSwingKneeTilt = hipSwingKneeTiltBuf.copyOf(count)
         val bodyIkHipW = ikHipWBuf.copyOf(count)
         val bodyIkUpperThighHipW = ikUpperThighHipWBuf.copyOf(count)
+        val bodyIkFullFrontThighHipW = ikFullFrontThighHipWBuf.copyOf(count)
         val bodyIkShinW = ikShinWBuf.copyOf(count)
         val bodyIkFootW = ikFootWBuf.copyOf(count)
         val bodyIkHFem = ikHFemBuf.copyOf(count)
         val bodyIkUpperThighHFem = ikUpperThighHFemBuf.copyOf(count)
+        val bodyIkFullFrontThighHFem = ikFullFrontThighHFemBuf.copyOf(count)
         val bodyBase = FloatArray(count * 6)
         for (k in 0 until count) {
             val src = bodyIndices[k] * stride
@@ -3188,10 +3281,12 @@ internal object BlossomSdfBodyBuilder {
             bodyHipSwingKneeNormalTilt = bodyHipSwingKneeTilt,
             bodyIkHipW = bodyIkHipW,
             bodyIkUpperThighHipW = bodyIkUpperThighHipW,
+            bodyIkFullFrontThighHipW = bodyIkFullFrontThighHipW,
             bodyIkShinW = bodyIkShinW,
             bodyIkFootW = bodyIkFootW,
             bodyIkHFem = bodyIkHFem,
             bodyIkUpperThighHFem = bodyIkUpperThighHFem,
+            bodyIkFullFrontThighHFem = bodyIkFullFrontThighHFem,
             toesBasePosNorm = toesBase,
             toesSides = toesSides,
             toeNailStartVert = toeNailStartVert,
@@ -3326,14 +3421,17 @@ internal object BlossomSdfBodyBuilder {
         rightToeWiggle: Float = 0f,
         useHipAnchoredThighSwing: Boolean = false,
         useUpperThighPivot: Boolean = false,
+        useFullFrontThigh: Boolean = false,
         leftLegTremor: Float = 0f,
         rightLegTremor: Float = 0f,
         leftFootPlanted: Boolean = false,
         rightFootPlanted: Boolean = false,
         heelTracker: BlossomLegIkRig.PlantedHeelTracker? = null,
-        commitNails: Boolean = true
+        commitNails: Boolean = true,
+        vulvaPatchMesh: DynamicGlMesh? = null,
+        vulvaPatchCache: BlossomVulvaPatchCache? = null
     ) {
-        if (useHipAnchoredThighSwing) {
+        if (useHipAnchoredThighSwing || useFullFrontThigh) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
                 leftSpread = leftLegSpread,
                 rightSpread = rightLegSpread,
@@ -3344,7 +3442,8 @@ internal object BlossomSdfBodyBuilder {
                 leftFootPlanted = leftFootPlanted,
                 rightFootPlanted = rightFootPlanted,
                 heelTracker = heelTracker,
-                useUpperThighPivot = useUpperThighPivot
+                useUpperThighPivot = useUpperThighPivot,
+                useFullFrontThigh = useFullFrontThigh
             )
             BlossomLegIkRig.applyTwoBoneIkLegPose(
                 bodyMesh = bodyMesh,
@@ -3357,7 +3456,10 @@ internal object BlossomSdfBodyBuilder {
                 leftToeWiggle = leftToeWiggle,
                 rightToeWiggle = rightToeWiggle,
                 commitNails = commitNails,
-                useUpperThighPivot = useUpperThighPivot
+                useUpperThighPivot = useUpperThighPivot,
+                useFullFrontThigh = useFullFrontThigh,
+                vulvaPatchMesh = vulvaPatchMesh,
+                vulvaPatchCache = vulvaPatchCache
             )
             return
         }
@@ -3375,10 +3477,15 @@ internal object BlossomSdfBodyBuilder {
         val bData = bodyMesh.vertexData
         val bIdx = cache.bodyVertIndices
         val bBase = cache.bodyBasePosNorm
-        val bWeights = if (useUpperThighPivot) cache.bodyIkUpperThighHipW else cache.bodyWeights
-        val pivotAx = if (useUpperThighPivot) HIP_UPPER_PIVOT_AX else HIP_PIVOT_AX
-        val pivotY = if (useUpperThighPivot) HIP_UPPER_PIVOT_Y else HIP_PIVOT_Y
-        val angleScale = if (useUpperThighPivot) BlossomLegIkRig.UPPER_PIVOT_ANGLE_SCALE else 1f
+        val effectiveUpper = useUpperThighPivot || useFullFrontThigh
+        val bWeights = when {
+            useFullFrontThigh -> cache.bodyIkFullFrontThighHipW
+            useUpperThighPivot -> cache.bodyIkUpperThighHipW
+            else -> cache.bodyWeights
+        }
+        val pivotAx = if (effectiveUpper) HIP_UPPER_PIVOT_AX else HIP_PIVOT_AX
+        val pivotY = if (effectiveUpper) HIP_UPPER_PIVOT_Y else HIP_PIVOT_Y
+        val angleScale = if (effectiveUpper) BlossomLegIkRig.UPPER_PIVOT_ANGLE_SCALE else 1f
         val bSides = cache.bodySides
         val bKneeW = cache.bodyKneeShiftWeights
         val bKneeTilt = cache.bodyKneeNormalTilt

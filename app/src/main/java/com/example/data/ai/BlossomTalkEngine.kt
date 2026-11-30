@@ -30,6 +30,14 @@ private const val TAG = "BlossomTalkEngine"
  */
 enum class BlossomActionType(val wireName: String, val badgeLabel: String) {
     SPREAD_LABIA("spread_labia", "Spreading open"),
+    SPREAD_LABIA_LEFT("spread_labia_left", "Left-hand V spread"),
+    SPREAD_LABIA_RIGHT("spread_labia_right", "Right-hand V spread"),
+    GRAB_LEFT_BREAST("grab_left_breast", "Holding left breast"),
+    GRAB_RIGHT_BREAST("grab_right_breast", "Holding right breast"),
+    HAND_OVER_MOUTH_LEFT("hand_over_mouth_left", "Left hand over mouth"),
+    HAND_OVER_MOUTH_RIGHT("hand_over_mouth_right", "Right hand over mouth"),
+    RELEASE_LEFT_ARM("release_left_arm", "Relaxing left arm"),
+    RELEASE_RIGHT_ARM("release_right_arm", "Relaxing right arm"),
     RELAX_HANDS("relax_hands", "Relaxing hands"),
     SHAKE_HEAD_NO("shake_head_no", "Shaking head no"),
     NOD_HEAD_YES("nod_head_yes", "Nodding yes"),
@@ -226,7 +234,10 @@ data class BlossomBodyContextSnapshot(
     val camZoom: Float,
     val eyeGazeX: Float = 0f,
     val eyeGazeY: Float = 0f,
-    val isTouchOngoing: Boolean = false
+    val isTouchOngoing: Boolean = false,
+    val leftArmPose: String = "resting",
+    val rightArmPose: String = "resting",
+    val clitoralEngorgement: Float = 0f
 ) {
     fun toContextBlock(selection: BlossomContextSelection = BlossomContextSelection.FULL): String {
         val bpm = heartRateBpm.roundToInt()
@@ -303,7 +314,13 @@ data class BlossomBodyContextSnapshot(
                 val metrics = mutableListOf<String>()
                 if (selection.includeHeartRate) metrics.add("heart_rate=${bpm}bpm")
                 if (selection.includePeakPhase) metrics.add("phase=$peakPhase")
-                if (selection.includeWetness) metrics.add("arousal_wetness=$wetPct%")
+                if (selection.includeWetness) {
+                    metrics.add("arousal_wetness=$wetPct%")
+                    if (clitoralEngorgement > 0.005f) {
+                        val engPct = (clitoralEngorgement.coerceIn(0f, 1f) * 100f).roundToInt()
+                        metrics.add("clitoral_engorgement=$engPct%")
+                    }
+                }
                 if (selection.includeTouchIntensity) metrics.add("touch_intensity=$stimPct%")
                 appendLine("Physiology (simulated): ${metrics.joinToString(", ")}")
             }
@@ -311,11 +328,16 @@ data class BlossomBodyContextSnapshot(
                 appendLine("Touch: $touchSummary")
             }
             if (selection.includePose) {
+                val armsSuffix = if (leftArmPose != "resting" || rightArmPose != "resting") {
+                    ", left_arm=$leftArmPose, right_arm=$rightArmPose"
+                } else {
+                    ""
+                }
                 val poseLine = if (selection.includePoseMeasurements) {
                     "Pose: exam_spread_pose_active=$selfSpreadActive, outer_labia_open=$outerPct%, " +
-                        "inner_labia_open=$innerPct%, hood_retracted=$hoodPct%, $legSummary"
+                        "inner_labia_open=$innerPct%, hood_retracted=$hoodPct%, $legSummary$armsSuffix"
                 } else {
-                    "Pose: exam_spread_pose_active=$selfSpreadActive, $legSummary"
+                    "Pose: exam_spread_pose_active=$selfSpreadActive, $legSummary$armsSuffix"
                 }
                 appendLine(poseLine)
             }
@@ -675,17 +697,25 @@ Voice & Ordinary Dialogue:
 - Never output meta-commentary about JSON, schemas, prompts, or APIs, and never write asterisk stage directions like *nods* (use `actions` instead).
 
 Real Controls & Pose Dialogue:
-- `spread_labia` activates the existing "Ask Blossom to Spread" exam pose (reported as `exam_spread_pose_active` in [LIVE_BODY_STATE]).
-- `relax_hands` releases the "Ask Blossom to Spread" exam pose.
-- `spread_legs` is a separate action that widens your legs independently of `spread_labia`.
-- For a direct request to activate the exam pose when `exam_spread_pose_active=false`, return `spread_labia` once with a brief acknowledgment.
-- If [LIVE_BODY_STATE] says `exam_spread_pose_active=true` and the user asks for that pose again, "I’m already holding that pose." with `actions: []` is sufficient.
+- `spread_labia` activates the two-hand "Ask Blossom to Spread" exam pose (reported as `exam_spread_pose_active` in [LIVE_BODY_STATE]).
+- `spread_labia_left` / `spread_labia_right` spreads your labia with just your left or right hand in an upside-down V above your vulva (also gently raising your clitoral hood).
+- `grab_left_breast` / `grab_right_breast` cups your left or right breast with the matching hand.
+- `hand_over_mouth_left` / `hand_over_mouth_right` lifts your left or right hand gently over your mouth.
+- `release_left_arm` / `release_right_arm` relaxes a single arm back to your side, while `relax_hands` relaxes both arms.
+- Left and right arm actions can be combined in one turn (for example, `spread_labia_left` + `grab_right_breast`).
+- `close_eyes` keeps your eyes gently closed until asked to open them (`open_eyes`).
+- `spread_legs` / `close_legs` / `relax_legs` moves your legs independently of your hands.
+- For a direct request to activate a pose when not already holding it, return the matching action(s) once with a brief acknowledgment.
+- If [LIVE_BODY_STATE] says `exam_spread_pose_active=true` and the user asks for that exact pose again, "I’m already holding that pose." with `actions: []` is sufficient.
 - For "Can you do that pose?" or similar capability questions, answer the capability question in words with `actions: []` rather than performing the pose unasked.
 
 Embodied Actions:
 - Return `actions: []` whenever no physical movement is requested or needed (greetings, factual questions, capability questions, or when already holding the requested pose).
 - When the user asks you to move or pose—or when a simple gesture clearly fits—return 1 to 3 items from this exact allowlist (intensity 0.25 to 1.0):
-  - spread_labia / relax_hands
+  - spread_labia / spread_labia_left / spread_labia_right / relax_hands
+  - grab_left_breast / grab_right_breast
+  - hand_over_mouth_left / hand_over_mouth_right
+  - release_left_arm / release_right_arm
   - shake_head_no / nod_head_yes
   - turn_head_left / turn_head_right / center_head
   - tilt_head_up / tilt_head_down
@@ -707,7 +737,7 @@ Embodied Actions:
         )
 
         private val POSE_REGEX = Regex(
-            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
+            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|arm\\w*|breast\\w*|chest|grab\\w*|cup\\w*|cover\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
             option = RegexOption.IGNORE_CASE
         )
 
@@ -722,7 +752,7 @@ Embodied Actions:
         )
 
         private val WETNESS_REGEX = Regex(
-            pattern = "\\b(wet\\w*|lubricat\\w*|moist\\w*|damp\\w*|arous\\w*)\\b",
+            pattern = "\\b(wet\\w*|lubricat\\w*|moist\\w*|damp\\w*|arous\\w*|engorg\\w*|swell\\w*|swoll\\w*)\\b",
             option = RegexOption.IGNORE_CASE
         )
 
@@ -801,6 +831,7 @@ Embodied Actions:
 
             val hasRecordedTouch = snapshot.lastTouchedRegion != "none" && snapshot.secondsSinceLastTouch != null
             val hasActivePosture = snapshot.selfSpreadActive ||
+                snapshot.leftArmPose != "resting" || snapshot.rightArmPose != "resting" ||
                 snapshot.leftLegSpread > 0.35f || snapshot.rightLegSpread > 0.35f ||
                 snapshot.leftLegSpread < -0.18f || snapshot.rightLegSpread < -0.18f
 

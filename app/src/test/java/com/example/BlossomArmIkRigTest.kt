@@ -1,7 +1,9 @@
 package com.example
 
 import com.example.ui.components.BlossomArmIkRig
+import com.example.ui.components.BlossomArmPose
 import com.example.ui.components.BlossomSdfBodyBuilder
+import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
@@ -831,4 +833,242 @@ class BlossomArmIkRigTest {
             )
         }
     }
+
+    @Test
+    fun v47IndependentArmMovementsClearTorsoAndTrackTargets() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val vertsPerFinger = 16 * 18
+
+        // Helper: measure minimum torso SDF along upper arm + forearm + elbow + wrist + palm center
+        fun minArmBoneTorsoSdf(sol: BlossomArmIkRig.SideArmIkSolution): Pair<Float, String> {
+            var minSdf = Float.POSITIVE_INFINITY
+            var worst = ""
+            fun checkPt(label: String, pt: BlossomArmIkRig.Vec3, radius: Float) {
+                val sdf = BlossomArmIkRig.evaluateTorsoOnlySdfApprox(pt.x, pt.y, pt.z) - radius
+                if (sdf < minSdf) {
+                    minSdf = sdf
+                    worst = "$label(${"%.2f".format(pt.x)},${"%.2f".format(pt.y)},${"%.2f".format(pt.z)})"
+                }
+            }
+            for (t in floatArrayOf(0.45f, 0.70f, 1.0f)) {
+                val p = sol.shoulder + (sol.elbow - sol.shoulder) * t
+                checkPt("upper@$t", p, 0.24f)
+            }
+            for (t in floatArrayOf(0.0f, 0.35f, 0.70f, 1.0f)) {
+                val p = sol.elbow + (sol.wrist - sol.elbow) * t
+                checkPt("forearm@$t", p, 0.20f)
+            }
+            return minSdf to worst
+        }
+
+        // 1. GRAB_BREAST on Left & Right across approach & hold + breast sizes [0.0, 0.5, 1.0]:
+        //    exact bone lengths, right-handed frames, ZERO torso/ribcage clipping, palm seated on breast dome
+        for (side in listOf(-1f, 1f)) {
+            for (bSize in listOf(0.0f, 0.50f, 1.0f)) {
+                val dome = BlossomUpperBodyBuilder.evaluateBreastDomeTarget(side = side, breastSize = bSize, breastBoost = 0f)
+                val ctx = BlossomArmIkRig.ArmPoseContext(breastSize = bSize)
+                var worstTorsoSdf = Float.POSITIVE_INFINITY
+                var worstInfo = ""
+                for (p in floatArrayOf(0.0f, 0.25f, 0.50f, 0.75f, 1.0f)) {
+                    val sol = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.GRAB_BREAST, p, ctx)
+                    val upperLen = (sol.elbow - sol.shoulder).len()
+                    val forearmLen = (sol.wrist - sol.elbow).len()
+                    assertTrue("GRAB_BREAST upper arm length exact (side=$side, p=$p, len=$upperLen)", abs(upperLen - BlossomArmIkRig.UPPER_ARM_LEN) < 0.003f)
+                    assertTrue("GRAB_BREAST forearm length exact (side=$side, p=$p, len=$forearmLen)", abs(forearmLen - BlossomArmIkRig.FOREARM_LEN) < 0.003f)
+                    val det = sol.poseHand.axisX.cross(sol.poseHand.axisY).dot(sol.poseHand.axisZ)
+                    assertTrue("GRAB_BREAST hand frame right-handed (det=$det)", det in 0.99f..1.01f)
+                    if (p >= 0.20f) {
+                        val (s, info) = minArmBoneTorsoSdf(sol)
+                        if (s < worstTorsoSdf) {
+                            worstTorsoSdf = s
+                            worstInfo = "p=$p $info"
+                        }
+                    }
+                }
+                val holdSol = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.GRAB_BREAST, 1.0f, ctx)
+                val palmMid = holdSol.wrist + holdSol.poseHand.axisY * 0.42f
+                val distToDome = sqrt(
+                    (palmMid.x - dome.apexX) * (palmMid.x - dome.apexX) +
+                        (palmMid.y - dome.apexY) * (palmMid.y - dome.apexY) +
+                        (palmMid.z - dome.apexZ) * (palmMid.z - dome.apexZ)
+                )
+                val surfZAtPalm = BlossomUpperBodyBuilder.evaluateBreastSurfaceZAt(palmMid.x, palmMid.y, dome)
+                println("V47_GRAB_BREAST side=%.0f bSize=%.2f worstTorsoSdf=%.4f(%s) palm=(%.2f,%.2f,%.2f) dome=(%.2f,%.2f,%.2f) distToDome=%.3f palmDz=%.3f".format(
+                    side, bSize, worstTorsoSdf, worstInfo, palmMid.x, palmMid.y, palmMid.z, dome.apexX, dome.apexY, dome.apexZ, distToDome, palmMid.z - surfZAtPalm
+                ))
+                assertTrue("GRAB_BREAST arm must NOT clip into torso (side=$side, bSize=$bSize, worstTorsoSdf=$worstTorsoSdf at $worstInfo)", worstTorsoSdf > -0.02f)
+                assertTrue("GRAB_BREAST palm must seat cleanly near breast dome (dist=$distToDome < 0.65)", distToDome < 0.65f)
+                assertTrue("GRAB_BREAST palm must remain anterior to breast surface (dz=${palmMid.z - surfZAtPalm} > -0.05)", palmMid.z - surfZAtPalm > -0.05f)
+            }
+        }
+
+        // 2. SPREAD_LABIA_1H_V on Left & Right across approach & hold:
+        //    index & middle fingertips straddle vulva in upside-down V, ring/pinky clear thighs, zero body SDF clipping
+        for (side in listOf(-1f, 1f)) {
+            val lState = VulvaDeformationState(
+                leftOuter = 0.34f, rightOuter = 0.34f,
+                leftInner = 0.32f, rightInner = 0.32f,
+                hoodRetract = 0.34f,
+                leftArmPose = if (side < 0f) BlossomArmPose.SPREAD_LABIA_1H_V else BlossomArmPose.REST,
+                leftArmProgress = if (side < 0f) 1.0f else 0f,
+                rightArmPose = if (side > 0f) BlossomArmPose.SPREAD_LABIA_1H_V else BlossomArmPose.REST,
+                rightArmProgress = if (side > 0f) 1.0f else 0f,
+                betaRealismRelaxedHands = true
+            )
+            scene.update(lState, includeLithotomyBody = true)
+            val lTarget = scene.computeOuterLabiaContactTarget(-1f, lState)
+            val rTarget = scene.computeOuterLabiaContactTarget(+1f, lState)
+            val ctx = BlossomArmIkRig.ArmPoseContext(
+                liveOuterSpread = 0.34f,
+                leftContactTarget = lTarget,
+                rightContactTarget = rTarget
+            )
+            for (p in floatArrayOf(0.0f, 0.35f, 0.65f, 1.0f)) {
+                val sol = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.SPREAD_LABIA_1H_V, p, ctx)
+                val upperLen = (sol.elbow - sol.shoulder).len()
+                val forearmLen = (sol.wrist - sol.elbow).len()
+                assertTrue("SPREAD_LABIA_1H_V upper arm length exact (side=$side, p=$p)", abs(upperLen - BlossomArmIkRig.UPPER_ARM_LEN) < 0.003f)
+                assertTrue("SPREAD_LABIA_1H_V forearm length exact (side=$side, p=$p)", abs(forearmLen - BlossomArmIkRig.FOREARM_LEN) < 0.003f)
+            }
+
+            // Inspect posed mesh fingertip positions (index #1 and middle #2) and all 5 active fingers' body SDF clearance
+            val hData = scene.blossomHandsMesh.vertexData
+            val sideIdx = if (side < 0f) 0 else 1
+            fun tipPos(fIdx: Int): BlossomArmIkRig.Vec3 {
+                val base = (sideIdx * 5 + fIdx) * vertsPerFinger + 16 * 16 // row 16 near tip
+                var ax = 0f; var ay = 0f; var az = 0f
+                for (c in 0 until 16) {
+                    val o = (base + c) * stride
+                    ax += hData[o]; ay += hData[o + 1]; az += hData[o + 2]
+                }
+                return BlossomArmIkRig.Vec3(ax / 16f, ay / 16f, az / 16f)
+            }
+            val idxTip = tipPos(1)
+            val midTip = tipPos(2)
+            val vSpanX = abs(idxTip.x - midTip.x)
+            var minSdf = Float.POSITIVE_INFINITY
+            var worstF = ""
+            for (fIdx in 0 until 5) {
+                val fStart = (sideIdx * 5 + fIdx) * vertsPerFinger
+                for (k in 0 until vertsPerFinger) {
+                    val o = (fStart + k) * stride
+                    val s = BlossomSdfBodyBuilder.evaluateBodySdf(hData[o], hData[o + 1], hData[o + 2])
+                    if (s < minSdf) {
+                        minSdf = s
+                        worstF = "f#$fIdx(${"%.2f".format(hData[o])},${"%.2f".format(hData[o + 1])},${"%.2f".format(hData[o + 2])})"
+                    }
+                }
+            }
+            println("V47_1H_V side=%.0f idxTip=(%.2f,%.2f,%.2f) midTip=(%.2f,%.2f,%.2f) vSpanX=%.3f minBodySdf=%.4f(%s)".format(
+                side, idxTip.x, idxTip.y, idxTip.z, midTip.x, midTip.y, midTip.z, vSpanX, minSdf, worstF
+            ))
+            assertTrue("1H_V index & middle fingers must form upside-down V straddling vulva (vSpanX=$vSpanX >= 0.30)", vSpanX >= 0.30f)
+            assertTrue("1H_V index & middle fingertips must sit in vulva vertical band (y in -0.35..0.55)", idxTip.y in -0.35f..0.55f && midTip.y in -0.35f..0.55f)
+            assertTrue("1H_V active hand must clear thighs & body without deep clipping (minSdf=$minSdf > -0.02 at $worstF)", minSdf > -0.02f)
+        }
+
+        // 3. HAND_OVER_MOUTH on Left & Right across neutral & rotated head:
+        //    exact bone lengths, zero torso/breast/face clipping, palm tracks head rotation in front of mouth
+        for (side in listOf(-1f, 1f)) {
+            val headConfigs = listOf(
+                0f to 0f,
+                0.45f to 0.25f,
+                -0.45f to -0.25f
+            )
+            var neutralPalmX = 0f
+            for ((turn, pitch) in headConfigs) {
+                val ctx = BlossomArmIkRig.ArmPoseContext(headTurn = turn, headPitch = pitch)
+                val (mouth, mouthFwd, _) = BlossomUpperBodyBuilder.evaluateMouthFrameWorld(turn, pitch, 0f)
+                var worstTorsoSdf = Float.POSITIVE_INFINITY
+                var worstInfo = ""
+                for (p in floatArrayOf(0.0f, 0.35f, 0.70f, 1.0f)) {
+                    val sol = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.HAND_OVER_MOUTH, p, ctx)
+                    val upperLen = (sol.elbow - sol.shoulder).len()
+                    val forearmLen = (sol.wrist - sol.elbow).len()
+                    assertTrue("HAND_OVER_MOUTH upper arm length exact (side=$side, p=$p)", abs(upperLen - BlossomArmIkRig.UPPER_ARM_LEN) < 0.003f)
+                    assertTrue("HAND_OVER_MOUTH forearm length exact (side=$side, p=$p)", abs(forearmLen - BlossomArmIkRig.FOREARM_LEN) < 0.003f)
+                    if (p >= 0.20f) {
+                        val (s, info) = minArmBoneTorsoSdf(sol)
+                        if (s < worstTorsoSdf) {
+                            worstTorsoSdf = s
+                            worstInfo = "p=$p $info"
+                        }
+                    }
+                }
+                val holdSol = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.HAND_OVER_MOUTH, 1.0f, ctx)
+                val palmMid = holdSol.wrist + holdSol.poseHand.axisY * 0.45f
+                val distToMouth = sqrt(
+                    (palmMid.x - mouth.x) * (palmMid.x - mouth.x) +
+                        (palmMid.y - mouth.y) * (palmMid.y - mouth.y) +
+                        (palmMid.z - mouth.z) * (palmMid.z - mouth.z)
+                )
+                val forwardProj = (palmMid.x - mouth.x) * mouthFwd.x + (palmMid.y - mouth.y) * mouthFwd.y + (palmMid.z - mouth.z) * mouthFwd.z
+                if (turn == 0f && pitch == 0f) neutralPalmX = palmMid.x
+                println("V47_MOUTH side=%.0f turn=%.2f pitch=%.2f worstTorsoSdf=%.4f(%s) palm=(%.2f,%.2f,%.2f) mouth=(%.2f,%.2f,%.2f) dist=%.3f fwd=%.3f".format(
+                    side, turn, pitch, worstTorsoSdf, worstInfo, palmMid.x, palmMid.y, palmMid.z, mouth.x, mouth.y, mouth.z, distToMouth, forwardProj
+                ))
+                assertTrue("HAND_OVER_MOUTH arm must NOT clip into torso (side=$side, worstTorsoSdf=$worstTorsoSdf at $worstInfo)", worstTorsoSdf > -0.02f)
+                assertTrue("HAND_OVER_MOUTH palm must position near mouth (dist=$distToMouth < 0.65)", distToMouth < 0.65f)
+                assertTrue("HAND_OVER_MOUTH palm must stay strictly in front of lips (fwd=$forwardProj > 0.02)", forwardProj > 0.02f)
+            }
+            // Confirm palm X shifts measurably when head turns +0.45 vs -0.45
+            val solPos = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.HAND_OVER_MOUTH, 1.0f, BlossomArmIkRig.ArmPoseContext(headTurn = 0.45f))
+            val solNeg = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.HAND_OVER_MOUTH, 1.0f, BlossomArmIkRig.ArmPoseContext(headTurn = -0.45f))
+            val palmPosX = (solPos.wrist + solPos.poseHand.axisY * 0.45f).x
+            val palmNegX = (solNeg.wrist + solNeg.poseHand.axisY * 0.45f).x
+            assertTrue("HAND_OVER_MOUTH must track head turn (posX=$palmPosX, neutralX=$neutralPalmX, negX=$palmNegX)", abs(palmPosX - palmNegX) > 0.20f)
+        }
+
+        // 4. Simultaneous mixed independent L/R poses + exact rest restoration
+        scene.update(VulvaDeformationState(), includeLithotomyBody = true)
+        val restBody = scene.blossomBodyMesh.vertexData.copyOf()
+        val restHands = scene.blossomHandsMesh.vertexData.copyOf()
+        val restPalms = scene.blossomPalmsMesh.vertexData.copyOf()
+
+        val mixedStates = listOf(
+            VulvaDeformationState(
+                leftOuter = 0.34f, rightOuter = 0.34f,
+                hoodRetract = 0.34f,
+                leftArmPose = BlossomArmPose.SPREAD_LABIA_1H_V,
+                leftArmProgress = 1.0f,
+                rightArmPose = BlossomArmPose.GRAB_BREAST,
+                rightArmProgress = 1.0f,
+                rightBreastX = -0.18f,
+                rightBreastY = 0.22f,
+                betaRealismRelaxedHands = true
+            ),
+            VulvaDeformationState(
+                leftArmPose = BlossomArmPose.GRAB_BREAST,
+                leftArmProgress = 1.0f,
+                rightArmPose = BlossomArmPose.HAND_OVER_MOUTH,
+                rightArmProgress = 1.0f,
+                headTurn = 0.30f,
+                betaRealismRelaxedHands = true
+            )
+        )
+        for (st in mixedStates) {
+            scene.update(st, includeLithotomyBody = true)
+            assertValidMesh(scene.blossomBodyMesh)
+            assertValidMesh(scene.blossomPalmsMesh)
+            assertValidMesh(scene.blossomHandsMesh)
+            assertValidMesh(scene.blossomNailsMesh)
+            assertOutwardWinding("mixedPalms(${st.leftArmPose}+${st.rightArmPose})", scene.blossomPalmsMesh)
+            assertOutwardWinding("mixedHands(${st.leftArmPose}+${st.rightArmPose})", scene.blossomHandsMesh)
+            assertOutwardWinding("mixedNails(${st.leftArmPose}+${st.rightArmPose})", scene.blossomNailsMesh)
+        }
+
+        // Return to REST restores exact rest geometry
+        scene.update(VulvaDeformationState(), includeLithotomyBody = true)
+        var maxBodyDiff = 0f
+        for (i in restBody.indices) maxBodyDiff = maxOf(maxBodyDiff, abs(scene.blossomBodyMesh.vertexData[i] - restBody[i]))
+        var maxHandsDiff = 0f
+        for (i in restHands.indices) maxHandsDiff = maxOf(maxHandsDiff, abs(scene.blossomHandsMesh.vertexData[i] - restHands[i]))
+        var maxPalmsDiff = 0f
+        for (i in restPalms.indices) maxPalmsDiff = maxOf(maxPalmsDiff, abs(scene.blossomPalmsMesh.vertexData[i] - restPalms[i]))
+        assertTrue("Restoring from mixed poses must restore body (< 1e-4), got $maxBodyDiff", maxBodyDiff < 1e-4f)
+        assertTrue("Restoring from mixed poses must restore hands (< 1e-4), got $maxHandsDiff", maxHandsDiff < 1e-4f)
+        assertTrue("Restoring from mixed poses must restore palms (< 1e-4), got $maxPalmsDiff", maxPalmsDiff < 1e-4f)
+    }
 }
+

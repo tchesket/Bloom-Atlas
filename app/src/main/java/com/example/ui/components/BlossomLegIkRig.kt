@@ -44,11 +44,15 @@ internal object BlossomLegIkRig {
     const val HIP_Y = BlossomSdfBodyBuilder.HIP_PIVOT_Y       // 0.26f
     const val HIP_Z = BlossomSdfBodyBuilder.HIP_PIVOT_Z       // -0.22f
 
-    // v46.0 Beta ("Natural upper-thigh hip pivot"): anatomical hip-socket pivot positioned behind
-    // the oblique inguinal crease / hip-bone line so legs swing from the real hip-bone.
+    // v46.0 internal legacy pivot
     const val HIP_UPPER_AX = BlossomSdfBodyBuilder.HIP_UPPER_PIVOT_AX // 1.12f
     const val HIP_UPPER_Y = BlossomSdfBodyBuilder.HIP_UPPER_PIVOT_Y   // 0.80f
     const val HIP_UPPER_Z = BlossomSdfBodyBuilder.HIP_UPPER_PIVOT_Z   // -0.20f
+
+    // v48.0 Beta ("Full front-thigh hip mobility"): anatomical medial acetabulum hip-socket pivot
+    const val HIP_FULL_AX = BlossomSdfBodyBuilder.HIP_FULL_FRONT_AX   // 0.94f
+    const val HIP_FULL_Y = BlossomSdfBodyBuilder.HIP_FULL_FRONT_Y     // 0.72f
+    const val HIP_FULL_Z = BlossomSdfBodyBuilder.HIP_FULL_FRONT_Z     // -0.20f
 
     const val KNEE_AX = BlossomSdfBodyBuilder.KNEE_BIND_AX    // 1.88425f
     const val KNEE_Y = BlossomSdfBodyBuilder.KNEE_BIND_Y      // -2.51391f
@@ -75,7 +79,14 @@ internal object BlossomLegIkRig {
             (KNEE_Z - HIP_UPPER_Z).let { it * it }
     )
 
+    val FEMUR_LENGTH_FULL: Float = sqrt(
+        (KNEE_AX - HIP_FULL_AX).let { it * it } +
+            (KNEE_Y - HIP_FULL_Y).let { it * it } +
+            (KNEE_Z - HIP_FULL_Z).let { it * it }
+    )
+
     internal val UPPER_PIVOT_ANGLE_SCALE: Float = FEMUR_LENGTH / FEMUR_LENGTH_UPPER
+    internal val FULL_PIVOT_ANGLE_SCALE: Float = FEMUR_LENGTH / FEMUR_LENGTH_FULL
 
     val SHIN_LENGTH: Float = sqrt(
         (ANKLE_AX - KNEE_AX).let { it * it } +
@@ -88,8 +99,11 @@ internal object BlossomLegIkRig {
     // medial adipose yield before hard bone-to-bone resistance).
     internal val CONTACT_STATION_U = floatArrayOf(0.28f, 0.44f, 0.60f, 0.78f, 0.96f)
     internal val CONTACT_STATION_U_UPPER = floatArrayOf(0.39f, 0.52f, 0.66f, 0.81f, 0.96f)
+    internal val CONTACT_STATION_U_FULL_FRONT = floatArrayOf(0.38f, 0.51f, 0.65f, 0.80f, 0.96f)
     internal val CONTACT_STATION_RADIUS = floatArrayOf(0.72f, 0.68f, 0.63f, 0.56f, 0.50f)
+    internal val CONTACT_STATION_RADIUS_FULL_FRONT = floatArrayOf(0.60f, 0.57f, 0.53f, 0.49f, 0.46f)
     private const val MAX_SOFT_COMPRESS_PER_LEG = 0.120f
+    private const val MAX_SOFT_COMPRESS_FULL_FRONT = 0.132f
     private const val APPROACH_SLOW_MARGIN = 0.16f
 
     internal data class SideLegIkSolution(
@@ -193,21 +207,42 @@ internal object BlossomLegIkRig {
     internal fun computeSweepAnkleTarget(
         side: Float,
         spread: Float,
-        useUpperThighPivot: Boolean = false
+        useUpperThighPivot: Boolean = false,
+        useFullFrontThigh: Boolean = false
     ): Vec3 {
         val clampedSpread = spread.coerceIn(BlossomSdfBodyBuilder.PEAK_MIN_LEG_SPREAD, 1.0f)
         if (abs(clampedSpread) < 1e-5f) {
             return Vec3(side * ANKLE_AX, ANKLE_Y, ANKLE_Z)
         }
         val heelFactor = if (clampedSpread < 0f) 0.56f else 0.92f
-        val angleScale = if (useUpperThighPivot) UPPER_PIVOT_ANGLE_SCALE else 1f
+        val angleScale = when {
+            useFullFrontThigh -> FULL_PIVOT_ANGLE_SCALE
+            useUpperThighPivot -> UPPER_PIVOT_ANGLE_SCALE
+            else -> 1f
+        }
         val angle = side * clampedSpread * BlossomSdfBodyBuilder.MAX_LEG_SPREAD_RAD * heelFactor * angleScale
         val cosA = cos(angle)
         val sinA = sin(angle)
-        val hipAx = if (useUpperThighPivot) HIP_UPPER_AX else HIP_AX
-        val hipY = if (useUpperThighPivot) HIP_UPPER_Y else HIP_Y
-        val hipZ = if (useUpperThighPivot) HIP_UPPER_Z else HIP_Z
-        val femurLen = if (useUpperThighPivot) FEMUR_LENGTH_UPPER else FEMUR_LENGTH
+        val hipAx = when {
+            useFullFrontThigh -> HIP_FULL_AX
+            useUpperThighPivot -> HIP_UPPER_AX
+            else -> HIP_AX
+        }
+        val hipY = when {
+            useFullFrontThigh -> HIP_FULL_Y
+            useUpperThighPivot -> HIP_UPPER_Y
+            else -> HIP_Y
+        }
+        val hipZ = when {
+            useFullFrontThigh -> HIP_FULL_Z
+            useUpperThighPivot -> HIP_UPPER_Z
+            else -> HIP_Z
+        }
+        val femurLen = when {
+            useFullFrontThigh -> FEMUR_LENGTH_FULL
+            useUpperThighPivot -> FEMUR_LENGTH_UPPER
+            else -> FEMUR_LENGTH
+        }
         val hipX = side * hipAx
         val rx = side * ANKLE_AX - hipX
         val ry = ANKLE_Y - hipY
@@ -226,23 +261,28 @@ internal object BlossomLegIkRig {
         spread: Float,
         planted: Boolean,
         tracker: PlantedHeelTracker?,
-        useUpperThighPivot: Boolean = false
+        useUpperThighPivot: Boolean = false,
+        useFullFrontThigh: Boolean = false
     ): Vec3 {
-        val hip = if (useUpperThighPivot) {
-            Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
-        } else {
-            Vec3(side * HIP_AX, HIP_Y, HIP_Z)
+        val hip = when {
+            useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
+            useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
+            else -> Vec3(side * HIP_AX, HIP_Y, HIP_Z)
         }
-        val femurLen = if (useUpperThighPivot) FEMUR_LENGTH_UPPER else FEMUR_LENGTH
-        val rawSweep = computeSweepAnkleTarget(side, spread, useUpperThighPivot)
+        val femurLen = when {
+            useFullFrontThigh -> FEMUR_LENGTH_FULL
+            useUpperThighPivot -> FEMUR_LENGTH_UPPER
+            else -> FEMUR_LENGTH
+        }
+        val rawSweep = computeSweepAnkleTarget(side, spread, useUpperThighPivot, useFullFrontThigh)
         if (tracker == null) return rawSweep
 
         val isLeft = side < 0f
         if (!tracker.initialized) {
-            tracker.lastLeftAnkleX = computeSweepAnkleTarget(-1f, spread, useUpperThighPivot).x
-            tracker.lastLeftAnkleY = computeSweepAnkleTarget(-1f, spread, useUpperThighPivot).y
-            tracker.lastRightAnkleX = computeSweepAnkleTarget(+1f, spread, useUpperThighPivot).x
-            tracker.lastRightAnkleY = computeSweepAnkleTarget(+1f, spread, useUpperThighPivot).y
+            tracker.lastLeftAnkleX = computeSweepAnkleTarget(-1f, spread, useUpperThighPivot, useFullFrontThigh).x
+            tracker.lastLeftAnkleY = computeSweepAnkleTarget(-1f, spread, useUpperThighPivot, useFullFrontThigh).y
+            tracker.lastRightAnkleX = computeSweepAnkleTarget(+1f, spread, useUpperThighPivot, useFullFrontThigh).x
+            tracker.lastRightAnkleY = computeSweepAnkleTarget(+1f, spread, useUpperThighPivot, useFullFrontThigh).y
         }
 
         val wasPlanted = if (isLeft) tracker.leftWasPlanted else tracker.rightWasPlanted
@@ -391,18 +431,31 @@ internal object BlossomLegIkRig {
         spread: Float,
         kneeShift: Float,
         tremor: Float,
-        useUpperThighPivot: Boolean = false
+        useUpperThighPivot: Boolean = false,
+        useFullFrontThigh: Boolean = false
     ): Vec3 {
         val clampedSpread = spread.coerceIn(BlossomSdfBodyBuilder.PEAK_MIN_LEG_SPREAD, 1.0f)
         val clampedKs = kneeShift.coerceIn(-1.15f, 1.0f)
         val clampedTremor = tremor.coerceIn(-0.45f, 0.45f)
 
-        val angleScale = if (useUpperThighPivot) UPPER_PIVOT_ANGLE_SCALE else 1f
+        val angleScale = when {
+            useFullFrontThigh -> FULL_PIVOT_ANGLE_SCALE
+            useUpperThighPivot -> UPPER_PIVOT_ANGLE_SCALE
+            else -> 1f
+        }
         val angle = side * clampedSpread * BlossomSdfBodyBuilder.MAX_LEG_SPREAD_RAD * angleScale
         val cosA = cos(angle)
         val sinA = sin(angle)
-        val hipAx = if (useUpperThighPivot) HIP_UPPER_AX else HIP_AX
-        val hipY = if (useUpperThighPivot) HIP_UPPER_Y else HIP_Y
+        val hipAx = when {
+            useFullFrontThigh -> HIP_FULL_AX
+            useUpperThighPivot -> HIP_UPPER_AX
+            else -> HIP_AX
+        }
+        val hipY = when {
+            useFullFrontThigh -> HIP_FULL_Y
+            useUpperThighPivot -> HIP_UPPER_Y
+            else -> HIP_Y
+        }
         val hipX = side * hipAx
         val rx = side * KNEE_AX - hipX
         val ry = KNEE_Y - hipY
@@ -430,14 +483,19 @@ internal object BlossomLegIkRig {
         isRestPose: Boolean,
         contactCompress: FloatArray = FloatArray(CONTACT_STATION_U.size),
         contactDirToOther: Vec3 = Vec3(-side, 0f, 0f),
-        useUpperThighPivot: Boolean = false
+        useUpperThighPivot: Boolean = false,
+        useFullFrontThigh: Boolean = false
     ): SideLegIkSolution {
-        val hip = if (useUpperThighPivot) {
-            Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
-        } else {
-            Vec3(side * HIP_AX, HIP_Y, HIP_Z)
+        val hip = when {
+            useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
+            useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
+            else -> Vec3(side * HIP_AX, HIP_Y, HIP_Z)
         }
-        val femurLen = if (useUpperThighPivot) FEMUR_LENGTH_UPPER else FEMUR_LENGTH
+        val femurLen = when {
+            useFullFrontThigh -> FEMUR_LENGTH_FULL
+            useUpperThighPivot -> FEMUR_LENGTH_UPPER
+            else -> FEMUR_LENGTH
+        }
         val restKnee = Vec3(side * KNEE_AX, KNEE_Y, KNEE_Z)
         val restAnkle = Vec3(side * ANKLE_AX, ANKLE_Y, ANKLE_Z)
 
@@ -557,11 +615,19 @@ internal object BlossomLegIkRig {
         leftFootPlanted: Boolean = false,
         rightFootPlanted: Boolean = false,
         heelTracker: PlantedHeelTracker? = null,
-        useUpperThighPivot: Boolean = false
+        useUpperThighPivot: Boolean = false,
+        useFullFrontThigh: Boolean = false
     ): LegPairIkSolution {
-        val stationU = if (useUpperThighPivot) CONTACT_STATION_U_UPPER else CONTACT_STATION_U
-        val leftAnkle = resolveAnkleWithPlantTracker(-1f, leftSpread, leftFootPlanted, heelTracker, useUpperThighPivot)
-        val rightAnkle = resolveAnkleWithPlantTracker(+1f, rightSpread, rightFootPlanted, heelTracker, useUpperThighPivot)
+        val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
+        val stationU = when {
+            useFullFrontThigh -> CONTACT_STATION_U_FULL_FRONT
+            effectiveUpper -> CONTACT_STATION_U_UPPER
+            else -> CONTACT_STATION_U
+        }
+        val stationR = if (useFullFrontThigh) CONTACT_STATION_RADIUS_FULL_FRONT else CONTACT_STATION_RADIUS
+        val maxSoftCompress = if (useFullFrontThigh) MAX_SOFT_COMPRESS_FULL_FRONT else MAX_SOFT_COMPRESS_PER_LEG
+        val leftAnkle = resolveAnkleWithPlantTracker(-1f, leftSpread, leftFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh)
+        val rightAnkle = resolveAnkleWithPlantTracker(+1f, rightSpread, rightFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh)
         if (heelTracker != null) heelTracker.initialized = true
 
         val leftIsRest = abs(leftSpread) < 1e-4f && abs(leftKneeShift) < 1e-4f && abs(leftTremor) < 1e-4f &&
@@ -570,14 +636,14 @@ internal object BlossomLegIkRig {
             abs(rightAnkle.x - ANKLE_AX) < 1e-4f && abs(rightAnkle.y - ANKLE_Y) < 1e-4f
 
         if (leftIsRest && rightIsRest) {
-            val lSol = solveTwoBoneSide(-1f, leftAnkle, Vec3(-KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = useUpperThighPivot)
-            val rSol = solveTwoBoneSide(+1f, rightAnkle, Vec3(KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = useUpperThighPivot)
-            val minSep = measureMinSurfaceSeparation(lSol, rSol, stationU)
+            val lSol = solveTwoBoneSide(-1f, leftAnkle, Vec3(-KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
+            val rSol = solveTwoBoneSide(+1f, rightAnkle, Vec3(KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
+            val minSep = measureMinSurfaceSeparation(lSol, rSol, stationU, stationR)
             return LegPairIkSolution(lSol, rSol, minSep, 0f)
         }
 
-        var leftTarget = computeDesiredKneeTarget(-1f, leftSpread, leftKneeShift, leftTremor, useUpperThighPivot)
-        var rightTarget = computeDesiredKneeTarget(+1f, rightSpread, rightKneeShift, rightTremor, useUpperThighPivot)
+        var leftTarget = computeDesiredKneeTarget(-1f, leftSpread, leftKneeShift, leftTremor, effectiveUpper, useFullFrontThigh)
+        var rightTarget = computeDesiredKneeTarget(+1f, rightSpread, rightKneeShift, rightTremor, effectiveUpper, useFullFrontThigh)
 
         // Last-resort midline safeguard: prevents a single hyper-adducted leg from crossing way past
         // the opposite hip when the other leg is wide open, without flattening at x = 0!
@@ -592,8 +658,9 @@ internal object BlossomLegIkRig {
         val leftPushShare = (leftInwardEffort / effortSum).coerceIn(0.28f, 0.72f)
         val rightPushShare = 1f - leftPushShare
 
-        var lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = useUpperThighPivot && leftIsRest, useUpperThighPivot = useUpperThighPivot)
-        var rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = useUpperThighPivot && rightIsRest, useUpperThighPivot = useUpperThighPivot)
+        val keepSideRest = effectiveUpper || useFullFrontThigh
+        var lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = keepSideRest && leftIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
+        var rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = keepSideRest && rightIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
 
         // Two lightweight relaxation passes against the actual opposing posed femur proxies
         repeat(2) {
@@ -604,7 +671,7 @@ internal object BlossomLegIkRig {
 
             for (s in stationU.indices) {
                 val u = stationU[s]
-                val rSum = CONTACT_STATION_RADIUS[s] * 2f
+                val rSum = stationR[s] * 2f
                 val pL = lSol.hip + (lSol.knee - lSol.hip) * u
                 val pR = rSol.hip + (rSol.knee - rSol.hip) * u
                 val diff = pR - pL
@@ -620,9 +687,9 @@ internal object BlossomLegIkRig {
                     } else {
                         0.028f
                     }
-                    // Allow up to MAX_SOFT_COMPRESS_PER_LEG per side of soft-tissue yield;
+                    // Allow up to maxSoftCompress per side of soft-tissue yield;
                     // resist all deeper bone interpenetration!
-                    val allowedSoftTotal = (2f * MAX_SOFT_COMPRESS_PER_LEG) * tanh(rawPen / 0.28f)
+                    val allowedSoftTotal = (2f * maxSoftCompress) * tanh(rawPen / 0.28f)
                     val rigidNeed = max(0f, rawPen - allowedSoftTotal) + approachSlow
                     // Scale station push to knee lever arm (`1 / max(u, 0.45)`) capped conservatively
                     val kneeEquivPush = rigidNeed / max(u, 0.48f)
@@ -646,8 +713,8 @@ internal object BlossomLegIkRig {
                 val pushVec = Vec3(pushDirX * step, pushDirY * step * 0.35f, pushDirZ * step * 0.25f)
                 leftTarget = leftTarget - pushVec * leftPushShare
                 rightTarget = rightTarget + pushVec * rightPushShare
-                lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = false, useUpperThighPivot = useUpperThighPivot)
-                rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = false, useUpperThighPivot = useUpperThighPivot)
+                lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
+                rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
             }
         }
 
@@ -660,7 +727,7 @@ internal object BlossomLegIkRig {
 
         for (s in stationU.indices) {
             val u = stationU[s]
-            val rSum = CONTACT_STATION_RADIUS[s] * 2f
+            val rSum = stationR[s] * 2f
             val pL = lSol.hip + (lSol.knee - lSol.hip) * u
             val pR = rSol.hip + (rSol.knee - rSol.hip) * u
             val diff = pR - pL
@@ -670,7 +737,7 @@ internal object BlossomLegIkRig {
 
             if (sep < 0.04f) {
                 val overlap = (0.04f - sep).coerceAtLeast(0f)
-                val compPerLeg = (MAX_SOFT_COMPRESS_PER_LEG * tanh(overlap / 0.16f)).coerceIn(0f, MAX_SOFT_COMPRESS_PER_LEG)
+                val compPerLeg = (maxSoftCompress * tanh(overlap / 0.16f)).coerceIn(0f, maxSoftCompress)
                 leftComp[s] = compPerLeg
                 rightComp[s] = compPerLeg
                 if (compPerLeg > maxComp) maxComp = compPerLeg
@@ -707,12 +774,13 @@ internal object BlossomLegIkRig {
     private fun measureMinSurfaceSeparation(
         lSol: SideLegIkSolution,
         rSol: SideLegIkSolution,
-        stationU: FloatArray = CONTACT_STATION_U
+        stationU: FloatArray = CONTACT_STATION_U,
+        stationR: FloatArray = CONTACT_STATION_RADIUS
     ): Float {
         var minSep = Float.POSITIVE_INFINITY
         for (s in stationU.indices) {
             val u = stationU[s]
-            val rSum = CONTACT_STATION_RADIUS[s] * 2f
+            val rSum = stationR[s] * 2f
             val pL = lSol.hip + (lSol.knee - lSol.hip) * u
             val pR = rSol.hip + (rSol.knee - rSol.hip) * u
             val sep = (pR - pL).len() - rSum
@@ -754,18 +822,34 @@ internal object BlossomLegIkRig {
         leftToeWiggle: Float,
         rightToeWiggle: Float,
         commitNails: Boolean = true,
-        useUpperThighPivot: Boolean = false
+        useUpperThighPivot: Boolean = false,
+        useFullFrontThigh: Boolean = false,
+        vulvaPatchMesh: DynamicGlMesh? = null,
+        vulvaPatchCache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache? = null
     ) {
+        val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
         val bIdx = cache.bodyVertIndices
         val bBase = cache.bodyBasePosNorm
         val bSides = cache.bodySides
-        val bHipW = if (useUpperThighPivot) cache.bodyIkUpperThighHipW else cache.bodyIkHipW
+        val bHipW = when {
+            useFullFrontThigh -> cache.bodyIkFullFrontThighHipW
+            effectiveUpper -> cache.bodyIkUpperThighHipW
+            else -> cache.bodyIkHipW
+        }
         val bShinW = cache.bodyIkShinW
         val bFootW = cache.bodyIkFootW
-        val bHFem = if (useUpperThighPivot) cache.bodyIkUpperThighHFem else cache.bodyIkHFem
-        val stationU = if (useUpperThighPivot) CONTACT_STATION_U_UPPER else CONTACT_STATION_U
+        val bHFem = when {
+            useFullFrontThigh -> cache.bodyIkFullFrontThighHFem
+            effectiveUpper -> cache.bodyIkUpperThighHFem
+            else -> cache.bodyIkHFem
+        }
+        val stationU = when {
+            useFullFrontThigh -> CONTACT_STATION_U_FULL_FRONT
+            effectiveUpper -> CONTACT_STATION_U_UPPER
+            else -> CONTACT_STATION_U
+        }
 
         val lSol = pairSol.left
         val rSol = pairSol.right
@@ -926,12 +1010,53 @@ internal object BlossomLegIkRig {
                 }
             }
 
+            if (useFullFrontThigh && wHip > 0.01f && wFoot < 0.05f) {
+                val side = sol.side
+                // 1. Soft non-crossing midline adipose cushion gated smoothly by wHip so stationary
+                //    pelvic/perineal vertices near the midline are untouched while moving upper thighs
+                //    press snugly together with zero interpenetration or foldover.
+                val wallW = smoothStep(0.08f, 0.35f, wHip)
+                val signedOutX = outPx * side
+                if (wallW > 0.001f && signedOutX < 0.095f) {
+                    val compressedX = 0.018f + 0.077f * exp(((signedOutX - 0.095f) / 0.088f).coerceAtLeast(-10f))
+                    val blendedX = signedOutX + (compressedX - signedOutX) * wallW
+                    val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
+                    outPx = side * blendedX
+                    outPz += (-pressIn) * 0.18f * smoothStep(-0.10f, 0.65f, outPz)
+                    val wallTilt = ((-pressIn) / 0.12f).coerceIn(0f, 0.35f)
+                    outNx -= side * wallTilt
+                }
+                // 2. Anterior vulva-core envelope guard: strictly protects the stationary central
+                //    labia majora / vestibule / mons core (|x| <= 0.44, y in -0.56..0.72) so moving
+                //    anterior inner-thigh vertices glide cleanly forward (+Z) and NEVER clip through
+                //    the vulva mask!
+                if (wHip > 0.40f && outPz > 0.10f && outNz > -0.10f && outPy > -0.60f && outPy < 0.78f && abs(outPx) < 0.48f) {
+                    val ovalCore = sqrt(
+                        (outPx / 0.45f).let { it * it } +
+                            ((outPy - 0.04f) / 0.64f).let { it * it }
+                    )
+                    if (ovalCore < 1.02f) {
+                        val antMask = smoothStep(0.10f, 0.28f, outPz) * smoothStep(-0.10f, 0.20f, outNz) * smoothStep(0.40f, 0.75f, wHip)
+                        val envMask = smoothStep(1.02f, 0.72f, ovalCore) * smoothStep(-0.60f, -0.34f, outPy) * antMask
+                        val patchFloorZ = 0.45f + 0.14f * smoothStep(-0.25f, 0.45f, outPy)
+                        if (outPz < patchFloorZ) {
+                            outPz += (patchFloorZ - outPz) * envMask
+                        }
+                    }
+                }
+            }
+
             // Keep posterior thighs, lower shins & foot soles cleanly above the exam mattress
             var finalZ = outPz
             if (y < -3.40f && finalZ < footFloorZ) {
                 finalZ = footFloorZ
             } else if (outPy < -0.50f) {
-                val thighFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPy) + 0.005f
+                val rawFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPy) + 0.005f
+                val thighFloorZ = if (useFullFrontThigh && z < rawFloorZ) {
+                    z + (rawFloorZ - z) * smoothStep(0.20f, 0.70f, wHip)
+                } else {
+                    rawFloorZ
+                }
                 if (finalZ < thighFloorZ) finalZ = thighFloorZ
             }
 
@@ -945,6 +1070,13 @@ internal object BlossomLegIkRig {
         }
         if (commitBody) {
             bodyMesh.commitVertices()
+        }
+
+        // v48.0 Lockstep outer-skirt co-deformation on blossomVulvaPatchMesh when useFullFrontThigh is ON:
+        // Uses the EXACT SAME shared hip weight + femur transform + midline cushion so Seam D moves
+        // identically on both meshes (0.000mm gap) while keeping labia/clitoris/hood/perineum/anus 100% pinned.
+        if (useFullFrontThigh && vulvaPatchMesh != null && vulvaPatchCache != null && vulvaPatchCache.hasPosedRestSnapshot) {
+            applyFullFrontThighToVulvaPatch(vulvaPatchMesh, vulvaPatchCache, pairSol)
         }
 
         if (!includeToesAndNails) return
@@ -1036,5 +1168,194 @@ internal object BlossomLegIkRig {
         if (commitNails) {
             nailsMesh.commitVertices()
         }
+    }
+
+    /**
+     * Restores `blossomVulvaPatchMesh` vertex positions & normals bit-identically from the cached
+     * rest-pelvis snapshot when `betaRealismFullFrontThigh` is toggled OFF.
+     */
+    fun restoreVulvaPatchFromRestSnapshot(
+        vulvaPatchMesh: DynamicGlMesh,
+        cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache
+    ) {
+        if (!cache.hasPosedRestSnapshot) return
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val pData = vulvaPatchMesh.vertexData
+        val snap = cache.posedRestPosNorm
+        for (i in 0 until cache.count) {
+            val src = i * 6
+            val dst = i * stride
+            pData[dst] = snap[src]
+            pData[dst + 1] = snap[src + 1]
+            pData[dst + 2] = snap[src + 2]
+            pData[dst + 3] = snap[src + 3]
+            pData[dst + 4] = snap[src + 4]
+            pData[dst + 5] = snap[src + 5]
+        }
+        vulvaPatchMesh.commitVertices()
+    }
+
+    /**
+     * Applies the exact same v48.0 full-front-thigh femur transform as `blossomBodyMesh` strictly
+     * to the peripheral outer skin skirt of `blossomVulvaPatchMesh` (`evaluateFullFrontThighHipWeight > 0`,
+     * strictly outside the labia majora, clitoral hood/glans, vestibule, mons, perineum, and anus).
+     */
+    fun applyFullFrontThighToVulvaPatch(
+        vulvaPatchMesh: DynamicGlMesh,
+        cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache,
+        pairSol: LegPairIkSolution
+    ) {
+        if (!cache.hasPosedRestSnapshot) return
+        val lSol = pairSol.left
+        val rSol = pairSol.right
+        if (lSol.isRestPose && rSol.isRestPose) {
+            restoreVulvaPatchFromRestSnapshot(vulvaPatchMesh, cache)
+            return
+        }
+
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val pData = vulvaPatchMesh.vertexData
+        val snap = cache.posedRestPosNorm
+        val lIdFem0 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.restFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lIdFem1 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.restFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val lFem0 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.poseFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lFem1 = if (!lSol.isRestPose) BlossomArmIkRig.rotWorldAxis(lSol.restFemur, lSol.poseFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rIdFem0 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.restFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rIdFem1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.restFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rFem0 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.poseFemur, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rFem1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFemur, rSol.poseFemur, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+
+        val fdxF = KNEE_AX - HIP_FULL_AX
+        val fdyF = KNEE_Y - HIP_FULL_Y
+        val fdzF = KNEE_Z - HIP_FULL_Z
+        val fLenF2 = fdxF * fdxF + fdyF * fdyF + fdzF * fdzF
+        val hasContactCompress = pairSol.maxContactCompression > 0.001f
+        val tmp6 = FloatArray(6)
+
+        for (i in 0 until cache.count) {
+            val src = i * 6
+            val x = snap[src]; val y = snap[src + 1]; val z = snap[src + 2]
+            val nx = snap[src + 3]; val ny = snap[src + 4]; val nz = snap[src + 5]
+            val dst = i * stride
+
+            val isLeft = x < 0f
+            val sol = if (isLeft) lSol else rSol
+            if (sol.isRestPose) {
+                pData[dst] = x; pData[dst + 1] = y; pData[dst + 2] = z
+                pData[dst + 3] = nx; pData[dst + 4] = ny; pData[dst + 5] = nz
+                continue
+            }
+
+            val wHip = BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(x, y, z)
+            if (wHip <= 0.0001f) {
+                pData[dst] = x; pData[dst + 1] = y; pData[dst + 2] = z
+                pData[dst + 3] = nx; pData[dst + 4] = ny; pData[dst + 5] = nz
+                continue
+            }
+
+            var outPx: Float
+            var outPy: Float
+            var outPz: Float
+            var outNx: Float
+            var outNy: Float
+            var outNz: Float
+
+            if (wHip >= 0.999f) {
+                BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFemur, sol.poseFemur, x, y, z, nx, ny, nz, tmp6)
+            } else {
+                val id0 = if (isLeft) lIdFem0 else rIdFem0
+                val id1 = if (isLeft) lIdFem1 else rIdFem1
+                val fem0 = if (isLeft) lFem0 else rFem0
+                val fem1 = if (isLeft) lFem1 else rFem1
+                BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
+                    x, y, z, nx, ny, nz,
+                    sol.hip.x, sol.hip.y, sol.hip.z,
+                    sol.hip.x, sol.hip.y, sol.hip.z,
+                    id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
+                    id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
+                    wHip, tmp6
+                )
+            }
+            outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+            outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
+
+            if (hasContactCompress) {
+                val ax = abs(x)
+                val hFem = ((ax - HIP_FULL_AX) * fdxF + (y - HIP_FULL_Y) * fdyF + (z - HIP_FULL_Z) * fdzF) / fLenF2
+                if (hFem in 0.16f..1.12f) {
+                    val baseComp = sampleStationCompression(sol.contactCompress, hFem, CONTACT_STATION_U_FULL_FRONT)
+                    if (baseComp > 0.001f) {
+                        val uClamped = hFem.coerceIn(0f, 1f)
+                        val femurPtX = sol.hip.x + (sol.knee.x - sol.hip.x) * uClamped
+                        val femurPtY = sol.hip.y + (sol.knee.y - sol.hip.y) * uClamped
+                        val femurPtZ = sol.hip.z + (sol.knee.z - sol.hip.z) * uClamped
+                        val rvx = outPx - femurPtX
+                        val rvy = outPy - femurPtY
+                        val rvz = outPz - femurPtZ
+                        val radialLen = sqrt(rvx * rvx + rvy * rvy + rvz * rvz).coerceAtLeast(1e-4f)
+                        val dirOther = sol.contactDirToOther
+                        val facingDot = ((rvx * dirOther.x + rvy * dirOther.y + rvz * dirOther.z) / radialLen).coerceIn(-1f, 1f)
+                        val facingMask = smoothStep(0.05f, 0.95f, facingDot) * wHip
+                        if (facingMask > 0.002f) {
+                            val squash = baseComp * facingMask
+                            val antSwell = squash * 0.24f * (rvz / radialLen)
+                            outPx -= dirOther.x * squash
+                            outPy -= dirOther.y * squash
+                            outPz = outPz - dirOther.z * squash + antSwell
+                            val normTilt = 0.28f * facingMask * (baseComp / MAX_SOFT_COMPRESS_PER_LEG)
+                            outNx += dirOther.x * normTilt
+                            outNy += dirOther.y * normTilt
+                        }
+                    }
+                }
+            }
+
+            val side = sol.side
+            val wallW = smoothStep(0.08f, 0.35f, wHip)
+            val signedOutX = outPx * side
+            if (wallW > 0.001f && signedOutX < 0.095f) {
+                val compressedX = 0.018f + 0.077f * exp(((signedOutX - 0.095f) / 0.088f).coerceAtLeast(-10f))
+                val blendedX = signedOutX + (compressedX - signedOutX) * wallW
+                val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
+                outPx = side * blendedX
+                outPz += (-pressIn) * 0.18f * smoothStep(-0.10f, 0.65f, outPz)
+                val wallTilt = ((-pressIn) / 0.12f).coerceIn(0f, 0.35f)
+                outNx -= side * wallTilt
+            }
+            if (wHip > 0.40f && outPz > 0.10f && outNz > -0.10f && outPy > -0.60f && outPy < 0.78f && abs(outPx) < 0.48f) {
+                val ovalCore = sqrt(
+                    (outPx / 0.45f).let { it * it } +
+                        ((outPy - 0.04f) / 0.64f).let { it * it }
+                )
+                if (ovalCore < 1.02f) {
+                    val antMask = smoothStep(0.10f, 0.28f, outPz) * smoothStep(-0.10f, 0.20f, outNz) * smoothStep(0.40f, 0.75f, wHip)
+                    val envMask = smoothStep(1.02f, 0.72f, ovalCore) * smoothStep(-0.60f, -0.34f, outPy) * antMask
+                    val patchFloorZ = 0.45f + 0.14f * smoothStep(-0.25f, 0.45f, outPy)
+                    if (outPz < patchFloorZ) {
+                        outPz += (patchFloorZ - outPz) * envMask
+                    }
+                }
+            }
+
+            var finalZ = outPz
+            if (outPy < -0.50f) {
+                val rawFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPy) + 0.005f
+                val thighFloorZ = if (z < rawFloorZ) {
+                    z + (rawFloorZ - z) * smoothStep(0.20f, 0.70f, wHip)
+                } else {
+                    rawFloorZ
+                }
+                if (finalZ < thighFloorZ) finalZ = thighFloorZ
+            }
+
+            val nLen = sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
+            pData[dst] = outPx
+            pData[dst + 1] = outPy
+            pData[dst + 2] = finalZ
+            pData[dst + 3] = outNx / nLen
+            pData[dst + 4] = outNy / nLen
+            pData[dst + 5] = outNz / nLen
+        }
+        vulvaPatchMesh.commitVertices()
     }
 }

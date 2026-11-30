@@ -1,13 +1,16 @@
 package com.example
 
 import com.example.ui.components.BlossomArmIkRig
+import com.example.ui.components.BlossomArmPose
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomLegIkRig
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.BlossomViewportSessionState
+import com.example.ui.components.CLITORAL_ENGORGEMENT_PEAK_MAX
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.PEAK_WETNESS_RETURN_DURATION_MS
+import com.example.ui.components.resolveSideArmPoseTransition
 import com.example.ui.components.VULVA_ELASTIC_DEFAULT_RESISTANCE
 import com.example.ui.components.VULVA_ELASTIC_MAX_RESISTANCE
 import com.example.ui.components.vulvaElasticHoodMax
@@ -21,6 +24,7 @@ import com.example.ui.components.VulvaGlTextureView
 import com.example.ui.components.buildPeakToeScrunchEvents
 import com.example.ui.components.computeArousalWetness
 import com.example.ui.components.computeBlinkIntervalRangeMs
+import com.example.ui.components.computeClitoralEngorgement
 import com.example.ui.components.computePreEventToeScrunchTargets
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -6048,10 +6052,10 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaV3HoodMonsUpperBlend)
         assertTrue(session.betaVulvaElasticityEnabled)
         assertTrue(session.betaBreastSizeBoostEnabled)
-        // v38.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 37%, Elastic resistance 57%
+        // v47.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 40%, Elastic resistance 57%
         assertEquals(0.30f, session.betaV3InnerTissueSheenStrength, 1e-5f)
         assertEquals(0.53f, session.betaV3IntroitusRoundness, 1e-5f)
-        assertEquals(0.37f, session.betaV3PeakWetnessIntensity, 1e-5f)
+        assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
         assertEquals(0.57f, session.betaVulvaElasticity, 1e-5f)
         assertEquals(0f, session.arousalWetness, 0f)
 
@@ -7804,6 +7808,140 @@ class BlossomGeometryUnitTest {
         assertTrue("Neck seam toggle must match fresh bodyMesh bit-for-bit", live.blossomBodyMesh.vertexData.contentEquals(freshToggled.blossomBodyMesh.vertexData))
         assertTrue("Neck seam toggle must match fresh headMesh bit-for-bit", live.blossomHeadMesh.vertexData.contentEquals(freshToggled.blossomHeadMesh.vertexData))
         assertTrue("Soft hair toggle must match fresh hairMesh bit-for-bit", live.blossomHairMesh.vertexData.contentEquals(freshToggled.blossomHairMesh.vertexData))
+    }
+
+    @Test
+    fun v47FullBodyDefaultManualAdductionAndHeartRateLinkedPhysiology() {
+        // 1. Default session opens directly in Full Body view (CameraAnglePreset.FULL_LEGS = ordinal 1)
+        val session = BlossomViewportSessionState()
+        assertEquals("Default view preset must be Full Body (ordinal 1)", 1, session.activePresetOrdinal)
+        assertEquals(0.140f, session.camZoom, 1e-5f)
+        assertEquals(13f, session.camPitch, 1e-5f)
+        assertEquals(1.05f, session.camTargetY, 1e-5f)
+        assertEquals(-0.62f, session.camTargetZ, 1e-5f)
+        assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
+        assertEquals(0f, session.clitoralEngorgement, 0f)
+        assertFalse("Full front-thigh hip mobility beta toggle must default OFF", session.betaRealismFullFrontThigh)
+        assertFalse("Persistent eyesHeldClosed must default OFF", session.eyesHeldClosed)
+        assertFalse("Movements panel must default closed", session.showMovementsMenu)
+
+        // 2. Deeper manual leg adduction clamp reaches -0.88f
+        assertEquals(-0.88f, BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD, 1e-5f)
+
+        // 3. Heart-rate-linked wetness & clitoral engorgement outside/before the 136 BPM event:
+        //    - 66 BPM -> 0% / 0%
+        //    - 101 BPM -> strictly positive intermediate buildup
+        //    - 136 BPM -> prior maximums (37% effective wetness = 0.925 * 0.40, 27% clitoral engorgement)
+        //    - 152 BPM main event -> new maximums (40% effective wetness = 1.0 * 0.40, 60% clitoral engorgement)
+        val w66 = computeArousalWetness(false, 0L, 0f, false, 0L, false, heartRateBpm = 66f)
+        val w101 = computeArousalWetness(false, 0L, 0f, false, 0L, false, heartRateBpm = 101f)
+        val w136 = computeArousalWetness(false, 0L, 0f, false, 0L, false, heartRateBpm = 136f)
+        val wPeak = computeArousalWetness(false, 0L, 0f, true, 0L, false, heartRateBpm = 152f)
+        assertEquals("66 BPM wetness must be 0", 0f, w66, 1e-6f)
+        assertTrue("101 BPM wetness must climb smoothly between 0 and 136-max ($w101)", w101 in 0.30f..0.60f)
+        assertEquals("136 BPM effective wetness must equal prior 37% max", 0.37f, w136 * session.betaV3PeakWetnessIntensity, 1e-4f)
+        assertEquals("152 BPM peak effective wetness must equal new 40% max", 0.40f, wPeak * session.betaV3PeakWetnessIntensity, 1e-4f)
+
+        val e66 = computeClitoralEngorgement(false, 0L, 0f, false, 0L, false, heartRateBpm = 66f)
+        val e101 = computeClitoralEngorgement(false, 0L, 0f, false, 0L, false, heartRateBpm = 101f)
+        val e136 = computeClitoralEngorgement(false, 0L, 0f, false, 0L, false, heartRateBpm = 136f)
+        val ePreMid = computeClitoralEngorgement(true, 4_000L, e136, false, 0L, false, heartRateBpm = 144f)
+        val ePeak = computeClitoralEngorgement(false, 0L, 0f, true, 0L, false, heartRateBpm = 152f)
+        val eDecayEndElevated = computeClitoralEngorgement(false, 0L, 0f, false, 30_000L, true, heartRateBpm = 101f)
+        assertEquals("66 BPM engorgement must be 0%", 0f, e66, 1e-6f)
+        assertTrue("101 BPM engorgement must build smoothly between 0% and 27% ($e101)", e101 in 0.08f..0.18f)
+        assertEquals("136 BPM engorgement must hit prior 27% max", 0.27f, e136, 1e-4f)
+        assertTrue("Mid pre-event engorgement must surge between 27% and 50% ($ePreMid)", ePreMid in 0.36f..0.48f)
+        assertEquals("Main event peak engorgement must reach 50%", 0.50f, ePeak, 1e-4f)
+        assertEquals("Post-event cooldown must merge cleanly onto live HR floor", e101, eDecayEndElevated, 1e-4f)
+
+        // 4. Verify 3D glans geometry swells accurately to 1.27x at 136 BPM and 1.50x at main-event peak
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        fun glansExtents(): FloatArray {
+            val d = scene.glansMesh.vertexData
+            var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+            var minZ = Float.POSITIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+            for (i in 0 until scene.glansMesh.vertexCount) {
+                val o = i * stride
+                val x = d[o]; val y = d[o + 1]; val z = d[o + 2]
+                if (x < minX) minX = x; if (x > maxX) maxX = x
+                if (y < minY) minY = y; if (y > maxY) maxY = y
+                if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+            }
+            return floatArrayOf(maxX - minX, maxY - minY, maxZ - minZ)
+        }
+        val basePose = VulvaDeformationState(
+            leftOuter = 0.50f, rightOuter = 0.50f,
+            leftInner = 0.50f, rightInner = 0.50f,
+            hoodRetract = 0.65f,
+            clitoralEngorgement = 0f
+        )
+        scene.update(basePose, includeLithotomyBody = true)
+        val ext0 = glansExtents()
+
+        scene.update(basePose.copy(clitoralEngorgement = 0.27f), includeLithotomyBody = true)
+        assertValidMesh(scene.glansMesh)
+        val ext27 = glansExtents()
+        assertEquals("Glans X width at 136 BPM must be 1.27x", 1.27f, ext27[0] / ext0[0], 0.015f)
+        assertEquals("Glans Y height at 136 BPM must be 1.27x", 1.27f, ext27[1] / ext0[1], 0.015f)
+
+        scene.update(basePose.copy(clitoralEngorgement = 0.50f), includeLithotomyBody = true)
+        assertValidMesh(scene.glansMesh)
+        val ext50 = glansExtents()
+        assertEquals("Glans X width at main event must be 1.50x", 1.50f, ext50[0] / ext0[0], 0.02f)
+        assertEquals("Glans Y height at main event must be 1.50x", 1.50f, ext50[1] / ext0[1], 0.02f)
+        assertEquals("Glans Z projection at main event must be 1.50x", 1.50f, ext50[2] / ext0[2], 0.03f)
+    }
+
+    @Test
+    fun v48DualLabiaSpreadAutoUpgradeToTwoHandPose() {
+        // Left 1H V-spread alone stays 1H
+        val s1 = resolveSideArmPoseTransition(
+            currentLeft = BlossomArmPose.REST,
+            currentRight = BlossomArmPose.REST,
+            currentTwoHandActive = false,
+            isLeft = true,
+            targetPose = BlossomArmPose.SPREAD_LABIA_1H_V
+        )
+        assertEquals(Triple(BlossomArmPose.SPREAD_LABIA_1H_V, BlossomArmPose.REST, false), s1)
+
+        // Adding Right 1H V-spread upgrades automatically to regular 2-handed "Ask Blossom to Spread"
+        val s2 = resolveSideArmPoseTransition(
+            currentLeft = s1.first,
+            currentRight = s1.second,
+            currentTwoHandActive = s1.third,
+            isLeft = false,
+            targetPose = BlossomArmPose.SPREAD_LABIA_1H_V
+        )
+        assertEquals(Triple(BlossomArmPose.SPREAD_LABIA_2H, BlossomArmPose.SPREAD_LABIA_2H, true), s2)
+
+        // Symmetric order: Right 1H first, then Left 1H -> upgrades to 2H
+        val sRightOnly = resolveSideArmPoseTransition(
+            BlossomArmPose.REST, BlossomArmPose.REST, false, isLeft = false, BlossomArmPose.SPREAD_LABIA_1H_V
+        )
+        val sSymUpgrade = resolveSideArmPoseTransition(
+            sRightOnly.first, sRightOnly.second, sRightOnly.third, isLeft = true, BlossomArmPose.SPREAD_LABIA_1H_V
+        )
+        assertEquals(Triple(BlossomArmPose.SPREAD_LABIA_2H, BlossomArmPose.SPREAD_LABIA_2H, true), sSymUpgrade)
+
+        // Changing Left arm from 2H to Grab Breast cleanly moves Right arm to 1H V-spread (independent combo!)
+        val sCombo = resolveSideArmPoseTransition(
+            BlossomArmPose.SPREAD_LABIA_2H, BlossomArmPose.SPREAD_LABIA_2H, true,
+            isLeft = true, BlossomArmPose.GRAB_BREAST
+        )
+        assertEquals(Triple(BlossomArmPose.GRAB_BREAST, BlossomArmPose.SPREAD_LABIA_1H_V, false), sCombo)
+
+        // Untoggling Left arm to Rest from 2H leaves Right arm in 1H V-spread
+        val sLeftOff = resolveSideArmPoseTransition(
+            BlossomArmPose.SPREAD_LABIA_2H, BlossomArmPose.SPREAD_LABIA_2H, true,
+            isLeft = true, BlossomArmPose.REST
+        )
+        assertEquals(Triple(BlossomArmPose.REST, BlossomArmPose.SPREAD_LABIA_1H_V, false), sLeftOff)
+
+        // Verify updated 50% peak clitoral engorgement constant
+        assertEquals(0.50f, CLITORAL_ENGORGEMENT_PEAK_MAX, 1e-6f)
     }
 
     private fun assertValidMesh(mesh: DynamicGlMesh) {

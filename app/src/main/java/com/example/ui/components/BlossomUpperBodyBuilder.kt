@@ -1459,6 +1459,107 @@ internal object BlossomUpperBodyBuilder {
         mesh.commitVertices()
     }
 
+    internal data class BreastDomeSurfaceTarget(
+        val apexX: Float,
+        val apexY: Float,
+        val apexZ: Float,
+        val chestWallZ: Float,
+        val radiusXY: Float,
+        val moundHeightZ: Float
+    )
+
+    /**
+     * Evaluates the live world-space breast apex, chest-wall Z, horizontal footprint radius,
+     * and dome Z height for `side` (`-1` left, `+1` right), matching [updateBlossomBreastsMesh]
+     * across `breastSize` (`0..1`), `betaBreastSizeBoost` (`0..0.5`), and live breast shift.
+     */
+    internal fun evaluateBreastDomeTarget(
+        side: Float,
+        breastSize: Float = 0.50f,
+        breastBoost: Float = 0f,
+        shiftX: Float = 0f,
+        shiftY: Float = 0f
+    ): BreastDomeSurfaceTarget {
+        val sizeNorm = breastSize.coerceIn(0f, 1f)
+        val epsY = 0.05f
+        val reclineSlope = (BlossomBodyBuilder.mattressSurfaceZ(BREAST_CENTER_Y + epsY) -
+            BlossomBodyBuilder.mattressSurfaceZ(BREAST_CENTER_Y - epsY)) / (2f * epsY)
+        val supineCos = (1f / sqrt(1f + reclineSlope * reclineSlope)).coerceIn(0f, 1f)
+        val gravityMobility = supineCos * (0.22f + 0.78f * sizeNorm)
+        val supineFlattenZ = 1f - 0.13f * gravityMobility
+        val supineBroaden = 1f / sqrt(supineFlattenZ)
+        val boostFrac = breastBoost.coerceIn(0f, 0.50f)
+        val effectiveBoost = boostFrac * smoothStep(0.08f, 0.28f, sizeNorm)
+        val boostXY = 1f + effectiveBoost * 0.56f
+        val boostZ = 1f + effectiveBoost * 1.03f
+        val footprintScale = (0.72f + sizeNorm * 0.48f) * (0.95f + 0.05f * supineBroaden) * boostXY
+        val moundZScale = (0.60f + sizeNorm * 0.52f) * supineFlattenZ * boostZ
+
+        val sx = shiftX.coerceIn(-1f, 1f) * (0.20f + 0.08f * sizeNorm)
+        val sy = shiftY.coerceIn(-1f, 1f) * (0.18f + 0.07f * sizeNorm)
+        val medialGather = (-sx * side).coerceIn(-0.14f, 0.22f)
+        val liftFullness = (sy * 0.15f).coerceIn(-0.04f, 0.05f)
+
+        val apexEx = side * (-0.018f + 0.148f * gravityMobility)
+        val apexEy = -(0.085f + 0.055f * sizeNorm)
+        val latBlendApex = smoothStep(-0.35f, 0.35f, apexEx * side)
+        val rxWorld = BREAST_MEDIAL_R * (1f - latBlendApex) + BREAST_LATERAL_R * latBlendApex
+        val baseX = side * BREAST_CENTER_AX + apexEx * rxWorld
+        val baseY = BREAST_CENTER_Y + apexEy * BREAST_VERTICAL_R
+        val wall = BlossomSdfBodyBuilder.sampleTorsoChestWallWrapped(baseX, baseY)
+        val moundH = (0.485f * moundZScale + medialGather * 0.16f + liftFullness + 0.032f).coerceAtLeast(0.16f)
+        val supineLatShiftX = side * (0.006f + 0.076f * gravityMobility) * 0.65f
+        val lowerGravY = -(0.018f + 0.026f * sizeNorm) * 0.55f
+
+        val apexX = wall.x + wall.nx * moundH * 0.42f + sx + supineLatShiftX
+        val apexY = baseY + wall.ny * moundH * 0.28f + sy + lowerGravY
+        val apexZ = wall.z + max(wall.nz, 0.58f) * moundH + medialGather * 0.06f
+        val radiusXY = (0.52f * footprintScale).coerceIn(0.36f, 0.92f)
+        return BreastDomeSurfaceTarget(
+            apexX = apexX,
+            apexY = apexY,
+            apexZ = apexZ,
+            chestWallZ = wall.z,
+            radiusXY = radiusXY,
+            moundHeightZ = moundH
+        )
+    }
+
+    /**
+     * Evaluates the smooth anterior Z height of the breast dome at `(wx, wy)` for live arm & hand
+     * clearance checks (returns `chestWallZ` outside the breast mound).
+     */
+    internal fun evaluateBreastSurfaceZAt(
+        wx: Float,
+        wy: Float,
+        target: BreastDomeSurfaceTarget
+    ): Float {
+        val dx = (wx - target.apexX) / (target.radiusXY * 1.18f).coerceAtLeast(0.25f)
+        val dy = (wy - target.apexY) / (target.radiusXY * 1.12f).coerceAtLeast(0.25f)
+        val r = sqrt(dx * dx + dy * dy).coerceIn(0f, 1f)
+        val cosDome = cos(r * (PI.toFloat() * 0.5f)).coerceAtLeast(0f)
+        val domeFrac = Math.pow(cosDome.toDouble(), 1.55).toFloat()
+        return target.chestWallZ + (target.apexZ - target.chestWallZ) * domeFrac
+    }
+
+    /**
+     * Evaluates the live world-space center of Blossom's lips (`origin`) plus outward face normal
+     * (`forward`) and head-up direction (`up`), tracking live `headTurn`, `headPitch`, and `headRollOffset`.
+     */
+    internal fun evaluateMouthFrameWorld(
+        headTurn: Float = 0f,
+        headPitch: Float = 0f,
+        headRollOffset: Float = 0f
+    ): Triple<BlossomArmIkRig.Vec3, BlossomArmIkRig.Vec3, BlossomArmIkRig.Vec3> {
+        val cArr = transformHeadPoint(0f, -0.440f, 0.775f, headTurn, headPitch, headRollOffset)
+        val fArr = transformHeadPoint(0f, -0.440f, 0.975f, headTurn, headPitch, headRollOffset)
+        val uArr = transformHeadPoint(0f, -0.240f, 0.775f, headTurn, headPitch, headRollOffset)
+        val origin = BlossomArmIkRig.Vec3(cArr[0], cArr[1], cArr[2])
+        val forward = BlossomArmIkRig.Vec3(fArr[0] - cArr[0], fArr[1] - cArr[1], fArr[2] - cArr[2]).normalized()
+        val up = BlossomArmIkRig.Vec3(uArr[0] - cArr[0], uArr[1] - cArr[1], uArr[2] - cArr[2]).normalized()
+        return Triple(origin, forward, up)
+    }
+
     // -------------------------------------------------------------------------
     // 3. SCULPTURAL REALISTIC FEMININE HEAD & FACE (120x108, OUTWARD CCW!)
     //    theta runs BOTTOM-TO-TOP (PI -> 0) so d/dc=+X, d/dr=+Y => +Z OUTWARD!

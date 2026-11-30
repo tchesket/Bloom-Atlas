@@ -568,4 +568,524 @@ class BlossomLegPivotRigTest {
         assertTrue("1B_UpperOuterGroin must follow >= 85% of rigid femur on full squeeze, got ${on1BSqPct * 100f}%", on1BSqPct >= 0.85f)
         assertEquals("3_SeamD_Collar must stay 100% pinned at full squeeze", 0f, actualDisp(snapshotsOn.getValue("FullSqueeze"), idx3Seam), 1e-5f)
     }
+
+    @Test
+    fun v47BetaFullFrontThighToggleMobilityAndDeepSqueezeMaskClearance() {
+        // 1. Toggle defaults OFF, resets cleanly, is independent from v46 betaRealismUpperThighPivot, and reverts bit-identically
+        val session = BlossomViewportSessionState()
+        assertFalse("Full front-thigh hip mobility must default OFF", session.betaRealismFullFrontThigh)
+        session.betaRealismFullFrontThigh = true
+        assertFalse("Enabling v47 toggle must not auto-toggle v46 toggle", session.betaRealismUpperThighPivot)
+        session.disableAllBetaToggles()
+        assertFalse("disableAllBetaToggles must turn betaRealismFullFrontThigh OFF", session.betaRealismFullFrontThigh)
+        assertFalse("VulvaDeformationState default must keep betaRealismFullFrontThigh OFF", VulvaDeformationState().betaRealismFullFrontThigh)
+
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val body = scene.blossomBodyMesh
+        val cache = scene.blossomLegSkinCache
+        val armSet = scene.blossomArmSkinCache.bodyVertIndices.toHashSet()
+        val bindVerts = body.vertexData.copyOf()
+
+        val restState = VulvaDeformationState(betaRealismHipThighSwing = true)
+        scene.update(restState, includeLithotomyBody = true)
+        val restVerts = body.vertexData.copyOf()
+
+        // Bit-identical revert when toggling ON -> OFF (both body mesh AND vulva patch mesh!)
+        val poseOff = VulvaDeformationState(
+            leftLegSpread = -0.88f,
+            rightLegSpread = -0.88f,
+            leftKneeShift = -1.08f,
+            rightKneeShift = -1.08f,
+            betaRealismHipThighSwing = true,
+            betaRealismFullFrontThigh = false
+        )
+        scene.update(poseOff, includeLithotomyBody = true)
+        val offCopy = body.vertexData.copyOf()
+        val offPatchCopy = scene.blossomVulvaPatchMesh.vertexData.copyOf()
+        scene.update(poseOff.copy(betaRealismFullFrontThigh = true), includeLithotomyBody = true)
+        val onDeepCopy = body.vertexData.copyOf()
+        scene.update(poseOff, includeLithotomyBody = true)
+        var maxRevertDiff = 0f
+        for (i in offCopy.indices) {
+            val d = abs(body.vertexData[i] - offCopy[i])
+            if (d > maxRevertDiff) maxRevertDiff = d
+        }
+        var maxPatchRevertDiff = 0f
+        for (i in offPatchCopy.indices) {
+            val d = abs(scene.blossomVulvaPatchMesh.vertexData[i] - offPatchCopy[i])
+            if (d > maxPatchRevertDiff) maxPatchRevertDiff = d
+        }
+        assertEquals("Reverting betaRealismFullFrontThigh to OFF must be bit-identical on body", 0f, maxRevertDiff, 0f)
+        assertEquals("Reverting betaRealismFullFrontThigh to OFF must be bit-identical on vulva patch", 0f, maxPatchRevertDiff, 0f)
+
+        fun nearestBodyVertex(tx: Float, ty: Float, tz: Float, minNz: Float = -1.0f): Int {
+            var best = -1
+            var bestD2 = Float.POSITIVE_INFINITY
+            for (i in 0 until body.vertexCount) {
+                if (armSet.contains(i)) continue
+                val b = i * stride
+                if (restVerts[b + 5] < minNz) continue
+                val dx = restVerts[b] - tx
+                val dy = restVerts[b + 1] - ty
+                val dz = restVerts[b + 2] - tz
+                val d2 = dx * dx + dy * dy + dz * dz
+                if (d2 < bestD2) {
+                    bestD2 = d2
+                    best = i
+                }
+            }
+            return best
+        }
+
+        val vertToSlot = IntArray(body.vertexCount) { -1 }
+        for (k in cache.bodyVertIndices.indices) vertToSlot[cache.bodyVertIndices[k]] = k
+
+        // 2. Compare front-upper-thigh & inner-upper-thigh mobility: v48 Full Front Thigh vs v46 Upper Thigh Pivot vs OFF
+        val idxMedialFront = nearestBodyVertex(0.95f, 0.30f, 0.72f, minNz = 0.25f)
+        val idxMidFront = nearestBodyVertex(1.25f, 0.35f, 0.72f, minNz = 0.20f)
+        val idxUpperFront = nearestBodyVertex(1.15f, 0.58f, 0.65f, minNz = 0.20f)
+        val idxInnerWhiteCircled = nearestBodyVertex(0.85f, -0.55f, 0.55f, minNz = 0.15f)
+        val idxLowerInnerWhiteCircled = nearestBodyVertex(0.82f, -0.95f, 0.45f, minNz = 0.10f)
+
+        val w46Medial = cache.bodyIkUpperThighHipW[vertToSlot[idxMedialFront]]
+        val w48Medial = cache.bodyIkFullFrontThighHipW[vertToSlot[idxMedialFront]]
+        val w46Mid = cache.bodyIkUpperThighHipW[vertToSlot[idxMidFront]]
+        val w48Mid = cache.bodyIkFullFrontThighHipW[vertToSlot[idxMidFront]]
+        val w46Upper = cache.bodyIkUpperThighHipW[vertToSlot[idxUpperFront]]
+        val w48Upper = cache.bodyIkFullFrontThighHipW[vertToSlot[idxUpperFront]]
+        val w48Inner = cache.bodyIkFullFrontThighHipW[vertToSlot[idxInnerWhiteCircled]]
+        val w48LowerInner = cache.bodyIkFullFrontThighHipW[vertToSlot[idxLowerInnerWhiteCircled]]
+
+        val oneOutV46 = VulvaDeformationState(leftLegSpread = 0f, rightLegSpread = 0.75f, betaRealismHipThighSwing = true, betaRealismUpperThighPivot = true)
+        val oneOutV48 = VulvaDeformationState(leftLegSpread = 0f, rightLegSpread = 0.75f, betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true)
+        scene.update(oneOutV46, includeLithotomyBody = true)
+        val arrOutV46 = body.vertexData.copyOf()
+        scene.update(oneOutV48, includeLithotomyBody = true)
+        val arrOutV48 = body.vertexData.copyOf()
+
+        val solOutR = BlossomLegIkRig.solveLegPairIk(0f, 0.75f, 0f, 0f, useUpperThighPivot = false, useFullFrontThigh = true).right
+        val tmp6 = FloatArray(6)
+        fun rigidDisp(idx: Int, sol: BlossomLegIkRig.SideLegIkSolution): Float {
+            val b = idx * stride
+            BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFemur, sol.poseFemur, restVerts[b], restVerts[b + 1], restVerts[b + 2], 0f, 0f, 1f, tmp6)
+            val dx = tmp6[0] - restVerts[b]; val dy = tmp6[1] - restVerts[b + 1]; val dz = tmp6[2] - restVerts[b + 2]
+            return sqrt(dx * dx + dy * dy + dz * dz)
+        }
+        fun disp(arr: FloatArray, idx: Int): Float {
+            val b = idx * stride
+            val dx = arr[b] - restVerts[b]; val dy = arr[b + 1] - restVerts[b + 1]; val dz = arr[b + 2] - restVerts[b + 2]
+            return sqrt(dx * dx + dy * dy + dz * dz)
+        }
+
+        val pctMed46 = disp(arrOutV46, idxMedialFront) / rigidDisp(idxMedialFront, solOutR)
+        val pctMed48 = disp(arrOutV48, idxMedialFront) / rigidDisp(idxMedialFront, solOutR)
+        val pctMid46 = disp(arrOutV46, idxMidFront) / rigidDisp(idxMidFront, solOutR)
+        val pctMid48 = disp(arrOutV48, idxMidFront) / rigidDisp(idxMidFront, solOutR)
+        val pctUpp48 = disp(arrOutV48, idxUpperFront) / rigidDisp(idxUpperFront, solOutR)
+        val pctInner48 = disp(arrOutV48, idxInnerWhiteCircled) / rigidDisp(idxInnerWhiteCircled, solOutR)
+        val pctLowerInner48 = disp(arrOutV48, idxLowerInnerWhiteCircled) / rigidDisp(idxLowerInnerWhiteCircled, solOutR)
+
+        println(
+            "V48_FRONT_WEDGE medial(0.95,0.30): w=%.3f->%.3f disp=%.0f%%->%.0f%% | mid(1.25,0.35): w=%.3f->%.3f disp=%.0f%%->%.0f%% | upper(1.15,0.58): w=%.3f->%.3f disp=%.0f%% | innerWhite(%.2f,%.2f,%.2f): w=%.3f disp=%.0f%% | lowInner(%.2f,%.2f,%.2f): w=%.3f disp=%.0f%%".format(
+                w46Medial, w48Medial, pctMed46 * 100f, pctMed48 * 100f,
+                w46Mid, w48Mid, pctMid46 * 100f, pctMid48 * 100f,
+                w46Upper, w48Upper, pctUpp48 * 100f,
+                restVerts[idxInnerWhiteCircled * stride], restVerts[idxInnerWhiteCircled * stride + 1], restVerts[idxInnerWhiteCircled * stride + 2],
+                w48Inner, pctInner48 * 100f,
+                restVerts[idxLowerInnerWhiteCircled * stride], restVerts[idxLowerInnerWhiteCircled * stride + 1], restVerts[idxLowerInnerWhiteCircled * stride + 2],
+                w48LowerInner, pctLowerInner48 * 100f
+            )
+        )
+
+        assertTrue("v48 medial front wedge must follow hip freely (got ${pctMed48 * 100f}%)", pctMed48 >= 0.65f)
+        assertTrue("v48 mid front wedge must follow femur >= 80% (got ${pctMid48 * 100f}%)", pctMid48 >= 0.80f)
+        assertTrue("v48 upper front wedge below iliac must follow femur >= 55% (got ${pctUpp48 * 100f}%)", pctUpp48 >= 0.55f)
+        assertTrue("v48 groin-edge inner upper thigh (x~0.68,y=-0.55) must follow femur >= 55% (got ${pctInner48 * 100f}%)", pctInner48 >= 0.55f)
+        assertTrue("v48 lower-inner upper thigh (x~0.71,y=-0.95) must follow femur >= 65% (got ${pctLowerInner48 * 100f}%)", pctLowerInner48 >= 0.65f)
+
+        // 3. Deep manual squeeze (-0.88 leg spread, -1.08 knee shift) with v48 ON:
+        //    Verify per-slice upper-inner thigh closing, straight sleek outer silhouette, zero midline crossings,
+        //    zero inner-thigh & vulva-patch foldovers, zero core vulva/perineum/anus drift, lockstep Seam D continuity,
+        //    zero vulva-patch mask clipping, and natural anus occlusion in Full Body view.
+        val deepState = poseOff.copy(betaRealismFullFrontThigh = true)
+        scene.update(deepState, includeLithotomyBody = true)
+        val deepBody = body.vertexData
+        val deepPatch = scene.blossomVulvaPatchMesh.vertexData
+
+        // 3a. Per-Y-slice silhouette diagnostic comparing OFF vs v48 ON in deep closed squeeze
+        val sliceYs = floatArrayOf(0.30f, 0.00f, -0.35f, -0.65f, -0.95f, -1.30f, -1.80f, -2.40f)
+        val sliceInnerOff = FloatArray(sliceYs.size) { Float.POSITIVE_INFINITY }
+        val sliceInnerOn = FloatArray(sliceYs.size) { Float.POSITIVE_INFINITY }
+        val sliceOuterOff = FloatArray(sliceYs.size) { 0f }
+        val sliceOuterOn = FloatArray(sliceYs.size) { 0f }
+        for (k in cache.bodyVertIndices.indices) {
+            val vi = cache.bodyVertIndices[k]
+            if (armSet.contains(vi)) continue
+            val b = vi * stride
+            val bx = bindVerts[b]
+            val by = bindVerts[b + 1]
+            // Exclude vertices inside the Seam D cutout hole (those are discarded by the fragment shader)
+            val holeR = sqrt(
+                (bx / (BlossomSdfBodyBuilder.PATCH_RX * 0.94f)).let { it * it } +
+                    ((by - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / (BlossomSdfBodyBuilder.PATCH_RY * 0.94f)).let { it * it }
+            )
+            if (holeR < 1.0f && bindVerts[b + 2] > -0.25f) continue
+            val axOff = abs(offCopy[b]); val pyOff = offCopy[b + 1]
+            val axOn = abs(deepBody[b]); val pyOn = deepBody[b + 1]
+            for (si in sliceYs.indices) {
+                val sy = sliceYs[si]
+                if (abs(pyOff - sy) <= 0.10f && offCopy[b + 2] > -0.35f) {
+                    if (axOff < sliceInnerOff[si]) sliceInnerOff[si] = axOff
+                    if (axOff > sliceOuterOff[si]) sliceOuterOff[si] = axOff
+                }
+                if (abs(pyOn - sy) <= 0.10f && deepBody[b + 2] > -0.35f) {
+                    if (axOn < sliceInnerOn[si]) sliceInnerOn[si] = axOn
+                    if (axOn > sliceOuterOn[si]) sliceOuterOn[si] = axOn
+                }
+            }
+        }
+        val sliceReport = buildString {
+            append("V48_CLOSED_SLICES ")
+            for (si in sliceYs.indices) {
+                append("y=%.2f[in:%.2f->%.2f out:%.2f->%.2f] ".format(
+                    sliceYs[si], sliceInnerOff[si], sliceInnerOn[si], sliceOuterOff[si], sliceOuterOn[si]
+                ))
+            }
+        }
+        println(sliceReport)
+
+        // 3b. Verify core anatomical structures (labia majora/minora, clitoral hood, vestibule, mons, perineum, anus)
+        //     on blossomVulvaPatchMesh have ZERO drift, AND outer Seam D perimeter moves in lockstep with body mesh!
+        var maxCoreVulvaDrift = 0f
+        var maxSeamDGap = 0f
+        var worstSeamInfo = ""
+        val pVerts = scene.blossomVulvaPatchMesh.vertexCount
+        for (pi in 0 until pVerts) {
+            val pb = pi * stride
+            val rx = offPatchCopy[pb]
+            val ry = offPatchCopy[pb + 1]
+            val rz = offPatchCopy[pb + 2]
+            val px = deepPatch[pb]
+            val py = deepPatch[pb + 1]
+            val pz = deepPatch[pb + 2]
+            val dx = px - rx; val dy = py - ry; val dz = pz - rz
+            val d = sqrt(dx * dx + dy * dy + dz * dz)
+
+            // True anatomical vulva/mons/perineum/anus footprint (strictly inside groin crease)
+            val isAnatomicalCore = when {
+                ry >= 0.42f -> abs(rx) <= 0.46f // mons pubis / pubic hair
+                ry >= -0.40f -> abs(rx) <= 0.34f // labia majora, minora, clitoral hood, vestibule
+                ry >= -0.82f -> abs(rx) <= 0.20f // perineal body & recessed anus
+                else -> false
+            }
+            if (isAnatomicalCore && d > maxCoreVulvaDrift) {
+                maxCoreVulvaDrift = d
+            }
+
+            // Seam D outer perimeter lockstep check (ovalR in 0.96..1.02)
+            val ovalR = sqrt(
+                (rx / BlossomSdfBodyBuilder.PATCH_RX).let { it * it } +
+                    ((ry - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY).let { it * it }
+            )
+            if (ovalR >= 0.96f) {
+                // Find nearest rest body vertex to this Seam D rim point and compare posed positions
+                val nb = nearestBodyVertex(rx, ry, rz)
+                if (nb >= 0) {
+                    val bb = nb * stride
+                    val restGap = sqrt(
+                        (restVerts[bb] - rx).let { it * it } +
+                            (restVerts[bb + 1] - ry).let { it * it } +
+                            (restVerts[bb + 2] - rz).let { it * it }
+                    )
+                    val posedGap = sqrt(
+                        (deepBody[bb] - px).let { it * it } +
+                            (deepBody[bb + 1] - py).let { it * it } +
+                            (deepBody[bb + 2] - pz).let { it * it }
+                    )
+                    val seamDelta = abs(posedGap - restGap)
+                    if (seamDelta > maxSeamDGap) {
+                        maxSeamDGap = seamDelta
+                        worstSeamInfo = "patch(%.2f,%.2f,%.2f) restGap=%.4f posedGap=%.4f".format(rx, ry, rz, restGap, posedGap)
+                    }
+                }
+            }
+        }
+
+        // 3c. Check vulva patch triangle foldovers (entire patch mesh!)
+        val pib = scene.blossomVulvaPatchMesh.indexBuffer
+        pib.position(0)
+        var patchFoldCount = 0
+        var pfMinAx = Float.POSITIVE_INFINITY; var pfMaxAx = Float.NEGATIVE_INFINITY
+        var pfMinY = Float.POSITIVE_INFINITY; var pfMaxY = Float.NEGATIVE_INFINITY
+        var pfMinZ = Float.POSITIVE_INFINITY; var pfMaxZ = Float.NEGATIVE_INFINITY
+        var pt = 0
+        while (pt + 2 < scene.blossomVulvaPatchMesh.indexCount) {
+            val j0 = pib.get(pt).toInt() and 0xFFFF
+            val j1 = pib.get(pt + 1).toInt() and 0xFFFF
+            val j2 = pib.get(pt + 2).toInt() and 0xFFFF
+            pt += 3
+            val c0 = j0 * stride; val c1 = j1 * stride; val c2 = j2 * stride
+            val re1x = offPatchCopy[c1] - offPatchCopy[c0]; val re1y = offPatchCopy[c1 + 1] - offPatchCopy[c0 + 1]; val re1z = offPatchCopy[c1 + 2] - offPatchCopy[c0 + 2]
+            val re2x = offPatchCopy[c2] - offPatchCopy[c0]; val re2y = offPatchCopy[c2 + 1] - offPatchCopy[c0 + 1]; val re2z = offPatchCopy[c2 + 2] - offPatchCopy[c0 + 2]
+            val rnx = re1y * re2z - re1z * re2y; val rny = re1z * re2x - re1x * re2z; val rnz = re1x * re2y - re1y * re2x
+            val rL = sqrt(rnx * rnx + rny * rny + rnz * rnz)
+            val pe1x = deepPatch[c1] - deepPatch[c0]; val pe1y = deepPatch[c1 + 1] - deepPatch[c0 + 1]; val pe1z = deepPatch[c1 + 2] - deepPatch[c0 + 2]
+            val pe2x = deepPatch[c2] - deepPatch[c0]; val pe2y = deepPatch[c2 + 1] - deepPatch[c0 + 1]; val pe2z = deepPatch[c2 + 2] - deepPatch[c0 + 2]
+            val pnx = pe1y * pe2z - pe1z * pe2y; val pny = pe1z * pe2x - pe1x * pe2z; val pnz = pe1x * pe2y - pe1y * pe2x
+            val pL = sqrt(pnx * pnx + pny * pny + pnz * pnz)
+            if (rL > 1e-7f && pL > 1e-7f && (rnx * pnx + rny * pny + rnz * pnz) / (rL * pL) < 0f) {
+                patchFoldCount++
+                val amx = abs((offPatchCopy[c0] + offPatchCopy[c1] + offPatchCopy[c2]) / 3f)
+                val my = (offPatchCopy[c0 + 1] + offPatchCopy[c1 + 1] + offPatchCopy[c2 + 1]) / 3f
+                val mz = (offPatchCopy[c0 + 2] + offPatchCopy[c1 + 2] + offPatchCopy[c2 + 2]) / 3f
+                if (amx < pfMinAx) pfMinAx = amx; if (amx > pfMaxAx) pfMaxAx = amx
+                if (my < pfMinY) pfMinY = my; if (my > pfMaxY) pfMaxY = my
+                if (mz < pfMinZ) pfMinZ = mz; if (mz > pfMaxZ) pfMaxZ = mz
+            }
+        }
+        if (patchFoldCount > 0) {
+            println("V48_PATCH_FOLD_BOX count=%d ax=%.2f..%.2f y=%.2f..%.2f z=%.2f..%.2f".format(
+                patchFoldCount, pfMinAx, pfMaxAx, pfMinY, pfMaxY, pfMinZ, pfMaxZ
+            ))
+        }
+
+        var maxLeftX = Float.NEGATIVE_INFINITY
+        var minRightX = Float.POSITIVE_INFINITY
+        var leftCrossCount = 0
+        var rightCrossCount = 0
+        var maxPatchPenetration = 0f
+        var worstPatchInfo = ""
+        var minThighZInAnusBand = Float.POSITIVE_INFINITY
+        var maxThighZInAnusBand = Float.NEGATIVE_INFINITY
+        var anusBandThighMinAbsX = Float.POSITIVE_INFINITY
+
+        for (k in cache.bodyVertIndices.indices) {
+            val vi = cache.bodyVertIndices[k]
+            val b = vi * stride
+            val px = deepBody[b]; val py = deepBody[b + 1]; val pz = deepBody[b + 2]
+            val side = cache.bodySides[k]
+            val wFull = cache.bodyIkFullFrontThighHipW[k]
+
+            // Midline crossing & upper-thigh touch check for moving thigh mesh (y in -2.6..-0.05)
+            if (wFull > 0.25f && py in -2.60f..-0.05f) {
+                if (side < 0f) {
+                    if (px > maxLeftX) maxLeftX = px
+                    if (px > 0.010f) leftCrossCount++
+                } else {
+                    if (px < minRightX) minRightX = px
+                    if (px < -0.010f) rightCrossCount++
+                }
+            }
+
+            // Check vulva-patch mask clearance: any thigh vertex that swings into the core vulva/labia footprint
+            // must NOT sink behind/through the anterior vulva patch surface (glides cleanly anterior +Z or clears laterally).
+            if (wFull > 0.20f) {
+                val coreOval = sqrt(
+                    (px / 0.40f).let { it * it } +
+                        ((py - 0.04f) / 0.62f).let { it * it }
+                )
+                if (coreOval < 1.0f && pz > -0.15f) {
+                    val patchSurfZ = scene.sampleBodySurfaceZForTest(px, py, deepState, includeLithotomy = true)
+                    if (deepBody[b + 5] > 0.15f && pz < patchSurfZ - 0.01f && pz > patchSurfZ - 0.35f) {
+                        val pen = patchSurfZ - pz
+                        if (pen > maxPatchPenetration) {
+                            maxPatchPenetration = pen
+                            worstPatchInfo = "thigh(%.2f,%.2f,%.2f) vs patchZ=%.2f".format(px, py, pz, patchSurfZ)
+                        }
+                    }
+                }
+            }
+
+            // Recessed anus region (x ~ 0, y ~ -0.78, z ~ -0.35): check thigh coverage in front of anus
+            if (wFull > 0.35f && py in -1.15f..-0.55f && abs(px) < 0.30f) {
+                if (pz < minThighZInAnusBand) minThighZInAnusBand = pz
+                if (pz > maxThighZInAnusBand) maxThighZInAnusBand = pz
+                if (abs(px) < anusBandThighMinAbsX) anusBandThighMinAbsX = abs(px)
+            }
+        }
+
+        // Check inner-thigh triangle foldovers and upper-hip stretch in deep squeeze
+        val ib = body.indexBuffer
+        ib.position(0)
+        var innerFoldL = 0
+        var innerFoldR = 0
+        var foldMinAx = Float.POSITIVE_INFINITY; var foldMaxAx = Float.NEGATIVE_INFINITY
+        var foldMinY = Float.POSITIVE_INFINITY; var foldMaxY = Float.NEGATIVE_INFINITY
+        var foldMinZ = Float.POSITIVE_INFINITY; var foldMaxZ = Float.NEGATIVE_INFINITY
+        var maxStretch = 0f
+        var t = 0
+        while (t + 2 < body.indexCount) {
+            val j0 = ib.get(t).toInt() and 0xFFFF
+            val j1 = ib.get(t + 1).toInt() and 0xFFFF
+            val j2 = ib.get(t + 2).toInt() and 0xFFFF
+            t += 3
+            val c0 = j0 * stride; val c1 = j1 * stride; val c2 = j2 * stride
+            val mcx = (restVerts[c0] + restVerts[c1] + restVerts[c2]) / 3f
+            val mcy = (restVerts[c0 + 1] + restVerts[c1 + 1] + restVerts[c2 + 1]) / 3f
+            val mcz = (restVerts[c0 + 2] + restVerts[c1 + 2] + restVerts[c2 + 2]) / 3f
+            if (mcy > 1.45f || mcy < -1.40f) continue
+            // Skip triangles strictly inside the discarded Seam D hole
+            val holeR = sqrt(
+                (mcx / (BlossomSdfBodyBuilder.PATCH_RX * 0.92f)).let { it * it } +
+                    ((mcy - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / (BlossomSdfBodyBuilder.PATCH_RY * 0.92f)).let { it * it }
+            )
+            if (holeR < 1.0f && mcz > -0.25f) continue
+
+            val pe1x = deepBody[c1] - deepBody[c0]; val pe1y = deepBody[c1 + 1] - deepBody[c0 + 1]; val pe1z = deepBody[c1 + 2] - deepBody[c0 + 2]
+            val pe2x = deepBody[c2] - deepBody[c0]; val pe2y = deepBody[c2 + 1] - deepBody[c0 + 1]; val pe2z = deepBody[c2 + 2] - deepBody[c0 + 2]
+            val pnx = pe1y * pe2z - pe1z * pe2y; val pny = pe1z * pe2x - pe1x * pe2z; val pnz = pe1x * pe2y - pe1y * pe2x
+            val pL = sqrt(pnx * pnx + pny * pny + pnz * pnz)
+            if (pL > 1e-7f && abs(mcx) in 0.25f..1.65f && mcy in -1.35f..0.45f && mcz > 0.20f) {
+                val vnx = (deepBody[c0 + 3] + deepBody[c1 + 3] + deepBody[c2 + 3]) / 3f
+                val vny = (deepBody[c0 + 4] + deepBody[c1 + 4] + deepBody[c2 + 4]) / 3f
+                val vnz = (deepBody[c0 + 5] + deepBody[c1 + 5] + deepBody[c2 + 5]) / 3f
+                if ((pnx * vnx + pny * vny + pnz * vnz) / pL < 0f) {
+                    if (mcx < 0f) innerFoldL++ else innerFoldR++
+                    val amcx = abs(mcx)
+                    if (amcx < foldMinAx) foldMinAx = amcx; if (amcx > foldMaxAx) foldMaxAx = amcx
+                    if (mcy < foldMinY) foldMinY = mcy; if (mcy > foldMaxY) foldMaxY = mcy
+                    if (mcz < foldMinZ) foldMinZ = mcz; if (mcz > foldMaxZ) foldMaxZ = mcz
+                }
+            }
+            if (mcy in -0.90f..1.40f && !armSet.contains(j0) && !armSet.contains(j1) && !armSet.contains(j2)) {
+                val edges = arrayOf(intArrayOf(c0, c1), intArrayOf(c1, c2), intArrayOf(c2, c0))
+                for (e in edges) {
+                    val a = e[0]; val b = e[1]
+                    val rLen = sqrt((restVerts[b] - restVerts[a]).let { it * it } + (restVerts[b + 1] - restVerts[a + 1]).let { it * it } + (restVerts[b + 2] - restVerts[a + 2]).let { it * it })
+                    if (rLen < 0.015f) continue
+                    val pLen = sqrt((deepBody[b] - deepBody[a]).let { it * it } + (deepBody[b + 1] - deepBody[a + 1]).let { it * it } + (deepBody[b + 2] - deepBody[a + 2]).let { it * it })
+                    val ratio = pLen / rLen
+                    if (ratio > maxStretch) maxStretch = ratio
+                }
+            }
+        }
+
+        val wideFrontCam = VulvaCamera3D(yawDeg = 0f, pitchDeg = 13f, zoom = 0.140f, targetY = 1.05f, targetZ = -0.62f)
+        val anusWorldY = -0.86f
+        val anusWorldZ = scene.sampleBodySurfaceZForTest(0f, anusWorldY, deepState, includeLithotomy = true)
+        val (anusScreenX, anusScreenY) = projectFrontScreen(0f, anusWorldY, anusWorldZ, wideFrontCam)
+        fun measureAnusScreenDist(verts: FloatArray): Pair<Float, Float> {
+            var minDist = Float.POSITIVE_INFINITY
+            var frontZ = Float.NEGATIVE_INFINITY
+            for (k in cache.bodyVertIndices.indices) {
+                if (cache.bodyIkFullFrontThighHipW[k] <= 0.35f) continue
+                val b = cache.bodyVertIndices[k] * stride
+                val px = verts[b]; val py = verts[b + 1]; val pz = verts[b + 2]
+                if (pz <= anusWorldZ + 0.15f) continue
+                val (sx, sy) = projectFrontScreen(px, py, pz, wideFrontCam)
+                val dx = sx - anusScreenX
+                val dy = sy - anusScreenY
+                val sd = sqrt(dx * dx + dy * dy)
+                if (sd < minDist) {
+                    minDist = sd
+                    frontZ = pz
+                }
+            }
+            return minDist to frontZ
+        }
+        val (restAnusScreenDist, _) = measureAnusScreenDist(restVerts)
+        val (minAnusScreenDist, occluderFrontZ) = measureAnusScreenDist(deepBody)
+
+        val midlineGap = minRightX - maxLeftX
+        val foldBox = if (innerFoldL + innerFoldR > 0) " [ax=%.2f..%.2f y=%.2f..%.2f z=%.2f..%.2f]".format(foldMinAx, foldMaxAx, foldMinY, foldMaxY, foldMinZ, foldMaxZ) else ""
+        println(
+            "V48_DEEP_SQUEEZE coreVulvaDrift=%.6f seamDGap=%.4f(%s) patchFold=%d midlineGap=%.4f (LmaxX=%.3f RminX=%.3f) cross=(L:%d,R:%d) innerFold=(L:%d,R:%d)%s maxStretch=%.3f patchPen=%.4f(%s) anusScreenDist=%.4f->%.4f(occluderZ=%.2f vs anusZ=%.2f)".format(
+                maxCoreVulvaDrift, maxSeamDGap, worstSeamInfo, patchFoldCount, midlineGap, maxLeftX, minRightX, leftCrossCount, rightCrossCount,
+                innerFoldL, innerFoldR, foldBox, maxStretch, maxPatchPenetration, worstPatchInfo,
+                restAnusScreenDist, minAnusScreenDist, occluderFrontZ, anusWorldZ
+            )
+        )
+
+        assertTrue("Anatomical vulva/mons/perineum/anus core must have 0 drift in deep squeeze (got $maxCoreVulvaDrift)", maxCoreVulvaDrift <= 1e-5f)
+        assertTrue("Seam D body-to-patch lockstep gap must stay tiny (< 0.025, got $maxSeamDGap $worstSeamInfo)", maxSeamDGap < 0.025f)
+        assertEquals("Vulva patch must have 0 triangle foldovers in deep squeeze", 0, patchFoldCount)
+        assertEquals("Left thigh must have 0 midline crossings in deep squeeze", 0, leftCrossCount)
+        assertEquals("Right thigh must have 0 midline crossings in deep squeeze", 0, rightCrossCount)
+        assertEquals("Inner-thigh foldover L must be 0 in deep squeeze", 0, innerFoldL)
+        assertEquals("Inner-thigh foldover R must be 0 in deep squeeze", 0, innerFoldR)
+        assertTrue("Upper thighs must meet closely at midline during deep squeeze (gap < 0.12, got $midlineGap)", midlineGap in 0.01f..0.12f)
+        // Crucial v48 check: white-circled inner upper thighs at y = -0.95 & -1.30 must close MUCH tighter than OFF!
+        assertTrue(
+            "White-circled upper-inner thigh at y=-0.95 must close substantially tighter than OFF (OFF=${sliceInnerOff[4]}, v48=${sliceInnerOn[4]})",
+            sliceInnerOn[4] < sliceInnerOff[4] - 0.12f && sliceInnerOn[4] < 0.36f
+        )
+        assertTrue(
+            "White-circled upper-inner thigh at y=-1.30 must close substantially tighter than OFF (OFF=${sliceInnerOff[5]}, v48=${sliceInnerOn[5]})",
+            sliceInnerOn[5] < sliceInnerOff[5] - 0.12f && sliceInnerOn[5] < 0.25f
+        )
+        assertTrue("Deep squeeze thighs must NOT clip through anterior vulva patch mask (pen <= 0.02, got $maxPatchPenetration $worstPatchInfo)", maxPatchPenetration <= 0.02f)
+        assertTrue(
+            "Deep squeeze upper thighs must close cleanly in front of recessed anus in Full Body view (dist=$minAnusScreenDist vs rest=$restAnusScreenDist, occluderZ=$occluderFrontZ vs anusZ=$anusWorldZ)",
+            minAnusScreenDist < 0.06f && minAnusScreenDist < restAnusScreenDist * 0.65f && occluderFrontZ > anusWorldZ + 1.0f
+        )
+        assertTrue("Upper-hip edge stretch must stay smooth (< 2.45), got $maxStretch", maxStretch < 2.45f)
+        assertTrue("Vulva patch must remain finite", deepPatch[0].isFinite())
+
+        // 4. Wide spread (+0.85, +0.85) + live vulva touch while legs stay posed (exercises vulvaNeedsUpdate && !legsChanged path!)
+        val wideState = VulvaDeformationState(
+            leftLegSpread = 0.85f,
+            rightLegSpread = 0.85f,
+            betaRealismHipThighSwing = true,
+            betaRealismFullFrontThigh = true
+        )
+        val wideTouchState = wideState.copy(leftOuter = 0.50f, rightOuter = 0.50f, leftInner = 0.45f, rightInner = 0.45f)
+        scene.update(wideTouchState.copy(betaRealismFullFrontThigh = false), includeLithotomyBody = true)
+        val wideTouchOffPatch = scene.blossomVulvaPatchMesh.vertexData.copyOf()
+        scene.update(wideState, includeLithotomyBody = true)
+        scene.update(wideTouchState, includeLithotomyBody = true)
+        val wideBody = body.vertexData
+        val widePatch = scene.blossomVulvaPatchMesh.vertexData
+        var widePatchFolds = 0
+        var wideMaxSeamGap = 0f
+        pt = 0
+        while (pt + 2 < scene.blossomVulvaPatchMesh.indexCount) {
+            val j0 = pib.get(pt).toInt() and 0xFFFF
+            val j1 = pib.get(pt + 1).toInt() and 0xFFFF
+            val j2 = pib.get(pt + 2).toInt() and 0xFFFF
+            pt += 3
+            val c0 = j0 * stride; val c1 = j1 * stride; val c2 = j2 * stride
+            val re1x = wideTouchOffPatch[c1] - wideTouchOffPatch[c0]; val re1y = wideTouchOffPatch[c1 + 1] - wideTouchOffPatch[c0 + 1]; val re1z = wideTouchOffPatch[c1 + 2] - wideTouchOffPatch[c0 + 2]
+            val re2x = wideTouchOffPatch[c2] - wideTouchOffPatch[c0]; val re2y = wideTouchOffPatch[c2 + 1] - wideTouchOffPatch[c0 + 1]; val re2z = wideTouchOffPatch[c2 + 2] - wideTouchOffPatch[c0 + 2]
+            val rnx = re1y * re2z - re1z * re2y; val rny = re1z * re2x - re1x * re2z; val rnz = re1x * re2y - re1y * re2x
+            val rL = sqrt(rnx * rnx + rny * rny + rnz * rnz)
+            val pe1x = widePatch[c1] - widePatch[c0]; val pe1y = widePatch[c1 + 1] - widePatch[c0 + 1]; val pe1z = widePatch[c1 + 2] - widePatch[c0 + 2]
+            val pe2x = widePatch[c2] - widePatch[c0]; val pe2y = widePatch[c2 + 1] - widePatch[c0 + 1]; val pe2z = widePatch[c2 + 2] - widePatch[c0 + 2]
+            val pnx = pe1y * pe2z - pe1z * pe2y; val pny = pe1z * pe2x - pe1x * pe2z; val pnz = pe1x * pe2y - pe1y * pe2x
+            val pL = sqrt(pnx * pnx + pny * pny + pnz * pnz)
+            if (rL > 1e-7f && pL > 1e-7f && (rnx * pnx + rny * pny + rnz * pnz) / (rL * pL) < 0f) {
+                widePatchFolds++
+            }
+        }
+        for (pi in 0 until pVerts) {
+            val pb = pi * stride
+            val rx = offPatchCopy[pb]; val ry = offPatchCopy[pb + 1]; val rz = offPatchCopy[pb + 2]
+            val ovalR = sqrt(
+                (rx / BlossomSdfBodyBuilder.PATCH_RX).let { it * it } +
+                    ((ry - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY).let { it * it }
+            )
+            if (ovalR >= 0.96f) {
+                val nb = nearestBodyVertex(rx, ry, rz)
+                if (nb >= 0) {
+                    val bb = nb * stride
+                    val restGap = sqrt(
+                        (restVerts[bb] - rx).let { it * it } +
+                            (restVerts[bb + 1] - ry).let { it * it } +
+                            (restVerts[bb + 2] - rz).let { it * it }
+                    )
+                    val posedGap = sqrt(
+                        (wideBody[bb] - widePatch[pb]).let { it * it } +
+                            (wideBody[bb + 1] - widePatch[pb + 1]).let { it * it } +
+                            (wideBody[bb + 2] - widePatch[pb + 2]).let { it * it }
+                    )
+                    val delta = abs(posedGap - restGap)
+                    if (delta > wideMaxSeamGap) wideMaxSeamGap = delta
+                }
+            }
+        }
+        println("V48_WIDE_SPREAD_TOUCH patchFolds=%d seamDGap=%.4f".format(widePatchFolds, wideMaxSeamGap))
+        assertEquals("Wide spread + labia touch must have 0 vulva patch foldovers", 0, widePatchFolds)
+        assertTrue("Wide spread + labia touch Seam D lockstep gap must stay tiny (< 0.025, got $wideMaxSeamGap)", wideMaxSeamGap < 0.025f)
+    }
 }
+

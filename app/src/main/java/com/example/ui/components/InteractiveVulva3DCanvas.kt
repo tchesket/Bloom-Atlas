@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
@@ -159,6 +160,67 @@ internal const val PEAK_RECOVERY_FLOOR_BPM = 125f
 internal const val PEAK_FAST_RECOVERY_DURATION_MS = 6_000L
 internal const val PEAK_POST_125_HOLD_DURATION_MS = 15_000L
 internal const val PEAK_WETNESS_RETURN_DURATION_MS = 30_000L
+internal const val HR_WETNESS_AT_136_NORM = 0.37f / 0.40f
+internal const val CLITORAL_ENGORGEMENT_AT_136 = 0.27f
+internal const val CLITORAL_ENGORGEMENT_PEAK_MAX = 0.50f
+
+/**
+ * Resolves side-arm pose transitions cleanly:
+ * - Setting both arms to spread labia automatically upgrades to the regular 2-handed
+ *   "Ask Blossom to Spread" pose rather than two simultaneous upside-down-V poses.
+ * - Changing one arm out of 2-handed spread cleanly transitions the other arm to 1-hand V-spread
+ *   so independent side controls remain intuitive, while toggling 2-hand spread OFF drops both.
+ */
+internal fun resolveSideArmPoseTransition(
+    currentLeft: BlossomArmPose,
+    currentRight: BlossomArmPose,
+    currentTwoHandActive: Boolean,
+    isLeft: Boolean,
+    targetPose: BlossomArmPose
+): Triple<BlossomArmPose, BlossomArmPose, Boolean> {
+    if (targetPose == BlossomArmPose.SPREAD_LABIA_2H) {
+        return Triple(BlossomArmPose.SPREAD_LABIA_2H, BlossomArmPose.SPREAD_LABIA_2H, true)
+    }
+    val wasTwoHand = currentTwoHandActive ||
+        currentLeft == BlossomArmPose.SPREAD_LABIA_2H ||
+        currentRight == BlossomArmPose.SPREAD_LABIA_2H
+    if (targetPose == BlossomArmPose.SPREAD_LABIA_1H_V) {
+        val otherSpreading = if (isLeft) {
+            currentRight == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                currentRight == BlossomArmPose.SPREAD_LABIA_2H ||
+                wasTwoHand
+        } else {
+            currentLeft == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                currentLeft == BlossomArmPose.SPREAD_LABIA_2H ||
+                wasTwoHand
+        }
+        if (otherSpreading) {
+            return Triple(BlossomArmPose.SPREAD_LABIA_2H, BlossomArmPose.SPREAD_LABIA_2H, true)
+        }
+    }
+    if (wasTwoHand) {
+        return if (isLeft) {
+            val nextRight = if (currentRight == BlossomArmPose.SPREAD_LABIA_2H) {
+                BlossomArmPose.SPREAD_LABIA_1H_V
+            } else {
+                currentRight
+            }
+            Triple(targetPose, nextRight, false)
+        } else {
+            val nextLeft = if (currentLeft == BlossomArmPose.SPREAD_LABIA_2H) {
+                BlossomArmPose.SPREAD_LABIA_1H_V
+            } else {
+                currentLeft
+            }
+            Triple(nextLeft, targetPose, false)
+        }
+    }
+    return if (isLeft) {
+        Triple(targetPose, currentRight, false)
+    } else {
+        Triple(currentLeft, targetPose, false)
+    }
+}
 
 /** Autonomous heart rate ramp during the 8-second pre-event delay (136 -> 152 BPM regardless of touch). */
 internal fun computePreEventHeartRateBpm(startBpm: Float, elapsedMs: Long): Float {
@@ -169,10 +231,23 @@ internal fun computePreEventHeartRateBpm(startBpm: Float, elapsedMs: Long): Floa
 }
 
 /**
- * Evaluates Blossom's dynamic physiological vaginal wetness in `[0..1]`:
- *  - During the 8s pre-event: steadily increases from `preStartWetness` up to maximum (`1f`).
- *  - During the 16s main event: remains pinned at maximum (`1f`).
- *  - After the main event ends: gradually decays back to baseline (`0f`) over ~30 seconds.
+ * Normalized `[0..1]` heart-rate arousal curve between resting (66 BPM -> 0) and event trigger (136 BPM -> 1).
+ * Monotonically smooth so vaginal wetness and clitoral engorgement build naturally as heart rate climbs.
+ */
+internal fun computeHeartRateArousalFraction(heartRateBpm: Float): Float {
+    val span = (PEAK_EPISODE_TRIGGER_BPM - VulvaGlTextureView.RESTING_HEART_RATE_BPM).coerceAtLeast(1f)
+    val hrT = ((heartRateBpm - VulvaGlTextureView.RESTING_HEART_RATE_BPM) / span).coerceIn(0f, 1f)
+    return (hrT * (0.80f + 0.20f * hrT)).coerceIn(0f, 1f)
+}
+
+/**
+ * Evaluates Blossom's dynamic physiological vaginal wetness in `[0..1]` (scaled by `betaV3PeakWetnessIntensity`,
+ * default 0.40f):
+ *  - Outside/before the 136 BPM event: linked smoothly to live `heartRateBpm`, climbing from 0.0 at 66 BPM
+ *    up to `0.37 / 0.40 = 0.925` at 136 BPM (reaching the previous 37% max right at 136 BPM).
+ *  - During the 8s pre-event (136 -> 152 BPM): surges smoothly to `1.0` (40% effective wetness).
+ *  - During the 16s main event (152 BPM): remains pinned at maximum (`1.0` = 40% effective wetness).
+ *  - After the main event ends: gradually merges back down onto the live heart-rate floor over ~30 seconds.
  */
 internal fun computeArousalWetness(
     preEventActive: Boolean,
@@ -180,24 +255,65 @@ internal fun computeArousalWetness(
     preStartWetness: Float,
     peakEpisodeActive: Boolean,
     decayElapsedMs: Long,
-    hasActiveDecay: Boolean
-): Float = when {
-    peakEpisodeActive -> 1f
-    preEventActive -> {
-        val start = preStartWetness.coerceIn(0f, 1f)
-        val u = (preEventElapsedMs.toFloat() / PEAK_PRE_EVENT_DURATION_MS.toFloat()).coerceIn(0f, 1f)
-        // v36.0 Dramatic concave surge during the 8s pre-event so soaking/dripping wetness builds rapidly
-        val inv = 1f - u
-        val dramaticRamp = (1f - inv * inv * (0.35f + 0.65f * inv)).coerceIn(0f, 1f)
-        (start + (1f - start) * dramaticRamp).coerceIn(0f, 1f)
+    hasActiveDecay: Boolean,
+    heartRateBpm: Float = VulvaGlTextureView.RESTING_HEART_RATE_BPM
+): Float {
+    val hrFloor = (HR_WETNESS_AT_136_NORM * computeHeartRateArousalFraction(heartRateBpm)).coerceIn(0f, 1f)
+    return when {
+        peakEpisodeActive -> 1f
+        preEventActive -> {
+            val start = max(preStartWetness.coerceIn(0f, 1f), hrFloor)
+            val u = (preEventElapsedMs.toFloat() / PEAK_PRE_EVENT_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+            // v36.0 Dramatic concave surge during the 8s pre-event so soaking/dripping wetness builds rapidly
+            val inv = 1f - u
+            val dramaticRamp = (1f - inv * inv * (0.35f + 0.65f * inv)).coerceIn(0f, 1f)
+            (start + (1f - start) * dramaticRamp).coerceIn(0f, 1f)
+        }
+        hasActiveDecay -> {
+            val u = (decayElapsedMs.toFloat() / PEAK_WETNESS_RETURN_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+            // Smooth ease-out physiological return back onto the live HR floor over ~30s
+            val remain = 1f - u
+            val smooth = (remain * remain * (3f - 2f * remain)).coerceIn(0f, 1f)
+            (hrFloor + (1f - hrFloor) * smooth).coerceIn(0f, 1f)
+        }
+        else -> hrFloor
     }
-    hasActiveDecay -> {
-        val u = (decayElapsedMs.toFloat() / PEAK_WETNESS_RETURN_DURATION_MS.toFloat()).coerceIn(0f, 1f)
-        // Smooth ease-out physiological return to baseline over ~30s
-        val remain = 1f - u
-        (remain * remain * (3f - 2f * remain)).coerceIn(0f, 1f)
+}
+
+/**
+ * Evaluates Blossom's HR-linked clitoral glans engorgement fraction (`0.00` = rest, `0.27` = +27% at 136 BPM,
+ * `0.60` = +60% peak during the 152 BPM main event).
+ */
+internal fun computeClitoralEngorgement(
+    preEventActive: Boolean,
+    preEventElapsedMs: Long,
+    preStartEngorgement: Float,
+    peakEpisodeActive: Boolean,
+    decayElapsedMs: Long,
+    hasActiveDecay: Boolean,
+    heartRateBpm: Float = VulvaGlTextureView.RESTING_HEART_RATE_BPM
+): Float {
+    val hrFloor = (CLITORAL_ENGORGEMENT_AT_136 * computeHeartRateArousalFraction(heartRateBpm))
+        .coerceIn(0f, CLITORAL_ENGORGEMENT_AT_136)
+    return when {
+        peakEpisodeActive -> CLITORAL_ENGORGEMENT_PEAK_MAX
+        preEventActive -> {
+            val start = max(preStartEngorgement.coerceIn(0f, CLITORAL_ENGORGEMENT_PEAK_MAX), hrFloor)
+            val u = (preEventElapsedMs.toFloat() / PEAK_PRE_EVENT_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+            val inv = 1f - u
+            val dramaticRamp = (1f - inv * inv * (0.35f + 0.65f * inv)).coerceIn(0f, 1f)
+            (start + (CLITORAL_ENGORGEMENT_PEAK_MAX - start) * dramaticRamp)
+                .coerceIn(0f, CLITORAL_ENGORGEMENT_PEAK_MAX)
+        }
+        hasActiveDecay -> {
+            val u = (decayElapsedMs.toFloat() / PEAK_WETNESS_RETURN_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+            val remain = 1f - u
+            val smooth = (remain * remain * (3f - 2f * remain)).coerceIn(0f, 1f)
+            (hrFloor + (CLITORAL_ENGORGEMENT_PEAK_MAX - hrFloor) * smooth)
+                .coerceIn(0f, CLITORAL_ENGORGEMENT_PEAK_MAX)
+        }
+        else -> hrFloor
     }
-    else -> 0f
 }
 
 /**
@@ -963,6 +1079,7 @@ fun InteractiveVulva3DCanvas(
     var postPeakSighToken by sessionState.postPeakSighTokenState
     var postPeakSighCount by sessionState.postPeakSighCountState
     var arousalWetness by sessionState.arousalWetnessState
+    var clitoralEngorgement by sessionState.clitoralEngorgementState
     var sessionLeftFootPlanted by sessionState.leftFootPlantedState
     var sessionRightFootPlanted by sessionState.rightFootPlantedState
     val peakHeadPitch = remember(sessionState) { Animatable(sessionState.peakHeadPitch) }
@@ -979,9 +1096,17 @@ fun InteractiveVulva3DCanvas(
     val peakFingerCurlL = remember(sessionState) { Animatable(sessionState.peakFingerCurlL) }
     val peakFingerCurlR = remember(sessionState) { Animatable(sessionState.peakFingerCurlR) }
     val peakMouthOpen = remember(sessionState) { Animatable(sessionState.peakMouthOpen) }
-    // Animated self-spread hand/arm IK pose (0 = relaxed at sides, 1 = hands holding labia open)
+    // Animated self-spread hand/arm IK pose & independent L/R arm poses (v47.0)
     var blossomSpreadPoseActive by sessionState.blossomSpreadPoseActiveState
     val selfSpreadPose = remember(sessionState) { Animatable(sessionState.selfSpreadPose) }
+    var leftArmPose by sessionState.leftArmPoseState
+    var rightArmPose by sessionState.rightArmPoseState
+    var leftArmActivePose by sessionState.leftArmActivePoseState
+    var rightArmActivePose by sessionState.rightArmActivePoseState
+    val leftArmProgress = remember(sessionState) { Animatable(sessionState.leftArmProgress) }
+    val rightArmProgress = remember(sessionState) { Animatable(sessionState.rightArmProgress) }
+    var showMovementsMenu by sessionState.showMovementsMenuState
+    var eyesHeldClosed by sessionState.eyesHeldClosedState
 
     // Live Blossom appearance customization: Hair color (default Chestnut Brown), Breast size (default Medium), Pubic hair (default Natural 0.45)
     var hairStyleIndex by sessionState.hairStyleIndexState
@@ -1052,6 +1177,7 @@ fun InteractiveVulva3DCanvas(
     var betaRealismSurfaceMicro by sessionState.betaRealismSurfaceMicroState
     var betaRealismHipThighSwing by sessionState.betaRealismHipThighSwingState
     var betaRealismUpperThighPivot by sessionState.betaRealismUpperThighPivotState
+    var betaRealismFullFrontThigh by sessionState.betaRealismFullFrontThighState
     var betaRealismRelaxedHands by sessionState.betaRealismRelaxedHandsState
     var betaRealismSoftRestingEyes by sessionState.betaRealismSoftRestingEyesState
 
@@ -1122,6 +1248,8 @@ fun InteractiveVulva3DCanvas(
         sessionState.peakFingerCurlR = peakFingerCurlR.value
         sessionState.peakMouthOpen = peakMouthOpen.value
         sessionState.selfSpreadPose = selfSpreadPose.value
+        sessionState.leftArmProgress = leftArmProgress.value
+        sessionState.rightArmProgress = rightArmProgress.value
         sessionState.camYaw = camYaw.value
         sessionState.camPitch = camPitch.value
         sessionState.camZoom = camZoom.value
@@ -1206,6 +1334,8 @@ fun InteractiveVulva3DCanvas(
             peakFingerCurlR = peakFingerCurlR,
             peakMouthOpen = peakMouthOpen,
             selfSpreadPose = selfSpreadPose,
+            leftArmProgress = leftArmProgress,
+            rightArmProgress = rightArmProgress,
             camYaw = camYaw,
             camPitch = camPitch,
             camZoom = camZoom,
@@ -1229,6 +1359,9 @@ fun InteractiveVulva3DCanvas(
     val latestOrbitMode by rememberUpdatedState(isOrbitMode)
     val latestShowFullBody by rememberUpdatedState(showExperimentalLegs)
     val latestBlossomSpreadPoseActive by rememberUpdatedState(blossomSpreadPoseActive)
+    val latestLeftArmPose by rememberUpdatedState(leftArmPose)
+    val latestRightArmPose by rememberUpdatedState(rightArmPose)
+    val latestEyesHeldClosed by rememberUpdatedState(eyesHeldClosed)
     val latestTouchStimulus by rememberUpdatedState(touchStimulus)
     val latestHeartRateBpm by rememberUpdatedState(heartRateBpm)
     val latestBetaLifeDoubleBlinking by rememberUpdatedState(betaLifeDoubleBlinking)
@@ -1239,6 +1372,31 @@ fun InteractiveVulva3DCanvas(
     val latestBetaBreastSizeBoost by rememberUpdatedState(activeBreastSizeBoost)
     val latestPeakPreEventActive by rememberUpdatedState(peakPreEventActive)
     val latestPeakEpisodeActive by rememberUpdatedState(peakEpisodeActive)
+
+    fun setTwoHandSpreadActive(active: Boolean) {
+        if (active) {
+            blossomSpreadPoseActive = true
+            leftArmPose = BlossomArmPose.SPREAD_LABIA_2H
+            rightArmPose = BlossomArmPose.SPREAD_LABIA_2H
+        } else {
+            blossomSpreadPoseActive = false
+            if (leftArmPose == BlossomArmPose.SPREAD_LABIA_2H) leftArmPose = BlossomArmPose.REST
+            if (rightArmPose == BlossomArmPose.SPREAD_LABIA_2H) rightArmPose = BlossomArmPose.REST
+        }
+    }
+
+    fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose) {
+        val (nextLeft, nextRight, nextTwoHand) = resolveSideArmPoseTransition(
+            currentLeft = leftArmPose,
+            currentRight = rightArmPose,
+            currentTwoHandActive = blossomSpreadPoseActive,
+            isLeft = isLeft,
+            targetPose = targetPose
+        )
+        blossomSpreadPoseActive = nextTwoHand
+        leftArmPose = nextLeft
+        rightArmPose = nextRight
+    }
 
     fun registerPhysiologicalStimulus(level: Float, isDragMotion: Boolean = false) {
         val clamped = level.coerceIn(0f, 1f)
@@ -1278,27 +1436,47 @@ fun InteractiveVulva3DCanvas(
             dampingRatio = 0.58f,
             stiffness = Spring.StiffnessMedium
         )
-        // While Blossom holds the self-spread pose, releasing manual touches returns labia to her held pose
-        // (capped to the v19.0 40% elastic limit or any higher active elasticity resistance)
-        val outerRestTarget = if (latestBlossomSpreadPoseActive && !resetLegs) {
+        // While Blossom holds a 2-hand or 1-hand V-spread pose, releasing manual touches returns labia/hood
+        // to her held pose; while cupping a breast, keep that breast softly cupped.
+        val anyLabiaSpreadHeld = !resetLegs && (
+            latestBlossomSpreadPoseActive ||
+                latestLeftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                latestRightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V
+            )
+        val anyOneHandVHeld = !resetLegs && (
+            latestLeftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                latestRightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V
+            )
+        val outerRestTarget = if (anyLabiaSpreadHeld) {
             min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, activeMaxSpread)
         } else {
             0f
         }
-        val innerRestTarget = if (latestBlossomSpreadPoseActive && !resetLegs) {
+        val innerRestTarget = if (anyLabiaSpreadHeld) {
             min(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, activeMaxSpread)
         } else {
             0f
         }
+        val hoodRestTarget = if (anyOneHandVHeld) BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET else 0f
+        val leftBreastHeld = !resetLegs && latestLeftArmPose == BlossomArmPose.GRAB_BREAST
+        val rightBreastHeld = !resetLegs && latestRightArmPose == BlossomArmPose.GRAB_BREAST
         coroutineScope.launch { leftOuterSpread.animateTo(outerRestTarget, tissueSpring) }
         coroutineScope.launch { rightOuterSpread.animateTo(outerRestTarget, tissueSpring) }
         coroutineScope.launch { leftInnerOpen.animateTo(innerRestTarget, tissueSpring) }
         coroutineScope.launch { rightInnerOpen.animateTo(innerRestTarget, tissueSpring) }
-        coroutineScope.launch { hoodRetraction.animateTo(0f, tissueSpring) }
-        coroutineScope.launch { leftBreastX.animateTo(0f, breastSpring) }
-        coroutineScope.launch { leftBreastY.animateTo(0f, breastSpring) }
-        coroutineScope.launch { rightBreastX.animateTo(0f, breastSpring) }
-        coroutineScope.launch { rightBreastY.animateTo(0f, breastSpring) }
+        coroutineScope.launch { hoodRetraction.animateTo(hoodRestTarget, tissueSpring) }
+        coroutineScope.launch {
+            leftBreastX.animateTo(if (leftBreastHeld) +BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG else 0f, breastSpring)
+        }
+        coroutineScope.launch {
+            leftBreastY.animateTo(if (leftBreastHeld) +BlossomArmIkRig.BREAST_GRAB_SHIFT_Y_MAG else 0f, breastSpring)
+        }
+        coroutineScope.launch {
+            rightBreastX.animateTo(if (rightBreastHeld) -BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG else 0f, breastSpring)
+        }
+        coroutineScope.launch {
+            rightBreastY.animateTo(if (rightBreastHeld) +BlossomArmIkRig.BREAST_GRAB_SHIFT_Y_MAG else 0f, breastSpring)
+        }
         coroutineScope.launch { leftGluteX.animateTo(0f, gluteSpring) }
         coroutineScope.launch { leftGluteY.animateTo(0f, gluteSpring) }
         coroutineScope.launch { rightGluteX.animateTo(0f, gluteSpring) }
@@ -1410,7 +1588,9 @@ fun InteractiveVulva3DCanvas(
                 targetValue = 0f,
                 animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
             ) {
-                if (!latestHoldOpen && activePointerCount == 0 && startSpreadT > 0.001f) {
+                val oneHandStillSpreading = latestLeftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                    latestRightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V
+                if (!latestHoldOpen && !oneHandStillSpreading && activePointerCount == 0 && startSpreadT > 0.001f) {
                     val closeFrac = (smoothStepPose(0.66f, 1.00f, value) / startSpreadT).coerceIn(0f, 1f)
                     coroutineScope.launch {
                         leftOuterSpread.snapTo(startLO * closeFrac)
@@ -1424,11 +1604,241 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Independent Left Arm Pose Choreography (V-Spread, Grab Breast, Hand Over Mouth, Rest)
+    LaunchedEffect(leftArmPose) {
+        val target = if (leftArmPose == BlossomArmPose.SPREAD_LABIA_2H) BlossomArmPose.REST else leftArmPose
+        if (leftArmActivePose != target && leftArmProgress.value > 0.001f) {
+            val prevPose = leftArmActivePose
+            val startP = leftArmProgress.value
+            val durDown = (1150f * startP).roundToInt().coerceIn(220, 1250)
+            val startLO = leftOuterSpread.value
+            val startRO = rightOuterSpread.value
+            val startLI = leftInnerOpen.value
+            val startRI = rightInnerOpen.value
+            val startHood = hoodRetraction.value
+            val startBX = leftBreastX.value
+            val startBY = leftBreastY.value
+            val startT = smoothStepPose(0.60f, 1.00f, startP)
+            leftArmProgress.animateTo(0f, tween(durDown, easing = FastOutSlowInEasing)) {
+                if (activePointerCount == 0 && startT > 0.001f) {
+                    val f = (smoothStepPose(0.60f, 1.00f, value) / startT).coerceIn(0f, 1f)
+                    if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                        !latestHoldOpen &&
+                        !latestBlossomSpreadPoseActive &&
+                        latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                    ) {
+                        coroutineScope.launch {
+                            leftOuterSpread.snapTo(startLO * f)
+                            rightOuterSpread.snapTo(startRO * f)
+                            leftInnerOpen.snapTo(startLI * f)
+                            rightInnerOpen.snapTo(startRI * f)
+                            hoodRetraction.snapTo(startHood * f)
+                        }
+                    } else if (prevPose == BlossomArmPose.GRAB_BREAST) {
+                        coroutineScope.launch {
+                            leftBreastX.snapTo(startBX * f)
+                            leftBreastY.snapTo(startBY * f)
+                        }
+                    }
+                }
+            }
+            if (prevPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
+                launch { leftBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+                launch { leftBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+            }
+            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                !latestHoldOpen &&
+                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+            ) {
+                launch { hoodRetraction.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
+            }
+        }
+        leftArmActivePose = target
+        if (target != BlossomArmPose.REST && leftArmProgress.value < 0.999f) {
+            val startP = leftArmProgress.value
+            val remaining = (1f - startP).coerceIn(0.05f, 1f)
+            val baseMs = when (target) {
+                BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
+                BlossomArmPose.GRAB_BREAST -> 1320f
+                BlossomArmPose.HAND_OVER_MOUTH -> 1380f
+                else -> 1200f
+            }
+            val durUp = (baseMs * remaining).roundToInt().coerceAtLeast(240)
+            val activeMaxSpread = vulvaElasticMaxSpread(latestBetaVulvaElasticity)
+            val targetOuter = min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, activeMaxSpread)
+            val targetInner = min(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, activeMaxSpread)
+            val startLO = leftOuterSpread.value
+            val startRO = rightOuterSpread.value
+            val startLI = leftInnerOpen.value
+            val startRI = rightInnerOpen.value
+            val startHood = hoodRetraction.value
+            val startBX = leftBreastX.value
+            val startBY = leftBreastY.value
+            val startT = smoothStepPose(0.62f, 1.00f, startP)
+            leftArmProgress.animateTo(1f, tween(durUp, easing = FastOutSlowInEasing)) {
+                val t = smoothStepPose(0.62f, 1.00f, value)
+                if (t > 0.0001f && activePointerCount == 0) {
+                    val frac = if (startT >= 0.999f) 1f else ((t - startT) / (1f - startT)).coerceIn(0f, 1f)
+                    when (target) {
+                        BlossomArmPose.SPREAD_LABIA_1H_V -> {
+                            val lo = startLO + (max(startLO.coerceAtMost(activeMaxSpread), targetOuter) - startLO) * frac
+                            val ro = startRO + (max(startRO.coerceAtMost(activeMaxSpread), targetOuter) - startRO) * frac
+                            val li = startLI + (max(startLI.coerceAtMost(activeMaxSpread), targetInner) - startLI) * frac
+                            val ri = startRI + (max(startRI.coerceAtMost(activeMaxSpread), targetInner) - startRI) * frac
+                            val hood = startHood + (max(startHood, BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET) - startHood) * frac
+                            coroutineScope.launch {
+                                leftOuterSpread.snapTo(lo)
+                                rightOuterSpread.snapTo(ro)
+                                leftInnerOpen.snapTo(li)
+                                rightInnerOpen.snapTo(ri)
+                                hoodRetraction.snapTo(hood)
+                            }
+                        }
+                        BlossomArmPose.GRAB_BREAST -> {
+                            val bx = startBX + (+BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG - startBX) * frac
+                            val by = startBY + (+BlossomArmIkRig.BREAST_GRAB_SHIFT_Y_MAG - startBY) * frac
+                            coroutineScope.launch {
+                                leftBreastX.snapTo(bx)
+                                leftBreastY.snapTo(by)
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    // Independent Right Arm Pose Choreography (V-Spread, Grab Breast, Hand Over Mouth, Rest)
+    LaunchedEffect(rightArmPose) {
+        val target = if (rightArmPose == BlossomArmPose.SPREAD_LABIA_2H) BlossomArmPose.REST else rightArmPose
+        if (rightArmActivePose != target && rightArmProgress.value > 0.001f) {
+            val prevPose = rightArmActivePose
+            val startP = rightArmProgress.value
+            val durDown = (1150f * startP).roundToInt().coerceIn(220, 1250)
+            val startLO = leftOuterSpread.value
+            val startRO = rightOuterSpread.value
+            val startLI = leftInnerOpen.value
+            val startRI = rightInnerOpen.value
+            val startHood = hoodRetraction.value
+            val startBX = rightBreastX.value
+            val startBY = rightBreastY.value
+            val startT = smoothStepPose(0.60f, 1.00f, startP)
+            rightArmProgress.animateTo(0f, tween(durDown, easing = FastOutSlowInEasing)) {
+                if (activePointerCount == 0 && startT > 0.001f) {
+                    val f = (smoothStepPose(0.60f, 1.00f, value) / startT).coerceIn(0f, 1f)
+                    if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                        !latestHoldOpen &&
+                        !latestBlossomSpreadPoseActive &&
+                        latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                    ) {
+                        coroutineScope.launch {
+                            leftOuterSpread.snapTo(startLO * f)
+                            rightOuterSpread.snapTo(startRO * f)
+                            leftInnerOpen.snapTo(startLI * f)
+                            rightInnerOpen.snapTo(startRI * f)
+                            hoodRetraction.snapTo(startHood * f)
+                        }
+                    } else if (prevPose == BlossomArmPose.GRAB_BREAST) {
+                        coroutineScope.launch {
+                            rightBreastX.snapTo(startBX * f)
+                            rightBreastY.snapTo(startBY * f)
+                        }
+                    }
+                }
+            }
+            if (prevPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
+                launch { rightBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+                launch { rightBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+            }
+            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                !latestHoldOpen &&
+                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+            ) {
+                launch { hoodRetraction.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
+            }
+        }
+        rightArmActivePose = target
+        if (target != BlossomArmPose.REST && rightArmProgress.value < 0.999f) {
+            val startP = rightArmProgress.value
+            val remaining = (1f - startP).coerceIn(0.05f, 1f)
+            val baseMs = when (target) {
+                BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
+                BlossomArmPose.GRAB_BREAST -> 1320f
+                BlossomArmPose.HAND_OVER_MOUTH -> 1380f
+                else -> 1200f
+            }
+            val durUp = (baseMs * remaining).roundToInt().coerceAtLeast(240)
+            val activeMaxSpread = vulvaElasticMaxSpread(latestBetaVulvaElasticity)
+            val targetOuter = min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, activeMaxSpread)
+            val targetInner = min(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, activeMaxSpread)
+            val startLO = leftOuterSpread.value
+            val startRO = rightOuterSpread.value
+            val startLI = leftInnerOpen.value
+            val startRI = rightInnerOpen.value
+            val startHood = hoodRetraction.value
+            val startBX = rightBreastX.value
+            val startBY = rightBreastY.value
+            val startT = smoothStepPose(0.62f, 1.00f, startP)
+            rightArmProgress.animateTo(1f, tween(durUp, easing = FastOutSlowInEasing)) {
+                val t = smoothStepPose(0.62f, 1.00f, value)
+                if (t > 0.0001f && activePointerCount == 0) {
+                    val frac = if (startT >= 0.999f) 1f else ((t - startT) / (1f - startT)).coerceIn(0f, 1f)
+                    when (target) {
+                        BlossomArmPose.SPREAD_LABIA_1H_V -> {
+                            val lo = startLO + (max(startLO.coerceAtMost(activeMaxSpread), targetOuter) - startLO) * frac
+                            val ro = startRO + (max(startRO.coerceAtMost(activeMaxSpread), targetOuter) - startRO) * frac
+                            val li = startLI + (max(startLI.coerceAtMost(activeMaxSpread), targetInner) - startLI) * frac
+                            val ri = startRI + (max(startRI.coerceAtMost(activeMaxSpread), targetInner) - startRI) * frac
+                            val hood = startHood + (max(startHood, BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET) - startHood) * frac
+                            coroutineScope.launch {
+                                leftOuterSpread.snapTo(lo)
+                                rightOuterSpread.snapTo(ro)
+                                leftInnerOpen.snapTo(li)
+                                rightInnerOpen.snapTo(ri)
+                                hoodRetraction.snapTo(hood)
+                            }
+                        }
+                        BlossomArmPose.GRAB_BREAST -> {
+                            val bx = startBX + (-BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG - startBX) * frac
+                            val by = startBY + (+BlossomArmIkRig.BREAST_GRAB_SHIFT_Y_MAG - startBY) * frac
+                            coroutineScope.launch {
+                                rightBreastX.snapTo(bx)
+                                rightBreastY.snapTo(by)
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    // Persistent Close/Open Eyes controller (keeps eyes closed until explicitly opened or reset)
+    LaunchedEffect(showExperimentalLegs, eyesHeldClosed, peakEpisodeActive) {
+        if (!showExperimentalLegs || peakEpisodeActive) return@LaunchedEffect
+        val spec = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
+        if (eyesHeldClosed) {
+            launch { eyeBlink.animateTo(0.98f, spec) }
+            launch { eyeBlinkR.animateTo(0.98f, spec) }
+        } else if (eyeBlink.value > 0.35f || eyeBlinkR.value > 0.35f) {
+            launch { eyeBlink.animateTo(0f, spec) }
+            launch { eyeBlinkR.animateTo(0f, spec) }
+        }
+    }
+
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > sessionState.lastHandledResetTrigger) {
             sessionState.lastHandledResetTrigger = resetTrigger
             blossomSpreadPoseActive = false
+            leftArmPose = BlossomArmPose.REST
+            rightArmPose = BlossomArmPose.REST
+            eyesHeldClosed = false
             springBackTissue(resetLegs = true)
+            animateToPreset(
+                if (showExperimentalLegs) CameraAnglePreset.FULL_LEGS else CameraAnglePreset.EXAM_FRONT,
+                legsEnabled = showExperimentalLegs
+            )
         }
     }
     LaunchedEffect(holdOpen) {
@@ -1455,7 +1865,9 @@ fun InteractiveVulva3DCanvas(
             peakRecoveryFastEndMs = 0L
             peakRecoveryHoldUntilMs = 0L
             arousalWetness = 0f
+            clitoralEngorgement = 0f
             sessionState.peakWetnessPreStart = 0f
+            sessionState.peakEngorgementPreStart = 0f
             sessionState.peakWetnessDecayStartMs = 0L
             sessionLeftFootPlanted = false
             sessionRightFootPlanted = false
@@ -1487,6 +1899,7 @@ fun InteractiveVulva3DCanvas(
                 peakPreEventStartBpm = heartRateBpm.coerceIn(PEAK_EPISODE_TRIGGER_BPM, PEAK_PRE_EVENT_TARGET_BPM)
                 peakRecoveryHoldUntilMs = 0L
                 sessionState.peakWetnessPreStart = arousalWetness.coerceIn(0f, 1f)
+                sessionState.peakEngorgementPreStart = clitoralEngorgement.coerceIn(0f, CLITORAL_ENGORGEMENT_PEAK_MAX)
                 sessionState.peakWetnessDecayStartMs = 0L
             }
 
@@ -1497,10 +1910,11 @@ fun InteractiveVulva3DCanvas(
                 peakEpisodeEndMs = nowMs + PEAK_EPISODE_DURATION_MS
                 heartRateBpm = PEAK_PRE_EVENT_TARGET_BPM
                 arousalWetness = 1f
+                clitoralEngorgement = CLITORAL_ENGORGEMENT_PEAK_MAX
             }
 
             // Phase 2 -> Phase 3 Transition: end 16-second peak event -> 3–4 deep slow heavy recovery sighs
-            // while HR drops, plus ~30-second gradual vaginal wetness return back to baseline
+            // while HR drops, plus ~30-second gradual vaginal wetness & engorgement return onto live HR curve
             if (peakEpisodeActive && nowMs >= peakEpisodeEndMs) {
                 peakEpisodeActive = false
                 peakPostCooldownActive = true
@@ -1514,17 +1928,30 @@ fun InteractiveVulva3DCanvas(
                 lastHeartStimMs = nowMs - 3_000L
             }
 
-            // Update continuous dynamic vaginal wetness across pre-event ramp, peak hold, and ~30s post-event decay
+            // Update continuous HR-linked vaginal wetness & clitoral engorgement across rest, climb, pre-event, peak & decay
             val decayStartMs = sessionState.peakWetnessDecayStartMs
+            val preElapsedMs = (nowMs - peakPreEventStartMs).coerceAtLeast(0L)
+            val decayElapsedMs = if (decayStartMs > 0L) (nowMs - decayStartMs).coerceAtLeast(0L) else 0L
             val nextWetness = computeArousalWetness(
                 preEventActive = peakPreEventActive,
-                preEventElapsedMs = (nowMs - peakPreEventStartMs).coerceAtLeast(0L),
+                preEventElapsedMs = preElapsedMs,
                 preStartWetness = sessionState.peakWetnessPreStart,
                 peakEpisodeActive = peakEpisodeActive,
-                decayElapsedMs = if (decayStartMs > 0L) (nowMs - decayStartMs).coerceAtLeast(0L) else 0L,
-                hasActiveDecay = decayStartMs > 0L
+                decayElapsedMs = decayElapsedMs,
+                hasActiveDecay = decayStartMs > 0L,
+                heartRateBpm = heartRateBpm
+            )
+            val nextEngorgement = computeClitoralEngorgement(
+                preEventActive = peakPreEventActive,
+                preEventElapsedMs = preElapsedMs,
+                preStartEngorgement = sessionState.peakEngorgementPreStart,
+                peakEpisodeActive = peakEpisodeActive,
+                decayElapsedMs = decayElapsedMs,
+                hasActiveDecay = decayStartMs > 0L,
+                heartRateBpm = heartRateBpm
             )
             arousalWetness = nextWetness
+            clitoralEngorgement = nextEngorgement
             if (!peakPreEventActive && !peakEpisodeActive && decayStartMs > 0L &&
                 nowMs - decayStartMs >= PEAK_WETNESS_RETURN_DURATION_MS
             ) {
@@ -1798,8 +2225,10 @@ fun InteractiveVulva3DCanvas(
                 // Ensure eyelids open cleanly and legs relax smoothly back toward comfortable default stance
                 val eyeOpenSpec = tween<Float>(durationMillis = 280, easing = FastOutSlowInEasing)
                 val legRelaxSpec = tween<Float>(durationMillis = 1950, easing = FastOutSlowInEasing)
-                coroutineScope.launch { eyeBlink.animateTo(0f, eyeOpenSpec) }
-                coroutineScope.launch { eyeBlinkR.animateTo(0f, eyeOpenSpec) }
+                if (!latestEyesHeldClosed) {
+                    coroutineScope.launch { eyeBlink.animateTo(0f, eyeOpenSpec) }
+                    coroutineScope.launch { eyeBlinkR.animateTo(0f, eyeOpenSpec) }
+                }
                 coroutineScope.launch { leftLegSpread.animateTo(0f, legRelaxSpec) }
                 coroutineScope.launch { rightLegSpread.animateTo(0f, legRelaxSpec) }
             }
@@ -2247,14 +2676,14 @@ fun InteractiveVulva3DCanvas(
     // Natural involuntary blinking: calm randomized intervals at rest (~3.4–6.2s), smoothly becoming
     // more frequent during breast/vulva touch (~1.8–3.2s) and especially clitoral engagement (~1.1–2.1s).
     // Supports Tab 2 "Occasional double blinking" and Tab 3 "Asymmetric blinking" (16–38ms L/R micro-offset).
-    LaunchedEffect(showExperimentalLegs, peakEpisodeActive) {
+    LaunchedEffect(showExperimentalLegs, peakEpisodeActive, eyesHeldClosed) {
         if (!showExperimentalLegs) {
             eyeBlink.snapTo(0f)
             eyeBlinkR.snapTo(0f)
             return@LaunchedEffect
         }
-        // Cancel any in-flight idle blink immediately when the 16-second peak eye choreography takes over
-        if (peakEpisodeActive) {
+        // Pause involuntary blinking while the 16-second peak eye choreography OR user-held closed eyes are active
+        if (peakEpisodeActive || eyesHeldClosed) {
             return@LaunchedEffect
         }
         val rng = kotlin.random.Random(System.currentTimeMillis())
@@ -2853,10 +3282,36 @@ fun InteractiveVulva3DCanvas(
             val amp = cmd.intensity.coerceIn(0.25f, 1.0f)
             when (cmd.type) {
                 BlossomActionType.SPREAD_LABIA -> {
-                    blossomSpreadPoseActive = true
+                    setTwoHandSpreadActive(true)
+                }
+                BlossomActionType.SPREAD_LABIA_LEFT -> {
+                    setSideArmPose(isLeft = true, BlossomArmPose.SPREAD_LABIA_1H_V)
+                }
+                BlossomActionType.SPREAD_LABIA_RIGHT -> {
+                    setSideArmPose(isLeft = false, BlossomArmPose.SPREAD_LABIA_1H_V)
+                }
+                BlossomActionType.GRAB_LEFT_BREAST -> {
+                    setSideArmPose(isLeft = true, BlossomArmPose.GRAB_BREAST)
+                }
+                BlossomActionType.GRAB_RIGHT_BREAST -> {
+                    setSideArmPose(isLeft = false, BlossomArmPose.GRAB_BREAST)
+                }
+                BlossomActionType.HAND_OVER_MOUTH_LEFT -> {
+                    setSideArmPose(isLeft = true, BlossomArmPose.HAND_OVER_MOUTH)
+                }
+                BlossomActionType.HAND_OVER_MOUTH_RIGHT -> {
+                    setSideArmPose(isLeft = false, BlossomArmPose.HAND_OVER_MOUTH)
+                }
+                BlossomActionType.RELEASE_LEFT_ARM -> {
+                    setSideArmPose(isLeft = true, BlossomArmPose.REST)
+                }
+                BlossomActionType.RELEASE_RIGHT_ARM -> {
+                    setSideArmPose(isLeft = false, BlossomArmPose.REST)
                 }
                 BlossomActionType.RELAX_HANDS -> {
-                    blossomSpreadPoseActive = false
+                    setTwoHandSpreadActive(false)
+                    leftArmPose = BlossomArmPose.REST
+                    rightArmPose = BlossomArmPose.REST
                 }
                 BlossomActionType.SHAKE_HEAD_NO -> {
                     lastManualHeadDragMs = System.currentTimeMillis()
@@ -2913,7 +3368,7 @@ fun InteractiveVulva3DCanvas(
                     launch { rightLegSpread.animateTo(targetSpread, smoothSpring) }
                 }
                 BlossomActionType.CLOSE_LEGS -> {
-                    val targetClose = (-0.32f - 0.26f * amp).coerceIn(-0.62f, -0.22f)
+                    val targetClose = (-0.48f - 0.36f * amp).coerceIn(-0.84f, -0.35f)
                     launch { leftLegSpread.animateTo(targetClose, smoothSpring) }
                     launch { rightLegSpread.animateTo(targetClose, smoothSpring) }
                 }
@@ -2922,21 +3377,10 @@ fun InteractiveVulva3DCanvas(
                     launch { rightLegSpread.animateTo(0f, smoothSpring) }
                 }
                 BlossomActionType.CLOSE_EYES -> {
-                    launch {
-                        val jL = launch { eyeBlink.animateTo(0.98f, tween(220, easing = FastOutSlowInEasing)) }
-                        val jR = launch { eyeBlinkR.animateTo(0.98f, tween(220, easing = FastOutSlowInEasing)) }
-                        jL.join()
-                        jR.join()
-                        delay((1600L + (amp * 1100L)).toLong())
-                        val oL = launch { eyeBlink.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
-                        val oR = launch { eyeBlinkR.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
-                        oL.join()
-                        oR.join()
-                    }
+                    eyesHeldClosed = true
                 }
                 BlossomActionType.OPEN_EYES -> {
-                    launch { eyeBlink.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
-                    launch { eyeBlinkR.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+                    eyesHeldClosed = false
                 }
                 BlossomActionType.LOOK_AT_CAMERA -> {
                     launch { eyeGazeX.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
@@ -2956,7 +3400,10 @@ fun InteractiveVulva3DCanvas(
                     postPeakSighToken++
                 }
                 BlossomActionType.RESET_POSE -> {
-                    blossomSpreadPoseActive = false
+                    setTwoHandSpreadActive(false)
+                    leftArmPose = BlossomArmPose.REST
+                    rightArmPose = BlossomArmPose.REST
+                    eyesHeldClosed = false
                     lastManualHeadDragMs = System.currentTimeMillis()
                     launch { headTurn.animateTo(0f, smoothSpring) }
                     launch { headPitch.animateTo(0f, smoothSpring) }
@@ -3818,7 +4265,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismFacialMicro) 1 else 0) +
                     (if (betaRealismSurfaceMicro) 1 else 0) +
                     (if (betaRealismHipThighSwing) 1 else 0) +
-                    (if (betaRealismUpperThighPivot) 1 else 0) +
+                    (if (betaRealismFullFrontThigh) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
                 val activeLifelike2BetaCount =
@@ -3837,7 +4284,7 @@ fun InteractiveVulva3DCanvas(
                     activeLifelike2BetaCount
                 } else {
                     (if (betaLife2ShowHeartRate) 1 else 0) +
-                        (if (betaRealismUpperThighPivot) 1 else 0)
+                        (if (betaRealismFullFrontThigh) 1 else 0)
                 }
                 val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
 
@@ -3859,7 +4306,9 @@ fun InteractiveVulva3DCanvas(
                             shape = CircleShape
                         )
                         .clickable {
-                            showBetaMenu = !showBetaMenu
+                            val nextOpen = !showBetaMenu
+                            showBetaMenu = nextOpen
+                            if (nextOpen) showMovementsMenu = false
                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                         }
                         .testTag("beta_hamburger_button")
@@ -4066,13 +4515,13 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
-                                        title = "Natural upper-thigh hip pivot",
-                                        subtitle = "Upper outer thigh follows the hip joint sooner while keeping the pelvic seam pinned",
-                                        checked = betaRealismUpperThighPivot,
-                                        tag = "toggle_beta_realism_upper_thigh_pivot",
+                                        title = "Full front-thigh hip mobility",
+                                        subtitle = "Moves the full upper & inner thigh from the hip while keeping the vulva & perineum anchored",
+                                        checked = betaRealismFullFrontThigh,
+                                        tag = "toggle_beta_realism_full_front_thigh",
                                         compact = true,
                                         onToggle = {
-                                            betaRealismUpperThighPivot = !betaRealismUpperThighPivot
+                                            betaRealismFullFrontThigh = !betaRealismFullFrontThigh
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -4751,13 +5200,13 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
-                                        title = "Natural upper-thigh hip pivot",
-                                        subtitle = "Upper outer thigh follows the hip joint sooner while keeping the pelvic seam pinned",
-                                        checked = betaRealismUpperThighPivot,
-                                        tag = "toggle_beta_realism_upper_thigh_pivot",
+                                        title = "Full front-thigh hip mobility",
+                                        subtitle = "Moves the full upper & inner thigh from the hip while keeping the vulva & perineum anchored",
+                                        checked = betaRealismFullFrontThigh,
+                                        tag = "toggle_beta_realism_full_front_thigh",
                                         compact = true,
                                         onToggle = {
-                                            betaRealismUpperThighPivot = !betaRealismUpperThighPivot
+                                            betaRealismFullFrontThigh = !betaRealismFullFrontThigh
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -4805,6 +5254,317 @@ fun InteractiveVulva3DCanvas(
                                             betaLife2ShowHeartRate = !betaLife2ShowHeartRate
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating Movements Sub-Menu Overlay (v47.0: independent Left & Right arm poses + eyes + quick poses)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showMovementsMenu && showExperimentalLegs,
+                    enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.95f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.96f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 58.dp, end = 8.dp, start = 12.dp, bottom = 8.dp)
+                ) {
+                    val moveScroll = rememberScrollState()
+                    val moveScrollBlocker = remember {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset = available
+
+                            override suspend fun onPostFling(
+                                consumed: Velocity,
+                                available: Velocity
+                            ): Velocity = available
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 248.dp)
+                            .heightIn(max = 264.dp)
+                            .nestedScroll(moveScrollBlocker)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .testTag("movements_floating_panel"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF221318).copy(alpha = 0.84f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        ),
+                        shadowElevation = 6.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Movements",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFFFEDF1)
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                setTwoHandSpreadActive(false)
+                                                leftArmPose = BlossomArmPose.REST
+                                                rightArmPose = BlossomArmPose.REST
+                                                eyesHeldClosed = false
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            }
+                                            .testTag("movements_relax_all")
+                                            .semantics {
+                                                contentDescription = "Relax all arm movements and open eyes"
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Relax All",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .clickable { showMovementsMenu = false }
+                                            .testTag("movements_close_button")
+                                            .semantics { contentDescription = "Close Movements menu" },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Close,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFFDCE3),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(moveScroll)
+                                    .padding(top = 6.dp, bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Quick Poses",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFE7BDC6)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "2-Hand Spread",
+                                        selected = blossomSpreadPoseActive,
+                                        tag = "movements_two_hand_spread",
+                                        onClick = {
+                                            setTwoHandSpreadActive(!blossomSpreadPoseActive)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = if (eyesHeldClosed) "Eyes: Closed" else "Eyes: Open",
+                                        selected = eyesHeldClosed,
+                                        tag = "movements_toggle_eyes",
+                                        onClick = {
+                                            eyesHeldClosed = !eyesHeldClosed
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Text(
+                                    text = "Left Arm",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFE7BDC6)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "Rest",
+                                        selected = !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST,
+                                        tag = "movements_left_rest",
+                                        onClick = {
+                                            setSideArmPose(isLeft = true, BlossomArmPose.REST)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "V-Spread",
+                                        selected = leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                            leftArmPose == BlossomArmPose.SPREAD_LABIA_2H,
+                                        tag = "movements_left_v_spread",
+                                        onClick = {
+                                            val next = if (leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                                leftArmPose == BlossomArmPose.SPREAD_LABIA_2H
+                                            ) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.SPREAD_LABIA_1H_V
+                                            }
+                                            setSideArmPose(isLeft = true, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "Grab Breast",
+                                        selected = leftArmPose == BlossomArmPose.GRAB_BREAST,
+                                        tag = "movements_left_grab_breast",
+                                        onClick = {
+                                            val next = if (leftArmPose == BlossomArmPose.GRAB_BREAST) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.GRAB_BREAST
+                                            }
+                                            setSideArmPose(isLeft = true, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Over Mouth",
+                                        selected = leftArmPose == BlossomArmPose.HAND_OVER_MOUTH,
+                                        tag = "movements_left_hand_over_mouth",
+                                        onClick = {
+                                            val next = if (leftArmPose == BlossomArmPose.HAND_OVER_MOUTH) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.HAND_OVER_MOUTH
+                                            }
+                                            setSideArmPose(isLeft = true, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Text(
+                                    text = "Right Arm",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFE7BDC6)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "Rest",
+                                        selected = !blossomSpreadPoseActive && rightArmPose == BlossomArmPose.REST,
+                                        tag = "movements_right_rest",
+                                        onClick = {
+                                            setSideArmPose(isLeft = false, BlossomArmPose.REST)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "V-Spread",
+                                        selected = rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                            rightArmPose == BlossomArmPose.SPREAD_LABIA_2H,
+                                        tag = "movements_right_v_spread",
+                                        onClick = {
+                                            val next = if (rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                                rightArmPose == BlossomArmPose.SPREAD_LABIA_2H
+                                            ) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.SPREAD_LABIA_1H_V
+                                            }
+                                            setSideArmPose(isLeft = false, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "Grab Breast",
+                                        selected = rightArmPose == BlossomArmPose.GRAB_BREAST,
+                                        tag = "movements_right_grab_breast",
+                                        onClick = {
+                                            val next = if (rightArmPose == BlossomArmPose.GRAB_BREAST) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.GRAB_BREAST
+                                            }
+                                            setSideArmPose(isLeft = false, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Over Mouth",
+                                        selected = rightArmPose == BlossomArmPose.HAND_OVER_MOUTH,
+                                        tag = "movements_right_hand_over_mouth",
+                                        onClick = {
+                                            val next = if (rightArmPose == BlossomArmPose.HAND_OVER_MOUTH) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.HAND_OVER_MOUTH
+                                            }
+                                            setSideArmPose(isLeft = false, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
@@ -4873,7 +5633,7 @@ fun InteractiveVulva3DCanvas(
                     FilterChip(
                         selected = blossomSpreadPoseActive,
                         onClick = {
-                            blossomSpreadPoseActive = !blossomSpreadPoseActive
+                            setTwoHandSpreadActive(!blossomSpreadPoseActive)
                             if (hapticsEnabled) {
                                 hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                             }
@@ -4893,6 +5653,43 @@ fun InteractiveVulva3DCanvas(
                         label = {
                             Text(
                                 text = if (blossomSpreadPoseActive) "Release Pose" else "Ask Blossom to Spread",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+
+                item {
+                    val activeMoves =
+                        (if (leftArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
+                            (if (rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
+                            (if (eyesHeldClosed) 1 else 0)
+                    FilterChip(
+                        selected = showMovementsMenu || activeMoves > 0,
+                        onClick = {
+                            val nextOpen = !showMovementsMenu
+                            showMovementsMenu = nextOpen
+                            if (nextOpen) showBetaMenu = false
+                            if (hapticsEnabled) {
+                                hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                            }
+                        },
+                        modifier = Modifier.testTag("toggle_movements_menu"),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.AccessibilityNew,
+                                contentDescription = "Open Blossom arm and pose Movements menu",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (activeMoves > 0) "Movements ($activeMoves)" else "Movements",
                                 fontWeight = FontWeight.SemiBold
                             )
                         },
@@ -4930,8 +5727,16 @@ fun InteractiveVulva3DCanvas(
                         if (nextLegs) {
                             animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
                         } else {
-                            blossomSpreadPoseActive = false
-                            coroutineScope.launch { selfSpreadPose.snapTo(0f) }
+                            setTwoHandSpreadActive(false)
+                            leftArmPose = BlossomArmPose.REST
+                            rightArmPose = BlossomArmPose.REST
+                            showMovementsMenu = false
+                            eyesHeldClosed = false
+                            coroutineScope.launch {
+                                selfSpreadPose.snapTo(0f)
+                                leftArmProgress.snapTo(0f)
+                                rightArmProgress.snapTo(0f)
+                            }
                             animateToPreset(CameraAnglePreset.EXAM_FRONT, legsEnabled = false)
                         }
                     },
@@ -5236,6 +6041,58 @@ private fun BetaMenuTabPill(
 }
 
 @Composable
+private fun MovementChoicePill(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+                } else {
+                    Color(0xFF3A2229).copy(alpha = 0.72f)
+                }
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                } else {
+                    Color.White.copy(alpha = 0.14f)
+                },
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .testTag(tag)
+            .semantics {
+                contentDescription = "$label movement${if (selected) ", active" else ""}"
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, lineHeight = 12.sp),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                Color(0xFFF6DDE3)
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun VulvaBetaToggleRow(
     title: String,
     subtitle: String,
@@ -5453,6 +6310,8 @@ private class BlossomViewportAnimatables(
     val peakFingerCurlR: Animatable<Float, AnimationVector1D>,
     val peakMouthOpen: Animatable<Float, AnimationVector1D>,
     val selfSpreadPose: Animatable<Float, AnimationVector1D>,
+    val leftArmProgress: Animatable<Float, AnimationVector1D>,
+    val rightArmProgress: Animatable<Float, AnimationVector1D>,
     val camYaw: Animatable<Float, AnimationVector1D>,
     val camPitch: Animatable<Float, AnimationVector1D>,
     val camZoom: Animatable<Float, AnimationVector1D>,
@@ -5573,8 +6432,18 @@ private fun BlossomGlViewportSync(
         swallowPhase = animatables.swallowPhase.value,
         nostrilBreath = animatables.nostrilBreath.value,
         livingWarmth = animatables.livingWarmth.value,
-        leftKneeShift = animatables.peakKneeShiftL.value,
-        rightKneeShift = animatables.peakKneeShiftR.value,
+        leftKneeShift = min(
+            animatables.peakKneeShiftL.value,
+            if (effectiveLeftLegSpread < -0.25f) {
+                (((effectiveLeftLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
+            } else 0f
+        ),
+        rightKneeShift = min(
+            animatables.peakKneeShiftR.value,
+            if (effectiveRightLegSpread < -0.25f) {
+                (((effectiveRightLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
+            } else 0f
+        ),
         leftToeWiggle = animatables.peakToeWiggleL.value,
         rightToeWiggle = animatables.peakToeWiggleR.value,
         leftArmShift = animatables.peakArmShiftL.value,
@@ -5590,12 +6459,18 @@ private fun BlossomGlViewportSync(
         betaRealismSurfaceMicro = sessionState.betaRealismSurfaceMicro,
         betaRealismHipThighSwing = betaRealismHipThighSwing,
         betaRealismUpperThighPivot = sessionState.betaRealismUpperThighPivot,
+        betaRealismFullFrontThigh = sessionState.betaRealismFullFrontThigh,
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,
         betaRealismRelaxedHands = sessionState.betaRealismRelaxedHands,
         betaRealismSoftRestingEyes = sessionState.betaRealismSoftRestingEyes,
         arousalWetness = sessionState.arousalWetness,
+        clitoralEngorgement = sessionState.clitoralEngorgement,
+        leftArmPose = if (animatables.leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,
+        leftArmProgress = animatables.leftArmProgress.value,
+        rightArmPose = if (animatables.rightArmProgress.value > 0.0001f) sessionState.rightArmActivePose else BlossomArmPose.REST,
+        rightArmProgress = animatables.rightArmProgress.value,
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
         rightLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeR.value else 0f,
         leftFootPlanted = sessionState.leftFootPlanted,

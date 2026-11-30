@@ -77,10 +77,24 @@ class BlossomViewportSessionState {
     internal val lastManualHeadDragMsState = mutableLongStateOf(0L)
     var lastManualHeadDragMs: Long by lastManualHeadDragMsState
 
-    // --- Self-spread pose & breathing cycle continuity ---
+    // --- Self-spread pose, independent L/R arm movements & breathing cycle continuity ---
     internal val blossomSpreadPoseActiveState = mutableStateOf(false)
     var blossomSpreadPoseActive: Boolean by blossomSpreadPoseActiveState
     var selfSpreadPose: Float = 0f
+    internal val leftArmPoseState = mutableStateOf(BlossomArmPose.REST)
+    var leftArmPose: BlossomArmPose by leftArmPoseState
+    internal val rightArmPoseState = mutableStateOf(BlossomArmPose.REST)
+    var rightArmPose: BlossomArmPose by rightArmPoseState
+    internal val leftArmActivePoseState = mutableStateOf(BlossomArmPose.REST)
+    var leftArmActivePose: BlossomArmPose by leftArmActivePoseState
+    internal val rightArmActivePoseState = mutableStateOf(BlossomArmPose.REST)
+    var rightArmActivePose: BlossomArmPose by rightArmActivePoseState
+    var leftArmProgress: Float = 0f
+    var rightArmProgress: Float = 0f
+    internal val showMovementsMenuState = mutableStateOf(false)
+    var showMovementsMenu: Boolean by showMovementsMenuState
+    internal val eyesHeldClosedState = mutableStateOf(false)
+    var eyesHeldClosed: Boolean by eyesHeldClosedState
     var breathPhase: Float = 0f
 
     // --- Physiology & heart-rate continuity ---
@@ -136,12 +150,14 @@ class BlossomViewportSessionState {
     internal val postPeakSighCountState = mutableIntStateOf(3)
     var postPeakSighCount: Int by postPeakSighCountState
 
-    // v33.0 Dynamic physiological arousal wetness (0..1: ramps up in 8s pre-event, stays 1.0 in 16s peak,
-    // gradually decays back to baseline 0.0 over ~30s after the main event ends)
+    // v33.0 -> v47.0 HR-linked physiological vaginal wetness & clitoral engorgement
     internal val arousalWetnessState = mutableFloatStateOf(0f)
     var arousalWetness: Float by arousalWetnessState
     var peakWetnessPreStart: Float = 0f
     var peakWetnessDecayStartMs: Long = 0L
+    internal val clitoralEngorgementState = mutableFloatStateOf(0f)
+    var clitoralEngorgement: Float by clitoralEngorgementState
+    var peakEngorgementPreStart: Float = 0f
 
     // v33.0 Planted-heel contact state for 2-bone analytical leg IK
     internal val leftFootPlantedState = mutableStateOf(false)
@@ -189,14 +205,14 @@ class BlossomViewportSessionState {
     internal val legacyVulvaModeState = mutableStateOf(false)
     var legacyVulvaMode: Boolean by legacyVulvaModeState
 
-    // --- Camera state snapshot (defaults to Exam Front full-body framing) ---
-    internal val activePresetOrdinalState = mutableStateOf<Int?>(0)
+    // --- Camera state snapshot (v47.0: defaults to Full Body framing, ordinal 1 = CameraAnglePreset.FULL_LEGS) ---
+    internal val activePresetOrdinalState = mutableStateOf<Int?>(1)
     var activePresetOrdinal: Int? by activePresetOrdinalState
     var camYaw: Float = 0f
-    var camPitch: Float = 5f
-    var camZoom: Float = 1.02f
-    var camTargetY: Float = 0.02f
-    var camTargetZ: Float = 0.08f
+    var camPitch: Float = 13f
+    var camZoom: Float = 0.140f
+    var camTargetY: Float = 1.05f
+    var camTargetZ: Float = -0.62f
 
     // --- Effect re-entry guards (prevents scroll-back from re-triggering past Reset / HoldOpen / Settle / Talk actions) ---
     var lastHandledResetTrigger: Int = 0
@@ -271,7 +287,7 @@ class BlossomViewportSessionState {
     internal val betaV3IntroitusRoundnessState = mutableFloatStateOf(0.53f)
     var betaV3IntroitusRoundness: Float by betaV3IntroitusRoundnessState
 
-    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.37f)
+    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.40f)
     var betaV3PeakWetnessIntensity: Float by betaV3PeakWetnessIntensityState
 
     internal val betaVulvaElasticityEnabledState = mutableStateOf(true)
@@ -354,6 +370,10 @@ class BlossomViewportSessionState {
     internal val betaRealismUpperThighPivotState = mutableStateOf(false)
     var betaRealismUpperThighPivot: Boolean by betaRealismUpperThighPivotState
 
+    // v47.0 Separate opt-in Beta toggle for A/B comparison (OFF by default)
+    internal val betaRealismFullFrontThighState = mutableStateOf(false)
+    var betaRealismFullFrontThigh: Boolean by betaRealismFullFrontThighState
+
     internal val betaRealismRelaxedHandsState = mutableStateOf(true)
     var betaRealismRelaxedHands: Boolean by betaRealismRelaxedHandsState
 
@@ -418,6 +438,7 @@ class BlossomViewportSessionState {
         betaRealismSurfaceMicro = false
         betaRealismHipThighSwing = false
         betaRealismUpperThighPivot = false
+        betaRealismFullFrontThigh = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
     }
@@ -464,7 +485,10 @@ class BlossomViewportSessionState {
             null
         }
         return BlossomBodyContextSnapshot(
-            selfSpreadActive = blossomSpreadPoseActive || selfSpreadPose > 0.45f,
+            selfSpreadActive = blossomSpreadPoseActive || selfSpreadPose > 0.45f ||
+                (leftArmPose == BlossomArmPose.SPREAD_LABIA_2H && rightArmPose == BlossomArmPose.SPREAD_LABIA_2H) ||
+                leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V,
             outerLabiaSpread = max(leftOuterSpread, rightOuterSpread).coerceIn(0f, 1f),
             innerLabiaOpen = max(leftInnerOpen, rightInnerOpen).coerceIn(0f, 1f),
             hoodRetraction = hoodRetraction.coerceIn(0f, 1f),
@@ -475,7 +499,7 @@ class BlossomViewportSessionState {
             eyeGazeX = (eyeGazeX + anticipationGazeX).coerceIn(-1f, 1f),
             eyeGazeY = (eyeGazeY + anticipationGazeY).coerceIn(-1f, 1f),
             mouthOpen = max(peakMouthOpen, manualMouthOpen).coerceIn(0f, 1f),
-            eyesClosed = max(eyeBlink, eyeBlinkR) > 0.65f,
+            eyesClosed = eyesHeldClosed || max(eyeBlink, eyeBlinkR) > 0.65f,
             heartRateBpm = heartRateBpm,
             touchStimulus = touchStimulus,
             arousalWetness = arousalWetness,
@@ -486,7 +510,10 @@ class BlossomViewportSessionState {
             isTouchOngoing = isTouchOngoing,
             selectedPartName = selectedPartName,
             isFullBodyView = showExperimentalLegs,
-            camZoom = camZoom
+            camZoom = camZoom,
+            leftArmPose = leftArmPose.wireLabel,
+            rightArmPose = rightArmPose.wireLabel,
+            clitoralEngorgement = clitoralEngorgement
         )
     }
 }

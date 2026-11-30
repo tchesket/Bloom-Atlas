@@ -184,7 +184,16 @@ data class VulvaDeformationState(
     val betaRealismRelaxedHands: Boolean = false,
     val betaRealismSoftRestingEyes: Boolean = false,
     // v45.0 Beta toggle (OFF by default in both base state & UI session so existing behavior stays bit-identical)
-    val betaRealismUpperThighPivot: Boolean = false
+    val betaRealismUpperThighPivot: Boolean = false,
+    // v47.0 Separate opt-in Beta toggle (OFF by default for A/B comparison with v46 upper-thigh pivot)
+    val betaRealismFullFrontThigh: Boolean = false,
+    // v47.0 HR-linked clitoral engorgement fraction (0..0.60; sentinel -1f preserves legacy 0.27*arousalWetness fallback)
+    val clitoralEngorgement: Float = -1f,
+    // v47.0 Independent Left/Right arm poses (composable; default REST defers to legacy selfSpreadPose)
+    val leftArmPose: BlossomArmPose = BlossomArmPose.REST,
+    val leftArmProgress: Float = 0f,
+    val rightArmPose: BlossomArmPose = BlossomArmPose.REST,
+    val rightArmProgress: Float = 0f
 )
 
 class DynamicGlMesh(
@@ -308,6 +317,8 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedRightToeWiggle = Float.NaN
     private var lastAppliedBetaRealismHipThighSwing: Boolean? = null
     private var lastAppliedBetaRealismUpperThighPivot: Boolean? = null
+    private var lastAppliedBetaRealismFullFrontThigh: Boolean? = null
+    private var lastAppliedPatchFullFrontThigh: Boolean = false
     private var lastAppliedLeftLegTremor = Float.NaN
     private var lastAppliedRightLegTremor = Float.NaN
     private var lastAppliedLeftFootPlanted: Boolean? = null
@@ -318,12 +329,25 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedRightGluteX = Float.NaN
     private var lastAppliedRightGluteY = Float.NaN
     private var lastAppliedSelfSpreadPose = Float.NaN
+    private var lastAppliedLeftArmPose: BlossomArmPose? = null
+    private var lastAppliedLeftArmProgress = Float.NaN
+    private var lastAppliedRightArmPose: BlossomArmPose? = null
+    private var lastAppliedRightArmProgress = Float.NaN
     private var lastAppliedArmLeftOuter = Float.NaN
     private var lastAppliedArmRightOuter = Float.NaN
     private var lastAppliedLeftArmShift = Float.NaN
     private var lastAppliedRightArmShift = Float.NaN
     private var lastAppliedLeftFingerCurl = Float.NaN
     private var lastAppliedRightFingerCurl = Float.NaN
+    private var lastAppliedArmBreastSize = Float.NaN
+    private var lastAppliedArmBreastBoost = Float.NaN
+    private var lastAppliedArmLeftBreastX = Float.NaN
+    private var lastAppliedArmLeftBreastY = Float.NaN
+    private var lastAppliedArmRightBreastX = Float.NaN
+    private var lastAppliedArmRightBreastY = Float.NaN
+    private var lastAppliedArmHeadTurn = Float.NaN
+    private var lastAppliedArmHeadPitch = Float.NaN
+    private var lastAppliedArmHeadRoll = Float.NaN
     private var lastAppliedHeadTurn = Float.NaN
     private var lastAppliedHeadPitch = Float.NaN
     private var lastAppliedEyeBlink = Float.NaN
@@ -392,6 +416,7 @@ class VulvaAnatomySceneMesh {
     private var lastBetaSmoothNeckSeam = false
     private var lastBetaSoftHair = false
     private var lastGlansArousalSwell = Float.NaN
+    private var lastGlansEngorgement = Float.NaN
     private var lastAppliedBetaRealismRelaxedHands: Boolean? = null
     private var lastAppliedBetaRealismSoftRestingEyes: Boolean? = null
     private val blossomBreastsCache: BlossomUpperBodyBuilder.BlossomBreastsCache
@@ -769,19 +794,22 @@ class VulvaAnatomySceneMesh {
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
-                (state.selfSpreadPose != lastVulvaSelfSpreadPose &&
-                    (state.selfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
+                (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
+                    (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
+            val effectiveEngorgement = resolveClitoralEngorgement(state)
             if (vulvaNeedsUpdate) {
                 updateBlossomVulvaPatch(state)
                 updateClitoralGlans(state, includeLithotomy = true)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                 markVulvaClean(state, includeLithotomy = true)
                 lastGlansArousalSwell = state.arousalWetness
-            } else if (state.arousalWetness != lastGlansArousalSwell) {
-                // Lightweight glans-only update for smooth ~27% clitoral swelling across pre-event -> peak -> 30s recovery
+                lastGlansEngorgement = effectiveEngorgement
+            } else if (state.arousalWetness != lastGlansArousalSwell || effectiveEngorgement != lastGlansEngorgement) {
+                // Lightweight glans-only update for smooth HR-linked & 50% peak clitoral engorgement
                 updateClitoralGlans(state, includeLithotomy = true)
                 lastGlansArousalSwell = state.arousalWetness
+                lastGlansEngorgement = effectiveEngorgement
             }
 
             val breastsChanged = state.leftBreastX != lastAppliedBreastLeftX ||
@@ -807,12 +835,14 @@ class VulvaAnatomySceneMesh {
                 state.rightToeWiggle != lastAppliedRightToeWiggle
             val hipThighSwingChanged = state.betaRealismHipThighSwing != lastAppliedBetaRealismHipThighSwing
             val upperThighPivotChanged = state.betaRealismUpperThighPivot != lastAppliedBetaRealismUpperThighPivot
+            val fullFrontThighChanged = state.betaRealismFullFrontThigh != lastAppliedBetaRealismFullFrontThigh
             val tremorChanged = state.leftLegTremor != lastAppliedLeftLegTremor ||
                 state.rightLegTremor != lastAppliedRightLegTremor
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
-                hipThighSwingChanged || upperThighPivotChanged || tremorChanged || footPlantedChanged
+                hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
+                tremorChanged || footPlantedChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
                 state.rightGluteX != lastAppliedRightGluteX ||
@@ -848,13 +878,23 @@ class VulvaAnatomySceneMesh {
                     rightToeWiggle = state.rightToeWiggle,
                     useHipAnchoredThighSwing = state.betaRealismHipThighSwing,
                     useUpperThighPivot = state.betaRealismUpperThighPivot,
+                    useFullFrontThigh = state.betaRealismFullFrontThigh,
                     leftLegTremor = state.leftLegTremor,
                     rightLegTremor = state.rightLegTremor,
                     leftFootPlanted = state.leftFootPlanted,
                     rightFootPlanted = state.rightFootPlanted,
                     heelTracker = blossomLegHeelTracker,
-                    commitNails = false
+                    commitNails = false,
+                    vulvaPatchMesh = blossomVulvaPatchMesh,
+                    vulvaPatchCache = blossomVulvaPatchCache
                 )
+                if (!state.betaRealismFullFrontThigh && lastAppliedPatchFullFrontThigh) {
+                    BlossomLegIkRig.restoreVulvaPatchFromRestSnapshot(
+                        vulvaPatchMesh = blossomVulvaPatchMesh,
+                        cache = blossomVulvaPatchCache
+                    )
+                }
+                lastAppliedPatchFullFrontThigh = state.betaRealismFullFrontThigh
                 bodyMeshDirty = true
                 if (legsChanged) {
                     nailsMeshDirty = true
@@ -883,6 +923,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedRightToeWiggle = state.rightToeWiggle
                 lastAppliedBetaRealismHipThighSwing = state.betaRealismHipThighSwing
                 lastAppliedBetaRealismUpperThighPivot = state.betaRealismUpperThighPivot
+                lastAppliedBetaRealismFullFrontThigh = state.betaRealismFullFrontThigh
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
                 lastAppliedLeftFootPlanted = state.leftFootPlanted
@@ -891,46 +932,151 @@ class VulvaAnatomySceneMesh {
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
                 lastAppliedRightGluteY = state.rightGluteY
+            } else if (vulvaNeedsUpdate && state.betaRealismFullFrontThigh) {
+                // Re-apply v48.0 lockstep outer-skirt thigh deformation onto the freshly rebuilt vulva patch
+                // so touching the labia/hood while legs are posed never breaks Seam D continuity.
+                val pairSol = BlossomLegIkRig.solveLegPairIk(
+                    leftSpread = state.leftLegSpread,
+                    rightSpread = state.rightLegSpread,
+                    leftKneeShift = state.leftKneeShift,
+                    rightKneeShift = state.rightKneeShift,
+                    leftTremor = state.leftLegTremor,
+                    rightTremor = state.rightLegTremor,
+                    leftFootPlanted = state.leftFootPlanted,
+                    rightFootPlanted = state.rightFootPlanted,
+                    heelTracker = blossomLegHeelTracker,
+                    useUpperThighPivot = state.betaRealismUpperThighPivot,
+                    useFullFrontThigh = true
+                )
+                BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
+                    vulvaPatchMesh = blossomVulvaPatchMesh,
+                    cache = blossomVulvaPatchCache,
+                    pairSol = pairSol
+                )
+                lastAppliedPatchFullFrontThigh = true
             }
+            val useIndependentArms = state.leftArmPose != BlossomArmPose.REST ||
+                state.rightArmPose != BlossomArmPose.REST ||
+                state.leftArmProgress > 0.0001f ||
+                state.rightArmProgress > 0.0001f
+            val anyLabiaArmActive = state.selfSpreadPose > 0.001f ||
+                (state.leftArmProgress > 0.001f &&
+                    (state.leftArmPose == BlossomArmPose.SPREAD_LABIA_2H || state.leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V)) ||
+                (state.rightArmProgress > 0.001f &&
+                    (state.rightArmPose == BlossomArmPose.SPREAD_LABIA_2H || state.rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V))
+            val anyBreastArmActive =
+                (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.GRAB_BREAST) ||
+                (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.GRAB_BREAST)
+            val anyMouthArmActive =
+                (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.HAND_OVER_MOUTH) ||
+                (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.HAND_OVER_MOUTH)
             val armPoseNeedsUpdate = state.selfSpreadPose != lastAppliedSelfSpreadPose ||
+                state.leftArmPose != lastAppliedLeftArmPose ||
+                state.leftArmProgress != lastAppliedLeftArmProgress ||
+                state.rightArmPose != lastAppliedRightArmPose ||
+                state.rightArmProgress != lastAppliedRightArmProgress ||
                 state.leftArmShift != lastAppliedLeftArmShift ||
                 state.rightArmShift != lastAppliedRightArmShift ||
                 state.leftFingerCurl != lastAppliedLeftFingerCurl ||
                 state.rightFingerCurl != lastAppliedRightFingerCurl ||
                 state.betaRealismRelaxedHands != lastAppliedBetaRealismRelaxedHands ||
-                (state.selfSpreadPose > 0.001f &&
+                (anyLabiaArmActive &&
                     (vulvaNeedsUpdate ||
                         state.leftOuter != lastAppliedArmLeftOuter ||
-                        state.rightOuter != lastAppliedArmRightOuter))
+                        state.rightOuter != lastAppliedArmRightOuter)) ||
+                (anyBreastArmActive &&
+                    (state.breastSize != lastAppliedArmBreastSize ||
+                        state.betaBreastSizeBoost != lastAppliedArmBreastBoost ||
+                        state.leftBreastX != lastAppliedArmLeftBreastX ||
+                        state.leftBreastY != lastAppliedArmLeftBreastY ||
+                        state.rightBreastX != lastAppliedArmRightBreastX ||
+                        state.rightBreastY != lastAppliedArmRightBreastY)) ||
+                (anyMouthArmActive &&
+                    (state.headTurn != lastAppliedArmHeadTurn ||
+                        state.headPitch != lastAppliedArmHeadPitch ||
+                        state.headRollOffset != lastAppliedArmHeadRoll))
             if (armPoseNeedsUpdate) {
-                val leftContact = if (state.selfSpreadPose > 0.001f) {
+                val leftContact = if (anyLabiaArmActive) {
                     computeOuterLabiaContactTarget(-1f, state, includeLithotomy = true)
                 } else null
-                val rightContact = if (state.selfSpreadPose > 0.001f) {
+                val rightContact = if (anyLabiaArmActive) {
                     computeOuterLabiaContactTarget(+1f, state, includeLithotomy = true)
                 } else null
-                BlossomArmIkRig.applyArmAndHandPose(
-                    bodyMesh = blossomBodyMesh,
-                    palmsMesh = blossomPalmsMesh,
-                    handsMesh = blossomHandsMesh,
-                    nailsMesh = blossomNailsMesh,
-                    cache = blossomArmSkinCache,
-                    poseProgress = state.selfSpreadPose,
-                    leftOuterSpread = state.leftOuter,
-                    rightOuterSpread = state.rightOuter,
-                    leftArmMicroShift = state.leftArmShift,
-                    rightArmMicroShift = state.rightArmShift,
-                    leftFingerMicroCurl = state.leftFingerCurl,
-                    rightFingerMicroCurl = state.rightFingerCurl,
-                    relaxedHands = state.betaRealismRelaxedHands,
-                    commitBody = false,
-                    commitNails = false,
-                    leftContactTarget = leftContact,
-                    rightContactTarget = rightContact
-                )
+                if (!useIndependentArms) {
+                    BlossomArmIkRig.applyArmAndHandPose(
+                        bodyMesh = blossomBodyMesh,
+                        palmsMesh = blossomPalmsMesh,
+                        handsMesh = blossomHandsMesh,
+                        nailsMesh = blossomNailsMesh,
+                        cache = blossomArmSkinCache,
+                        poseProgress = state.selfSpreadPose,
+                        leftOuterSpread = state.leftOuter,
+                        rightOuterSpread = state.rightOuter,
+                        leftArmMicroShift = state.leftArmShift,
+                        rightArmMicroShift = state.rightArmShift,
+                        leftFingerMicroCurl = state.leftFingerCurl,
+                        rightFingerMicroCurl = state.rightFingerCurl,
+                        relaxedHands = state.betaRealismRelaxedHands,
+                        commitBody = false,
+                        commitNails = false,
+                        leftContactTarget = leftContact,
+                        rightContactTarget = rightContact
+                    )
+                } else {
+                    val leftCtx = BlossomArmIkRig.ArmPoseContext(
+                        liveOuterSpread = state.leftOuter,
+                        contactTarget = leftContact,
+                        leftContactTarget = leftContact,
+                        rightContactTarget = rightContact,
+                        breastSize = state.breastSize,
+                        breastBoost = state.betaBreastSizeBoost,
+                        breastShiftX = state.leftBreastX,
+                        breastShiftY = state.leftBreastY,
+                        headTurn = state.headTurn,
+                        headPitch = state.headPitch,
+                        headRollOffset = state.headRollOffset
+                    )
+                    val rightCtx = BlossomArmIkRig.ArmPoseContext(
+                        liveOuterSpread = state.rightOuter,
+                        contactTarget = rightContact,
+                        leftContactTarget = leftContact,
+                        rightContactTarget = rightContact,
+                        breastSize = state.breastSize,
+                        breastBoost = state.betaBreastSizeBoost,
+                        breastShiftX = state.rightBreastX,
+                        breastShiftY = state.rightBreastY,
+                        headTurn = state.headTurn,
+                        headPitch = state.headPitch,
+                        headRollOffset = state.headRollOffset
+                    )
+                    BlossomArmIkRig.applyIndependentArmAndHandPose(
+                        bodyMesh = blossomBodyMesh,
+                        palmsMesh = blossomPalmsMesh,
+                        handsMesh = blossomHandsMesh,
+                        nailsMesh = blossomNailsMesh,
+                        cache = blossomArmSkinCache,
+                        leftPose = state.leftArmPose,
+                        leftProgress = state.leftArmProgress,
+                        rightPose = state.rightArmPose,
+                        rightProgress = state.rightArmProgress,
+                        leftCtx = leftCtx,
+                        rightCtx = rightCtx,
+                        leftArmMicroShift = state.leftArmShift,
+                        rightArmMicroShift = state.rightArmShift,
+                        leftFingerMicroCurl = state.leftFingerCurl,
+                        rightFingerMicroCurl = state.rightFingerCurl,
+                        relaxedHands = state.betaRealismRelaxedHands,
+                        commitBody = false,
+                        commitNails = false
+                    )
+                }
                 bodyMeshDirty = true
                 nailsMeshDirty = true
                 lastAppliedSelfSpreadPose = state.selfSpreadPose
+                lastAppliedLeftArmPose = state.leftArmPose
+                lastAppliedLeftArmProgress = state.leftArmProgress
+                lastAppliedRightArmPose = state.rightArmPose
+                lastAppliedRightArmProgress = state.rightArmProgress
                 lastAppliedArmLeftOuter = state.leftOuter
                 lastAppliedArmRightOuter = state.rightOuter
                 lastAppliedLeftArmShift = state.leftArmShift
@@ -938,6 +1084,15 @@ class VulvaAnatomySceneMesh {
                 lastAppliedLeftFingerCurl = state.leftFingerCurl
                 lastAppliedRightFingerCurl = state.rightFingerCurl
                 lastAppliedBetaRealismRelaxedHands = state.betaRealismRelaxedHands
+                lastAppliedArmBreastSize = state.breastSize
+                lastAppliedArmBreastBoost = state.betaBreastSizeBoost
+                lastAppliedArmLeftBreastX = state.leftBreastX
+                lastAppliedArmLeftBreastY = state.leftBreastY
+                lastAppliedArmRightBreastX = state.rightBreastX
+                lastAppliedArmRightBreastY = state.rightBreastY
+                lastAppliedArmHeadTurn = state.headTurn
+                lastAppliedArmHeadPitch = state.headPitch
+                lastAppliedArmHeadRoll = state.headRollOffset
             }
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
@@ -1051,14 +1206,34 @@ class VulvaAnatomySceneMesh {
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness
+            val effectiveEngorgement = resolveClitoralEngorgement(state)
             if (pelvisVulvaNeedsUpdate) {
                 updateContouredPelvis(state)
                 updateClitoralGlans(state, includeLithotomy = false)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = false)
                 markVulvaClean(state, includeLithotomy = false)
+                lastGlansArousalSwell = state.arousalWetness
+                lastGlansEngorgement = effectiveEngorgement
+            } else if (state.arousalWetness != lastGlansArousalSwell || effectiveEngorgement != lastGlansEngorgement) {
+                updateClitoralGlans(state, includeLithotomy = false)
+                lastGlansArousalSwell = state.arousalWetness
+                lastGlansEngorgement = effectiveEngorgement
             }
         }
     }
+
+    private fun effectiveTwoHandSpreadProgress(state: VulvaDeformationState): Float {
+        val leftTwoHand = if (state.leftArmPose == BlossomArmPose.SPREAD_LABIA_2H) state.leftArmProgress else 0f
+        val rightTwoHand = if (state.rightArmPose == BlossomArmPose.SPREAD_LABIA_2H) state.rightArmProgress else 0f
+        return max(state.selfSpreadPose, max(leftTwoHand, rightTwoHand))
+    }
+
+    private fun resolveClitoralEngorgement(state: VulvaDeformationState): Float =
+        if (state.clitoralEngorgement >= 0f) {
+            state.clitoralEngorgement.coerceIn(0f, 0.75f)
+        } else {
+            0.27f * state.arousalWetness.coerceIn(0f, 1f)
+        }
 
     private fun markVulvaClean(state: VulvaDeformationState, includeLithotomy: Boolean) {
         lastVulvaLithotomy = includeLithotomy
@@ -1101,7 +1276,7 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3HoodMonsUpperBlend = state.betaV3HoodMonsUpperBlend
         lastVulvaBetaV3HoodMonsUpperStrength = state.betaV3HoodMonsUpperStrength
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
-        lastVulvaSelfSpreadPose = state.selfSpreadPose
+        lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
     }
 
     private fun updateBlossomBreasts(s: VulvaDeformationState) {
@@ -1372,8 +1547,9 @@ class VulvaAnatomySceneMesh {
         // Subtle localized soft-tissue indentation directly beneath Blossom's contacting index pads during self-spread
         // (eases in smoothly as the pads seat/pull over p = 0.58 -> 0.72, eases cleanly back to exact 0 on release,
         // and stays strictly localized on the outer labia without altering spread amount or surrounding tissue shape).
-        val fingerPadIndentMask = if (s.selfSpreadPose > SELF_SPREAD_INDENT_POSE_START) {
-            val indentW = smoothStep(SELF_SPREAD_INDENT_POSE_START, SELF_SPREAD_INDENT_POSE_FULL, s.selfSpreadPose)
+        val effectiveSpreadIndent = effectiveTwoHandSpreadProgress(s)
+        val fingerPadIndentMask = if (effectiveSpreadIndent > SELF_SPREAD_INDENT_POSE_START) {
+            val indentW = smoothStep(SELF_SPREAD_INDENT_POSE_START, SELF_SPREAD_INDENT_POSE_FULL, effectiveSpreadIndent)
             val idy = (y - BlossomArmIkRig.LABIAL_CONTACT_Y) / SELF_SPREAD_INDENT_SIGMA_Y
             val idy2 = idy * idy
             if (indentW > 1e-5f && idy2 < 12f) {
@@ -1829,10 +2005,11 @@ class VulvaAnatomySceneMesh {
         // Anchored directly onto the exact recessed upper vestibule floor so there is ZERO gap!
         val floorZ = sampleBodySurfaceZ(0f, centerY, s, includeLithotomy)
         val baseZ = floorZ - 0.008f
-        // v38.0 Physiological clitoral glans engorgement: swells smoothly by ~27% during pre-event,
-        // stays swollen throughout the main event, and returns gradually over ~30s afterward.
-        val glansSwell = s.arousalWetness.coerceIn(0f, 1f)
-        val swellScale = 1f + 0.27f * glansSwell
+        // v38.0 -> v48.0 HR-linked clitoral glans engorgement: scales smoothly with live HR
+        // (0% at 66 BPM -> 27% at 136 BPM -> 50% peak during main event); sentinel -1f preserves legacy 27% fallback.
+        val engorgement = resolveClitoralEngorgement(s)
+        val glansSwell = (engorgement / 0.27f).coerceIn(0f, 1f)
+        val swellScale = 1f + engorgement
         val rx = (0.034f + s.hoodRetract * 0.004f) * swellScale
         val ry = (0.045f + s.hoodRetract * 0.005f) * swellScale
         val rz = 0.042f * swellScale

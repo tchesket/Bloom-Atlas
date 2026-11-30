@@ -1124,6 +1124,73 @@ class BlossomTalkUnitTest {
         assertTrue(prompt.contains("Give percentages only when the user asks for measurements"))
     }
 
+    @Test
+    fun v47IndependentArmMovementsAndPersistentEyesTalkActionsAndContext() {
+        // 1. All 8 new independent arm action wire names + close_eyes/open_eyes parse cleanly
+        val expectedNewTypes = listOf(
+            "spread_labia_left" to BlossomActionType.SPREAD_LABIA_LEFT,
+            "spread_labia_right" to BlossomActionType.SPREAD_LABIA_RIGHT,
+            "grab_left_breast" to BlossomActionType.GRAB_LEFT_BREAST,
+            "grab_right_breast" to BlossomActionType.GRAB_RIGHT_BREAST,
+            "hand_over_mouth_left" to BlossomActionType.HAND_OVER_MOUTH_LEFT,
+            "hand_over_mouth_right" to BlossomActionType.HAND_OVER_MOUTH_RIGHT,
+            "release_left_arm" to BlossomActionType.RELEASE_LEFT_ARM,
+            "release_right_arm" to BlossomActionType.RELEASE_RIGHT_ARM
+        )
+        for ((wire, expectedEnum) in expectedNewTypes) {
+            val json = """{"reply":"Sure.","emotion":"warm","actions":[{"type":"$wire","intensity":0.85}]}"""
+            val parsed = BlossomTalkEngine.parseStructuredResponse(json)
+            assertEquals(1, parsed.actions.size)
+            assertEquals(expectedEnum, parsed.actions[0].type)
+            assertTrue("Prompt must document $wire", BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT.contains(wire))
+        }
+
+        // 2. Simultaneous independent combo (left arm spreads labia while right arm grabs right breast + closes eyes)
+        val comboJson = """
+            {
+              "reply": "Okay, holding both for you and closing my eyes.",
+              "emotion": "flushed",
+              "actions": [
+                {"type": "spread_labia_left", "intensity": 0.9},
+                {"type": "grab_right_breast", "intensity": 0.85},
+                {"type": "close_eyes", "intensity": 1.0}
+              ]
+            }
+        """.trimIndent()
+        val comboParsed = BlossomTalkEngine.parseStructuredResponse(comboJson)
+        assertEquals(3, comboParsed.actions.size)
+        assertEquals(
+            listOf(BlossomActionType.SPREAD_LABIA_LEFT, BlossomActionType.GRAB_RIGHT_BREAST, BlossomActionType.CLOSE_EYES),
+            comboParsed.actions.map { it.type }
+        )
+
+        // 3. Body context snapshot reports active independent arm poses and clitoral engorgement when relevant
+        val session = BlossomViewportSessionState()
+        session.leftArmPose = com.example.ui.components.BlossomArmPose.SPREAD_LABIA_1H_V
+        session.rightArmPose = com.example.ui.components.BlossomArmPose.GRAB_BREAST
+        session.eyesHeldClosed = true
+        session.eyeBlink = 1.0f
+        session.heartRateBpm = 136f
+        session.arousalWetness = 0.925f
+        session.clitoralEngorgement = 0.27f
+
+        val snap = session.captureBodyContextSnapshot(nowMs = 5_000L)
+        assertTrue(snap.eyesClosed)
+        assertEquals(com.example.ui.components.BlossomArmPose.SPREAD_LABIA_1H_V.wireLabel, snap.leftArmPose)
+        assertEquals(com.example.ui.components.BlossomArmPose.GRAB_BREAST.wireLabel, snap.rightArmPose)
+        assertEquals(0.27f, snap.clitoralEngorgement, 1e-5f)
+
+        val poseSel = BlossomTalkEngine.selectContextForMessage("What are your hands doing right now?", snap)
+        val poseBlock = snap.toContextBlock(poseSel)
+        assertTrue(poseBlock.contains("left_arm=${com.example.ui.components.BlossomArmPose.SPREAD_LABIA_1H_V.wireLabel}"))
+        assertTrue(poseBlock.contains("right_arm=${com.example.ui.components.BlossomArmPose.GRAB_BREAST.wireLabel}"))
+
+        val physSel = BlossomTalkEngine.selectContextForMessage("How swollen and wet are you?", snap)
+        val physBlock = snap.toContextBlock(physSel)
+        assertTrue(physBlock.contains("clitoral_engorgement=27%"))
+        assertTrue(physBlock.contains("arousal_wetness=93%"))
+    }
+
     // --- Helpers ---
 
     private fun defaultRestingSnapshot(): BlossomBodyContextSnapshot = BlossomBodyContextSnapshot(
