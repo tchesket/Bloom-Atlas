@@ -1186,6 +1186,8 @@ fun InteractiveVulva3DCanvas(
     var betaRealismProximalMedialThighVolumeStrength by sessionState.betaRealismProximalMedialThighVolumeStrengthState
     var betaRealismProximalMedialSuperiorReach by sessionState.betaRealismProximalMedialSuperiorReachState
     var betaRealismProximalMedialFemoralInfluence by sessionState.betaRealismProximalMedialFemoralInfluenceState
+    var betaRealismSdfThighOwnership by sessionState.betaRealismSdfThighOwnershipState
+    var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
     var betaEventGesturesEnabled by sessionState.betaEventGesturesEnabledState
     var selectedGesturePreviewRoutine by sessionState.selectedGesturePreviewRoutineState
     var gesturePreviewActive by sessionState.gesturePreviewActiveState
@@ -4450,6 +4452,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismHipThighSwing) 1 else 0) +
                     (if (betaRealismFullFrontThigh) 1 else 0) +
                     (if (betaRealismProximalMedialThighVolume) 1 else 0) +
+                    (if (betaRealismSdfThighOwnership) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4471,6 +4474,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaLife2ShowHeartRate) 1 else 0) +
                         (if (betaRealismFullFrontThigh) 1 else 0) +
                         (if (betaRealismProximalMedialThighVolume) 1 else 0) +
+                        (if (betaRealismSdfThighOwnership) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -4751,6 +4755,36 @@ fun InteractiveVulva3DCanvas(
                                             )
                                         }
                                     }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "SDF thigh-pelvis ownership",
+                                        subtitle = "Uses 3D SDF thigh-vs-pelvis geometry so upper-inner thigh roots follow the femur naturally without pinching",
+                                        checked = betaRealismSdfThighOwnership,
+                                        tag = "toggle_beta_realism_sdf_thigh_ownership",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismSdfThighOwnership = !betaRealismSdfThighOwnership
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Thigh weight heatmap (Diag)",
+                                        subtitle = "Visualizes hip skinning weights (blue pelvis to red femur) with 25/50/75% contour lines",
+                                        checked = betaDiagThighWeightHeatmap,
+                                        tag = "toggle_beta_diag_thigh_weight_heatmap",
+                                        compact = true,
+                                        onToggle = {
+                                            betaDiagThighWeightHeatmap = !betaDiagThighWeightHeatmap
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -5572,6 +5606,36 @@ fun InteractiveVulva3DCanvas(
                                             )
                                         }
                                     }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "SDF thigh-pelvis ownership",
+                                        subtitle = "Uses 3D SDF thigh-vs-pelvis geometry so upper-inner thigh roots follow the femur naturally without pinching",
+                                        checked = betaRealismSdfThighOwnership,
+                                        tag = "toggle_beta_realism_sdf_thigh_ownership_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismSdfThighOwnership = !betaRealismSdfThighOwnership
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Thigh weight heatmap (Diag)",
+                                        subtitle = "Visualizes hip skinning weights (blue pelvis to red femur) with 25/50/75% contour lines",
+                                        checked = betaDiagThighWeightHeatmap,
+                                        tag = "toggle_beta_diag_thigh_weight_heatmap_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaDiagThighWeightHeatmap = !betaDiagThighWeightHeatmap
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -7105,6 +7169,8 @@ private fun BlossomGlViewportSync(
         betaRealismProximalMedialThighVolumeStrength = sessionState.betaRealismProximalMedialThighVolumeStrength,
         betaRealismProximalMedialSuperiorReach = sessionState.betaRealismProximalMedialSuperiorReach,
         betaRealismProximalMedialFemoralInfluence = sessionState.betaRealismProximalMedialFemoralInfluence,
+        betaRealismSdfThighOwnership = sessionState.betaRealismSdfThighOwnership,
+        betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,

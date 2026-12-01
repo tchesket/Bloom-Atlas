@@ -1085,7 +1085,8 @@ internal object BlossomLegIkRig {
         baseWHip: Float,
         hFem: Float,
         ctx: ProximalMedialSideContext,
-        femoralInfluence: Float
+        femoralInfluence: Float,
+        sdfOwnershipBoost: Float = 0f
     ): Float {
         if (femoralInfluence <= 1e-4f || baseWHip <= 0.02f || baseWHip >= 0.999f) return baseWHip
         if (hFem < 0.06f || hFem > 0.72f || y > 0.46f || y < -1.75f) return baseWHip
@@ -1114,7 +1115,12 @@ internal object BlossomLegIkRig {
         val localMask = angularMask * axialMask * medClear * aboveMat * inguinalY * wRamp * postFoldGuard
         if (localMask <= 1e-5f) return baseWHip
 
-        val deltaW = (1f - baseWHip) * (0.36f * femoralInfluence) * localMask
+        val sdfDamp = if (sdfOwnershipBoost > 1e-4f) {
+            (1f - 2.60f * sdfOwnershipBoost).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val deltaW = (1f - baseWHip) * (0.36f * femoralInfluence) * localMask * sdfDamp
         return (baseWHip + deltaW).coerceIn(baseWHip, 1f)
     }
 
@@ -1142,7 +1148,8 @@ internal object BlossomLegIkRig {
         ctx: ProximalMedialSideContext,
         strength: Float,
         superiorReach: Float,
-        out4: FloatArray
+        out4: FloatArray,
+        sdfOwnershipBoost: Float = 0f
     ): Boolean {
         val minHFem = 0.12f - 0.06f * superiorReach
         val maxY = 0.35f + 0.10f * superiorReach
@@ -1181,11 +1188,18 @@ internal object BlossomLegIkRig {
         val restStart1 = 0.38f - 0.14f * supEff
         val axialRest = smoothStep(restStart0, restStart1, hFem) * (1f - smoothStep(0.54f, 0.76f, hFem))
         val extRestEase = if (ctx.hipExtension > 1e-4f) {
-            1f - 0.78f * ctx.hipExtension * smoothStep(-0.24f, -0.74f, y) * smoothStep(0.36f, -0.14f, z)
+            val zTop = if (sdfOwnershipBoost > 1e-4f) 0.56f else 0.36f
+            1f - 0.78f * ctx.hipExtension * smoothStep(-0.24f, -0.74f, y) * smoothStep(zTop, -0.14f, z)
         } else {
             1f
         }
-        val restAmp = 0.088f * strength * axialRest * commonMask * extRestEase
+        val sdfRestHandover = if (sdfOwnershipBoost > 1e-4f) {
+            val poseDrive = max(ctx.adductCurve, ctx.hipExtension)
+            (1f - sdfOwnershipBoost * (0.65f * poseDrive + 0.45f * superiorReach * poseDrive)).coerceIn(0.25f, 1f)
+        } else {
+            1f
+        }
+        val restAmp = 0.088f * strength * axialRest * commonMask * extRestEase * sdfRestHandover
         val radW = 0.75f + 0.06f * supEff
         val medW = 1f - radW
         var dirX = uRx * radW + ctx.restMedX * medW
@@ -1397,9 +1411,11 @@ internal object BlossomLegIkRig {
         deferPatchSeamLock: Boolean = false,
         proximalMedialVolumeStrength: Float = 0f,
         proximalMedialSuperiorReach: Float = 0f,
-        proximalMedialFemoralInfluence: Float = 0f
+        proximalMedialFemoralInfluence: Float = 0f,
+        useSdfThighOwnership: Boolean = false
     ) {
         val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
+        val effectiveSdfOwnership = useFullFrontThigh && useSdfThighOwnership && cache.bodyIkSdfThighOwnershipHipW.isNotEmpty()
         val proxMedStr = proximalMedialVolumeStrength.coerceIn(0f, 1f)
         val proxSupReach = proximalMedialSuperiorReach.coerceIn(0f, 1f)
         val proxFemInf = proximalMedialFemoralInfluence.coerceIn(0f, 1f)
@@ -1412,6 +1428,7 @@ internal object BlossomLegIkRig {
         val bBase = cache.bodyBasePosNorm
         val bSides = cache.bodySides
         val bHipW = when {
+            effectiveSdfOwnership -> cache.bodyIkSdfThighOwnershipHipW
             useFullFrontThigh -> cache.bodyIkFullFrontThighHipW
             effectiveUpper -> cache.bodyIkUpperThighHipW
             else -> cache.bodyIkHipW
@@ -1476,11 +1493,13 @@ internal object BlossomLegIkRig {
                 continue
             }
 
+            val wHipLegacy = if (effectiveSdfOwnership) cache.bodyIkFullFrontThighHipW[k] else wHip
+            val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
             // Parameter #3 (v56.0): Optional localized proximal femoral influence boost on upper medial root
             val hFem = bHFem[k]
             val proxCtx = if (isLeft) lProxCtx else rProxCtx
             val wHipEff = if (proxCtx != null && proxFemInf > 1e-4f && wFoot < 0.05f && !sol.isRestPose) {
-                evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf)
+                evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf, sdfBoost)
             } else {
                 wHip
             }
@@ -1491,7 +1510,7 @@ internal object BlossomLegIkRig {
             var proxCommonMask = 0f
             var postRestDx = 0f; var postRestDy = 0f; var postRestDz = 0f
             if (proxCtx != null && hasProxMedVol && wFoot < 0.05f &&
-                evaluateProximalMedialRestDelta(restX, restY, restZ, wHip, hFem, proxCtx, proxMedStr, proxSupReach, tmpProx4)
+                evaluateProximalMedialRestDelta(restX, restY, restZ, wHipLegacy, hFem, proxCtx, proxMedStr, proxSupReach, tmpProx4, sdfBoost)
             ) {
                 val localFollowFrac = if (restFollowFrac > 1e-4f && !sol.isRestPose) {
                     0.65f * computeEffectiveSuperiorReach(restY, restZ, proxSupReach) * (1f - smoothStep(0.26f, 0.40f, hFem))
@@ -1615,7 +1634,7 @@ internal object BlossomLegIkRig {
             // Runs BEFORE collision/midline/envelope/mattress guards so zero interpenetration occurs.
             if (proxCtx != null && proxCommonMask > 1e-5f && (proxCtx.adductCurve > 1e-4f || (proxSupReach > 1e-4f && proxCtx.flexExcursion > 1e-4f))) {
                 tmp6[0] = outPx; tmp6[1] = outPy; tmp6[2] = outPz
-                applyProximalMedialPoseDelta(restY, restZ, wHip, wHipEff, hFem, proxCommonMask, proxCtx, proxMedStr, proxSupReach, tmp6)
+                applyProximalMedialPoseDelta(restY, restZ, wHipLegacy, wHipEff, hFem, proxCommonMask, proxCtx, proxMedStr, proxSupReach, tmp6)
                 outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
             }
 
@@ -1664,14 +1683,15 @@ internal object BlossomLegIkRig {
                 poseStrength = if (!lSol.isRestPose || !rSol.isRestPose) 1f else 0f,
                 proximalMedialVolumeStrength = proxMedStr,
                 proximalMedialSuperiorReach = proxSupReach,
-                proximalMedialFemoralInfluence = proxFemInf
+                proximalMedialFemoralInfluence = proxFemInf,
+                useSdfThighOwnership = effectiveSdfOwnership
             )
         }
         if (commitBody) {
             bodyMesh.commitVertices()
         }
 
-        // v48.0–v56.0 Co-deformation + authoritative barycentric Seam D lock on blossomVulvaPatchMesh:
+        // v48.0–v57.0 Co-deformation + authoritative barycentric Seam D lock on blossomVulvaPatchMesh:
         // When deferPatchSeamLock == true, VulvaGeometryBuilder runs applyGluteElasticity() first,
         // then applies geometric normals & reconstructVulvaPatchSeamFromDeformedBody() against the
         // FINAL deformed bodyMesh so legs + glutes + proximal volume all drive Seam D with zero separation!
@@ -1684,7 +1704,8 @@ internal object BlossomLegIkRig {
                 commitPatch = deferPatchSeamLock.not() && bodyMesh.vertexCount <= 0,
                 proximalMedialVolumeStrength = proxMedStr,
                 proximalMedialSuperiorReach = proxSupReach,
-                proximalMedialFemoralInfluence = proxFemInf
+                proximalMedialFemoralInfluence = proxFemInf,
+                useSdfThighOwnership = effectiveSdfOwnership
             )
             if (!deferPatchSeamLock) {
                 reconstructVulvaPatchSeamFromDeformedBody(
@@ -1826,7 +1847,8 @@ internal object BlossomLegIkRig {
         commitPatch: Boolean = true,
         proximalMedialVolumeStrength: Float = 0f,
         proximalMedialSuperiorReach: Float = 0f,
-        proximalMedialFemoralInfluence: Float = 0f
+        proximalMedialFemoralInfluence: Float = 0f,
+        useSdfThighOwnership: Boolean = false
     ) {
         if (!cache.hasPosedRestSnapshot) return
         val proxMedStr = proximalMedialVolumeStrength.coerceIn(0f, 1f)
@@ -1878,7 +1900,12 @@ internal object BlossomLegIkRig {
                 continue
             }
 
-            val wHip = BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(restX, restY, restZ)
+            val wHipLegacy = BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(restX, restY, restZ)
+            val wHip = if (useSdfThighOwnership) {
+                BlossomSdfBodyBuilder.evaluateSdfThighPelvisHipWeight(restX, restY, restZ)
+            } else {
+                wHipLegacy
+            }
             if (wHip <= 0.0001f) {
                 pData[dst] = restX; pData[dst + 1] = restY; pData[dst + 2] = restZ
                 pData[dst + 3] = nx; pData[dst + 4] = ny; pData[dst + 5] = nz
@@ -1888,8 +1915,9 @@ internal object BlossomLegIkRig {
             val ax = abs(restX)
             val hFem = ((ax - HIP_FULL_AX) * fdxF + (restY - HIP_FULL_Y) * fdyF + (restZ - HIP_FULL_Z) * fdzF) / fLenF2
             val proxCtx = if (isLeft) lProxCtx else rProxCtx
+            val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
             val wHipEff = if (proxCtx != null && proxFemInf > 1e-4f && !sol.isRestPose) {
-                evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf)
+                evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf, sdfBoost)
             } else {
                 wHip
             }
@@ -1898,7 +1926,7 @@ internal object BlossomLegIkRig {
             var proxCommonMask = 0f
             var postRestDx = 0f; var postRestDy = 0f; var postRestDz = 0f
             if (proxCtx != null && hasProxMedVol &&
-                evaluateProximalMedialRestDelta(restX, restY, restZ, wHip, hFem, proxCtx, proxMedStr, proxSupReach, tmpProx4)
+                evaluateProximalMedialRestDelta(restX, restY, restZ, wHipLegacy, hFem, proxCtx, proxMedStr, proxSupReach, tmpProx4, sdfBoost)
             ) {
                 val localFollowFrac = if (restFollowFrac > 1e-4f && !sol.isRestPose) {
                     0.65f * computeEffectiveSuperiorReach(restY, restZ, proxSupReach) * (1f - smoothStep(0.26f, 0.40f, hFem))
@@ -1950,7 +1978,7 @@ internal object BlossomLegIkRig {
             }
 
             if (proxCtx != null && proxCommonMask > 1e-5f && (proxCtx.adductCurve > 1e-4f || (proxSupReach > 1e-4f && proxCtx.flexExcursion > 1e-4f))) {
-                applyProximalMedialPoseDelta(restY, restZ, wHip, wHipEff, hFem, proxCommonMask, proxCtx, proxMedStr, proxSupReach, tmp6)
+                applyProximalMedialPoseDelta(restY, restZ, wHipLegacy, wHipEff, hFem, proxCommonMask, proxCtx, proxMedStr, proxSupReach, tmp6)
             }
 
             if (!sol.isRestPose || proxCommonMask > 1e-5f) {
@@ -1991,11 +2019,16 @@ internal object BlossomLegIkRig {
         poseStrength: Float,
         proximalMedialVolumeStrength: Float = 0f,
         proximalMedialSuperiorReach: Float = 0f,
-        proximalMedialFemoralInfluence: Float = 0f
+        proximalMedialFemoralInfluence: Float = 0f,
+        useSdfThighOwnership: Boolean = false
     ) {
         val tris = cache.fullFrontNormalTris
         val verts = cache.fullFrontNormalVerts
-        val blendW = cache.fullFrontNormalBlendW
+        val blendW = if (useSdfThighOwnership && cache.sdfOwnershipNormalBlendW.isNotEmpty()) {
+            cache.sdfOwnershipNormalBlendW
+        } else {
+            cache.fullFrontNormalBlendW
+        }
         val medBlendW = cache.proximalMedialNormalBlendW
         val supBlendW = cache.proximalSuperiorNormalBlendW
         val proxStr = proximalMedialVolumeStrength.coerceIn(0f, 1f)

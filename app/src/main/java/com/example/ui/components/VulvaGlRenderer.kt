@@ -233,6 +233,7 @@ class VulvaGlTextureView(
     private var uRightHeelShadowLoc = -1
     private var uLeftCalfShadowLoc = -1
     private var uRightCalfShadowLoc = -1
+    private var uDiagWeightHeatmapLoc = -1
 
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -605,6 +606,7 @@ class VulvaGlTextureView(
         uRightHeelShadowLoc = GLES20.glGetUniformLocation(program, "uRightHeelShadow")
         uLeftCalfShadowLoc = GLES20.glGetUniformLocation(program, "uLeftCalfShadow")
         uRightCalfShadowLoc = GLES20.glGetUniformLocation(program, "uRightCalfShadow")
+        uDiagWeightHeatmapLoc = GLES20.glGetUniformLocation(program, "uDiagWeightHeatmap")
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
@@ -935,6 +937,9 @@ class VulvaGlTextureView(
         }
         if (uRightCalfShadowLoc >= 0) {
             GLES20.glUniform4f(uRightCalfShadowLoc, legSh.rightCalfX, legSh.rightCalfY, legSh.rightCalfClearance, legSh.rightCalfDirY)
+        }
+        if (uDiagWeightHeatmapLoc >= 0) {
+            GLES20.glUniform1f(uDiagWeightHeatmapLoc, if (legsMode && currentDeform.betaDiagThighWeightHeatmap) 1.0f else 0.0f)
         }
 
         GLES20.glEnableVertexAttribArray(aPosLoc)
@@ -2218,6 +2223,7 @@ class VulvaGlTextureView(
             uniform vec4 uRightHeelShadow;    // x=heelX, y=heelY, z=heelClearance, w=calfDirX
             uniform vec4 uLeftCalfShadow;     // x=calfX, y=calfY, z=calfClearance, w=calfDirY
             uniform vec4 uRightCalfShadow;    // x=calfX, y=calfY, z=calfClearance, w=calfDirY
+            uniform float uDiagWeightHeatmap; // v57.0 optional diagnostic hip-weight heatmap (0=OFF, 1=ON)
 
             float sq(float x) {
                 return x * x;
@@ -3812,6 +3818,23 @@ class VulvaGlTextureView(
                 mapped = pow(clamp(mapped * 1.32, 0.0, 1.0), vec3(1.01));
                 float mappedLuma = dot(mapped, vec3(0.299, 0.587, 0.114));
                 mapped = clamp(mix(vec3(mappedLuma), mapped, 1.03), 0.0, 1.0);
+
+                if (uDiagWeightHeatmap > 0.5 && vMat.x < 0.85) {
+                    float hw = clamp(vMat.w, 0.0, 1.0);
+                    vec3 c0 = vec3(0.08, 0.16, 0.48);
+                    vec3 c1 = vec3(0.06, 0.62, 0.78);
+                    vec3 c2 = vec3(0.16, 0.78, 0.32);
+                    vec3 c3 = vec3(0.94, 0.82, 0.14);
+                    vec3 c4 = vec3(0.92, 0.20, 0.16);
+                    vec3 hCol = (hw < 0.25) ? mix(c0, c1, hw * 4.0)
+                        : (hw < 0.50) ? mix(c1, c2, (hw - 0.25) * 4.0)
+                        : (hw < 0.75) ? mix(c2, c3, (hw - 0.50) * 4.0)
+                        : mix(c3, c4, (hw - 0.75) * 4.0);
+                    float iso = min(min(abs(hw - 0.25), abs(hw - 0.50)), abs(hw - 0.75));
+                    float isoLine = 1.0 - smoothstep(0.008, 0.018, iso);
+                    float shade = 0.36 + 0.64 * max(NdotL1, 0.0);
+                    mapped = mix(hCol * shade, vec3(1.0), isoLine * 0.78);
+                }
 
                 float outAlpha = (uArchAlphaPass > 1.5) ? archAlpha : 1.0;
                 gl_FragColor = vec4(mapped, outAlpha);

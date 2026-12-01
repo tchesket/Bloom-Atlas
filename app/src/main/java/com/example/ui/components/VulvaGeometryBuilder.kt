@@ -194,6 +194,10 @@ data class VulvaDeformationState(
     val betaRealismProximalMedialThighVolumeStrength: Float = 0.55f,
     val betaRealismProximalMedialSuperiorReach: Float = 0.0f,
     val betaRealismProximalMedialFemoralInfluence: Float = 0.0f,
+    // v57.0 Geometry-aware SDF thigh-vs-pelvis ownership (default false in base state for test isolation; ON in UI session)
+    val betaRealismSdfThighOwnership: Boolean = false,
+    // v57.0 Optional diagnostic hip-weight heatmap overlay (default false; zero cost when OFF)
+    val betaDiagThighWeightHeatmap: Boolean = false,
     // v47.0 HR-linked clitoral engorgement fraction (0..0.60; sentinel -1f preserves legacy 0.27*arousalWetness fallback)
     val clitoralEngorgement: Float = -1f,
     // v47.0 Independent Left/Right arm poses (composable; default REST defers to legacy selfSpreadPose)
@@ -332,6 +336,10 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedBetaRealismProximalMedialThighVolumeStrength = Float.NaN
     private var lastAppliedBetaRealismProximalMedialSuperiorReach = Float.NaN
     private var lastAppliedBetaRealismProximalMedialFemoralInfluence = Float.NaN
+    private var lastAppliedBetaRealismSdfThighOwnership: Boolean? = null
+    private var lastAppliedDiagWeightHeatmap: Boolean = false
+    private var savedBodyDiagPigment: FloatArray? = null
+    private var savedPatchDiagPigment: FloatArray? = null
     private var lastAppliedPatchFullFrontThigh: Boolean = false
     private var lastAppliedLeftLegTremor = Float.NaN
     private var lastAppliedRightLegTremor = Float.NaN
@@ -878,6 +886,7 @@ class VulvaAnatomySceneMesh {
                         state.betaRealismProximalMedialSuperiorReach != lastAppliedBetaRealismProximalMedialSuperiorReach ||
                         state.betaRealismProximalMedialFemoralInfluence != lastAppliedBetaRealismProximalMedialFemoralInfluence
                     ))
+            val sdfThighOwnershipChanged = state.betaRealismSdfThighOwnership != lastAppliedBetaRealismSdfThighOwnership
             val tremorChanged = state.leftLegTremor != lastAppliedLeftLegTremor ||
                 state.rightLegTremor != lastAppliedRightLegTremor
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
@@ -886,7 +895,7 @@ class VulvaAnatomySceneMesh {
                 state.rightLegExtend != lastAppliedRightLegExtend
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
-                proxMedVolChanged || tremorChanged || footPlantedChanged || legExtendChanged
+                proxMedVolChanged || sdfThighOwnershipChanged || tremorChanged || footPlantedChanged || legExtendChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
                 state.rightGluteX != lastAppliedRightGluteX ||
@@ -938,7 +947,8 @@ class VulvaAnatomySceneMesh {
                     deferPatchSeamLock = true,
                     proximalMedialVolumeStrength = effProxMedVolStrength,
                     proximalMedialSuperiorReach = effProxMedSupReach,
-                    proximalMedialFemoralInfluence = effProxMedFemInf
+                    proximalMedialFemoralInfluence = effProxMedFemInf,
+                    useSdfThighOwnership = state.betaRealismSdfThighOwnership
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive
@@ -991,7 +1001,8 @@ class VulvaAnatomySceneMesh {
                         poseStrength = normalStrength,
                         proximalMedialVolumeStrength = effProxMedVolStrength,
                         proximalMedialSuperiorReach = effProxMedSupReach,
-                        proximalMedialFemoralInfluence = effProxMedFemInf
+                        proximalMedialFemoralInfluence = effProxMedFemInf,
+                        useSdfThighOwnership = state.betaRealismFullFrontThigh && state.betaRealismSdfThighOwnership
                     )
                 }
                 // v51.0–v56.0 Authoritative post-body barycentric Seam D reconstruction:
@@ -1019,6 +1030,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedBetaRealismProximalMedialThighVolumeStrength = state.betaRealismProximalMedialThighVolumeStrength
                 lastAppliedBetaRealismProximalMedialSuperiorReach = state.betaRealismProximalMedialSuperiorReach
                 lastAppliedBetaRealismProximalMedialFemoralInfluence = state.betaRealismProximalMedialFemoralInfluence
+                lastAppliedBetaRealismSdfThighOwnership = state.betaRealismSdfThighOwnership
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
                 lastAppliedLeftFootPlanted = state.leftFootPlanted
@@ -1056,7 +1068,8 @@ class VulvaAnatomySceneMesh {
                         commitPatch = false,
                         proximalMedialVolumeStrength = effProxMedVolStrength,
                         proximalMedialSuperiorReach = effProxMedSupReach,
-                        proximalMedialFemoralInfluence = effProxMedFemInf
+                        proximalMedialFemoralInfluence = effProxMedFemInf,
+                        useSdfThighOwnership = state.betaRealismSdfThighOwnership
                     )
                     legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
                 }
@@ -1270,6 +1283,74 @@ class VulvaAnatomySceneMesh {
             }
 
             // Coalesced single GPU-buffer sync per update() across legs, glutes, arms, and neck
+            // v57.0 Optional diagnostic thigh-weight heatmap pigment encoding (strictly zero-op when OFF)
+            val diagHeatmapActive = state.betaDiagThighWeightHeatmap
+            val diagHeatmapNeedsSync = diagHeatmapActive != lastAppliedDiagWeightHeatmap ||
+                (diagHeatmapActive && (sdfThighOwnershipChanged || fullFrontThighChanged || upperThighPivotChanged || vulvaNeedsUpdate || betaChanged))
+            if (diagHeatmapNeedsSync) {
+                val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+                if (diagHeatmapActive) {
+                    val bData = blossomBodyMesh.vertexData
+                    val bCount = blossomBodyMesh.vertexCount
+                    if (savedBodyDiagPigment == null || savedBodyDiagPigment!!.size != bCount || betaChanged) {
+                        val saved = FloatArray(bCount)
+                        for (i in 0 until bCount) saved[i] = bData[i * stride + 9]
+                        savedBodyDiagPigment = saved
+                    }
+                    for (i in 0 until bCount) bData[i * stride + 9] = 0f
+                    val useSdfW = state.betaRealismFullFrontThigh && state.betaRealismSdfThighOwnership &&
+                        blossomLegSkinCache.bodyIkSdfThighOwnershipHipW.isNotEmpty()
+                    val activeHipW = when {
+                        useSdfW -> blossomLegSkinCache.bodyIkSdfThighOwnershipHipW
+                        state.betaRealismFullFrontThigh -> blossomLegSkinCache.bodyIkFullFrontThighHipW
+                        state.betaRealismUpperThighPivot -> blossomLegSkinCache.bodyIkUpperThighHipW
+                        else -> blossomLegSkinCache.bodyIkHipW
+                    }
+                    val bIdx = blossomLegSkinCache.bodyVertIndices
+                    for (k in bIdx.indices) {
+                        bData[bIdx[k] * stride + 9] = activeHipW[k].coerceIn(0f, 1f)
+                    }
+                    bodyMeshDirty = true
+
+                    val pData = blossomVulvaPatchMesh.vertexData
+                    val pCount = blossomVulvaPatchMesh.vertexCount
+                    if (savedPatchDiagPigment == null || savedPatchDiagPigment!!.size != pCount || vulvaNeedsUpdate) {
+                        val savedP = FloatArray(pCount)
+                        for (i in 0 until pCount) savedP[i] = pData[i * stride + 9]
+                        savedPatchDiagPigment = savedP
+                    }
+                    val snap = blossomVulvaPatchCache.posedRestPosNorm
+                    val hasSnap = blossomVulvaPatchCache.hasPosedRestSnapshot && snap.size >= pCount * 6
+                    for (i in 0 until pCount) {
+                        val rx = if (hasSnap) snap[i * 6] else pData[i * stride]
+                        val ry = if (hasSnap) snap[i * 6 + 1] else pData[i * stride + 1]
+                        val rz = if (hasSnap) snap[i * 6 + 2] else pData[i * stride + 2]
+                        val w = when {
+                            useSdfW -> BlossomSdfBodyBuilder.evaluateSdfThighPelvisHipWeight(rx, ry, rz)
+                            state.betaRealismFullFrontThigh -> BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(rx, ry, rz)
+                            else -> 0f
+                        }
+                        pData[i * stride + 9] = w.coerceIn(0f, 1f)
+                    }
+                    blossomVulvaPatchMesh.commitVertices()
+                } else {
+                    savedBodyDiagPigment?.let { saved ->
+                        val bData = blossomBodyMesh.vertexData
+                        val n = min(saved.size, blossomBodyMesh.vertexCount)
+                        for (i in 0 until n) bData[i * stride + 9] = saved[i]
+                        bodyMeshDirty = true
+                    }
+                    savedPatchDiagPigment?.let { saved ->
+                        val pData = blossomVulvaPatchMesh.vertexData
+                        val n = min(saved.size, blossomVulvaPatchMesh.vertexCount)
+                        for (i in 0 until n) pData[i * stride + 9] = saved[i]
+                        blossomVulvaPatchMesh.commitVertices()
+                    }
+                    savedBodyDiagPigment = null
+                    savedPatchDiagPigment = null
+                }
+                lastAppliedDiagWeightHeatmap = diagHeatmapActive
+            }
             if (bodyMeshDirty) {
                 blossomBodyMesh.commitVertices()
             }

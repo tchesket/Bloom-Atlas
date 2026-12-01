@@ -388,6 +388,14 @@ class BlossomViewportSessionState {
     internal val betaRealismProximalMedialFemoralInfluenceState = mutableFloatStateOf(0.0f)
     var betaRealismProximalMedialFemoralInfluence: Float by betaRealismProximalMedialFemoralInfluenceState
 
+    // v57.0 Geometry-aware 3D SDF thigh-vs-pelvis ownership (ON by default; toggleable for bit-identical v56 A/B)
+    internal val betaRealismSdfThighOwnershipState = mutableStateOf(true)
+    var betaRealismSdfThighOwnership: Boolean by betaRealismSdfThighOwnershipState
+
+    // v57.0 Diagnostic vertex-weight heatmap visualization (OFF by default; blue=pelvis -> red=femur + isolines)
+    internal val betaDiagThighWeightHeatmapState = mutableStateOf(false)
+    var betaDiagThighWeightHeatmap: Boolean by betaDiagThighWeightHeatmapState
+
     // v53.0 Promoted ON by default for automatic 136 BPM hand gestures
     internal val betaEventGesturesEnabledState = mutableStateOf(true)
     var betaEventGesturesEnabled: Boolean by betaEventGesturesEnabledState
@@ -467,6 +475,8 @@ class BlossomViewportSessionState {
         betaRealismUpperThighPivot = false
         betaRealismFullFrontThigh = false
         betaRealismProximalMedialThighVolume = false
+        betaRealismSdfThighOwnership = false
+        betaDiagThighWeightHeatmap = false
         betaEventGesturesEnabled = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
