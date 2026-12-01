@@ -36,6 +36,8 @@ enum class BlossomActionType(val wireName: String, val badgeLabel: String) {
     GRAB_RIGHT_BREAST("grab_right_breast", "Holding right breast"),
     HAND_OVER_MOUTH_LEFT("hand_over_mouth_left", "Left hand over mouth"),
     HAND_OVER_MOUTH_RIGHT("hand_over_mouth_right", "Right hand over mouth"),
+    REST_LEFT_HAND_CHEST("rest_left_hand_chest", "Left hand on upper chest"),
+    REST_RIGHT_HAND_CHEST("rest_right_hand_chest", "Right hand on upper chest"),
     RELEASE_LEFT_ARM("release_left_arm", "Relaxing left arm"),
     RELEASE_RIGHT_ARM("release_right_arm", "Relaxing right arm"),
     RELAX_HANDS("relax_hands", "Relaxing hands"),
@@ -51,6 +53,12 @@ enum class BlossomActionType(val wireName: String, val badgeLabel: String) {
     SPREAD_LEGS("spread_legs", "Opening legs"),
     CLOSE_LEGS("close_legs", "Drawing legs in"),
     RELAX_LEGS("relax_legs", "Relaxing legs"),
+    EXTEND_LEFT_LEG("extend_left_leg", "Extending left leg"),
+    EXTEND_RIGHT_LEG("extend_right_leg", "Extending right leg"),
+    EXTEND_BOTH_LEGS("extend_both_legs", "Extending both legs"),
+    BEND_LEFT_LEG("bend_left_leg", "Bending left leg"),
+    BEND_RIGHT_LEG("bend_right_leg", "Bending right leg"),
+    BEND_BOTH_LEGS("bend_both_legs", "Bending both legs"),
     CLOSE_EYES("close_eyes", "Closing eyes"),
     OPEN_EYES("open_eyes", "Opening eyes"),
     LOOK_AT_CAMERA("look_at_camera", "Meeting your gaze"),
@@ -237,7 +245,9 @@ data class BlossomBodyContextSnapshot(
     val isTouchOngoing: Boolean = false,
     val leftArmPose: String = "resting",
     val rightArmPose: String = "resting",
-    val clitoralEngorgement: Float = 0f
+    val clitoralEngorgement: Float = 0f,
+    val leftLegExtended: Boolean = false,
+    val rightLegExtended: Boolean = false
 ) {
     fun toContextBlock(selection: BlossomContextSelection = BlossomContextSelection.FULL): String {
         val bpm = heartRateBpm.roundToInt()
@@ -257,11 +267,18 @@ data class BlossomBodyContextSnapshot(
             "past $lastTouchAction on $lastTouchedRegion ($ageText)"
         }
 
-        val legSummary = when {
+        val spreadSummary = when {
             leftLegSpread < -0.18f || rightLegSpread < -0.18f -> "thighs squeezed inward"
             leftLegSpread > 0.35f || rightLegSpread > 0.35f -> "legs open wide"
             else -> "legs relaxed neutral"
         }
+        val extendSummary = when {
+            leftLegExtended && rightLegExtended -> ", both legs extended straight"
+            leftLegExtended -> ", left leg extended straight (right bent)"
+            rightLegExtended -> ", right leg extended straight (left bent)"
+            else -> ""
+        }
+        val legSummary = "$spreadSummary$extendSummary"
         val headSummary = buildString {
             append(
                 when {
@@ -799,10 +816,12 @@ Real Controls & Pose Dialogue:
 - `spread_labia_left` / `spread_labia_right` spreads your labia with just your left or right hand in an upside-down V above your vulva (also gently raising your clitoral hood).
 - `grab_left_breast` / `grab_right_breast` cups your left or right breast with the matching hand.
 - `hand_over_mouth_left` / `hand_over_mouth_right` lifts your left or right hand gently over your mouth.
+- `rest_left_hand_chest` / `rest_right_hand_chest` rests your left or right hand softly on your upper chest above your breast.
 - `release_left_arm` / `release_right_arm` relaxes a single arm back to your side, while `relax_hands` relaxes both arms.
 - Left and right arm actions can be combined in one turn (for example, `spread_labia_left` + `grab_right_breast`).
 - `close_eyes` keeps your eyes gently closed until asked to open them (`open_eyes`).
-- `spread_legs` / `close_legs` / `relax_legs` moves your legs independently of your hands.
+- `spread_legs` / `close_legs` / `relax_legs` adjusts how wide your legs open independently of your hands.
+- `extend_left_leg` / `extend_right_leg` / `extend_both_legs` stretches one or both legs straight out along the table; `bend_left_leg` / `bend_right_leg` / `bend_both_legs` bends them back to the resting bent-knee pose.
 - For a direct request to activate a pose when not already holding it, return the matching action(s) once with a brief acknowledgment.
 - If [LIVE_BODY_STATE] says `exam_spread_pose_active=true` and the user asks for that exact pose again, "I’m already holding that pose." with `actions: []` is sufficient.
 - For "Can you do that pose?" or similar capability questions, answer the capability question in words with `actions: []` rather than performing the pose unasked.
@@ -813,12 +832,15 @@ Embodied Actions:
   - spread_labia / spread_labia_left / spread_labia_right / relax_hands
   - grab_left_breast / grab_right_breast
   - hand_over_mouth_left / hand_over_mouth_right
+  - rest_left_hand_chest / rest_right_hand_chest
   - release_left_arm / release_right_arm
   - shake_head_no / nod_head_yes
   - turn_head_left / turn_head_right / center_head
   - tilt_head_up / tilt_head_down
   - open_mouth (0.45 soft parted, 0.85-1.0 wide) / close_mouth
   - spread_legs / close_legs / relax_legs
+  - extend_left_leg / extend_right_leg / extend_both_legs
+  - bend_left_leg / bend_right_leg / bend_both_legs
   - close_eyes / open_eyes / look_at_camera / look_down
   - deep_sigh / reset_pose
 - Pick the matching `emotion`: warm, flushed, playful, shy, focused, relaxed, or intense.
@@ -835,7 +857,7 @@ Embodied Actions:
         )
 
         private val POSE_REGEX = Regex(
-            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|arm\\w*|breast\\w*|chest|grab\\w*|cup\\w*|cover\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
+            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|arm\\w*|breast\\w*|chest|sternum|collarbone|grab\\w*|cup\\w*|cover\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|knee\\w*|extend\\w*|straight\\w*|stretch\\w*|bend\\w*|bent|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
             option = RegexOption.IGNORE_CASE
         )
 
@@ -931,7 +953,8 @@ Embodied Actions:
             val hasActivePosture = snapshot.selfSpreadActive ||
                 snapshot.leftArmPose != "resting" || snapshot.rightArmPose != "resting" ||
                 snapshot.leftLegSpread > 0.35f || snapshot.rightLegSpread > 0.35f ||
-                snapshot.leftLegSpread < -0.18f || snapshot.rightLegSpread < -0.18f
+                snapshot.leftLegSpread < -0.18f || snapshot.rightLegSpread < -0.18f ||
+                snapshot.leftLegExtended || snapshot.rightLegExtended
 
             val includeTouch = asksTouchOrFeeling && (hasRecordedTouch || !hasActivePosture)
             val includePose = asksPose ||

@@ -379,17 +379,17 @@ internal object BlossomUpperBodyBuilder {
                 val capT = smoothStep(0.84f, 1.0f, s)
                 val capAngle = capT * (PI.toFloat() * 0.5f)
                 val capScale = cos(capAngle).coerceAtLeast(0.03f)
-                val wristTuck = 0.96f + 0.04f * smoothStep(0.0f, 0.16f, s)
+                val wristTuck = 0.955f + 0.045f * smoothStep(0.0f, 0.12f, s)
 
                 val cxAx = 2.345f + 0.095f * smoothStep(0.0f, 0.85f, s)
                 val cyBase = 0.48f - s * 1.035f
                 val czBase = zWrist * (1f - s) + (zPalm + 0.004f) * s
 
                 // Proportionate adult feminine palm silhouette (wrist locked flush to forearm -> fuller natural metacarpal fan -> rounded knuckle web)
-                val wristPinch = -0.006f * exp(-((s - 0.12f) / 0.10f).let { it * it })
+                val wristPinch = -0.004f * exp(-((s - 0.12f) / 0.10f).let { it * it })
                 val relaxedDistalTaper = if (relaxedKnuckleOutline) 0.014f * smoothStep(0.62f, 0.94f, s) else 0f
-                val halfW = (0.226f + wristPinch + 0.086f * smoothStep(0.12f, 0.66f, s) - (0.026f + relaxedDistalTaper) * smoothStep(0.72f, 0.94f, s)) * wristTuck * capScale
-                val halfZ = (0.146f - 0.022f * smoothStep(0.06f, 0.46f, s) - 0.016f * smoothStep(0.56f, 0.90f, s)) * wristTuck * capScale
+                val halfW = (0.228f + wristPinch + 0.084f * smoothStep(0.12f, 0.66f, s) - (0.026f + relaxedDistalTaper) * smoothStep(0.72f, 0.94f, s)) * wristTuck * capScale
+                val halfZ = (0.156f - 0.032f * smoothStep(0.04f, 0.44f, s) - 0.016f * smoothStep(0.56f, 0.90f, s)) * wristTuck * capScale
                 val flatMix = smoothStep(0.16f, 0.46f, s)
 
                 for (c in 0 until cols) {

@@ -36,6 +36,8 @@ class BlossomViewportSessionState {
     var rightBreastY: Float = 0f
     var leftLegSpread: Float = 0f
     var rightLegSpread: Float = 0f
+    var leftLegExtend: Float = 0f
+    var rightLegExtend: Float = 0f
     var headTurn: Float = 0f
     var headPitch: Float = 0f
     var manualMouthOpen: Float = 0f
@@ -374,6 +376,19 @@ class BlossomViewportSessionState {
     internal val betaRealismFullFrontThighState = mutableStateOf(false)
     var betaRealismFullFrontThigh: Boolean by betaRealismFullFrontThighState
 
+    // v50.0 Opt-in Beta toggle for automatic 136 BPM hand gestures (OFF by default)
+    internal val betaEventGesturesEnabledState = mutableStateOf(false)
+    var betaEventGesturesEnabled: Boolean by betaEventGesturesEnabledState
+
+    // v50.0 Session-persisted 136 BPM event gesture & Beta Lab Gesture Preview state machine
+    val eventGestureController: BlossomEventGestureController = BlossomEventGestureController()
+    internal val selectedGesturePreviewRoutineState = mutableStateOf(EventGestureRoutine.COVER_AND_RELEASE)
+    var selectedGesturePreviewRoutine: EventGestureRoutine by selectedGesturePreviewRoutineState
+    internal val gesturePreviewActiveState = mutableStateOf(false)
+    var gesturePreviewActive: Boolean by gesturePreviewActiveState
+    internal val gesturePreviewStatusTextState = mutableStateOf("")
+    var gesturePreviewStatusText: String by gesturePreviewStatusTextState
+
     internal val betaRealismRelaxedHandsState = mutableStateOf(true)
     var betaRealismRelaxedHands: Boolean by betaRealismRelaxedHandsState
 
@@ -439,6 +454,7 @@ class BlossomViewportSessionState {
         betaRealismHipThighSwing = false
         betaRealismUpperThighPivot = false
         betaRealismFullFrontThigh = false
+        betaEventGesturesEnabled = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
     }
@@ -513,7 +529,9 @@ class BlossomViewportSessionState {
             camZoom = camZoom,
             leftArmPose = leftArmPose.wireLabel,
             rightArmPose = rightArmPose.wireLabel,
-            clitoralEngorgement = clitoralEngorgement
+            clitoralEngorgement = clitoralEngorgement,
+            leftLegExtended = leftLegExtend > 0.45f,
+            rightLegExtended = rightLegExtend > 0.45f
         )
     }
 }

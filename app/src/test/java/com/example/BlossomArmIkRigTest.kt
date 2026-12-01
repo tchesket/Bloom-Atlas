@@ -1385,6 +1385,381 @@ class BlossomArmIkRigTest {
             }
         }
     }
+
+    @Test
+    fun v50OneHandVWristContinuityAcrossHandsAndTransitions() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val pCount = scene.blossomPalmsMesh.vertexCount
+        val halfPalm = pCount / 2
+        val bCount = scene.blossomBodyMesh.vertexCount
+
+        fun measureWristContinuity(label: String, side: Float, st: VulvaDeformationState): FloatArray {
+            scene.update(st, includeLithotomyBody = true)
+            assertValidMesh(scene.blossomBodyMesh)
+            assertValidMesh(scene.blossomPalmsMesh)
+            assertValidMesh(scene.blossomHandsMesh)
+
+            val ctx = BlossomArmIkRig.ArmPoseContext(
+                liveOuterSpread = if (side < 0f) st.leftOuter else st.rightOuter,
+                breastSize = st.breastSize,
+                headTurn = st.headTurn,
+                headPitch = st.headPitch
+            )
+            val p = if (side < 0f) st.leftArmProgress else st.rightArmProgress
+            val pose = if (side < 0f) st.leftArmPose else st.rightArmPose
+            val sol = BlossomArmIkRig.solveSideArmPose(side, pose, p, ctx)
+
+            // 1. Forearm-to-hand bend angle (0 deg = straight, 90 deg = sharp right-angle kink)
+            val cosBend = sol.poseForearm.axisY.dot(sol.poseHand.axisY).coerceIn(-1f, 1f)
+            val bendDeg = Math.toDegrees(kotlin.math.acos(cosBend.toDouble())).toFloat()
+            val twistDeg = Math.toDegrees(sol.wristTwistRad.toDouble()).toFloat()
+            // Dorsal angle difference between twisted forearm Z and hand dorsal Z
+            val twistedFor = sol.poseForearm.rotatedAroundY(sol.wristTwistRad)
+            val dorsalDot = twistedFor.axisZ.dot(sol.poseHand.axisZ).coerceIn(-1f, 1f)
+            val dorsalTiltDeg = Math.toDegrees(kotlin.math.acos(dorsalDot.toDouble())).toFloat()
+
+            val bVerts = scene.blossomBodyMesh.vertexData
+            val pVerts = scene.blossomPalmsMesh.vertexData
+            val pStart = if (side < 0f) 0 else halfPalm
+            val pEnd = if (side < 0f) halfPalm else pCount
+
+            // Transform palm vertices into poseHand local frame (lx, ly along hand, lz dorsal)
+            val pLocX = FloatArray(halfPalm)
+            val pLocY = FloatArray(halfPalm)
+            val pLocZ = FloatArray(halfPalm)
+            val pWPosX = FloatArray(halfPalm); val pWPosY = FloatArray(halfPalm); val pWPosZ = FloatArray(halfPalm)
+            val pWNx = FloatArray(halfPalm); val pWNy = FloatArray(halfPalm); val pWNz = FloatArray(halfPalm)
+            for (i in 0 until halfPalm) {
+                val o = (pStart + i) * stride
+                val vx = pVerts[o]; val vy = pVerts[o + 1]; val vz = pVerts[o + 2]
+                pWPosX[i] = vx; pWPosY[i] = vy; pWPosZ[i] = vz
+                pWNx[i] = pVerts[o + 3]; pWNy[i] = pVerts[o + 4]; pWNz[i] = pVerts[o + 5]
+                val lp = sol.poseHand.worldToLocalPoint(vx, vy, vz)
+                pLocX[i] = lp.x; pLocY[i] = lp.y; pLocZ[i] = lp.z
+            }
+
+            // 2. Measure dorsal forearm-cap overhang: any body-mesh vertex extending over the back of the palm
+            //    (ly > 0.04 along poseHand) that protrudes dorsally (+lz) above the nearest dorsal palm vertex!
+            var maxDorsalCapPoke = 0f
+            var maxDorsalCapLy = 0f
+            var worstCapDist = 0f
+            for (bi in 0 until bCount) {
+                val bo = bi * stride
+                val bx = bVerts[bo]; val by = bVerts[bo + 1]; val bz = bVerts[bo + 2]
+                val dxW = bx - sol.wrist.x; val dyW = by - sol.wrist.y; val dzW = bz - sol.wrist.z
+                if (dxW * dxW + dyW * dyW + dzW * dzW > 0.72f * 0.72f) continue
+                val lp = sol.poseHand.worldToLocalPoint(bx, by, bz)
+                if (lp.y < 0.04f || lp.y > 0.78f || lp.z < 0.04f) continue
+                var bestD2 = Float.POSITIVE_INFINITY
+                var bestPz = Float.POSITIVE_INFINITY
+                for (pi in 0 until halfPalm) {
+                    if (pLocZ[pi] < 0.02f) continue
+                    val ddx = pLocX[pi] - lp.x
+                    val ddy = pLocY[pi] - lp.y
+                    val d2 = ddx * ddx + ddy * ddy
+                    if (d2 < bestD2) {
+                        bestD2 = d2
+                        bestPz = pLocZ[pi]
+                    }
+                }
+                if (bestD2 < 0.012f) {
+                    val poke = lp.z - bestPz
+                    if (poke > maxDorsalCapPoke) {
+                        maxDorsalCapPoke = poke
+                        maxDorsalCapLy = lp.y
+                        worstCapDist = sqrt(bestD2)
+                    }
+                }
+            }
+
+            // 3. Measure true geometric wrist-collar surface gap between palm root ring (first ring r=0)
+            //    and the blossomBodyMesh wrist triangle surface (point-to-triangle distance + interpolated normal dot).
+            fun closestPointOnTriangle(
+                px: Float, py: Float, pz: Float,
+                ax: Float, ay: Float, az: Float,
+                bx: Float, by: Float, bz: Float,
+                cx: Float, cy: Float, cz: Float,
+                outBary: FloatArray
+            ): Float {
+                val abx = bx - ax; val aby = by - ay; val abz = bz - az
+                val acx = cx - ax; val acy = cy - ay; val acz = cz - az
+                val apx = px - ax; val apy = py - ay; val apz = pz - az
+                val d1 = abx * apx + aby * apy + abz * apz
+                val d2 = acx * apx + acy * apy + acz * apz
+                if (d1 <= 0f && d2 <= 0f) {
+                    outBary[0] = 1f; outBary[1] = 0f; outBary[2] = 0f
+                    return apx * apx + apy * apy + apz * apz
+                }
+                val bpx = px - bx; val bpy = py - by; val bpz = pz - bz
+                val d3 = abx * bpx + aby * bpy + abz * bpz
+                val d4 = acx * bpx + acy * bpy + acz * bpz
+                if (d3 >= 0f && d4 <= d3) {
+                    outBary[0] = 0f; outBary[1] = 1f; outBary[2] = 0f
+                    return bpx * bpx + bpy * bpy + bpz * bpz
+                }
+                val vc = d1 * d4 - d3 * d2
+                if (vc <= 0f && d1 >= 0f && d3 <= 0f) {
+                    val v = d1 / (d1 - d3).coerceAtLeast(1e-8f)
+                    outBary[0] = 1f - v; outBary[1] = v; outBary[2] = 0f
+                    val qx = ax + abx * v - px; val qy = ay + aby * v - py; val qz = az + abz * v - pz
+                    return qx * qx + qy * qy + qz * qz
+                }
+                val cpx = px - cx; val cpy = py - cy; val cpz = pz - cz
+                val d5 = abx * cpx + aby * cpy + abz * cpz
+                val d6 = acx * cpx + acy * cpy + acz * cpz
+                if (d6 >= 0f && d5 <= d6) {
+                    outBary[0] = 0f; outBary[1] = 0f; outBary[2] = 1f
+                    return cpx * cpx + cpy * cpy + cpz * cpz
+                }
+                val vb = d5 * d2 - d1 * d6
+                if (vb <= 0f && d2 >= 0f && d6 <= 0f) {
+                    val w = d2 / (d2 - d6).coerceAtLeast(1e-8f)
+                    outBary[0] = 1f - w; outBary[1] = 0f; outBary[2] = w
+                    val qx = ax + acx * w - px; val qy = ay + acy * w - py; val qz = az + acz * w - pz
+                    return qx * qx + qy * qy + qz * qz
+                }
+                val va = d3 * d6 - d5 * d4
+                if (va <= 0f && (d4 - d3) >= 0f && (d5 - d6) >= 0f) {
+                    val w = (d4 - d3) / ((d4 - d3) + (d5 - d6)).coerceAtLeast(1e-8f)
+                    outBary[0] = 0f; outBary[1] = 1f - w; outBary[2] = w
+                    val qx = bx + (cx - bx) * w - px; val qy = by + (cy - by) * w - py; val qz = bz + (cz - bz) * w - pz
+                    return qx * qx + qy * qy + qz * qz
+                }
+                val denom = (va + vb + vc).coerceAtLeast(1e-8f)
+                val v = vb / denom
+                val w = vc / denom
+                outBary[0] = 1f - v - w; outBary[1] = v; outBary[2] = w
+                val qx = ax + abx * v + acx * w - px
+                val qy = ay + aby * v + acy * w - py
+                val qz = az + abz * v + acz * w - pz
+                return qx * qx + qy * qy + qz * qz
+            }
+
+            // Collect nearby wrist triangles from blossomBodyMesh once for fast surface-distance queries
+            val bIdxBuf = scene.blossomBodyMesh.indexBuffer
+            bIdxBuf.position(0)
+            val nearTris = IntArray(scene.blossomBodyMesh.indexCount)
+            var nearTriCount = 0
+            var ti = 0
+            while (ti + 2 < scene.blossomBodyMesh.indexCount) {
+                val i0 = bIdxBuf.get(ti).toInt() and 0xFFFF
+                val i1 = bIdxBuf.get(ti + 1).toInt() and 0xFFFF
+                val i2 = bIdxBuf.get(ti + 2).toInt() and 0xFFFF
+                ti += 3
+                val o0 = i0 * stride
+                val dx = bVerts[o0] - sol.wrist.x
+                val dy = bVerts[o0 + 1] - sol.wrist.y
+                val dz = bVerts[o0 + 2] - sol.wrist.z
+                if (dx * dx + dy * dy + dz * dz < 0.65f * 0.65f) {
+                    nearTris[nearTriCount++] = i0
+                    nearTris[nearTriCount++] = i1
+                    nearTris[nearTriCount++] = i2
+                }
+            }
+
+            var maxCollarGap = 0f
+            var worstCollarC = -1
+            var minCollarNormalDot = 1f
+            val cols = 28 // palm cols in BlossomUpperBodyBuilder
+            val bary = FloatArray(3)
+            for (c in 0 until cols) {
+                val px = pWPosX[c]; val py = pWPosY[c]; val pz = pWPosZ[c]
+                val pnx = pWNx[c]; val pny = pWNy[c]; val pnz = pWNz[c]
+                var bestD2 = Float.POSITIVE_INFINITY
+                var bestDot = 1f
+                var k = 0
+                while (k < nearTriCount) {
+                    val o0 = nearTris[k] * stride
+                    val o1 = nearTris[k + 1] * stride
+                    val o2 = nearTris[k + 2] * stride
+                    k += 3
+                    val d2 = closestPointOnTriangle(
+                        px, py, pz,
+                        bVerts[o0], bVerts[o0 + 1], bVerts[o0 + 2],
+                        bVerts[o1], bVerts[o1 + 1], bVerts[o1 + 2],
+                        bVerts[o2], bVerts[o2 + 1], bVerts[o2 + 2],
+                        bary
+                    )
+                    if (d2 < bestD2) {
+                        bestD2 = d2
+                        val nx = bVerts[o0 + 3] * bary[0] + bVerts[o1 + 3] * bary[1] + bVerts[o2 + 3] * bary[2]
+                        val ny = bVerts[o0 + 4] * bary[0] + bVerts[o1 + 4] * bary[1] + bVerts[o2 + 4] * bary[2]
+                        val nz = bVerts[o0 + 5] * bary[0] + bVerts[o1 + 5] * bary[1] + bVerts[o2 + 5] * bary[2]
+                        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+                        bestDot = (nx * pnx + ny * pny + nz * pnz) / nLen
+                    }
+                }
+                val gap = sqrt(bestD2)
+                if (gap > maxCollarGap) {
+                    maxCollarGap = gap
+                    worstCollarC = c
+                }
+                if (bestDot < minCollarNormalDot) minCollarNormalDot = bestDot
+            }
+
+            val wcPhiDeg = if (worstCollarC >= 0) worstCollarC * 360f / (cols - 1) else -1f
+            val wLoc = if (worstCollarC >= 0) "(%.2f,%.2f,%.2f)".format(pLocX[worstCollarC], pLocY[worstCollarC], pLocZ[worstCollarC]) else ""
+            println(
+                "V50_1HV_WRIST [%s] side=%+.0f p=%.2f bend=%.1fdeg twist=%.1fdeg dorsTilt=%.1fdeg dorsalCapPoke=%.4f(@ly=%.2f,d=%.3f) collarSurfGap=%.4f(c=%d,phi=%.0fdeg,loc=%s) minNormDot=%.3f elbow=(%.2f,%.2f,%.2f) wrist=(%.2f,%.2f,%.2f)".format(
+                    label, side, p, bendDeg, twistDeg, dorsalTiltDeg,
+                    maxDorsalCapPoke, maxDorsalCapLy, worstCapDist,
+                    maxCollarGap, worstCollarC, wcPhiDeg, wLoc, minCollarNormalDot,
+                    sol.elbow.x, sol.elbow.y, sol.elbow.z,
+                    sol.wrist.x, sol.wrist.y, sol.wrist.z
+                )
+            )
+            return floatArrayOf(bendDeg, dorsalTiltDeg, maxDorsalCapPoke, maxCollarGap, minCollarNormalDot)
+        }
+
+        val failures = ArrayList<String>()
+        for (side in floatArrayOf(-1f, +1f)) {
+            val sTag = if (side < 0f) "L" else "R"
+            // Approach, hold, release
+            for (p in floatArrayOf(0.25f, 0.50f, 0.75f, 1.00f, 0.60f, 0.20f)) {
+                val st = if (side < 0f) {
+                    VulvaDeformationState(leftArmPose = BlossomArmPose.SPREAD_LABIA_1H_V, leftArmProgress = p, leftOuter = p * 0.45f, rightOuter = p * 0.45f)
+                } else {
+                    VulvaDeformationState(rightArmPose = BlossomArmPose.SPREAD_LABIA_1H_V, rightArmProgress = p, leftOuter = p * 0.45f, rightOuter = p * 0.45f)
+                }
+                val m = measureWristContinuity("${sTag}_p%.2f".format(p), side, st)
+                if (m[0] > 48f) failures.add("${sTag}_p$p: excessive wrist flexion kink (${m[0]}deg > 48deg)")
+                if (m[2] > 0.016f) failures.add("${sTag}_p$p: dorsal forearm cap protrudes over back of hand (poke=${m[2]} > 0.016)")
+                if (m[3] > 0.035f) failures.add("${sTag}_p$p: wrist collar surface seam gap too large (surfGap=${m[3]} > 0.035)")
+                if (m[4] < 0.72f) failures.add("${sTag}_p$p: wrist collar shading normal seam too sharp (minNormDot=${m[4]} < 0.72)")
+            }
+            // Direct switch from GRAB_BREAST & HAND_OVER_MOUTH -> SPREAD_LABIA_1H_V (re-using same scene mesh!)
+            for (prevPose in listOf(BlossomArmPose.GRAB_BREAST, BlossomArmPose.HAND_OVER_MOUTH)) {
+                val prevSt = if (side < 0f) {
+                    VulvaDeformationState(leftArmPose = prevPose, leftArmProgress = 1.0f)
+                } else {
+                    VulvaDeformationState(rightArmPose = prevPose, rightArmProgress = 1.0f)
+                }
+                scene.update(prevSt, includeLithotomyBody = true)
+                val switchSt = if (side < 0f) {
+                    VulvaDeformationState(leftArmPose = BlossomArmPose.SPREAD_LABIA_1H_V, leftArmProgress = 1.0f, leftOuter = 0.45f, rightOuter = 0.45f)
+                } else {
+                    VulvaDeformationState(rightArmPose = BlossomArmPose.SPREAD_LABIA_1H_V, rightArmProgress = 1.0f, leftOuter = 0.45f, rightOuter = 0.45f)
+                }
+                val m = measureWristContinuity("${sTag}_from_${prevPose.name}", side, switchSt)
+                if (m[0] > 48f) failures.add("${sTag}_from_${prevPose.name}: wrist kink (${m[0]}deg)")
+                if (m[2] > 0.016f) failures.add("${sTag}_from_${prevPose.name}: dorsal cap poke (${m[2]})")
+                if (m[3] > 0.035f) failures.add("${sTag}_from_${prevPose.name}: collar surface gap (${m[3]})")
+            }
+        }
+        assertTrue("1-hand V wrist continuity failures:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    @Test
+    fun v50UpperChestRestPoseClearanceAndBreathLockstep() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val vertsPerFinger = 16 * 18
+
+        // 1. Left and right single-hand UPPER_CHEST_REST across approach & hold + breast sizes
+        for (side in floatArrayOf(-1f, +1f)) {
+            for (bSize in floatArrayOf(0.0f, 0.50f, 1.0f)) {
+                val ctx = BlossomArmIkRig.ArmPoseContext(breastSize = bSize)
+                for (p in floatArrayOf(0.25f, 0.60f, 1.0f)) {
+                    val sol = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.UPPER_CHEST_REST, p, ctx)
+                    val upperLen = (sol.elbow - sol.shoulder).len()
+                    val forearmLen = (sol.wrist - sol.elbow).len()
+                    assertTrue(
+                        "UPPER_CHEST_REST upper arm length exact (side=$side, p=$p, len=$upperLen)",
+                        abs(upperLen - BlossomArmIkRig.UPPER_ARM_LEN) < 0.003f
+                    )
+                    assertTrue(
+                        "UPPER_CHEST_REST forearm length exact (side=$side, p=$p, len=$forearmLen)",
+                        abs(forearmLen - BlossomArmIkRig.FOREARM_LEN) < 0.003f
+                    )
+                    val det = sol.poseHand.axisX.cross(sol.poseHand.axisY).dot(sol.poseHand.axisZ)
+                    assertTrue("UPPER_CHEST_REST hand frame right-handed (det=$det)", det in 0.99f..1.01f)
+                }
+
+                val st = VulvaDeformationState(
+                    breastSize = bSize,
+                    leftArmPose = if (side < 0f) BlossomArmPose.UPPER_CHEST_REST else BlossomArmPose.REST,
+                    leftArmProgress = if (side < 0f) 1.0f else 0f,
+                    rightArmPose = if (side > 0f) BlossomArmPose.UPPER_CHEST_REST else BlossomArmPose.REST,
+                    rightArmProgress = if (side > 0f) 1.0f else 0f
+                )
+                scene.update(st, includeLithotomyBody = true)
+                assertValidMesh(scene.blossomBodyMesh)
+                assertValidMesh(scene.blossomPalmsMesh)
+                assertValidMesh(scene.blossomHandsMesh)
+
+                val hData = scene.blossomHandsMesh.vertexData
+                val sideIdx = if (side < 0f) 0 else 1
+                var minFingerSdf = Float.POSITIVE_INFINITY
+                var avgY = 0f
+                var count = 0
+                for (fIdx in 0 until 5) {
+                    val fStart = (sideIdx * 5 + fIdx) * vertsPerFinger
+                    for (k in 0 until vertsPerFinger) {
+                        val o = (fStart + k) * stride
+                        val x = hData[o]; val y = hData[o + 1]; val z = hData[o + 2]
+                        val s = BlossomArmIkRig.evaluateTorsoOnlySdfApprox(x, y, z)
+                        if (s < minFingerSdf) minFingerSdf = s
+                        avgY += y; count++
+                    }
+                }
+                avgY /= count.coerceAtLeast(1)
+                println(
+                    "V50_UPPER_CHEST side=%+.0f bSize=%.2f avgFingerY=%.2f minTorsoSdf=%.4f".format(
+                        side, bSize, avgY, minFingerSdf
+                    )
+                )
+                assertTrue(
+                    "UPPER_CHEST_REST fingers must rest in upper chest / sternum band (y in 4.30..6.25), got $avgY",
+                    avgY in 4.30f..6.25f
+                )
+                assertTrue(
+                    "UPPER_CHEST_REST fingers must not sink into torso (minTorsoSdf=$minFingerSdf > -0.04)",
+                    minFingerSdf > -0.04f
+                )
+            }
+        }
+
+        // 2. Dual UPPER_CHEST_REST keeps left & right hands cleanly separated (zero hand-to-hand clipping)
+        val dualState = VulvaDeformationState(
+            leftArmPose = BlossomArmPose.UPPER_CHEST_REST,
+            leftArmProgress = 1.0f,
+            rightArmPose = BlossomArmPose.UPPER_CHEST_REST,
+            rightArmProgress = 1.0f
+        )
+        scene.update(dualState, includeLithotomyBody = true)
+        val pData = scene.blossomPalmsMesh.vertexData
+        val halfP = scene.blossomPalmsMesh.vertexCount / 2
+        var minDualDistSq = Float.POSITIVE_INFINITY
+        for (i in 0 until halfP step 3) {
+            val lo = i * stride
+            val lx = pData[lo]; val ly = pData[lo + 1]; val lz = pData[lo + 2]
+            for (j in halfP until scene.blossomPalmsMesh.vertexCount step 3) {
+                val ro = j * stride
+                val dx = pData[ro] - lx; val dy = pData[ro + 1] - ly; val dz = pData[ro + 2] - lz
+                val d2 = dx * dx + dy * dy + dz * dz
+                if (d2 < minDualDistSq) minDualDistSq = d2
+            }
+        }
+        val minDualDist = sqrt(minDualDistSq)
+        println("V50_DUAL_UPPER_CHEST minPalmSeparation=%.4f".format(minDualDist))
+        assertTrue("Dual UPPER_CHEST_REST palms must not clip into each other (minDist=$minDualDist > 0.04)", minDualDist > 0.04f)
+
+        // 3. Verify 1:1 deep-breath chest lockstep weight for UPPER_CHEST_REST
+        assertEquals(
+            "UPPER_CHEST_REST at full pose must follow deep breaths at weight 1.0",
+            1.0f,
+            VulvaGlTextureView.evaluateHandBreathWeight(legsMode = true, pose = BlossomArmPose.UPPER_CHEST_REST, progress = 1.0f),
+            1e-4f
+        )
+        assertEquals(
+            "UPPER_CHEST_REST at p=0.0 must have zero breath offset",
+            0.0f,
+            VulvaGlTextureView.evaluateHandBreathWeight(legsMode = true, pose = BlossomArmPose.UPPER_CHEST_REST, progress = 0.0f),
+            1e-4f
+        )
+    }
 }
+
 
 

@@ -193,7 +193,10 @@ data class VulvaDeformationState(
     val leftArmPose: BlossomArmPose = BlossomArmPose.REST,
     val leftArmProgress: Float = 0f,
     val rightArmPose: BlossomArmPose = BlossomArmPose.REST,
-    val rightArmProgress: Float = 0f
+    val rightArmProgress: Float = 0f,
+    // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
+    val leftLegExtend: Float = 0f,
+    val rightLegExtend: Float = 0f
 )
 
 class DynamicGlMesh(
@@ -323,7 +326,11 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedRightLegTremor = Float.NaN
     private var lastAppliedLeftFootPlanted: Boolean? = null
     private var lastAppliedRightFootPlanted: Boolean? = null
+    private var lastAppliedLeftLegExtend = Float.NaN
+    private var lastAppliedRightLegExtend = Float.NaN
     internal val blossomLegHeelTracker = BlossomLegIkRig.PlantedHeelTracker()
+    @Volatile
+    internal var legShadowContact: BlossomLegIkRig.LegShadowContact = BlossomLegIkRig.defaultRestLegShadowContact()
     private var lastAppliedLeftGluteX = Float.NaN
     private var lastAppliedLeftGluteY = Float.NaN
     private var lastAppliedRightGluteX = Float.NaN
@@ -840,9 +847,11 @@ class VulvaAnatomySceneMesh {
                 state.rightLegTremor != lastAppliedRightLegTremor
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
                 state.rightFootPlanted != lastAppliedRightFootPlanted
+            val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
+                state.rightLegExtend != lastAppliedRightLegExtend
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
-                tremorChanged || footPlantedChanged
+                tremorChanged || footPlantedChanged || legExtendChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
                 state.rightGluteX != lastAppliedRightGluteX ||
@@ -857,19 +866,21 @@ class VulvaAnatomySceneMesh {
                     abs(state.rightKneeShift) < 1e-4f &&
                     abs(state.leftLegTremor) < 1e-4f &&
                     abs(state.rightLegTremor) < 1e-4f &&
+                    abs(state.leftLegExtend) < 1e-4f &&
+                    abs(state.rightLegExtend) < 1e-4f &&
                     !state.leftFootPlanted &&
                     !state.rightFootPlanted
                 if (hipThighSwingChanged || legsAtExactRest) {
                     blossomLegHeelTracker.reset()
                 }
-                BlossomSdfBodyBuilder.applyLegSpread(
+                legShadowContact = BlossomSdfBodyBuilder.applyLegSpread(
                     bodyMesh = blossomBodyMesh,
                     toesMesh = blossomToesMesh,
                     nailsMesh = blossomNailsMesh,
                     cache = blossomLegSkinCache,
                     leftLegSpread = state.leftLegSpread,
                     rightLegSpread = state.rightLegSpread,
-                    // v33.0: Always sync toes & toenails whenever ANY leg/knee/IK/tremor/plant input changes
+                    // v33.0: Always sync toes & toenails whenever ANY leg/knee/IK/tremor/plant/extend input changes
                     includeToesAndNails = legsChanged,
                     commitBody = false,
                     leftKneeShift = state.leftKneeShift,
@@ -886,7 +897,9 @@ class VulvaAnatomySceneMesh {
                     heelTracker = blossomLegHeelTracker,
                     commitNails = false,
                     vulvaPatchMesh = blossomVulvaPatchMesh,
-                    vulvaPatchCache = blossomVulvaPatchCache
+                    vulvaPatchCache = blossomVulvaPatchCache,
+                    leftLegExtend = state.leftLegExtend,
+                    rightLegExtend = state.rightLegExtend
                 )
                 if (!state.betaRealismFullFrontThigh && lastAppliedPatchFullFrontThigh) {
                     BlossomLegIkRig.restoreVulvaPatchFromRestSnapshot(
@@ -928,6 +941,8 @@ class VulvaAnatomySceneMesh {
                 lastAppliedRightLegTremor = state.rightLegTremor
                 lastAppliedLeftFootPlanted = state.leftFootPlanted
                 lastAppliedRightFootPlanted = state.rightFootPlanted
+                lastAppliedLeftLegExtend = state.leftLegExtend
+                lastAppliedRightLegExtend = state.rightLegExtend
                 lastAppliedLeftGluteX = state.leftGluteX
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
@@ -946,13 +961,16 @@ class VulvaAnatomySceneMesh {
                     rightFootPlanted = state.rightFootPlanted,
                     heelTracker = blossomLegHeelTracker,
                     useUpperThighPivot = state.betaRealismUpperThighPivot,
-                    useFullFrontThigh = true
+                    useFullFrontThigh = true,
+                    leftExtend = state.leftLegExtend,
+                    rightExtend = state.rightLegExtend
                 )
                 BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                     vulvaPatchMesh = blossomVulvaPatchMesh,
                     cache = blossomVulvaPatchCache,
                     pairSol = pairSol
                 )
+                legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
                 lastAppliedPatchFullFrontThigh = true
             }
             val useIndependentArms = state.leftArmPose != BlossomArmPose.REST ||
@@ -965,8 +983,8 @@ class VulvaAnatomySceneMesh {
                 (state.rightArmProgress > 0.001f &&
                     (state.rightArmPose == BlossomArmPose.SPREAD_LABIA_2H || state.rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V))
             val anyBreastArmActive =
-                (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.GRAB_BREAST) ||
-                (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.GRAB_BREAST)
+                (state.leftArmProgress > 0.001f && (state.leftArmPose == BlossomArmPose.GRAB_BREAST || state.leftArmPose == BlossomArmPose.UPPER_CHEST_REST)) ||
+                (state.rightArmProgress > 0.001f && (state.rightArmPose == BlossomArmPose.GRAB_BREAST || state.rightArmPose == BlossomArmPose.UPPER_CHEST_REST))
             val anyMouthArmActive =
                 (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.HAND_OVER_MOUTH) ||
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.HAND_OVER_MOUTH)

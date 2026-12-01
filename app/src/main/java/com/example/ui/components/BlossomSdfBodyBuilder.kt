@@ -284,7 +284,7 @@ internal object BlossomSdfBodyBuilder {
         // forms ONE smooth concave arch with ZERO overhanging pelvic lobes and ZERO side horns.
         // Strictly inactive above y = -0.94 or anterior to z = -0.42, preserving 100% of the
         // vulva, perineum, anus (y = -0.86), and Seam D (ovalR <= 0.90).
-        val bottomCapTuck = 0.25f * smoothStep(-0.40f, -0.62f, z) * (1f - 0.62f * smoothStep(0.24f, 0.62f, ax))
+        val bottomCapTuck = 0.25f * smoothStep(-0.39f, -0.60f, z) * (1f - 0.68f * smoothStep(0.26f, 0.64f, ax))
         val zSpineEff = zSpine + 0.24f * postCapLift
         val rzTorsoEff = (rzTorso * (1f - 0.52f * postCapLift)).coerceAtLeast(0.16f)
         val yTorsoMin = -1.04f + latArchLift + bottomCapTuck + 0.28f * postBackFactor
@@ -465,7 +465,18 @@ internal object BlossomSdfBodyBuilder {
         }
         val dTibia = tDist - rTib
 
-        val dUpperLeg = smin(dFemur, dGluteBridge, 0.36f)
+        // 3B-ii. v50.0 Medial upper-thigh adductor/gracilis root connecting the inferior pelvic/gluteal
+        // base smoothly into the upper inner femur (strictly outside Seam D & below the anus, clearing
+        // the lower thigh gap and posterior mattress) so the groin underside forms one smooth arch with
+        // zero corner spikes or sideways ledges in rest, inward-squeezed, and asymmetric leg poses.
+        val dAdductorRoot = sdCapsule(
+            ax, y, z,
+            0.76f, -1.08f, -0.38f,
+            1.18f, -1.32f, 0.10f,
+            0.27f, 0.25f
+        )
+
+        val dUpperLeg = smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.22f)
         var dLeg = smin(dUpperLeg, dTibia, 0.16f)
         dLeg = smin(dLeg, dPatella, 0.12f)
         dLeg = smin(dLeg, dPatellarTendon, 0.13f)
@@ -780,7 +791,7 @@ internal object BlossomSdfBodyBuilder {
         val postBackFactor = smoothStep(-0.52f, -0.98f, z) * outsidePatchRim
         val postCapLift = smoothStep(-0.38f, -1.00f, y) * postBackFactor
         val latArchLift = 0.46f * smoothStep(0.42f, 0.92f, ax) * smoothStep(-0.58f, -0.90f, z) * outsidePatchRim
-        val bottomCapTuck = 0.25f * smoothStep(-0.40f, -0.62f, z) * (1f - 0.62f * smoothStep(0.24f, 0.62f, ax))
+        val bottomCapTuck = 0.25f * smoothStep(-0.39f, -0.60f, z) * (1f - 0.68f * smoothStep(0.26f, 0.64f, ax))
         val zSpineEff = zSpine + 0.24f * postCapLift
         val rzTorsoEff = (rzTorso * (1f - 0.52f * postCapLift)).coerceAtLeast(0.16f)
         val yTorsoMin = -1.04f + latArchLift + bottomCapTuck + 0.28f * postBackFactor
@@ -846,7 +857,8 @@ internal object BlossomSdfBodyBuilder {
         }
         val dFemur = fDist - rFem
         val dGluteBridge = sdCapsule(ax, y, z, 0.96f, -0.52f, -0.46f, 1.40f, -1.14f, 0.04f, 0.50f, 0.43f)
-        val dBodyPreMat = smin(dPelvis, smin(dFemur, dGluteBridge, 0.24f), 0.42f)
+        val dAdductorRoot = sdCapsule(ax, y, z, 0.76f, -1.08f, -0.38f, 1.18f, -1.32f, 0.10f, 0.27f, 0.25f)
+        val dBodyPreMat = smin(dPelvis, smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.22f), 0.42f)
         val matPlane = (mattressSurfaceZ(y) + 0.005f) - z
         val matBlendK = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
             val buttockTableZone = smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
@@ -1093,8 +1105,11 @@ internal object BlossomSdfBodyBuilder {
         )
 
         val dTorsoAnchor = min(min(dTorso, dTrapezius), dPecAxilla)
-        // Smooth SDF ownership transition across true axilla/shoulder crease (ZERO discontinuous cliff & ZERO ribcage-arm stretch!)
-        val sdfWeight = smoothStep(+0.34f, -0.34f, dArmChain - dTorsoAnchor)
+        // Smooth SDF ownership transition across true axilla/shoulder crease (wide 0.34f blend at shoulder/axilla,
+        // tightening smoothly to 0.12f below y=2.60 where forearm & wrist sit across open air from the hip,
+        // preventing tiny residual torso-tether drag on the medial wrist collar during cross-body reaches!)
+        val sdfBand = 0.12f + 0.22f * smoothStep(2.60f, 3.55f, y)
+        val sdfWeight = smoothStep(+sdfBand, -sdfBand, dArmChain - dTorsoAnchor)
         val trapGuard = 1f - smoothStep(4.62f, 5.00f, y) * (1f - smoothStep(1.26f, 1.56f, ax))
         val farFade = 1f - smoothStep(0.30f, 0.60f, dArmChain)
         return (sdfWeight * trapGuard * farFade).coerceIn(0f, 1f)
@@ -3437,9 +3452,11 @@ internal object BlossomSdfBodyBuilder {
         heelTracker: BlossomLegIkRig.PlantedHeelTracker? = null,
         commitNails: Boolean = true,
         vulvaPatchMesh: DynamicGlMesh? = null,
-        vulvaPatchCache: BlossomVulvaPatchCache? = null
-    ) {
-        if (useHipAnchoredThighSwing || useFullFrontThigh) {
+        vulvaPatchCache: BlossomVulvaPatchCache? = null,
+        leftLegExtend: Float = 0f,
+        rightLegExtend: Float = 0f
+    ): BlossomLegIkRig.LegShadowContact {
+        if (useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
                 leftSpread = leftLegSpread,
                 rightSpread = rightLegSpread,
@@ -3451,7 +3468,9 @@ internal object BlossomSdfBodyBuilder {
                 rightFootPlanted = rightFootPlanted,
                 heelTracker = heelTracker,
                 useUpperThighPivot = useUpperThighPivot,
-                useFullFrontThigh = useFullFrontThigh
+                useFullFrontThigh = useFullFrontThigh,
+                leftExtend = leftLegExtend,
+                rightExtend = rightLegExtend
             )
             BlossomLegIkRig.applyTwoBoneIkLegPose(
                 bodyMesh = bodyMesh,
@@ -3469,7 +3488,7 @@ internal object BlossomSdfBodyBuilder {
                 vulvaPatchMesh = vulvaPatchMesh,
                 vulvaPatchCache = vulvaPatchCache
             )
-            return
+            return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }
 
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -3567,7 +3586,27 @@ internal object BlossomSdfBodyBuilder {
             bodyMesh.commitVertices()
         }
 
-        if (!includeToesAndNails) return
+        if (!includeToesAndNails) {
+            return BlossomLegIkRig.computeLegShadowContact(
+                BlossomLegIkRig.solveLegPairIk(
+                    leftSpread = leftLegSpread,
+                    rightSpread = rightLegSpread,
+                    leftKneeShift = leftKneeShift,
+                    rightKneeShift = rightKneeShift,
+                    leftTremor = leftLegTremor,
+                    rightTremor = rightLegTremor,
+                    leftFootPlanted = leftFootPlanted,
+                    rightFootPlanted = rightFootPlanted,
+                    heelTracker = heelTracker,
+                    useUpperThighPivot = useUpperThighPivot,
+                    useFullFrontThigh = useFullFrontThigh,
+                    leftExtend = leftLegExtend,
+                    rightExtend = rightLegExtend
+                ),
+                leftLegExtend,
+                rightLegExtend
+            )
+        }
 
         val toeFloorZ = BlossomBodyBuilder.MATTRESS_TOP_Z + 0.014f
         val toeScratch = FloatArray(6)
@@ -3647,6 +3686,25 @@ internal object BlossomSdfBodyBuilder {
         if (commitNails) {
             nailsMesh.commitVertices()
         }
+        return BlossomLegIkRig.computeLegShadowContact(
+            BlossomLegIkRig.solveLegPairIk(
+                leftSpread = leftLegSpread,
+                rightSpread = rightLegSpread,
+                leftKneeShift = leftKneeShift,
+                rightKneeShift = rightKneeShift,
+                leftTremor = leftLegTremor,
+                rightTremor = rightLegTremor,
+                leftFootPlanted = leftFootPlanted,
+                rightFootPlanted = rightFootPlanted,
+                heelTracker = heelTracker,
+                useUpperThighPivot = useUpperThighPivot,
+                useFullFrontThigh = useFullFrontThigh,
+                leftExtend = leftLegExtend,
+                rightExtend = rightLegExtend
+            ),
+            leftLegExtend,
+            rightLegExtend
+        )
     }
 
     // -------------------------------------------------------------------------

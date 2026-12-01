@@ -1018,9 +1018,11 @@ fun InteractiveVulva3DCanvas(
     val leftBreastY = remember(sessionState) { Animatable(sessionState.leftBreastY) }
     val rightBreastX = remember(sessionState) { Animatable(sessionState.rightBreastX) }
     val rightBreastY = remember(sessionState) { Animatable(sessionState.rightBreastY) }
-    // Persistent leg-spread & head-turn/nod channels (stay in place until moved again or explicitly reset)
+    // Persistent leg-spread, leg-extension & head-turn/nod channels (stay in place until moved again or explicitly reset)
     val leftLegSpread = remember(sessionState) { Animatable(sessionState.leftLegSpread) }
     val rightLegSpread = remember(sessionState) { Animatable(sessionState.rightLegSpread) }
+    val leftLegExtend = remember(sessionState) { Animatable(sessionState.leftLegExtend) }
+    val rightLegExtend = remember(sessionState) { Animatable(sessionState.rightLegExtend) }
     val headTurn = remember(sessionState) { Animatable(sessionState.headTurn) }
     val headPitch = remember(sessionState) { Animatable(sessionState.headPitch) }
     val manualMouthOpen = remember(sessionState) { Animatable(sessionState.manualMouthOpen) }
@@ -1179,6 +1181,10 @@ fun InteractiveVulva3DCanvas(
     var betaRealismHipThighSwing by sessionState.betaRealismHipThighSwingState
     var betaRealismUpperThighPivot by sessionState.betaRealismUpperThighPivotState
     var betaRealismFullFrontThigh by sessionState.betaRealismFullFrontThighState
+    var betaEventGesturesEnabled by sessionState.betaEventGesturesEnabledState
+    var selectedGesturePreviewRoutine by sessionState.selectedGesturePreviewRoutineState
+    var gesturePreviewActive by sessionState.gesturePreviewActiveState
+    var gesturePreviewStatusText by sessionState.gesturePreviewStatusTextState
     var betaRealismRelaxedHands by sessionState.betaRealismRelaxedHandsState
     var betaRealismSoftRestingEyes by sessionState.betaRealismSoftRestingEyesState
 
@@ -1202,6 +1208,8 @@ fun InteractiveVulva3DCanvas(
         sessionState.rightBreastY = rightBreastY.value
         sessionState.leftLegSpread = leftLegSpread.value
         sessionState.rightLegSpread = rightLegSpread.value
+        sessionState.leftLegExtend = leftLegExtend.value
+        sessionState.rightLegExtend = rightLegExtend.value
         sessionState.headTurn = headTurn.value
         sessionState.headPitch = headPitch.value
         sessionState.manualMouthOpen = manualMouthOpen.value
@@ -1288,6 +1296,8 @@ fun InteractiveVulva3DCanvas(
             rightBreastY = rightBreastY,
             leftLegSpread = leftLegSpread,
             rightLegSpread = rightLegSpread,
+            leftLegExtend = leftLegExtend,
+            rightLegExtend = rightLegExtend,
             headTurn = headTurn,
             headPitch = headPitch,
             manualMouthOpen = manualMouthOpen,
@@ -1374,7 +1384,24 @@ fun InteractiveVulva3DCanvas(
     val latestPeakPreEventActive by rememberUpdatedState(peakPreEventActive)
     val latestPeakEpisodeActive by rememberUpdatedState(peakEpisodeActive)
 
+    fun applyAutoArmCommands(output: EventGestureArmOutput) {
+        if (!output.hasCommands) return
+        output.leftCommand?.let { cmd ->
+            if (blossomSpreadPoseActive && cmd != BlossomArmPose.SPREAD_LABIA_2H) {
+                blossomSpreadPoseActive = false
+            }
+            leftArmPose = cmd
+        }
+        output.rightCommand?.let { cmd ->
+            if (blossomSpreadPoseActive && cmd != BlossomArmPose.SPREAD_LABIA_2H) {
+                blossomSpreadPoseActive = false
+            }
+            rightArmPose = cmd
+        }
+    }
+
     fun setTwoHandSpreadActive(active: Boolean) {
+        sessionState.eventGestureController.onUserBothArmsCommand()
         if (active) {
             blossomSpreadPoseActive = true
             leftArmPose = BlossomArmPose.SPREAD_LABIA_2H
@@ -1387,6 +1414,7 @@ fun InteractiveVulva3DCanvas(
     }
 
     fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose) {
+        sessionState.eventGestureController.onUserArmCommand(isLeft)
         val (nextLeft, nextRight, nextTwoHand) = resolveSideArmPoseTransition(
             currentLeft = leftArmPose,
             currentRight = rightArmPose,
@@ -1394,9 +1422,32 @@ fun InteractiveVulva3DCanvas(
             isLeft = isLeft,
             targetPose = targetPose
         )
+        if (nextTwoHand) {
+            sessionState.eventGestureController.onUserBothArmsCommand()
+        }
         blossomSpreadPoseActive = nextTwoHand
         leftArmPose = nextLeft
         rightArmPose = nextRight
+    }
+
+    fun setLegExtension(leftTarget: Float? = null, rightTarget: Float? = null) {
+        val extSpec = tween<Float>(durationMillis = 950, easing = FastOutSlowInEasing)
+        leftTarget?.let { target ->
+            val clamped = target.coerceIn(0f, 1f)
+            if (clamped > 0.25f) {
+                sessionLeftFootPlanted = false
+                coroutineScope.launch { peakKneeShiftL.animateTo(0f, tween(340, easing = FastOutSlowInEasing)) }
+            }
+            coroutineScope.launch { leftLegExtend.animateTo(clamped, extSpec) }
+        }
+        rightTarget?.let { target ->
+            val clamped = target.coerceIn(0f, 1f)
+            if (clamped > 0.25f) {
+                sessionRightFootPlanted = false
+                coroutineScope.launch { peakKneeShiftR.animateTo(0f, tween(340, easing = FastOutSlowInEasing)) }
+            }
+            coroutineScope.launch { rightLegExtend.animateTo(clamped, extSpec) }
+        }
     }
 
     fun registerPhysiologicalStimulus(level: Float, isDragMotion: Boolean = false) {
@@ -1490,6 +1541,8 @@ fun InteractiveVulva3DCanvas(
             )
             coroutineScope.launch { leftLegSpread.animateTo(0f, positionalSpring) }
             coroutineScope.launch { rightLegSpread.animateTo(0f, positionalSpring) }
+            coroutineScope.launch { leftLegExtend.animateTo(0f, positionalSpring) }
+            coroutineScope.launch { rightLegExtend.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headTurn.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headPitch.animateTo(0f, positionalSpring) }
             coroutineScope.launch { manualMouthOpen.animateTo(0f, positionalSpring) }
@@ -1506,6 +1559,10 @@ fun InteractiveVulva3DCanvas(
             peakPostCooldownActive = false
             peakRecoveryFastEndMs = 0L
             peakRecoveryHoldUntilMs = 0L
+            applyAutoArmCommands(sessionState.eventGestureController.onEventEndedOrCancelled())
+            applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+            gesturePreviewActive = false
+            gesturePreviewStatusText = ""
             hapticsEngine.cancel()
             coroutineScope.launch { peakHeadPitch.animateTo(0f, positionalSpring) }
             coroutineScope.launch { peakHeadTurn.animateTo(0f, positionalSpring) }
@@ -1662,6 +1719,7 @@ fun InteractiveVulva3DCanvas(
                 BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
                 BlossomArmPose.HAND_OVER_MOUTH -> 1380f
+                BlossomArmPose.UPPER_CHEST_REST -> 1320f
                 else -> 1200f
             }
             val durUp = (baseMs * remaining).roundToInt().coerceAtLeast(240)
@@ -1767,6 +1825,7 @@ fun InteractiveVulva3DCanvas(
                 BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
                 BlossomArmPose.HAND_OVER_MOUTH -> 1380f
+                BlossomArmPose.UPPER_CHEST_REST -> 1320f
                 else -> 1200f
             }
             val durUp = (baseMs * remaining).roundToInt().coerceAtLeast(240)
@@ -1831,6 +1890,10 @@ fun InteractiveVulva3DCanvas(
     LaunchedEffect(resetTrigger) {
         if (resetTrigger > sessionState.lastHandledResetTrigger) {
             sessionState.lastHandledResetTrigger = resetTrigger
+            sessionState.eventGestureController.onEventEndedOrCancelled()
+            sessionState.eventGestureController.stopPreview()
+            gesturePreviewActive = false
+            gesturePreviewStatusText = ""
             blossomSpreadPoseActive = false
             leftArmPose = BlossomArmPose.REST
             rightArmPose = BlossomArmPose.REST
@@ -1872,6 +1935,10 @@ fun InteractiveVulva3DCanvas(
             sessionState.peakWetnessDecayStartMs = 0L
             sessionLeftFootPlanted = false
             sessionRightFootPlanted = false
+            applyAutoArmCommands(sessionState.eventGestureController.onEventEndedOrCancelled())
+            applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+            gesturePreviewActive = false
+            gesturePreviewStatusText = ""
             hapticsEngine.cancel()
             return@LaunchedEffect
         }
@@ -1902,6 +1969,16 @@ fun InteractiveVulva3DCanvas(
                 sessionState.peakWetnessPreStart = arousalWetness.coerceIn(0f, 1f)
                 sessionState.peakEngorgementPreStart = clitoralEngorgement.coerceIn(0f, CLITORAL_ENGORGEMENT_PEAK_MAX)
                 sessionState.peakWetnessDecayStartMs = 0L
+                val startOut = sessionState.eventGestureController.onEventStarted(
+                    leftCurrentPose = latestLeftArmPose,
+                    rightCurrentPose = latestRightArmPose,
+                    twoHandSpreadActive = latestBlossomSpreadPoseActive,
+                    enabled = sessionState.betaEventGesturesEnabled,
+                    rng = peakRng
+                )
+                applyAutoArmCommands(startOut)
+                gesturePreviewActive = false
+                gesturePreviewStatusText = ""
             }
 
             // Phase 1 -> Phase 2 Transition: after 8s pre-event, start the 16-second peak event at 152 BPM
@@ -2016,6 +2093,51 @@ fun InteractiveVulva3DCanvas(
                         recoveryFloorBpm = holdFloor,
                         maxBpm = VulvaGlTextureView.MAX_HEART_RATE_BPM
                     )
+                }
+            }
+
+            // Optional 136 BPM Event Gestures + isolated Beta Lab Gesture Preview orchestration
+            val gestureCtrl = sessionState.eventGestureController
+            when {
+                peakPreEventActive -> {
+                    val out = gestureCtrl.evaluateTick(
+                        phase = EventGesturePhase.PRE_EVENT,
+                        phaseElapsedMs = (nowMs - peakPreEventStartMs).coerceAtLeast(0L)
+                    )
+                    applyAutoArmCommands(out)
+                }
+                peakEpisodeActive -> {
+                    val peakElapsedMs = (PEAK_EPISODE_DURATION_MS - (peakEpisodeEndMs - nowMs)).coerceAtLeast(0L)
+                    val out = gestureCtrl.evaluateTick(
+                        phase = EventGesturePhase.PEAK,
+                        phaseElapsedMs = peakElapsedMs
+                    )
+                    applyAutoArmCommands(out)
+                }
+                peakPostCooldownActive -> {
+                    val recElapsedMs = if (sessionState.peakWetnessDecayStartMs > 0L) {
+                        (nowMs - sessionState.peakWetnessDecayStartMs).coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
+                    val out = gestureCtrl.evaluateTick(
+                        phase = EventGesturePhase.RECOVERY,
+                        phaseElapsedMs = recElapsedMs
+                    )
+                    applyAutoArmCommands(out)
+                }
+                gestureCtrl.isEventActive -> {
+                    applyAutoArmCommands(gestureCtrl.onEventEndedOrCancelled())
+                }
+                gestureCtrl.isPreviewActive -> {
+                    // Isolated preview timeline: touches ONLY auto-controlled hand gesture, never HR or physiology
+                    applyAutoArmCommands(gestureCtrl.tickPreview(nowMs))
+                    gesturePreviewActive = gestureCtrl.isPreviewActive
+                    gesturePreviewStatusText = gestureCtrl.previewStatusLabel(nowMs)
+                }
+                gesturePreviewActive -> {
+                    gesturePreviewActive = false
+                    gesturePreviewStatusText = ""
                 }
             }
         }
@@ -2279,13 +2401,19 @@ fun InteractiveVulva3DCanvas(
         //    asymmetric later pulses (smaller partial reopenings, staggered delayed knee returns,
         //    1-2 strong later surges) and ease the final movement smoothly into resting pose (0f).
         val legsJob = launch {
-            // Beat 0 — First Squeeze (preserved timing against head dip & tilt)
+            // Beat 0 — First Squeeze (arbitrated cleanly when one or both legs are extended)
             val slamDurL = 290
             val slamDurR = 320
-            val jCloseL = launch { leftLegSpread.animateTo(PEAK_LEG_SLAM_SHUT_TARGET, tween(slamDurL, easing = FastOutSlowInEasing)) }
-            val jCloseR = launch { rightLegSpread.animateTo(PEAK_LEG_SLAM_SHUT_TARGET, tween(slamDurR, easing = FastOutSlowInEasing)) }
-            val jSqueezeL = launch { peakKneeShiftL.animateTo(PEAK_KNEE_SLAM_SQUEEZE, tween(slamDurL + 25, easing = FastOutSlowInEasing)) }
-            val jSqueezeR = launch { peakKneeShiftR.animateTo(PEAK_KNEE_SLAM_SQUEEZE, tween(slamDurR + 25, easing = FastOutSlowInEasing)) }
+            val arb0 = BlossomLegIkRig.resolvePeakLegArbitration(
+                leftExtend = leftLegExtend.value,
+                rightExtend = rightLegExtend.value,
+                requestedPlantedLeft = false,
+                requestedPlantedRight = false
+            )
+            val jCloseL = launch { leftLegSpread.animateTo(PEAK_LEG_SLAM_SHUT_TARGET * arb0.leftSpreadScale, tween(slamDurL, easing = FastOutSlowInEasing)) }
+            val jCloseR = launch { rightLegSpread.animateTo(PEAK_LEG_SLAM_SHUT_TARGET * arb0.rightSpreadScale, tween(slamDurR, easing = FastOutSlowInEasing)) }
+            val jSqueezeL = launch { peakKneeShiftL.animateTo(PEAK_KNEE_SLAM_SQUEEZE * arb0.leftKneeShiftScale, tween(slamDurL + 25, easing = FastOutSlowInEasing)) }
+            val jSqueezeR = launch { peakKneeShiftR.animateTo(PEAK_KNEE_SLAM_SQUEEZE * arb0.rightKneeShiftScale, tween(slamDurR + 25, easing = FastOutSlowInEasing)) }
             val jClearL = launch { settleLegL.animateTo(0f, tween(140)) }
             val jClearR = launch { settleLegR.animateTo(0f, tween(140)) }
             jCloseL.join(); jCloseR.join(); jSqueezeL.join(); jSqueezeR.join(); jClearL.join(); jClearR.join()
@@ -2307,24 +2435,30 @@ fun InteractiveVulva3DCanvas(
                     val remainingBeforeOpen = endMs - System.currentTimeMillis()
                     if (remainingBeforeOpen <= PEAK_LEG_FINAL_EASE_MS) break
 
-                    leftFootPlanted = pulse.plantedFeet
-                    rightFootPlanted = pulse.plantedFeet
-                    sessionLeftFootPlanted = pulse.plantedFeet
-                    sessionRightFootPlanted = pulse.plantedFeet
+                    val arbOpen = BlossomLegIkRig.resolvePeakLegArbitration(
+                        leftExtend = leftLegExtend.value,
+                        rightExtend = rightLegExtend.value,
+                        requestedPlantedLeft = pulse.plantedFeet,
+                        requestedPlantedRight = pulse.plantedFeet
+                    )
+                    leftFootPlanted = arbOpen.allowPlantedLeft
+                    rightFootPlanted = arbOpen.allowPlantedRight
+                    sessionLeftFootPlanted = arbOpen.allowPlantedLeft
+                    sessionRightFootPlanted = arbOpen.allowPlantedRight
 
                     // Reopening phase (mix of smaller partial reopenings and asymmetric wider releases)
                     val jOpenL = launch {
                         if (pulse.openLagLMs > 0L) delay(pulse.openLagLMs)
                         val durL = min(pulse.openDurL.toLong(), (endMs - System.currentTimeMillis()).coerceAtLeast(180L)).toInt()
-                        val jSL = launch { leftLegSpread.animateTo(pulse.openSpreadL, tween(durL, easing = FastOutSlowInEasing)) }
-                        val jKL = launch { peakKneeShiftL.animateTo(pulse.openKneeL, tween(durL + 45, easing = FastOutSlowInEasing)) }
+                        val jSL = launch { leftLegSpread.animateTo(pulse.openSpreadL * arbOpen.leftSpreadScale, tween(durL, easing = FastOutSlowInEasing)) }
+                        val jKL = launch { peakKneeShiftL.animateTo(pulse.openKneeL * arbOpen.leftKneeShiftScale, tween(durL + 45, easing = FastOutSlowInEasing)) }
                         jSL.join(); jKL.join()
                     }
                     val jOpenR = launch {
                         if (pulse.openLagRMs > 0L) delay(pulse.openLagRMs)
                         val durR = min(pulse.openDurR.toLong(), (endMs - System.currentTimeMillis()).coerceAtLeast(180L)).toInt()
-                        val jSR = launch { rightLegSpread.animateTo(pulse.openSpreadR, tween(durR, easing = FastOutSlowInEasing)) }
-                        val jKR = launch { peakKneeShiftR.animateTo(pulse.openKneeR, tween(durR + 45, easing = FastOutSlowInEasing)) }
+                        val jSR = launch { rightLegSpread.animateTo(pulse.openSpreadR * arbOpen.rightSpreadScale, tween(durR, easing = FastOutSlowInEasing)) }
+                        val jKR = launch { peakKneeShiftR.animateTo(pulse.openKneeR * arbOpen.rightKneeShiftScale, tween(durR + 45, easing = FastOutSlowInEasing)) }
                         jSR.join(); jKR.join()
                     }
                     jOpenL.join(); jOpenR.join()
@@ -2332,19 +2466,30 @@ fun InteractiveVulva3DCanvas(
                     val remainingBeforeClose = endMs - System.currentTimeMillis()
                     if (remainingBeforeClose <= PEAK_LEG_FINAL_EASE_MS) break
 
+                    val arbClose = BlossomLegIkRig.resolvePeakLegArbitration(
+                        leftExtend = leftLegExtend.value,
+                        rightExtend = rightLegExtend.value,
+                        requestedPlantedLeft = pulse.plantedFeet,
+                        requestedPlantedRight = pulse.plantedFeet
+                    )
+                    leftFootPlanted = arbClose.allowPlantedLeft
+                    rightFootPlanted = arbClose.allowPlantedRight
+                    sessionLeftFootPlanted = arbClose.allowPlantedLeft
+                    sessionRightFootPlanted = arbClose.allowPlantedRight
+
                     // Return / squeeze phase (with one knee occasionally lingering before beginning its return)
                     val jRetL = launch {
                         if (pulse.closeLagLMs > 0L) delay(pulse.closeLagLMs)
                         val durL = min(pulse.closeDurL.toLong(), (endMs - System.currentTimeMillis()).coerceAtLeast(180L)).toInt()
-                        val jSL = launch { leftLegSpread.animateTo(pulse.closeSpreadL, tween(durL, easing = FastOutSlowInEasing)) }
-                        val jKL = launch { peakKneeShiftL.animateTo(pulse.closeKneeL, tween(durL + 35, easing = FastOutSlowInEasing)) }
+                        val jSL = launch { leftLegSpread.animateTo(pulse.closeSpreadL * arbClose.leftSpreadScale, tween(durL, easing = FastOutSlowInEasing)) }
+                        val jKL = launch { peakKneeShiftL.animateTo(pulse.closeKneeL * arbClose.leftKneeShiftScale, tween(durL + 35, easing = FastOutSlowInEasing)) }
                         jSL.join(); jKL.join()
                     }
                     val jRetR = launch {
                         if (pulse.closeLagRMs > 0L) delay(pulse.closeLagRMs)
                         val durR = min(pulse.closeDurR.toLong(), (endMs - System.currentTimeMillis()).coerceAtLeast(180L)).toInt()
-                        val jSR = launch { rightLegSpread.animateTo(pulse.closeSpreadR, tween(durR, easing = FastOutSlowInEasing)) }
-                        val jKR = launch { peakKneeShiftR.animateTo(pulse.closeKneeR, tween(durR + 35, easing = FastOutSlowInEasing)) }
+                        val jSR = launch { rightLegSpread.animateTo(pulse.closeSpreadR * arbClose.rightSpreadScale, tween(durR, easing = FastOutSlowInEasing)) }
+                        val jKR = launch { peakKneeShiftR.animateTo(pulse.closeKneeR * arbClose.rightKneeShiftScale, tween(durR + 35, easing = FastOutSlowInEasing)) }
                         jSR.join(); jKR.join()
                     }
                     jRetL.join(); jRetR.join()
@@ -3303,6 +3448,12 @@ fun InteractiveVulva3DCanvas(
                 BlossomActionType.HAND_OVER_MOUTH_RIGHT -> {
                     setSideArmPose(isLeft = false, BlossomArmPose.HAND_OVER_MOUTH)
                 }
+                BlossomActionType.REST_LEFT_HAND_CHEST -> {
+                    setSideArmPose(isLeft = true, BlossomArmPose.UPPER_CHEST_REST)
+                }
+                BlossomActionType.REST_RIGHT_HAND_CHEST -> {
+                    setSideArmPose(isLeft = false, BlossomArmPose.UPPER_CHEST_REST)
+                }
                 BlossomActionType.RELEASE_LEFT_ARM -> {
                     setSideArmPose(isLeft = true, BlossomArmPose.REST)
                 }
@@ -3376,6 +3527,25 @@ fun InteractiveVulva3DCanvas(
                 BlossomActionType.RELAX_LEGS -> {
                     launch { leftLegSpread.animateTo(0f, smoothSpring) }
                     launch { rightLegSpread.animateTo(0f, smoothSpring) }
+                    setLegExtension(leftTarget = 0f, rightTarget = 0f)
+                }
+                BlossomActionType.EXTEND_LEFT_LEG -> {
+                    setLegExtension(leftTarget = 1f)
+                }
+                BlossomActionType.EXTEND_RIGHT_LEG -> {
+                    setLegExtension(rightTarget = 1f)
+                }
+                BlossomActionType.EXTEND_BOTH_LEGS -> {
+                    setLegExtension(leftTarget = 1f, rightTarget = 1f)
+                }
+                BlossomActionType.BEND_LEFT_LEG -> {
+                    setLegExtension(leftTarget = 0f)
+                }
+                BlossomActionType.BEND_RIGHT_LEG -> {
+                    setLegExtension(rightTarget = 0f)
+                }
+                BlossomActionType.BEND_BOTH_LEGS -> {
+                    setLegExtension(leftTarget = 0f, rightTarget = 0f)
                 }
                 BlossomActionType.CLOSE_EYES -> {
                     eyesHeldClosed = true
@@ -3411,6 +3581,7 @@ fun InteractiveVulva3DCanvas(
                     launch { manualMouthOpen.animateTo(0f, tween(320, easing = FastOutSlowInEasing)) }
                     launch { leftLegSpread.animateTo(0f, smoothSpring) }
                     launch { rightLegSpread.animateTo(0f, smoothSpring) }
+                    setLegExtension(leftTarget = 0f, rightTarget = 0f)
                     launch { eyeGazeX.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
                     launch { eyeGazeY.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
                 }
@@ -3663,6 +3834,8 @@ fun InteractiveVulva3DCanvas(
                                             betaBreastSizeBoost = latestBetaBreastSizeBoost,
                                             leftLegSpread = leftLegSpread.value,
                                             rightLegSpread = rightLegSpread.value,
+                                            leftLegExtend = leftLegExtend.value,
+                                            rightLegExtend = rightLegExtend.value,
                                             selfSpreadPose = selfSpreadPose.value,
                                             headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
                                             headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
@@ -4190,6 +4363,10 @@ fun InteractiveVulva3DCanvas(
                                 sessionState.peakWetnessDecayStartMs = 0L
                                 sessionLeftFootPlanted = false
                                 sessionRightFootPlanted = false
+                                applyAutoArmCommands(sessionState.eventGestureController.onEventEndedOrCancelled())
+                                applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+                                gesturePreviewActive = false
+                                gesturePreviewStatusText = ""
                                 heartRateBpm = PEAK_EPISODE_TRIGGER_BPM
                             },
                             modifier = Modifier
@@ -4267,6 +4444,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismSurfaceMicro) 1 else 0) +
                     (if (betaRealismHipThighSwing) 1 else 0) +
                     (if (betaRealismFullFrontThigh) 1 else 0) +
+                    (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
                 val activeLifelike2BetaCount =
@@ -4285,7 +4463,8 @@ fun InteractiveVulva3DCanvas(
                     activeLifelike2BetaCount
                 } else {
                     (if (betaLife2ShowHeartRate) 1 else 0) +
-                        (if (betaRealismFullFrontThigh) 1 else 0)
+                        (if (betaRealismFullFrontThigh) 1 else 0) +
+                        (if (betaEventGesturesEnabled) 1 else 0)
                 }
                 val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
 
@@ -4431,6 +4610,7 @@ fun InteractiveVulva3DCanvas(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable {
                                                     sessionState.disableAllBetaToggles()
+                                                    applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
                                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                                 }
                                                 .testTag("beta_reset_all_button")
@@ -4523,6 +4703,74 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismFullFrontThigh = !betaRealismFullFrontThigh
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Event gestures",
+                                        subtitle = "Optional automatic hand gestures during the 136 BPM sequence (respects your posed arms)",
+                                        checked = betaEventGesturesEnabled,
+                                        tag = "toggle_beta_event_gestures",
+                                        compact = true,
+                                        onToggle = {
+                                            val next = !betaEventGesturesEnabled
+                                            betaEventGesturesEnabled = next
+                                            if (!next) {
+                                                applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
+                                            }
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    BetaLabGesturePreviewSection(
+                                        selectedRoutine = selectedGesturePreviewRoutine,
+                                        isPreviewActive = gesturePreviewActive,
+                                        canReplay = sessionState.eventGestureController.lastPreviewSpec?.routine == selectedGesturePreviewRoutine,
+                                        statusText = gesturePreviewStatusText,
+                                        isRealEventActive = peakPreEventActive || peakEpisodeActive || peakPostCooldownActive,
+                                        onSelectRoutine = { routine ->
+                                            selectedGesturePreviewRoutine = routine
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        onPreview = {
+                                            val nowMs = System.currentTimeMillis()
+                                            val out = sessionState.eventGestureController.startPreview(
+                                                routine = selectedGesturePreviewRoutine,
+                                                leftCurrentPose = leftArmPose,
+                                                rightCurrentPose = rightArmPose,
+                                                twoHandSpreadActive = blossomSpreadPoseActive,
+                                                nowMs = nowMs
+                                            )
+                                            applyAutoArmCommands(out)
+                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        onReplay = {
+                                            val nowMs = System.currentTimeMillis()
+                                            val out = sessionState.eventGestureController.replayPreview(
+                                                fallbackRoutine = selectedGesturePreviewRoutine,
+                                                leftCurrentPose = leftArmPose,
+                                                rightCurrentPose = rightArmPose,
+                                                twoHandSpreadActive = blossomSpreadPoseActive,
+                                                nowMs = nowMs
+                                            )
+                                            applyAutoArmCommands(out)
+                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        onStop = {
+                                            applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+                                            gesturePreviewActive = false
+                                            gesturePreviewStatusText = ""
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -5256,6 +5504,74 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Event gestures",
+                                        subtitle = "Optional automatic hand gestures during the 136 BPM sequence (respects your posed arms)",
+                                        checked = betaEventGesturesEnabled,
+                                        tag = "toggle_beta_event_gestures",
+                                        compact = true,
+                                        onToggle = {
+                                            val next = !betaEventGesturesEnabled
+                                            betaEventGesturesEnabled = next
+                                            if (!next) {
+                                                applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
+                                            }
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    BetaLabGesturePreviewSection(
+                                        selectedRoutine = selectedGesturePreviewRoutine,
+                                        isPreviewActive = gesturePreviewActive,
+                                        canReplay = sessionState.eventGestureController.lastPreviewSpec?.routine == selectedGesturePreviewRoutine,
+                                        statusText = gesturePreviewStatusText,
+                                        isRealEventActive = peakPreEventActive || peakEpisodeActive || peakPostCooldownActive,
+                                        onSelectRoutine = { routine ->
+                                            selectedGesturePreviewRoutine = routine
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        onPreview = {
+                                            val nowMs = System.currentTimeMillis()
+                                            val out = sessionState.eventGestureController.startPreview(
+                                                routine = selectedGesturePreviewRoutine,
+                                                leftCurrentPose = leftArmPose,
+                                                rightCurrentPose = rightArmPose,
+                                                twoHandSpreadActive = blossomSpreadPoseActive,
+                                                nowMs = nowMs
+                                            )
+                                            applyAutoArmCommands(out)
+                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        onReplay = {
+                                            val nowMs = System.currentTimeMillis()
+                                            val out = sessionState.eventGestureController.replayPreview(
+                                                fallbackRoutine = selectedGesturePreviewRoutine,
+                                                leftCurrentPose = leftArmPose,
+                                                rightCurrentPose = rightArmPose,
+                                                twoHandSpreadActive = blossomSpreadPoseActive,
+                                                nowMs = nowMs
+                                            )
+                                            applyAutoArmCommands(out)
+                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        onStop = {
+                                            applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+                                            gesturePreviewActive = false
+                                            gesturePreviewStatusText = ""
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -5333,12 +5649,13 @@ fun InteractiveVulva3DCanvas(
                                                 setTwoHandSpreadActive(false)
                                                 leftArmPose = BlossomArmPose.REST
                                                 rightArmPose = BlossomArmPose.REST
+                                                setLegExtension(leftTarget = 0f, rightTarget = 0f)
                                                 eyesHeldClosed = false
                                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                             }
                                             .testTag("movements_relax_all")
                                             .semantics {
-                                                contentDescription = "Relax all arm movements and open eyes"
+                                                contentDescription = "Relax all arm movements, bend legs to rest, and open eyes"
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -5493,6 +5810,26 @@ fun InteractiveVulva3DCanvas(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "Upper Chest",
+                                        selected = leftArmPose == BlossomArmPose.UPPER_CHEST_REST,
+                                        tag = "movements_left_upper_chest",
+                                        onClick = {
+                                            val next = if (leftArmPose == BlossomArmPose.UPPER_CHEST_REST) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.UPPER_CHEST_REST
+                                            }
+                                            setSideArmPose(isLeft = true, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
 
                                 Text(
                                     text = "Right Arm",
@@ -5563,6 +5900,85 @@ fun InteractiveVulva3DCanvas(
                                                 BlossomArmPose.HAND_OVER_MOUTH
                                             }
                                             setSideArmPose(isLeft = false, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "Upper Chest",
+                                        selected = rightArmPose == BlossomArmPose.UPPER_CHEST_REST,
+                                        tag = "movements_right_upper_chest",
+                                        onClick = {
+                                            val next = if (rightArmPose == BlossomArmPose.UPPER_CHEST_REST) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.UPPER_CHEST_REST
+                                            }
+                                            setSideArmPose(isLeft = false, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                val leftLegIsExtended = leftLegExtend.targetValue > 0.5f
+                                val rightLegIsExtended = rightLegExtend.targetValue > 0.5f
+                                Text(
+                                    text = "Legs",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFE7BDC6)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = if (leftLegIsExtended) "Bend Left" else "Extend Left",
+                                        selected = leftLegIsExtended,
+                                        tag = "movements_extend_left_leg",
+                                        onClick = {
+                                            setLegExtension(leftTarget = if (leftLegIsExtended) 0f else 1f)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = if (rightLegIsExtended) "Bend Right" else "Extend Right",
+                                        selected = rightLegIsExtended,
+                                        tag = "movements_extend_right_leg",
+                                        onClick = {
+                                            setLegExtension(rightTarget = if (rightLegIsExtended) 0f else 1f)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "Extend Both",
+                                        selected = leftLegIsExtended && rightLegIsExtended,
+                                        tag = "movements_extend_both_legs",
+                                        onClick = {
+                                            setLegExtension(leftTarget = 1f, rightTarget = 1f)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Bend Legs",
+                                        selected = !leftLegIsExtended && !rightLegIsExtended,
+                                        tag = "movements_bend_both_legs",
+                                        onClick = {
+                                            setLegExtension(leftTarget = 0f, rightTarget = 0f)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         },
                                         modifier = Modifier.weight(1f)
@@ -5670,6 +6086,8 @@ fun InteractiveVulva3DCanvas(
                     val activeMoves =
                         (if (leftArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
                             (if (rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
+                            (if (leftLegExtend.targetValue > 0.5f) 1 else 0) +
+                            (if (rightLegExtend.targetValue > 0.5f) 1 else 0) +
                             (if (eyesHeldClosed) 1 else 0)
                     FilterChip(
                         selected = showMovementsMenu || activeMoves > 0,
@@ -6095,6 +6513,111 @@ private fun MovementChoicePill(
 }
 
 @Composable
+private fun BetaLabGesturePreviewSection(
+    selectedRoutine: EventGestureRoutine,
+    isPreviewActive: Boolean,
+    canReplay: Boolean,
+    statusText: String,
+    isRealEventActive: Boolean,
+    onSelectRoutine: (EventGestureRoutine) -> Unit,
+    onPreview: () -> Unit,
+    onReplay: () -> Unit,
+    onStop: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = "Gesture Preview",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Preview event hand routines without changing heart rate",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MovementChoicePill(
+                    label = EventGestureRoutine.COVER_AND_RELEASE.displayLabel,
+                    selected = selectedRoutine == EventGestureRoutine.COVER_AND_RELEASE,
+                    tag = "beta_preview_routine_cover_release",
+                    onClick = { onSelectRoutine(EventGestureRoutine.COVER_AND_RELEASE) },
+                    modifier = Modifier.weight(1f)
+                )
+                MovementChoicePill(
+                    label = EventGestureRoutine.COVER_AND_SETTLE.displayLabel,
+                    selected = selectedRoutine == EventGestureRoutine.COVER_AND_SETTLE,
+                    tag = "beta_preview_routine_cover_settle",
+                    onClick = { onSelectRoutine(EventGestureRoutine.COVER_AND_SETTLE) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MovementChoicePill(
+                    label = EventGestureRoutine.QUIET.displayLabel,
+                    selected = selectedRoutine == EventGestureRoutine.QUIET,
+                    tag = "beta_preview_routine_quiet",
+                    onClick = { onSelectRoutine(EventGestureRoutine.QUIET) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            MovementChoicePill(
+                label = "Preview",
+                selected = isPreviewActive,
+                tag = "beta_preview_start_button",
+                onClick = { if (!isRealEventActive) onPreview() },
+                modifier = Modifier.weight(1f)
+            )
+            MovementChoicePill(
+                label = "Replay",
+                selected = false,
+                tag = "beta_preview_replay_button",
+                onClick = { if (!isRealEventActive && canReplay) onReplay() else if (!isRealEventActive) onPreview() },
+                modifier = Modifier.weight(1f)
+            )
+            MovementChoicePill(
+                label = "Stop",
+                selected = false,
+                tag = "beta_preview_stop_button",
+                onClick = onStop,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (statusText.isNotBlank()) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("beta_preview_status_text")
+            )
+        } else if (isRealEventActive) {
+            Text(
+                text = "136 BPM sequence active",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 private fun VulvaBetaToggleRow(
     title: String,
     subtitle: String,
@@ -6265,6 +6788,8 @@ private class BlossomViewportAnimatables(
     val rightBreastY: Animatable<Float, AnimationVector1D>,
     val leftLegSpread: Animatable<Float, AnimationVector1D>,
     val rightLegSpread: Animatable<Float, AnimationVector1D>,
+    val leftLegExtend: Animatable<Float, AnimationVector1D>,
+    val rightLegExtend: Animatable<Float, AnimationVector1D>,
     val headTurn: Animatable<Float, AnimationVector1D>,
     val headPitch: Animatable<Float, AnimationVector1D>,
     val manualMouthOpen: Animatable<Float, AnimationVector1D>,
@@ -6476,7 +7001,9 @@ private fun BlossomGlViewportSync(
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
         rightLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeR.value else 0f,
         leftFootPlanted = sessionState.leftFootPlanted,
-        rightFootPlanted = sessionState.rightFootPlanted
+        rightFootPlanted = sessionState.rightFootPlanted,
+        leftLegExtend = animatables.leftLegExtend.value,
+        rightLegExtend = animatables.rightLegExtend.value
     )
     val currentCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,

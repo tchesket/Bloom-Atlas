@@ -229,6 +229,10 @@ class VulvaGlTextureView(
     private var uInvHeadMatrixLoc = -1
     private var uIsGlansMeshLoc = -1
     private var uBetaV3SheenWetnessLoc = -1
+    private var uLeftHeelShadowLoc = -1
+    private var uRightHeelShadowLoc = -1
+    private var uLeftCalfShadowLoc = -1
+    private var uRightCalfShadowLoc = -1
 
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -597,6 +601,10 @@ class VulvaGlTextureView(
         uInvHeadMatrixLoc = GLES20.glGetUniformLocation(program, "uInvHeadMatrix")
         uIsGlansMeshLoc = GLES20.glGetUniformLocation(program, "uIsGlansMesh")
         uBetaV3SheenWetnessLoc = GLES20.glGetUniformLocation(program, "uBetaV3SheenWetness")
+        uLeftHeelShadowLoc = GLES20.glGetUniformLocation(program, "uLeftHeelShadow")
+        uRightHeelShadowLoc = GLES20.glGetUniformLocation(program, "uRightHeelShadow")
+        uLeftCalfShadowLoc = GLES20.glGetUniformLocation(program, "uLeftCalfShadow")
+        uRightCalfShadowLoc = GLES20.glGetUniformLocation(program, "uRightCalfShadow")
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
@@ -910,6 +918,20 @@ class VulvaGlTextureView(
             arousalTricklePhase,
             peakWetIntensity
         )
+        // v50.0 Solved-joint foot/heel & lower-leg/calf contact shadows driven directly by BlossomLegIkRig
+        val legSh = mesh.legShadowContact
+        if (uLeftHeelShadowLoc >= 0) {
+            GLES20.glUniform4f(uLeftHeelShadowLoc, legSh.leftHeelX, legSh.leftHeelY, legSh.leftHeelClearance, legSh.leftCalfDirX)
+        }
+        if (uRightHeelShadowLoc >= 0) {
+            GLES20.glUniform4f(uRightHeelShadowLoc, legSh.rightHeelX, legSh.rightHeelY, legSh.rightHeelClearance, legSh.rightCalfDirX)
+        }
+        if (uLeftCalfShadowLoc >= 0) {
+            GLES20.glUniform4f(uLeftCalfShadowLoc, legSh.leftCalfX, legSh.leftCalfY, legSh.leftCalfClearance, legSh.leftCalfDirY)
+        }
+        if (uRightCalfShadowLoc >= 0) {
+            GLES20.glUniform4f(uRightCalfShadowLoc, legSh.rightCalfX, legSh.rightCalfY, legSh.rightCalfClearance, legSh.rightCalfDirY)
+        }
 
         GLES20.glEnableVertexAttribArray(aPosLoc)
         GLES20.glEnableVertexAttribArray(aNormalLoc)
@@ -1888,7 +1910,10 @@ class VulvaGlTextureView(
             progress: Float
         ): Float {
             if (!legsMode) return 0f
-            if (pose != BlossomArmPose.GRAB_BREAST && pose != BlossomArmPose.HAND_OVER_MOUTH) return 0f
+            if (pose != BlossomArmPose.GRAB_BREAST &&
+                pose != BlossomArmPose.HAND_OVER_MOUTH &&
+                pose != BlossomArmPose.UPPER_CHEST_REST
+            ) return 0f
             val t = ((progress - 0.05f) / 0.20f).coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
         }
@@ -2185,6 +2210,10 @@ class VulvaGlTextureView(
             uniform vec4 uBetaRealismPose;   // x=selfSpreadPose, y=leftKneeShift, z=rightKneeShift, w=eyeBlink
             uniform vec4 uBetaRealismFlags3; // x=hoodMonsBlend, y=facialMicro, z=hoodRetract, w=surfaceMicro
             uniform vec4 uBetaV3SheenWetness; // x=innerTissueSheen (0..1), y=effectiveArousalWet (0..1), z=tricklePhaseSec, w=peakWetIntensity (0..1)
+            uniform vec4 uLeftHeelShadow;     // x=heelX, y=heelY, z=heelClearance, w=calfDirX
+            uniform vec4 uRightHeelShadow;    // x=heelX, y=heelY, z=heelClearance, w=calfDirX
+            uniform vec4 uLeftCalfShadow;     // x=calfX, y=calfY, z=calfClearance, w=calfDirY
+            uniform vec4 uRightCalfShadow;    // x=calfX, y=calfY, z=calfClearance, w=calfDirY
 
             float sq(float x) {
                 return x * x;
@@ -2697,17 +2726,40 @@ class VulvaGlTextureView(
                     float linenMottle = vnoise3(vWorldPos * 9.5);
 
                     vec3 drapeBase = vec3(0.155, 0.132, 0.148) * weave * mix(0.90, 1.12, linenMottle * 0.65 + foldShade * 0.35);
+                    float topMask = smoothstep(0.20, 0.62, N.z);
+                    float cx = vWorldPos.x;
+                    float cy = vWorldPos.y;
+                    float acx = abs(cx);
+
+                    // v50.0 Solved-joint foot/heel & lower-leg/calf contact shadows (always track live leg IK, zero stale rest patch)
+                    float lHClear = max(uLeftHeelShadow.z, 0.0);
+                    float lHSpread = 1.0 + lHClear * 0.55;
+                    float shHeelL = exp(-sq((cx - uLeftHeelShadow.x) / (0.46 * lHSpread)) - sq((cy - uLeftHeelShadow.y) / (0.64 * lHSpread))) * 0.46 * exp(-lHClear * 2.2);
+                    float rHClear = max(uRightHeelShadow.z, 0.0);
+                    float rHSpread = 1.0 + rHClear * 0.55;
+                    float shHeelR = exp(-sq((cx - uRightHeelShadow.x) / (0.46 * rHSpread)) - sq((cy - uRightHeelShadow.y) / (0.64 * rHSpread))) * 0.46 * exp(-rHClear * 2.2);
+
+                    float lCClear = max(uLeftCalfShadow.z, 0.0);
+                    float lCSpread = 1.0 + lCClear * 0.42;
+                    vec2 lRel = vec2(cx - uLeftCalfShadow.x, cy - uLeftCalfShadow.y);
+                    vec2 lDir = vec2(uLeftHeelShadow.w, uLeftCalfShadow.w);
+                    float lAlong = dot(lRel, lDir) / (1.08 * lCSpread);
+                    float lAcross = (-lRel.x * lDir.y + lRel.y * lDir.x) / (0.46 * lCSpread);
+                    float shCalfL = exp(-(lAlong * lAlong + lAcross * lAcross)) * 0.34 * exp(-lCClear * 1.45);
+
+                    float rCClear = max(uRightCalfShadow.z, 0.0);
+                    float rCSpread = 1.0 + rCClear * 0.42;
+                    vec2 rRel = vec2(cx - uRightCalfShadow.x, cy - uRightCalfShadow.y);
+                    vec2 rDir = vec2(uRightHeelShadow.w, uRightCalfShadow.w);
+                    float rAlong = dot(rRel, rDir) / (1.08 * rCSpread);
+                    float rAcross = (-rRel.x * rDir.y + rRel.y * rDir.x) / (0.46 * rCSpread);
+                    float shCalfR = exp(-(rAlong * rAlong + rAcross * rAcross)) * 0.34 * exp(-rCClear * 1.45);
+
+                    float solvedLegContact = clamp(max(max(shHeelL, shHeelR), max(shCalfL, shCalfR)), 0.0, 0.54);
+
                     if (uBetaRealismFlags1.w > 0.5) {
-                        // v27.0 Soft Contact Shadows & Cushion Weight Grounding:
-                        // Pose-aware contact AO beneath head/hair, shoulders, back, glutes, resting arms (fading with selfSpreadPose),
-                        // and moving calves/heels (tracking leftLegSpread & rightLegSpread), plus soft weight-tension linen ripples.
-                        float topMask = smoothstep(0.20, 0.62, N.z);
-                        float cx = vWorldPos.x;
-                        float cy = vWorldPos.y;
-                        float acx = abs(cx);
+                        // v27.0 + v50.0 Soft Contact Shadows & Cushion Weight Grounding:
                         float spreadPose = uBetaRealismPose.x;
-                        float lLeg = uBetaRealismFlags2.z;
-                        float rLeg = uBetaRealismFlags2.w;
 
                         float shHead = exp(-sq(cx / 0.88) - sq((cy - 6.38) / 0.84)) * 0.44;
                         float shHair = exp(-sq((acx - 0.72) / 0.55) - sq((cy - 5.62) / 0.68)) * 0.26;
@@ -2715,13 +2767,8 @@ class VulvaGlTextureView(
                         float shGlute = exp(-sq((acx - 0.52) / 0.88) - sq((cy + 0.48) / 0.92)) * 0.46;
                         float armGround = 1.0 - spreadPose * 0.86;
                         float shArms = exp(-sq((acx - 1.92) / 0.48) - sq((cy - 1.75) / 1.38)) * 0.30 * armGround;
-                        // Dynamic thigh-to-heel contact shadows tracking live leg spread choreography
-                        float leftHeelX = -1.28 - lLeg * 0.58;
-                        float rightHeelX = 1.28 + rLeg * 0.58;
-                        float shCalfL = exp(-sq((cx - leftHeelX) / 0.52) - sq((cy + 4.45) / 1.15)) * 0.40;
-                        float shCalfR = exp(-sq((cx - rightHeelX) / 0.52) - sq((cy + 4.45) / 1.15)) * 0.40;
 
-                        float totalContact = clamp(max(max(shHead, shHair), max(max(shBack, shGlute), max(shArms, max(shCalfL, shCalfR)))), 0.0, 0.54) * topMask;
+                        float totalContact = clamp(max(max(shHead, shHair), max(max(shBack, shGlute), max(shArms, solvedLegContact))), 0.0, 0.54) * topMask;
                         clothAo = clamp(clothAo * (1.0 - totalContact), 0.10, 1.0);
 
                         // Subtle radial tension micro-creases around gluteal & shoulder weight wells
@@ -2730,6 +2777,9 @@ class VulvaGlTextureView(
                         float tensionEnv = smoothstep(1.95, 0.65, wellDist) * smoothstep(0.28, 0.72, wellDist) * topMask;
                         float tensionRipple = sin(wellDist * 18.0 + linenMottle * 2.6) * 0.036 * tensionEnv;
                         drapeBase *= (1.0 + tensionRipple);
+                    } else {
+                        // Even with extra realism contact shadows OFF, feet & calves still cast dynamic shadows from solved joints
+                        clothAo = clamp(clothAo * (1.0 - solvedLegContact * topMask), 0.14, 1.0);
                     }
                     float dKey = clamp((dot(N, Lkey) + 0.18) / 1.18, 0.0, 1.0);
                     float dFill = clamp((dot(N, Lfill) + 0.22) / 1.22, 0.0, 1.0);

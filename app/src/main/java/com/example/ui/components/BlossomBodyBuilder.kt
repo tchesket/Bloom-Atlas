@@ -56,8 +56,8 @@ internal object BlossomBodyBuilder {
 
         for (r in 0 until rows) {
             val v = r.toFloat() / (rows - 1)
-            // y spans past resting toes (-6.40) cleanly past the crown of Blossom's head (+8.55)
-            val y = -6.40f + v * 14.95f
+            // y spans cleanly past fully extended toes (-7.65) through the crown of Blossom's head (+8.55)
+            val y = -7.65f + v * 16.20f
 
             // Generous clinical exam mattress width supporting comfortably spread feet, reclining arms, shoulders, and headrest
             val lowerSpreadExtra = 0.42f * (1f - smoothStep(-0.80f, 1.20f, y))
@@ -95,11 +95,10 @@ internal object BlossomBodyBuilder {
                 val ax = abs(x)
                 val isTopFace = smoothStep(-0.10f, 0.45f, cosT)
 
-                // Soft weight indentations beneath buttocks, back, shoulders, hands & feet
+                // Soft weight indentations beneath stationary torso regions (dynamic foot/calf shadows are shader-driven from solved leg IK)
                 val buttockIndent = 0.085f * exp(-(((ax - 0.80f) / 0.86f).let { it * it } + ((y + 0.68f) / 0.80f).let { it * it })) * isTopFace
                 val backIndent = 0.065f * exp(-((ax / 1.24f).let { it * it } + ((y - 2.30f) / 1.95f).let { it * it })) * isTopFace
                 val shoulderIndent = 0.056f * exp(-(((ax - 1.05f) / 0.90f).let { it * it } + ((y - 4.70f) / 0.75f).let { it * it })) * isTopFace
-                val footIndent = 0.048f * exp(-(((ax - 1.84f) / 0.48f).let { it * it } + ((y + 5.02f) / 0.96f).let { it * it })) * isTopFace
 
                 // Integrated soft ergonomic clinical headrest pillow gently elevating & cradling Blossom's head
                 val pillowX = ax / 1.50f
@@ -111,7 +110,7 @@ internal object BlossomBodyBuilder {
                 val drapeFold = (0.020f * sin(y * 2.9f + ax * 1.8f) + 0.011f * cos(y * 6.8f - x * 2.4f)) *
                     smoothStep(1.45f, 2.55f, ax)
 
-                val z = centerZ + halfThick * flatZ - buttockIndent - backIndent - shoulderIndent - footIndent +
+                val z = centerZ + halfThick * flatZ - buttockIndent - backIndent - shoulderIndent +
                     headrestLift + drapeFold
 
                 val buttockShadow = exp(-(((ax - 0.78f) / 0.96f).let { it * it } + ((y + 0.68f) / 0.88f).let { it * it })) * 0.54f
@@ -119,10 +118,11 @@ internal object BlossomBodyBuilder {
                 val shoulderShadow = exp(-((ax / 1.72f).let { it * it } + ((y - 4.75f) / 0.85f).let { it * it })) * 0.46f
                 val armShadow = exp(-(((ax - 2.08f) / 0.52f).let { it * it } + ((y - 2.20f) / 2.55f).let { it * it })) * 0.42f
                 val headShadow = exp(-((ax / 0.84f).let { it * it } + ((y - 6.76f) / 0.80f).let { it * it })) * 0.52f
-                val footShadow = exp(-(((ax - 1.84f) / 0.56f).let { it * it } + ((y + 5.02f) / 1.08f).let { it * it })) * 0.58f
+                // Foot & lower-leg shadows are evaluated dynamically in VulvaGlRenderer from solved leg IK joints
+                // so vacated rest positions never retain a stale dark stain.
                 val maxContactShadow = max(
                     max(buttockShadow, waistShadow),
-                    max(max(shoulderShadow, armShadow), max(headShadow, footShadow))
+                    max(max(shoulderShadow, armShadow), headShadow)
                 )
                 val undersideAo = 1f - 0.48f * smoothStep(0.10f, 0.85f, -cosT)
                 val ao = ((1f - maxContactShadow * isTopFace) * undersideAo).coerceIn(0.16f, 1f)

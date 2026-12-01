@@ -1375,6 +1375,75 @@ class BlossomTalkUnitTest {
         assertEquals(BlossomTalkErrorCategory.MISSING_KEY, openAiErr.category)
     }
 
+    @Test
+    fun v50TalkActions_legExtensionAndUpperChestRest_parseSchemaAndContext() {
+        val newWireActions = listOf(
+            "rest_left_hand_chest" to BlossomActionType.REST_LEFT_HAND_CHEST,
+            "rest_right_hand_chest" to BlossomActionType.REST_RIGHT_HAND_CHEST,
+            "extend_left_leg" to BlossomActionType.EXTEND_LEFT_LEG,
+            "extend_right_leg" to BlossomActionType.EXTEND_RIGHT_LEG,
+            "extend_both_legs" to BlossomActionType.EXTEND_BOTH_LEGS,
+            "bend_left_leg" to BlossomActionType.BEND_LEFT_LEG,
+            "bend_right_leg" to BlossomActionType.BEND_RIGHT_LEG,
+            "bend_both_legs" to BlossomActionType.BEND_BOTH_LEGS
+        )
+
+        // 1. All 8 new actions parse cleanly, exist in strict JSON schema enum, and appear in system prompt allowlist
+        val schema = BlossomTalkEngine.buildStrictResponseSchema()
+        val actionEnum = schema
+            .getJSONObject("properties")
+            .getJSONObject("actions")
+            .getJSONObject("items")
+            .getJSONObject("properties")
+            .getJSONObject("type")
+            .getJSONArray("enum")
+        val enumValues = (0 until actionEnum.length()).map { actionEnum.getString(it) }.toSet()
+
+        for ((wire, expected) in newWireActions) {
+            assertEquals("Wire name $wire must resolve to $expected", expected, BlossomActionType.fromWireName(wire))
+            assertTrue("Schema enum must include $wire", enumValues.contains(wire))
+            assertTrue("System prompt allowlist must include $wire", BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT.contains(wire))
+        }
+
+        // 2. Structured response parsing accepts combined leg extension + upper-chest hand actions
+        val parsed = BlossomTalkEngine.parseStructuredResponse(
+            """{"reply":"Stretching my left leg out and resting my right hand on my chest.","emotion":"relaxed","actions":[{"type":"extend_left_leg","intensity":0.9},{"type":"rest_right_hand_chest","intensity":0.8}]}"""
+        )
+        assertEquals(2, parsed.actions.size)
+        assertEquals(BlossomActionType.EXTEND_LEFT_LEG, parsed.actions[0].type)
+        assertEquals(BlossomActionType.REST_RIGHT_HAND_CHEST, parsed.actions[1].type)
+
+        // 3. Body context snapshot reflects extended legs and POSE_REGEX selects pose context for "extend"/"bend" queries
+        val snapshot = BlossomBodyContextSnapshot(
+            selfSpreadActive = false,
+            outerLabiaSpread = 0f,
+            innerLabiaOpen = 0f,
+            hoodRetraction = 0f,
+            leftLegSpread = 0f,
+            rightLegSpread = 0f,
+            headTurn = 0f,
+            headPitch = 0f,
+            mouthOpen = 0f,
+            eyesClosed = false,
+            heartRateBpm = 66f,
+            touchStimulus = 0f,
+            arousalWetness = 0f,
+            peakPhase = "resting",
+            lastTouchedRegion = "none",
+            lastTouchAction = "none",
+            secondsSinceLastTouch = null,
+            selectedPartName = null,
+            isFullBodyView = true,
+            camZoom = 0.14f,
+            leftLegExtended = true,
+            rightLegExtended = false
+        )
+        val sel = BlossomTalkEngine.selectContextForMessage("Can you bend your left knee back?", snapshot)
+        assertTrue("Leg extension/bend prompt must include pose context", sel.includePose)
+        val block = snapshot.toContextBlock(sel)
+        assertTrue("Context block must report extended left leg state: $block", block.contains("left leg extended straight"))
+    }
+
     private data class CapturedGeminiTurn(
         val instructions: String,
         val history: List<BlossomChatTurn>,

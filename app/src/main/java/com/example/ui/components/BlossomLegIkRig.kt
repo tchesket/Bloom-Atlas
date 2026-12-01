@@ -133,6 +133,118 @@ internal object BlossomLegIkRig {
     )
 
     /**
+     * Solved cushion-space contact shadow descriptors for both feet/heels and lower legs/calves,
+     * driven directly by [LegPairIkSolution] rather than spread heuristics or static rest bakes.
+     */
+    data class LegShadowContact(
+        val leftHeelX: Float,
+        val leftHeelY: Float,
+        val leftHeelClearance: Float,
+        val leftCalfDirX: Float,
+        val rightHeelX: Float,
+        val rightHeelY: Float,
+        val rightHeelClearance: Float,
+        val rightCalfDirX: Float,
+        val leftCalfX: Float,
+        val leftCalfY: Float,
+        val leftCalfClearance: Float,
+        val leftCalfDirY: Float,
+        val rightCalfX: Float,
+        val rightCalfY: Float,
+        val rightCalfClearance: Float,
+        val rightCalfDirY: Float
+    )
+
+    fun defaultRestLegShadowContact(): LegShadowContact {
+        val restPair = solveLegPairIk(
+            leftSpread = 0f,
+            rightSpread = 0f,
+            leftKneeShift = 0f,
+            rightKneeShift = 0f
+        )
+        return computeLegShadowContact(restPair, leftExtend = 0f, rightExtend = 0f)
+    }
+
+    internal fun computeLegShadowContact(
+        pairSol: LegPairIkSolution,
+        leftExtend: Float = 0f,
+        rightExtend: Float = 0f
+    ): LegShadowContact {
+        fun sideContact(sol: SideLegIkSolution, extRaw: Float): FloatArray {
+            val ext = extRaw.coerceIn(0f, 1f)
+            // When bent (ext=0), foot sole rests flat so shadow centers slightly forward of heel;
+            // when extended (ext=1), toes lift gently and shadow focuses cleanly beneath the grounded heel.
+            val soleShift = 0.30f * (1f - ext)
+            val hx = sol.heelContact.x + sol.poseFoot.axisY.x * soleShift
+            val hy = sol.heelContact.y + sol.poseFoot.axisY.y * soleShift
+            val heelMatZ = BlossomBodyBuilder.mattressSurfaceZ(hy)
+            val heelClearance = max(0f, sol.heelContact.z - heelMatZ)
+
+            // Lower-leg / calf shadow anchored at lower-mid shin, oriented along exact 2D knee->ankle axis
+            val cx = sol.knee.x * 0.42f + sol.ankle.x * 0.58f
+            val cy = sol.knee.y * 0.42f + sol.ankle.y * 0.58f
+            val cz = sol.knee.z * 0.42f + sol.ankle.z * 0.58f
+            val calfMatZ = BlossomBodyBuilder.mattressSurfaceZ(cy)
+            // Calf soft-tissue radius ~0.34; clearance approaches ~0.18 when extended flat and ~0.95 when bent high
+            val calfClearance = max(0f, (cz - 0.34f) - calfMatZ)
+            val dx = sol.ankle.x - sol.knee.x
+            val dy = sol.ankle.y - sol.knee.y
+            val dLen = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f)
+            return floatArrayOf(hx, hy, heelClearance, dx / dLen, cx, cy, calfClearance, dy / dLen)
+        }
+        val l = sideContact(pairSol.left, leftExtend)
+        val r = sideContact(pairSol.right, rightExtend)
+        return LegShadowContact(
+            leftHeelX = l[0], leftHeelY = l[1], leftHeelClearance = l[2], leftCalfDirX = l[3],
+            rightHeelX = r[0], rightHeelY = r[1], rightHeelClearance = r[2], rightCalfDirX = r[3],
+            leftCalfX = l[4], leftCalfY = l[5], leftCalfClearance = l[6], leftCalfDirY = l[7],
+            rightCalfX = r[4], rightCalfY = r[5], rightCalfClearance = r[6], rightCalfDirY = r[7]
+        )
+    }
+
+    /**
+     * Exact 1:1 CPU mirror of `VulvaGlRenderer`'s solved-joint foot + lower-leg drape contact shadow
+     * evaluator, enabling unit tests to assert zero stale rest shadows, planted stability, and height fade.
+     */
+    fun evaluateSolvedDrapeShadowAt(
+        x: Float,
+        y: Float,
+        contact: LegShadowContact
+    ): Float {
+        fun evalSide(
+            hx: Float, hy: Float, hClear: Float,
+            cx: Float, cy: Float, cClear: Float,
+            dirX: Float, dirY: Float
+        ): Float {
+            val hAtt = exp(-max(0f, hClear) * 2.2f)
+            val hSpread = 1f + max(0f, hClear) * 0.55f
+            val rxH = (x - hx) / (0.46f * hSpread)
+            val ryH = (y - hy) / (0.64f * hSpread)
+            val shHeel = exp(-(rxH * rxH + ryH * ryH)) * 0.46f * hAtt
+
+            val cAtt = exp(-max(0f, cClear) * 1.45f)
+            val cSpread = 1f + max(0f, cClear) * 0.42f
+            val relX = x - cx
+            val relY = y - cy
+            val along = (relX * dirX + relY * dirY) / (1.08f * cSpread)
+            val across = (-relX * dirY + relY * dirX) / (0.46f * cSpread)
+            val shCalf = exp(-(along * along + across * across)) * 0.34f * cAtt
+            return max(shHeel, shCalf)
+        }
+        val shL = evalSide(
+            contact.leftHeelX, contact.leftHeelY, contact.leftHeelClearance,
+            contact.leftCalfX, contact.leftCalfY, contact.leftCalfClearance,
+            contact.leftCalfDirX, contact.leftCalfDirY
+        )
+        val shR = evalSide(
+            contact.rightHeelX, contact.rightHeelY, contact.rightHeelClearance,
+            contact.rightCalfX, contact.rightCalfY, contact.rightCalfClearance,
+            contact.rightCalfDirX, contact.rightCalfDirY
+        )
+        return max(shL, shR).coerceIn(0f, 0.54f)
+    }
+
+    /**
      * Stateful per-scene heel contact tracker that captures exact cushion-space heel coordinates
      * on entry to a planted pulse (`planted == true`) and smoothly decays any transition offset
      * when exiting back into a whole-leg sweep (`planted == false`) so there is never a snap.
@@ -182,14 +294,16 @@ internal object BlossomLegIkRig {
     private fun clampReachAnkle(
         hip: Vec3,
         rawAnkle: Vec3,
-        femurLen: Float = FEMUR_LENGTH
+        femurLen: Float = FEMUR_LENGTH,
+        extend: Float = 0f
     ): Vec3 {
+        val ext = extend.coerceIn(0f, 1f)
         val dx = rawAnkle.x - hip.x
         val dy = rawAnkle.y - hip.y
         val dz = rawAnkle.z - hip.z
         val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
         val minReach = abs(SHIN_LENGTH - femurLen) + 0.35f
-        val maxReach = (femurLen + SHIN_LENGTH) * 0.965f
+        val maxReach = (femurLen + SHIN_LENGTH) * (0.965f + 0.029f * ext)
         if (dist in minReach..maxReach) return rawAnkle
         val clampedDist = dist.coerceIn(minReach, maxReach)
         val scale = clampedDist / dist
@@ -198,20 +312,24 @@ internal object BlossomLegIkRig {
 
     /**
      * Computes the deliberate whole-leg sweep ankle position on the cushion plane strictly from
-     * `spread` (never from `kneeShift` or `tremor`).
+     * `spread` and `extend` (never from `kneeShift` or `tremor`).
      *
      * Outward spreads (`spread > 0`) travel smoothly into the wide stance; inward sweeps (`spread < 0`)
      * draw the heel moderately closer on the cushion (~0.56x hip rotation) so the bent knee arcs
      * markedly farther inward than the heel instead of leg and foot sliding sideways as a rigid board.
+     * When `extend` increases (`0..1`), the heel glides smoothly away from the pelvis along the current
+     * spread ray on the mattress while retaining a gentle natural residual knee bend (~12–14 deg).
      */
     internal fun computeSweepAnkleTarget(
         side: Float,
         spread: Float,
         useUpperThighPivot: Boolean = false,
-        useFullFrontThigh: Boolean = false
+        useFullFrontThigh: Boolean = false,
+        extend: Float = 0f
     ): Vec3 {
         val clampedSpread = spread.coerceIn(BlossomSdfBodyBuilder.PEAK_MIN_LEG_SPREAD, 1.0f)
-        if (abs(clampedSpread) < 1e-5f) {
+        val ext = extend.coerceIn(0f, 1f)
+        if (abs(clampedSpread) < 1e-5f && ext < 1e-5f) {
             return Vec3(side * ANKLE_AX, ANKLE_Y, ANKLE_Z)
         }
         val heelFactor = if (clampedSpread < 0f) 0.56f else 0.92f
@@ -247,13 +365,34 @@ internal object BlossomLegIkRig {
         val rx = side * ANKLE_AX - hipX
         val ry = ANKLE_Y - hipY
         var ax = hipX + rx * cosA - ry * sinA
-        val ay = hipY + rx * sinA + ry * cosA
+        var ay = hipY + rx * sinA + ry * cosA
+        var az = ANKLE_Z
+
+        if (ext > 1e-5f) {
+            val extS = smoothStep(0f, 1f, ext)
+            val dx0 = ax - hipX
+            val dy0 = ay - hipY
+            val rBent = sqrt(dx0 * dx0 + dy0 * dy0).coerceAtLeast(1e-4f)
+            val ux = dx0 / rBent
+            val uy = dy0 / rBent
+            // Slightly raise ankle Z by 0.06 as the foot dorsiflexes onto the back of the heel so
+            // the heel bottom rests flush on MATTRESS_TOP_Z without penetrating the drape.
+            az = ANKLE_Z + 0.06f * extS
+            val dz = az - hipZ
+            // 0.9925 * (L1 + L2) produces ~14 deg natural residual knee bend (zero hyperextension!)
+            val targetReach3D = (femurLen + SHIN_LENGTH) * 0.9925f
+            val rExt = sqrt(max(0.25f, targetReach3D * targetReach3D - dz * dz))
+            val rNow = rBent + (rExt - rBent) * extS
+            ax = hipX + ux * rNow
+            ay = hipY + uy * rNow
+        }
+
         // Never allow opposing ankles/feet to cross through each other on the cushion
-        val minMedialAnkle = 0.42f
+        val minMedialAnkle = 0.42f + 0.08f * ext
         if (ax * side < minMedialAnkle) {
             ax = side * minMedialAnkle
         }
-        return clampReachAnkle(Vec3(hipX, hipY, hipZ), Vec3(ax, ay, ANKLE_Z), femurLen)
+        return clampReachAnkle(Vec3(hipX, hipY, hipZ), Vec3(ax, ay, az), femurLen, ext)
     }
 
     private fun resolveAnkleWithPlantTracker(
@@ -262,8 +401,10 @@ internal object BlossomLegIkRig {
         planted: Boolean,
         tracker: PlantedHeelTracker?,
         useUpperThighPivot: Boolean = false,
-        useFullFrontThigh: Boolean = false
+        useFullFrontThigh: Boolean = false,
+        extend: Float = 0f
     ): Vec3 {
+        val ext = extend.coerceIn(0f, 1f)
         val hip = when {
             useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
             useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
@@ -274,7 +415,7 @@ internal object BlossomLegIkRig {
             useUpperThighPivot -> FEMUR_LENGTH_UPPER
             else -> FEMUR_LENGTH
         }
-        val rawSweep = computeSweepAnkleTarget(side, spread, useUpperThighPivot, useFullFrontThigh)
+        val rawSweep = computeSweepAnkleTarget(side, spread, useUpperThighPivot, useFullFrontThigh, ext)
         if (tracker == null) return rawSweep
 
         val isLeft = side < 0f
@@ -306,7 +447,7 @@ internal object BlossomLegIkRig {
             }
             val ax = if (isLeft) tracker.leftAnchorX else tracker.rightAnchorX
             val ay = if (isLeft) tracker.leftAnchorY else tracker.rightAnchorY
-            resolved = clampReachAnkle(hip, Vec3(ax, ay, ANKLE_Z), femurLen)
+            resolved = clampReachAnkle(hip, Vec3(ax, ay, rawSweep.z), femurLen, ext)
         } else {
             if (wasPlanted) {
                 // Exiting planted pulse into sweep: record delta offset and decay smoothly to zero (zero snap!)
@@ -335,7 +476,7 @@ internal object BlossomLegIkRig {
             }
             val offX = if (isLeft) tracker.leftExitOffsetX else tracker.rightExitOffsetX
             val offY = if (isLeft) tracker.leftExitOffsetY else tracker.rightExitOffsetY
-            resolved = clampReachAnkle(hip, Vec3(rawSweep.x + offX, rawSweep.y + offY, ANKLE_Z), femurLen)
+            resolved = clampReachAnkle(hip, Vec3(rawSweep.x + offX, rawSweep.y + offY, rawSweep.z), femurLen, ext)
         }
 
         if (isLeft) {
@@ -401,13 +542,20 @@ internal object BlossomLegIkRig {
      * mattress (`axisZ = (0, 0, 1)`) while yaw-pivoting naturally around the heel as the knee and
      * shin swing inward or outward.
      */
-    private fun buildFootFrame(side: Float, hip: Vec3, ankle: Vec3, isRest: Boolean): OrthoFrame {
+    private fun buildFootFrame(
+        side: Float,
+        hip: Vec3,
+        ankle: Vec3,
+        isRest: Boolean,
+        extend: Float = 0f
+    ): OrthoFrame {
+        val ext = extend.coerceIn(0f, 1f)
         // Rest foot longitudinal heading in XY from ankle toward forefoot (~slightly outward-angled)
         val restDirX = side * 0.14f
         val restDirY = -0.99f
         val restYaw = atan2(restDirX, restDirY)
         val restAnkle = Vec3(side * ANKLE_AX, ANKLE_Y, ANKLE_Z)
-        val yaw = if (isRest || (ankle - restAnkle).len() < 1e-5f) {
+        val yaw = if ((isRest || (ankle - restAnkle).len() < 1e-5f) && ext < 1e-4f) {
             restYaw
         } else {
             // Drive foot yaw strictly from hip-to-ankle abduction so planted feet (fixed ankle)
@@ -418,10 +566,22 @@ internal object BlossomLegIkRig {
             var deltaYaw = haYaw - restHaYaw
             while (deltaYaw > Math.PI) deltaYaw -= (2.0 * Math.PI).toFloat()
             while (deltaYaw < -Math.PI) deltaYaw += (2.0 * Math.PI).toFloat()
-            restYaw + (deltaYaw * 0.82f).coerceIn(-0.55f, 0.55f)
+            // Subtle natural outward relaxation yaw (+0.09 rad) when the leg extends flat on the mattress
+            restYaw + (deltaYaw * 0.82f).coerceIn(-0.55f, 0.55f) - side * (0.09f * smoothStep(0f, 1f, ext))
         }
-        val ay = Vec3(sin(yaw), cos(yaw), 0f).normalized()
-        val az = Vec3(0f, 0f, 1f)
+        val ayFlat = Vec3(sin(yaw), cos(yaw), 0f).normalized()
+        val azFlat = Vec3(0f, 0f, 1f)
+        if (ext < 1e-4f) {
+            val ax = ayFlat.cross(azFlat).normalized()
+            return OrthoFrame(ankle, ax, ayFlat, azFlat)
+        }
+        // As the leg straightens, dorsiflex the foot naturally upward (~38 deg) so the heel rests
+        // comfortably on the mattress and the ankle holds a relaxed supine angle (~118 deg) without kinking.
+        val tiltRad = smoothStep(0f, 1f, ext) * 0.66f
+        val cT = cos(tiltRad)
+        val sT = sin(tiltRad)
+        val ay = (ayFlat * cT + azFlat * sT).normalized()
+        val az = (azFlat * cT - ayFlat * sT).normalized()
         val ax = ay.cross(az).normalized()
         return OrthoFrame(ankle, ax, ay, az)
     }
@@ -484,8 +644,10 @@ internal object BlossomLegIkRig {
         contactCompress: FloatArray = FloatArray(CONTACT_STATION_U.size),
         contactDirToOther: Vec3 = Vec3(-side, 0f, 0f),
         useUpperThighPivot: Boolean = false,
-        useFullFrontThigh: Boolean = false
+        useFullFrontThigh: Boolean = false,
+        extend: Float = 0f
     ): SideLegIkSolution {
+        val ext = extend.coerceIn(0f, 1f)
         val hip = when {
             useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
             useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
@@ -528,7 +690,7 @@ internal object BlossomLegIkRig {
         val ha = ankle - hip
         val dRaw = ha.len().coerceAtLeast(1e-5f)
         val minD = abs(SHIN_LENGTH - femurLen) + 0.14f
-        val maxD = (femurLen + SHIN_LENGTH) * 0.985f
+        val maxD = (femurLen + SHIN_LENGTH) * (0.985f + 0.009f * ext)
         val d = dRaw.coerceIn(minD, maxD)
         val uHa = ha * (1f / dRaw)
         val safeAnkle = if (abs(d - dRaw) > 1e-5f) hip + uHa * d else ankle
@@ -547,10 +709,12 @@ internal object BlossomLegIkRig {
         if (pole.len() < 1e-4f) {
             pole = upPerp
         } else {
-            pole = (pole.normalized() + upPerp * 0.03f).normalized()
+            // As the leg extends flat, keep the residual ~14 deg knee bend pointing cleanly upward (+Z)
+            val upStabilize = 0.03f + 0.55f * smoothStep(0.15f, 0.95f, ext)
+            pole = (pole.normalized() + upPerp * upStabilize).normalized()
             val upComp = pole.dot(upPerp)
             // Limit knee bend plane tilt to <= 62 degrees from vertical sagittal plane (cos(62°) ≈ 0.47)
-            val minUpComp = 0.47f
+            val minUpComp = 0.47f + 0.42f * smoothStep(0.20f, 0.95f, ext)
             if (upComp < minUpComp) {
                 val latPart = (pole - upPerp * upComp).normalized()
                 val latWeight = sqrt(max(0f, 1f - minUpComp * minUpComp))
@@ -567,8 +731,8 @@ internal object BlossomLegIkRig {
         val shinTransported = parallelTransportFrame(posedKnee, restShin, safeAnkle - posedKnee)
         val shinUpHint = (shinTransported.axisZ * 0.55f + poseBendPlane * 0.45f).normalized()
         val poseShin = buildBoneFrame(posedKnee, safeAnkle - posedKnee, shinUpHint)
-        val footUnmoved = (safeAnkle - restAnkle).len() < 1e-5f
-        val poseFoot = if (footUnmoved) restFoot else buildFootFrame(side, hip, safeAnkle, isRest = false)
+        val footUnmoved = (safeAnkle - restAnkle).len() < 1e-5f && ext < 1e-4f
+        val poseFoot = if (footUnmoved) restFoot else buildFootFrame(side, hip, safeAnkle, isRest = false, extend = ext)
 
         // Heel contact tracks the exact solved foot frame mapped from rest heel contact point
         val heelLocal = restFoot.worldToLocalPoint(side * HEEL_AX, HEEL_Y, HEEL_Z)
@@ -579,7 +743,7 @@ internal object BlossomLegIkRig {
             hip = hip,
             knee = posedKnee,
             ankle = safeAnkle,
-            heelContact = Vec3(heelPosed.x, heelPosed.y, HEEL_Z),
+            heelContact = Vec3(heelPosed.x, heelPosed.y, max(HEEL_Z, heelPosed.z)),
             restFemur = restFemur,
             poseFemur = poseFemur,
             restShin = restShin,
@@ -616,8 +780,12 @@ internal object BlossomLegIkRig {
         rightFootPlanted: Boolean = false,
         heelTracker: PlantedHeelTracker? = null,
         useUpperThighPivot: Boolean = false,
-        useFullFrontThigh: Boolean = false
+        useFullFrontThigh: Boolean = false,
+        leftExtend: Float = 0f,
+        rightExtend: Float = 0f
     ): LegPairIkSolution {
+        val leftExt = leftExtend.coerceIn(0f, 1f)
+        val rightExt = rightExtend.coerceIn(0f, 1f)
         val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
         val stationU = when {
             useFullFrontThigh -> CONTACT_STATION_U_FULL_FRONT
@@ -626,24 +794,29 @@ internal object BlossomLegIkRig {
         }
         val stationR = if (useFullFrontThigh) CONTACT_STATION_RADIUS_FULL_FRONT else CONTACT_STATION_RADIUS
         val maxSoftCompress = if (useFullFrontThigh) MAX_SOFT_COMPRESS_FULL_FRONT else MAX_SOFT_COMPRESS_PER_LEG
-        val leftAnkle = resolveAnkleWithPlantTracker(-1f, leftSpread, leftFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh)
-        val rightAnkle = resolveAnkleWithPlantTracker(+1f, rightSpread, rightFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh)
+        val leftAnkle = resolveAnkleWithPlantTracker(-1f, leftSpread, leftFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh, leftExt)
+        val rightAnkle = resolveAnkleWithPlantTracker(+1f, rightSpread, rightFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh, rightExt)
         if (heelTracker != null) heelTracker.initialized = true
 
         val leftIsRest = abs(leftSpread) < 1e-4f && abs(leftKneeShift) < 1e-4f && abs(leftTremor) < 1e-4f &&
+            leftExt < 1e-4f &&
             abs(leftAnkle.x + ANKLE_AX) < 1e-4f && abs(leftAnkle.y - ANKLE_Y) < 1e-4f
         val rightIsRest = abs(rightSpread) < 1e-4f && abs(rightKneeShift) < 1e-4f && abs(rightTremor) < 1e-4f &&
+            rightExt < 1e-4f &&
             abs(rightAnkle.x - ANKLE_AX) < 1e-4f && abs(rightAnkle.y - ANKLE_Y) < 1e-4f
 
         if (leftIsRest && rightIsRest) {
-            val lSol = solveTwoBoneSide(-1f, leftAnkle, Vec3(-KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
-            val rSol = solveTwoBoneSide(+1f, rightAnkle, Vec3(KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
+            val lSol = solveTwoBoneSide(-1f, leftAnkle, Vec3(-KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = 0f)
+            val rSol = solveTwoBoneSide(+1f, rightAnkle, Vec3(KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = 0f)
             val minSep = measureMinSurfaceSeparation(lSol, rSol, stationU, stationR)
             return LegPairIkSolution(lSol, rSol, minSep, 0f)
         }
 
-        var leftTarget = computeDesiredKneeTarget(-1f, leftSpread, leftKneeShift, leftTremor, effectiveUpper, useFullFrontThigh)
-        var rightTarget = computeDesiredKneeTarget(+1f, rightSpread, rightKneeShift, rightTremor, effectiveUpper, useFullFrontThigh)
+        // Attenuate knee-shift pulses gently as a leg straightens so extended legs stay naturally straight
+        val effLeftKs = leftKneeShift * (1f - 0.72f * smoothStep(0.10f, 0.75f, leftExt))
+        val effRightKs = rightKneeShift * (1f - 0.72f * smoothStep(0.10f, 0.75f, rightExt))
+        var leftTarget = computeDesiredKneeTarget(-1f, leftSpread, effLeftKs, leftTremor, effectiveUpper, useFullFrontThigh)
+        var rightTarget = computeDesiredKneeTarget(+1f, rightSpread, effRightKs, rightTremor, effectiveUpper, useFullFrontThigh)
 
         // Last-resort midline safeguard: prevents a single hyper-adducted leg from crossing way past
         // the opposite hip when the other leg is wide open, without flattening at x = 0!
@@ -652,15 +825,15 @@ internal object BlossomLegIkRig {
 
         // Weight how much each leg yields when two opposing thighs collide (asymmetric leading leg
         // carries proportionally more of the collision stop while the stationary/trailing leg stays calmer)
-        val leftInwardEffort = (max(0f, -leftSpread) * 0.55f + max(0f, -leftKneeShift) * 0.85f + 0.25f)
-        val rightInwardEffort = (max(0f, -rightSpread) * 0.55f + max(0f, -rightKneeShift) * 0.85f + 0.25f)
+        val leftInwardEffort = (max(0f, -leftSpread) * 0.55f + max(0f, -effLeftKs) * 0.85f + 0.25f)
+        val rightInwardEffort = (max(0f, -rightSpread) * 0.55f + max(0f, -effRightKs) * 0.85f + 0.25f)
         val effortSum = (leftInwardEffort + rightInwardEffort).coerceAtLeast(0.01f)
         val leftPushShare = (leftInwardEffort / effortSum).coerceIn(0.28f, 0.72f)
         val rightPushShare = 1f - leftPushShare
 
         val keepSideRest = effectiveUpper || useFullFrontThigh
-        var lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = keepSideRest && leftIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
-        var rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = keepSideRest && rightIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
+        var lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = keepSideRest && leftIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = leftExt)
+        var rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = keepSideRest && rightIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = rightExt)
 
         // Two lightweight relaxation passes against the actual opposing posed femur proxies
         repeat(2) {
@@ -713,8 +886,8 @@ internal object BlossomLegIkRig {
                 val pushVec = Vec3(pushDirX * step, pushDirY * step * 0.35f, pushDirZ * step * 0.25f)
                 leftTarget = leftTarget - pushVec * leftPushShare
                 rightTarget = rightTarget + pushVec * rightPushShare
-                lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
-                rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh)
+                lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = leftExt)
+                rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = rightExt)
             }
         }
 
@@ -1357,5 +1530,40 @@ internal object BlossomLegIkRig {
             pData[dst + 5] = outNz / nLen
         }
         vulvaPatchMesh.commitVertices()
+    }
+
+    /**
+     * Pure arbitration output governing how 136 BPM peak leg choreography interacts with
+     * independently extended legs. Extended legs never lock into bent-knee planted-heel mode
+     * and receive softened adduction/knee-shift targets so user leg extension and peak pulses
+     * transition smoothly without fighting.
+     */
+    data class PeakLegArbitration(
+        val allowPlantedLeft: Boolean,
+        val allowPlantedRight: Boolean,
+        val leftSpreadScale: Float,
+        val rightSpreadScale: Float,
+        val leftKneeShiftScale: Float,
+        val rightKneeShiftScale: Float
+    )
+
+    fun resolvePeakLegArbitration(
+        leftExtend: Float,
+        rightExtend: Float,
+        requestedPlantedLeft: Boolean,
+        requestedPlantedRight: Boolean
+    ): PeakLegArbitration {
+        val lExt = leftExtend.coerceIn(0f, 1f)
+        val rExt = rightExtend.coerceIn(0f, 1f)
+        val lBlend = smoothStep(0.15f, 0.72f, lExt)
+        val rBlend = smoothStep(0.15f, 0.72f, rExt)
+        return PeakLegArbitration(
+            allowPlantedLeft = requestedPlantedLeft && lExt < 0.22f,
+            allowPlantedRight = requestedPlantedRight && rExt < 0.22f,
+            leftSpreadScale = 1f - 0.45f * lBlend,
+            rightSpreadScale = 1f - 0.45f * rBlend,
+            leftKneeShiftScale = 1f - 0.82f * lBlend,
+            rightKneeShiftScale = 1f - 0.82f * rBlend
+        )
     }
 }
