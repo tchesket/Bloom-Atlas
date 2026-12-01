@@ -607,6 +607,9 @@ class VulvaAnatomySceneMesh {
             legCache = blossomLegSkinCache
         )
         blossomPelvisBetaCache = BlossomSdfBodyBuilder.buildPelvisBetaCache(blossomBodyMesh)
+        // Populate initial persistent barycentric body-triangle Seam D attachments on baseline & active caches
+        BlossomSdfBodyBuilder.populateVulvaPatchSeamTargets(blossomBodyMesh, baselineVulvaPatchCache)
+        blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
         blossomBodyBindHoleData = FloatArray(blossomBodyMesh.vertexCount * 4)
         blossomBodyBindHoleBuffer = ByteBuffer
             .allocateDirect(blossomBodyBindHoleData.size * 4)
@@ -667,8 +670,8 @@ class VulvaAnatomySceneMesh {
         val bData = blossomBodyMesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val invRx = 1f / BlossomSdfBodyBuilder.PATCH_RX
-        val centerY = BlossomSdfBodyBuilder.PATCH_CENTER_Y
         val invRy = 1f / BlossomSdfBodyBuilder.PATCH_RY
+        val centerY = BlossomSdfBodyBuilder.PATCH_CENTER_Y
 
         if (!onlyAnteriorPelvisCollar) {
             for (v in 0 until blossomBodyMesh.vertexCount) {
@@ -899,7 +902,8 @@ class VulvaAnatomySceneMesh {
                     vulvaPatchMesh = blossomVulvaPatchMesh,
                     vulvaPatchCache = blossomVulvaPatchCache,
                     leftLegExtend = state.leftLegExtend,
-                    rightLegExtend = state.rightLegExtend
+                    rightLegExtend = state.rightLegExtend,
+                    deferPatchSeamLock = true
                 )
                 if (!state.betaRealismFullFrontThigh && lastAppliedPatchFullFrontThigh) {
                     BlossomLegIkRig.restoreVulvaPatchFromRestSnapshot(
@@ -928,6 +932,38 @@ class VulvaAnatomySceneMesh {
                         commitBody = false
                     )
                 }
+                // v51.0 Geometric normal continuity across the deformed pelvic-thigh shear band
+                // (runs ONCE after BOTH legs + glutes have deformed blossomBodyMesh!)
+                if (state.betaRealismFullFrontThigh && (!legsAtExactRest || !glutesNowZero)) {
+                    val poseMag = max(
+                        max(abs(state.leftLegSpread), abs(state.rightLegSpread)),
+                        max(
+                            max(abs(state.leftKneeShift), abs(state.rightKneeShift)),
+                            max(
+                                max(abs(state.leftLegExtend), abs(state.rightLegExtend)),
+                                max(max(abs(state.leftGluteX), abs(state.leftGluteY)), max(abs(state.rightGluteX), abs(state.rightGluteY)))
+                            )
+                        )
+                    )
+                    val normalStrength = (poseMag / 0.25f).coerceIn(0f, 1f)
+                    BlossomLegIkRig.applyPelvicThighGeometricNormals(
+                        bodyMesh = blossomBodyMesh,
+                        cache = blossomLegSkinCache,
+                        poseStrength = normalStrength
+                    )
+                }
+                // v51.0 Authoritative post-body barycentric Seam D reconstruction:
+                // Runs AFTER ALL body deformations (leg IK + glute elasticity + geometric normals)
+                // so the outer vulva patch perimeter locks directly onto the live deformed body triangles!
+                if (state.betaRealismFullFrontThigh || !glutesNowZero) {
+                    BlossomLegIkRig.reconstructVulvaPatchSeamFromDeformedBody(
+                        bodyMesh = blossomBodyMesh,
+                        vulvaPatchMesh = blossomVulvaPatchMesh,
+                        cache = blossomVulvaPatchCache,
+                        seamSmoothActive = state.betaSmoothVulvaSeam,
+                        commitPatch = true
+                    )
+                }
                 lastAppliedLeftLegSpread = state.leftLegSpread
                 lastAppliedRightLegSpread = state.rightLegSpread
                 lastAppliedLeftKneeShift = state.leftKneeShift
@@ -948,8 +984,9 @@ class VulvaAnatomySceneMesh {
                 lastAppliedRightGluteX = state.rightGluteX
                 lastAppliedRightGluteY = state.rightGluteY
             } else if (vulvaNeedsUpdate && state.betaRealismFullFrontThigh) {
-                // Re-apply v48.0 lockstep outer-skirt thigh deformation onto the freshly rebuilt vulva patch
-                // so touching the labia/hood while legs are posed never breaks Seam D continuity.
+                // Re-apply v48.0–v51.0 outer-skirt thigh deformation + authoritative barycentric Seam D lock
+                // onto the freshly rebuilt vulva patch so touching the labia/hood while legs/glutes are posed
+                // never breaks Seam D continuity.
                 val pairSol = BlossomLegIkRig.solveLegPairIk(
                     leftSpread = state.leftLegSpread,
                     rightSpread = state.rightLegSpread,
@@ -968,7 +1005,15 @@ class VulvaAnatomySceneMesh {
                 BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                     vulvaPatchMesh = blossomVulvaPatchMesh,
                     cache = blossomVulvaPatchCache,
-                    pairSol = pairSol
+                    pairSol = pairSol,
+                    commitPatch = false
+                )
+                BlossomLegIkRig.reconstructVulvaPatchSeamFromDeformedBody(
+                    bodyMesh = blossomBodyMesh,
+                    vulvaPatchMesh = blossomVulvaPatchMesh,
+                    cache = blossomVulvaPatchCache,
+                    seamSmoothActive = state.betaSmoothVulvaSeam,
+                    commitPatch = true
                 )
                 legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
                 lastAppliedPatchFullFrontThigh = true

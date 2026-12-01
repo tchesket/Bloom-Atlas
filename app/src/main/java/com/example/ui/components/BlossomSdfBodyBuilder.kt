@@ -134,15 +134,37 @@ internal object BlossomSdfBodyBuilder {
         return AnteriorSurfaceLut(LUT_SIZE, zTable, aoTable, pigmentTable)
     }
 
+    /**
+     * Effective inferior vertical half-span of the vulva patch as a function of normalized |ex|.
+     * At the midline (|ex| = 0), the pelvis underside wraps cleanly around y ~ -0.96 whereas
+     * laterally (|ex| >= 0.45) the inner thighs extend down to y ~ -1.08. Conforming the inferior
+     * patch boundary to this real pelvic contour ensures 100% of patch vertices hit the valid
+     * anterior-inferior body surface (0 ray misses, 0 folded rim triangles) while keeping the
+     * anus and perineum strictly inside the patch.
+     */
+    internal fun inferiorPatchRyAt(absEx: Float, edgeR: Float = 1f): Float {
+        val lat = smoothStep(0.06f, 0.62f, absEx)
+        val rimRy = 0.908f + (PATCH_RY - 0.908f) * lat
+        val outerFade = smoothStep(0.62f, 0.96f, edgeR)
+        return PATCH_RY + (rimRy - PATCH_RY) * outerFade
+    }
+
+    internal fun evaluatePatchOvalR(x: Float, y: Float): Float {
+        val ex = x / PATCH_RX
+        val rawEy = (y - PATCH_CENTER_Y) / PATCH_RY
+        val rawR = sqrt(ex * ex + rawEy * rawEy)
+        val ry = if (y < PATCH_CENTER_Y) inferiorPatchRyAt(abs(ex), rawR) else PATCH_RY
+        val ey = (y - PATCH_CENTER_Y) / ry
+        return sqrt(ex * ex + ey * ey)
+    }
+
     fun evaluateVulvaPatchMatMask(
         x: Float,
         y: Float,
         betaShortPerineum: Boolean = false,
         betaBlendVulvaSeamColor: Boolean = false
     ): Float {
-        val ex = x / PATCH_RX
-        val ey = (y - PATCH_CENTER_Y) / PATCH_RY
-        val edgeR = sqrt(ex * ex + ey * ey).coerceIn(0f, 1f)
+        val edgeR = evaluatePatchOvalR(x, y).coerceIn(0f, 1f)
         val anusCenterY = if (betaShortPerineum) -0.782f else -0.86f
         val anusProtect = exp(-((x / 0.17f).let { it * it } + ((y - anusCenterY) / 0.16f).let { it * it }))
         val matFeather = if (betaBlendVulvaSeamColor) {
@@ -173,7 +195,9 @@ internal object BlossomSdfBodyBuilder {
         val basePigment = FloatArray(count)
         val edgeR = FloatArray(count)
 
-        // Exact body-triangle 3D seam targets populated when Seam A (betaSmoothVulvaSeam) or Seam B (betaBlendVulvaSeamColor) is active
+        // Exact body-triangle 3D seam targets & persistent barycentric attachments (v51.0)
+        // populated against blossomBodyMesh so posed leg + glute deformations reconstruct the
+        // outer Seam D perimeter directly from the final deformed body triangle surface!
         val seamMeshX = FloatArray(count)
         val seamMeshY = FloatArray(count)
         val seamMeshZ = FloatArray(count)
@@ -182,11 +206,17 @@ internal object BlossomSdfBodyBuilder {
         val seamMeshNz = FloatArray(count)
         val seamMeshAo = FloatArray(count)
         val seamMeshPigment = FloatArray(count)
+        val seamTriA = IntArray(count)
+        val seamTriB = IntArray(count)
+        val seamTriC = IntArray(count)
+        val seamBaryA = FloatArray(count)
+        val seamBaryB = FloatArray(count)
+        val seamBaryC = FloatArray(count)
         val hasSeamMatch = BooleanArray(count)
 
         // Exact rest-pelvis posed snapshot (6 floats/vert: x,y,z,nx,ny,nz) populated by updateBlossomVulvaPatch
-        // so v48.0 betaRealismFullFrontThigh can co-deform the outer peripheral thigh-skirt of the patch in lockstep
-        // with blossomBodyMesh across Seam D and restore bit-identically when toggled OFF.
+        // so v48.0+ betaRealismFullFrontThigh can co-deform the outer peripheral thigh-skirt of the patch
+        // and restore bit-identically when toggled OFF or returned to neutral.
         val posedRestPosNorm = FloatArray(count * 6)
         var hasPosedRestSnapshot: Boolean = false
 
@@ -208,6 +238,12 @@ internal object BlossomSdfBodyBuilder {
             System.arraycopy(src.seamMeshNz, 0, seamMeshNz, 0, count)
             System.arraycopy(src.seamMeshAo, 0, seamMeshAo, 0, count)
             System.arraycopy(src.seamMeshPigment, 0, seamMeshPigment, 0, count)
+            System.arraycopy(src.seamTriA, 0, seamTriA, 0, count)
+            System.arraycopy(src.seamTriB, 0, seamTriB, 0, count)
+            System.arraycopy(src.seamTriC, 0, seamTriC, 0, count)
+            System.arraycopy(src.seamBaryA, 0, seamBaryA, 0, count)
+            System.arraycopy(src.seamBaryB, 0, seamBaryB, 0, count)
+            System.arraycopy(src.seamBaryC, 0, seamBaryC, 0, count)
             System.arraycopy(src.hasSeamMatch, 0, hasSeamMatch, 0, count)
         }
     }
@@ -275,16 +311,14 @@ internal object BlossomSdfBodyBuilder {
         )
         val postBackFactor = smoothStep(-0.52f, -0.98f, z) * outsidePatchRim
         val postCapLift = smoothStep(-0.38f, -1.00f, y) * postBackFactor
-        // Keep lateral posterior buttock-underside arch strictly posterior (z < -0.58) so it rounds
-        // the buttock underside off the table without carving an upward notch at the groin root.
-        val latArchLift = 0.46f * smoothStep(0.42f, 0.92f, ax) * smoothStep(-0.58f, -0.90f, z) * outsidePatchRim
-        // v49.0 Groin/pelvic-underside arch rounding: tucks the overhanging central-posterior
-        // dTorso bottom cap (ax = 0.0..0.48, y < -0.94, z < -0.42) monotonically highest at the
-        // midline and tapering smoothly down into the inner thigh root so the top of the thigh gap
-        // forms ONE smooth concave arch with ZERO overhanging pelvic lobes and ZERO side horns.
-        // Strictly inactive above y = -0.94 or anterior to z = -0.42, preserving 100% of the
-        // vulva, perineum, anus (y = -0.86), and Seam D (ovalR <= 0.90).
-        val bottomCapTuck = 0.25f * smoothStep(-0.39f, -0.60f, z) * (1f - 0.68f * smoothStep(0.26f, 0.64f, ax))
+        // Keep lateral posterior buttock-underside arch strictly posterior (z < -0.62) so it rounds
+        // the buttock underside off the table without carving a 90-deg notch at the inner-thigh root.
+        val latArchLift = 0.36f * smoothStep(0.42f, 1.02f, ax) * smoothStep(-0.62f, -0.92f, z) * outsidePatchRim
+        // v51.0 Groin/pelvic-underside arch rounding: starts strictly behind the anterior sub-anal
+        // skin (z < -0.48..-0.72) so the anterior perineum/anus underside stays solid down to y ~ -0.96
+        // (eliminating vulva-patch ray misses & folded bottom rim) while still tucking the posterior
+        // underside smoothly upward with zero overhanging lobes or horns.
+        val bottomCapTuck = 0.19f * smoothStep(-0.46f, -0.70f, z) * (1f - 0.20f * smoothStep(0.45f, 0.90f, ax))
         val zSpineEff = zSpine + 0.24f * postCapLift
         val rzTorsoEff = (rzTorso * (1f - 0.52f * postCapLift)).coerceAtLeast(0.16f)
         val yTorsoMin = -1.04f + latArchLift + bottomCapTuck + 0.28f * postBackFactor
@@ -465,18 +499,18 @@ internal object BlossomSdfBodyBuilder {
         }
         val dTibia = tDist - rTib
 
-        // 3B-ii. v50.0 Medial upper-thigh adductor/gracilis root connecting the inferior pelvic/gluteal
-        // base smoothly into the upper inner femur (strictly outside Seam D & below the anus, clearing
-        // the lower thigh gap and posterior mattress) so the groin underside forms one smooth arch with
-        // zero corner spikes or sideways ledges in rest, inward-squeezed, and asymmetric leg poses.
+        // 3B-ii. v51.0 Medial upper-thigh adductor/gracilis root connecting the inferior pelvic/gluteal
+        // base continuously into the upper inner femur (strictly outside Seam D & below the anus, clearing
+        // the lower thigh gap and posterior mattress) so the groin underside transitions smoothly with
+        // zero flat pelvic shelf or ~90-deg oblique inner-posterior thigh step.
         val dAdductorRoot = sdCapsule(
             ax, y, z,
-            0.76f, -1.08f, -0.38f,
-            1.18f, -1.32f, 0.10f,
+            0.64f, -1.00f, -0.44f,
+            1.18f, -1.32f, 0.08f,
             0.27f, 0.25f
         )
 
-        val dUpperLeg = smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.22f)
+        val dUpperLeg = smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.28f)
         var dLeg = smin(dUpperLeg, dTibia, 0.16f)
         dLeg = smin(dLeg, dPatella, 0.12f)
         dLeg = smin(dLeg, dPatellarTendon, 0.13f)
@@ -790,8 +824,8 @@ internal object BlossomSdfBodyBuilder {
         )
         val postBackFactor = smoothStep(-0.52f, -0.98f, z) * outsidePatchRim
         val postCapLift = smoothStep(-0.38f, -1.00f, y) * postBackFactor
-        val latArchLift = 0.46f * smoothStep(0.42f, 0.92f, ax) * smoothStep(-0.58f, -0.90f, z) * outsidePatchRim
-        val bottomCapTuck = 0.25f * smoothStep(-0.39f, -0.60f, z) * (1f - 0.68f * smoothStep(0.26f, 0.64f, ax))
+        val latArchLift = 0.36f * smoothStep(0.42f, 1.02f, ax) * smoothStep(-0.62f, -0.92f, z) * outsidePatchRim
+        val bottomCapTuck = 0.19f * smoothStep(-0.46f, -0.70f, z) * (1f - 0.20f * smoothStep(0.45f, 0.90f, ax))
         val zSpineEff = zSpine + 0.24f * postCapLift
         val rzTorsoEff = (rzTorso * (1f - 0.52f * postCapLift)).coerceAtLeast(0.16f)
         val yTorsoMin = -1.04f + latArchLift + bottomCapTuck + 0.28f * postBackFactor
@@ -857,8 +891,8 @@ internal object BlossomSdfBodyBuilder {
         }
         val dFemur = fDist - rFem
         val dGluteBridge = sdCapsule(ax, y, z, 0.96f, -0.52f, -0.46f, 1.40f, -1.14f, 0.04f, 0.50f, 0.43f)
-        val dAdductorRoot = sdCapsule(ax, y, z, 0.76f, -1.08f, -0.38f, 1.18f, -1.32f, 0.10f, 0.27f, 0.25f)
-        val dBodyPreMat = smin(dPelvis, smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.22f), 0.42f)
+        val dAdductorRoot = sdCapsule(ax, y, z, 0.64f, -1.00f, -0.44f, 1.18f, -1.32f, 0.08f, 0.27f, 0.25f)
+        val dBodyPreMat = smin(dPelvis, smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.28f), 0.42f)
         val matPlane = (mattressSurfaceZ(y) + 0.005f) - z
         val matBlendK = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
             val buttockTableZone = smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
@@ -1681,18 +1715,20 @@ internal object BlossomSdfBodyBuilder {
             vNy[v] = norm[1]
             vNz[v] = norm[2]
 
-            val ovalR = sqrt((px / PATCH_RX).let { it * it } + ((py - PATCH_CENTER_Y) / PATCH_RY).let { it * it })
-            // Smoothly recess the SDF body collar behind the Ultra-HD vulva patch across ovalR < 0.94 so
-            // ZERO coarse SDF voxel blocks can EVER poke through negative groin/vestibule/anus dips!
+            val ovalR = evaluatePatchOvalR(px, py)
+            // Smoothly recess the SDF body collar behind the Ultra-HD vulva patch across ovalR < 0.94,
+            // fading smoothly to zero as nz -> 0.14 so NO recessed vertex ever crosses the vBodyBindHole.w == 0.04
+            // discard boundary on the inferior underside below the anus.
             val isAnteriorFace = pz > -0.85f && norm[2] > 0.08f
-            if (isAnteriorFace && ovalR < 0.94f) {
-                val collarRecess = 0.090f * (1f - smoothStep(0.76f, 0.94f, ovalR))
+            val nzRecessFade = smoothStep(0.14f, 0.36f, norm[2])
+            if (isAnteriorFace && ovalR < 0.94f && nzRecessFade > 1e-4f) {
+                val collarRecess = 0.090f * (1f - smoothStep(0.76f, 0.94f, ovalR)) * nzRecessFade
                 vx[v] = px - norm[0] * collarRecess
                 vy[v] = py - norm[1] * collarRecess
                 vz[v] = pz - norm[2] * collarRecess
             }
             // Omit quads strictly inside the recessed vulva & perianal core
-            insideVulvaCore[v] = ovalR < 0.80f && isAnteriorFace
+            insideVulvaCore[v] = ovalR < 0.80f && isAnteriorFace && norm[2] > 0.14f
         }
 
         val triIndices = ShortArrayList(quadCount * 6)
@@ -1988,7 +2024,8 @@ internal object BlossomSdfBodyBuilder {
                 val edgeR = sqrt(ex * ex + ey * ey).coerceIn(0f, 1f)
 
                 val x = ex * PATCH_RX
-                val y = PATCH_CENTER_Y + ey * PATCH_RY
+                val ryEff = if (ey < 0f) inferiorPatchRyAt(abs(ex), edgeR) else PATCH_RY
+                val y = PATCH_CENTER_Y + ey * ryEff
                 val sample = sampleBodySurfacePoint(x, y)
 
                 val idx = r * cols + c
@@ -2239,7 +2276,7 @@ internal object BlossomSdfBodyBuilder {
             val nz = bData[base + 5]
             val ax = abs(x)
 
-            val rOval = sqrt((x / PATCH_RX).let { it * it } + ((y - PATCH_CENTER_Y) / PATCH_RY).let { it * it })
+            val rOval = evaluatePatchOvalR(x, y)
             val isAnt = z > -0.92f && nz > 0.04f && rOval < 1.30f
             val inButtock = y in -1.44f..0.26f && ax < 1.74f && z < 0.30f
 
@@ -2436,16 +2473,20 @@ internal object BlossomSdfBodyBuilder {
 
             if (isAnts[k]) {
                 val rOval = ovalRs[k]
+                val nzRecessFade = smoothStep(0.14f, 0.36f, nz)
                 if (betaSmoothVulvaSeam) {
-                    // Seam A: Pull inner recess strictly inside [0.70..0.84] so EVERY body triangle
-                    // touching the outer rim (edgeR >= 0.86) has all 3 vertices 100% un-recessed on SDF=0!
+                    // Seam A: Pull inner recess strictly inside [0.70..0.84] AND fade smoothly to 0 as nz -> 0.14
+                    // so EVERY body triangle touching the outer rim (edgeR >= 0.86) OR crossing vBodyBindHole.w == 0.04
+                    // below the anus has all 3 vertices 100% un-recessed on SDF=0!
                     val baseRecess = if (rOval < SEAM_A_COLLAR_RECESS_END) {
                         SEAM_A_COLLAR_RECESS_DEPTH * (1f - quinticStep(SEAM_A_COLLAR_RECESS_START, SEAM_A_COLLAR_RECESS_END, rOval))
                     } else 0f
-                    val perianalClear = if (rOval < 0.90f && abs(px) < 0.22f && py < -0.64f) {
-                        SEAM_A_PERIANAL_RECESS_DEPTH * exp(-((px / 0.13f).let { it * it } + ((py - anusCenterY) / 0.12f).let { it * it }))
+                    val perianalClear = if (rOval < SEAM_A_COLLAR_RECESS_END && abs(px) < 0.22f && py < -0.64f) {
+                        val ovalFade = 1f - quinticStep(0.74f, SEAM_A_COLLAR_RECESS_END, rOval)
+                        SEAM_A_PERIANAL_RECESS_DEPTH * ovalFade *
+                            exp(-((px / 0.13f).let { it * it } + ((py - anusCenterY) / 0.12f).let { it * it }))
                     } else 0f
-                    val recess = max(baseRecess, perianalClear)
+                    val recess = max(baseRecess, perianalClear) * nzRecessFade
                     if (recess > 1e-5f) {
                         px -= nx * recess; py -= ny * recess; pz -= nz * recess
                     } else if (!sdfChanged && rOval < SEAM_A_BODY_SMOOTH_OUTER) {
@@ -2460,7 +2501,7 @@ internal object BlossomSdfBodyBuilder {
                         ao = mat.first; pig = mat.second
                     }
                 } else if (rOval < 0.94f && baseline[bOff + 2] > -0.85f && baseline[bOff + 5] > 0.08f) {
-                    val recess = 0.090f * (1f - smoothStep(0.76f, 0.94f, rOval))
+                    val recess = 0.090f * (1f - smoothStep(0.76f, 0.94f, rOval)) * nzRecessFade
                     px -= nx * recess; py -= ny * recess; pz -= nz * recess
                 }
             }
@@ -2596,13 +2637,23 @@ internal object BlossomSdfBodyBuilder {
         }
         val legIdx = legCache.bodyVertIndices
         val legBase = legCache.bodyBasePosNorm
+        val legFullW = legCache.bodyIkFullFrontThighHipW
+        val legFullHFem = legCache.bodyIkFullFrontThighHFem
+        val fdxF = KNEE_BIND_AX - HIP_FULL_FRONT_AX
+        val fdyF = KNEE_BIND_Y - HIP_FULL_FRONT_Y
+        val fdzF = KNEE_BIND_Z - HIP_FULL_FRONT_Z
+        val fLenF2 = fdxF * fdxF + fdyF * fdyF + fdzF * fdzF
         for (k in legIdx.indices) {
             val vIdx = legIdx[k]
             if (!inPelvis[vIdx]) continue
             val src = vIdx * stride
             val dst = k * 6
-            legBase[dst] = bData[src]; legBase[dst + 1] = bData[src + 1]; legBase[dst + 2] = bData[src + 2]
+            val lx = bData[src]; val ly = bData[src + 1]; val lz = bData[src + 2]
+            legBase[dst] = lx; legBase[dst + 1] = ly; legBase[dst + 2] = lz
             legBase[dst + 3] = bData[src + 3]; legBase[dst + 4] = bData[src + 4]; legBase[dst + 5] = bData[src + 5]
+            // Keep full-front-thigh skinning weight & femur station strictly in sync with updated rest pelvis vertices!
+            legFullW[k] = evaluateFullFrontThighHipWeight(lx, ly, lz)
+            legFullHFem[k] = ((abs(lx) - HIP_FULL_FRONT_AX) * fdxF + (ly - HIP_FULL_FRONT_Y) * fdyF + (lz - HIP_FULL_FRONT_Z) * fdzF) / fLenF2
         }
 
         bodyMesh.commitVertices()
@@ -2629,19 +2680,19 @@ internal object BlossomSdfBodyBuilder {
             }
         }
 
-        // 3. Populate exact 3D barycentric body-triangle seam targets whenever Seam A (Geometry) or Seam B (Color) is active
-        if (betaSmoothVulvaSeam || betaBlendVulvaSeamColor) {
-            populateVulvaPatchSeamTargets(bodyMesh, patchCache)
-        }
+        // 3. Always refresh persistent 3D barycentric body-triangle seam attachments against current rest bodyMesh
+        // so both Seam A/B rest matching AND v51.0 deformed Seam D reconstruction stay exact for every Beta combo!
+        populateVulvaPatchSeamTargets(bodyMesh, patchCache)
     }
 
     /**
      * Exact 3D Möller–Trumbore normal-ray intersection + closest-triangle barycentric fallback against
      * the actual rendered anterior seam-collar triangles of [bodyMesh] for every outer patch vertex
-     * (`edgeR >= SEAM_TARGET_MIN_EDGE_R`). Guarantees 100% perimeter coverage including steeply sloped
-     * right/left inner-thigh rims with identical 3D positions, normals, AO, and pigment!
+     * (`edgeR >= SEAM_TARGET_MIN_EDGE_R`). Stores both rest-space seam targets AND persistent
+     * `(seamTriA/B/C, seamBaryA/B/C)` attachments so posed leg + glute deformations reconstruct
+     * exact Seam D positions & normals directly from the deformed body mesh!
      */
-    private fun populateVulvaPatchSeamTargets(
+    internal fun populateVulvaPatchSeamTargets(
         bodyMesh: DynamicGlMesh,
         patchCache: BlossomVulvaPatchCache
     ) {
@@ -2762,6 +2813,8 @@ internal object BlossomSdfBodyBuilder {
             var bestX = ox; var bestY = oy; var bestZ = oz
             var bestNx = dx; var bestNy = dy; var bestNz = dz
             var bestAo = patchCache.baseAo[i]; var bestPig = patchCache.basePigment[i]
+            var bestTriA = 0; var bestTriB = 0; var bestTriC = 0
+            var bestW0 = 1f; var bestW1 = 0f; var bestW2 = 0f
 
             // Pass 1: Exact Möller–Trumbore ray-triangle intersection along surface normal D
             for (ci in cStart until cEnd) {
@@ -2803,6 +2856,8 @@ internal object BlossomSdfBodyBuilder {
                     val nw0 = cw / wSum; val nw1 = cu / wSum; val nw2 = cv / wSum
 
                     bestRayAbsT = absT
+                    bestTriA = triA[t]; bestTriB = triB[t]; bestTriC = triC[t]
+                    bestW0 = nw0; bestW1 = nw1; bestW2 = nw2
                     bestX = nw0 * x0 + nw1 * bData[bo] + nw2 * bData[co]
                     bestY = nw0 * y0 + nw1 * bData[bo + 1] + nw2 * bData[co + 1]
                     bestZ = nw0 * z0 + nw1 * bData[bo + 2] + nw2 * bData[co + 2]
@@ -2838,6 +2893,8 @@ internal object BlossomSdfBodyBuilder {
                     if (distSq < bestDistSq) {
                         bestDistSq = distSq
                         val nw0 = baryOut[0]; val nw1 = baryOut[1]; val nw2 = baryOut[2]
+                        bestTriA = triA[t]; bestTriB = triB[t]; bestTriC = triC[t]
+                        bestW0 = nw0; bestW1 = nw1; bestW2 = nw2
                         bestX = nw0 * bData[ao] + nw1 * bData[bo] + nw2 * bData[co]
                         bestY = nw0 * bData[ao + 1] + nw1 * bData[bo + 1] + nw2 * bData[co + 1]
                         bestZ = nw0 * bData[ao + 2] + nw1 * bData[bo + 2] + nw2 * bData[co + 2]
@@ -2863,6 +2920,12 @@ internal object BlossomSdfBodyBuilder {
                 patchCache.seamMeshNz[i] = bestNz
                 patchCache.seamMeshAo[i] = bestAo
                 patchCache.seamMeshPigment[i] = bestPig
+                patchCache.seamTriA[i] = bestTriA
+                patchCache.seamTriB[i] = bestTriB
+                patchCache.seamTriC[i] = bestTriC
+                patchCache.seamBaryA[i] = bestW0
+                patchCache.seamBaryB[i] = bestW1
+                patchCache.seamBaryC[i] = bestW2
                 patchCache.hasSeamMatch[i] = true
             } else {
                 patchCache.hasSeamMatch[i] = false
@@ -3000,7 +3063,7 @@ internal object BlossomSdfBodyBuilder {
         if (isRestingHandOrDistalForearm(ax, y, z)) return 0f
         if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 0f
 
-        // Anatomical groin-crease half-width tightly framing the outer labia majora & mons above
+        // Anatomical groin-crease half-width tightly framing outer labia majora & mons above
         // y = -0.36f, tapering smoothly inward below the posterior labial commissure to protect
         // the narrow perineum & anus (|x| <= 0.20f) while freeing the inner-upper thigh beside them.
         val groinT = ((y + 0.66f) / 1.54f).coerceIn(0f, 1f)
@@ -3008,31 +3071,32 @@ internal object BlossomSdfBodyBuilder {
         val belowLabia = smoothStep(-0.36f, -0.74f, y)
         val baseAnchorRx = groinLineX * (1f - belowLabia) + 0.20f * belowLabia
 
-        // Guaranteed-monotonic lateral ramp: widens gently below the labia where the hip lever arm
-        // is longer so dx'/dx stays strictly > 0 across BOTH blossomBodyMesh and blossomVulvaPatchMesh
-        // even at full -0.88/-1.08 deep squeeze (ZERO triangle foldovers!).
-        val lateralSpan = 0.62f + 0.14f * belowLabia
-        val lateralExcess = (ax - baseAnchorRx).coerceAtLeast(0f)
-        val lateralT = (lateralExcess / lateralSpan).coerceIn(0f, 1f)
-        val lateralGuard = 0.72f * lateralT + 0.28f * (lateralT * lateralT * (3f - 2f * lateralT))
+        // Strictly C1-smooth, bounded-gradient lateral ramp (v51.0): keeps crisp v48 anterior
+        // front-thigh mobility while widening smoothly along the inferior-posterior inner thigh
+        // where hip lever arm is longest so dx'/dx stays strictly positive at full -1.00 peak adduction.
+        val postInferiorEase = belowLabia * smoothStep(0.52f, 0.05f, z)
+        val lateralSpan = 0.70f + 0.28f * postInferiorEase
+        val lateralT = ((ax - baseAnchorRx) / lateralSpan).coerceIn(0f, 1f)
+        val lateralGuard = lateralT * lateralT * (3f - 2f * lateralT)
 
-        // Below the anus (y < -1.04..-1.34), smoothly release inner thigh tissue while keeping the
-        // exact midline (|x| < 0.18) stationary so the bottom of the vulva patch never tears or folds.
-        val belowAnusFree = smoothStep(-1.04f, -1.34f, y) * smoothStep(0.18f, 0.62f, ax)
-        val pelvicAnchorGuard = max(lateralGuard, belowAnusFree)
+        // Below the anus, smoothly release inner-posterior thigh tissue via C1 probabilistic union
+        // (a + b - a*b) instead of a C0 max() cliff, keeping |x| <= 0.18 strictly stationary.
+        val belowAnusFree = smoothStep(-1.02f, -1.66f, y) * smoothStep(0.18f, 0.86f, ax)
+        val pelvicAnchorGuard = lateralGuard + belowAnusFree * (1f - lateralGuard)
 
         // Oblique anatomical inguinal crease from beside mons (+0.46) up to iliac hip-bone (+1.14)
         val fullYInguinal = 0.46f + 0.68f * smoothStep(0.50f, 1.68f, ax)
-        val upperPelvisGuard = smoothStep(fullYInguinal + 0.28f, fullYInguinal - 0.28f, y)
+        val upperPelvisGuard = smoothStep(fullYInguinal + 0.30f, fullYInguinal - 0.30f, y)
 
-        // Gently ease ONLY the flat posterior buttock resting on the mattress (keeps front/inner/outer thigh 100% free)
-        val postButtockAnchor = smoothStep(-0.46f, -0.82f, z) *
-            smoothStep(-1.02f, -0.54f, y) *
-            (1f - smoothStep(0.95f, 1.52f, ax))
-        val buttockMul = 1f - 0.55f * postButtockAnchor
+        // Gentle C1 posterior buttock mattress ease over a wide vertical ramp (no vertical shear cliff!)
+        val postButtockAnchor = smoothStep(-0.48f, -0.86f, z) *
+            smoothStep(-1.28f, -0.44f, y) *
+            (1f - smoothStep(0.95f, 1.56f, ax))
+        val buttockMul = 1f - 0.36f * postButtockAnchor
 
-        val lowerLimbFull = smoothStep(-1.18f, -1.78f, y)
-        val w = max(upperPelvisGuard * pelvicAnchorGuard * buttockMul, lowerLimbFull).coerceIn(0f, 1f)
+        val upperW = upperPelvisGuard * pelvicAnchorGuard * buttockMul
+        val lowerLimbFull = smoothStep(-1.26f, -2.02f, y)
+        val w = (upperW + lowerLimbFull * (1f - upperW)).coerceIn(0f, 1f)
         return if (w > 0.001f) w else 0f
     }
 
@@ -3058,7 +3122,12 @@ internal object BlossomSdfBodyBuilder {
         val toesSides: FloatArray,
         val toeNailStartVert: Int,
         val toeNailsBasePosNorm: FloatArray,
-        val toeNailsSides: FloatArray
+        val toeNailsSides: FloatArray,
+        // Compact v51.0 pelvic/upper-thigh transition band triangles & vertex weights for fast
+        // area-weighted geometric normal continuity under non-rigid hip-weight shear!
+        val fullFrontNormalTris: IntArray = IntArray(0),
+        val fullFrontNormalVerts: IntArray = IntArray(0),
+        val fullFrontNormalBlendW: FloatArray = FloatArray(0)
     )
 
     fun buildLegSkinCache(
@@ -3292,6 +3361,53 @@ internal object BlossomSdfBodyBuilder {
             toeNailsSides[k] = if (nData[src] >= 0f) 1f else -1f
         }
 
+        // Precompute compact v51.0 pelvic-thigh transition band (triangles touching vertices with
+        // 0.01 < wIkFullFrontThigh < 0.99) for sub-millisecond smooth geometric normal continuity.
+        val vCount = bodyMesh.vertexCount
+        val vertWFull = FloatArray(vCount)
+        for (k in 0 until count) {
+            vertWFull[bodyIndices[k]] = bodyIkFullFrontThighHipW[k]
+        }
+        val activeNormalVert = BooleanArray(vCount)
+        val triCount = bodyMesh.indexCount / 3
+        val idxBufBody = bodyMesh.indexBuffer
+        val triSelBuf = IntArray(triCount * 3)
+        var triSelLen = 0
+        idxBufBody.position(0)
+        for (t in 0 until triCount) {
+            val a = idxBufBody.get().toInt() and 0xFFFF
+            val b = idxBufBody.get().toInt() and 0xFFFF
+            val c = idxBufBody.get().toInt() and 0xFFFF
+            val wa = vertWFull[a]; val wb = vertWFull[b]; val wc = vertWFull[c]
+            val minW = min(wa, min(wb, wc))
+            val maxW = max(wa, max(wb, wc))
+            if (maxW > 0.01f && minW < 0.99f) {
+                triSelBuf[triSelLen++] = a
+                triSelBuf[triSelLen++] = b
+                triSelBuf[triSelLen++] = c
+                if (wa in 0.01f..0.99f) activeNormalVert[a] = true
+                if (wb in 0.01f..0.99f) activeNormalVert[b] = true
+                if (wc in 0.01f..0.99f) activeNormalVert[c] = true
+            }
+        }
+        idxBufBody.position(0)
+        var nVertCount = 0
+        for (v in 0 until vCount) {
+            if (activeNormalVert[v]) nVertCount++
+        }
+        val fullFrontNormalVerts = IntArray(nVertCount)
+        val fullFrontNormalBlendW = FloatArray(nVertCount)
+        var nvOut = 0
+        for (v in 0 until vCount) {
+            if (activeNormalVert[v]) {
+                fullFrontNormalVerts[nvOut] = v
+                val s = sin(PI.toFloat() * vertWFull[v].coerceIn(0f, 1f))
+                // Peaks smoothly across the non-rigid deformation shear band (0 at w=0 and w=1)
+                fullFrontNormalBlendW[nvOut] = (s * s).coerceIn(0f, 1f)
+                nvOut++
+            }
+        }
+
         return LegSkinCache(
             bodyVertIndices = bodyIndices,
             bodyBasePosNorm = bodyBase,
@@ -3314,7 +3430,10 @@ internal object BlossomSdfBodyBuilder {
             toesSides = toesSides,
             toeNailStartVert = toeNailStartVert,
             toeNailsBasePosNorm = toeNailsBase,
-            toeNailsSides = toeNailsSides
+            toeNailsSides = toeNailsSides,
+            fullFrontNormalTris = triSelBuf.copyOf(triSelLen),
+            fullFrontNormalVerts = fullFrontNormalVerts,
+            fullFrontNormalBlendW = fullFrontNormalBlendW
         )
     }
 
@@ -3454,7 +3573,8 @@ internal object BlossomSdfBodyBuilder {
         vulvaPatchMesh: DynamicGlMesh? = null,
         vulvaPatchCache: BlossomVulvaPatchCache? = null,
         leftLegExtend: Float = 0f,
-        rightLegExtend: Float = 0f
+        rightLegExtend: Float = 0f,
+        deferPatchSeamLock: Boolean = false
     ): BlossomLegIkRig.LegShadowContact {
         if (useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
@@ -3486,7 +3606,8 @@ internal object BlossomSdfBodyBuilder {
                 useUpperThighPivot = useUpperThighPivot,
                 useFullFrontThigh = useFullFrontThigh,
                 vulvaPatchMesh = vulvaPatchMesh,
-                vulvaPatchCache = vulvaPatchCache
+                vulvaPatchCache = vulvaPatchCache,
+                deferPatchSeamLock = deferPatchSeamLock
             )
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }

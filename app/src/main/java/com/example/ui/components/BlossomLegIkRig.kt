@@ -984,6 +984,113 @@ internal object BlossomLegIkRig {
      * + localized inner-thigh soft-tissue compression) to Blossom's unified body mesh, toes mesh,
      * and toenails mesh.
      */
+    // Deformation stage isolation flags (v51.0): all enabled by default in production;
+    // unit tests may pass a subset mask to isolate individual deformation stages.
+    internal const val STAGE_CONTACT = 1
+    internal const val STAGE_MIDLINE = 2
+    internal const val STAGE_ENVELOPE = 4
+    internal const val STAGE_MATTRESS = 8
+    internal const val STAGE_GEOM_NORMALS = 16
+    internal const val STAGE_ALL = STAGE_CONTACT or STAGE_MIDLINE or STAGE_ENVELOPE or STAGE_MATTRESS or STAGE_GEOM_NORMALS
+
+    /**
+     * Shared v51.0 full-front-thigh post-rotation modifier pipeline applied identically to both
+     * `blossomBodyMesh` and `blossomVulvaPatchMesh` vertices (contact compression, midline adipose
+     * cushion, anterior vulva-core envelope guard, and mattress floor clamp) to guarantee strict
+     * body-vs-patch deformation parity.
+     */
+    private fun applyFullFrontThighModifiers(
+        restZ: Float,
+        wHip: Float,
+        hFem: Float,
+        sol: SideLegIkSolution,
+        hasContactCompress: Boolean,
+        stationU: FloatArray,
+        useFullFrontThigh: Boolean,
+        stageMask: Int,
+        inOut6: FloatArray
+    ) {
+        var outPx = inOut6[0]
+        var outPy = inOut6[1]
+        var outPz = inOut6[2]
+        var outNx = inOut6[3]
+        var outNy = inOut6[4]
+        var outNz = inOut6[5]
+
+        if ((stageMask and STAGE_CONTACT) != 0 && hasContactCompress && hFem in 0.16f..1.12f) {
+            val baseComp = sampleStationCompression(sol.contactCompress, hFem, stationU)
+            if (baseComp > 0.001f) {
+                val uClamped = hFem.coerceIn(0f, 1f)
+                val femurPtX = sol.hip.x + (sol.knee.x - sol.hip.x) * uClamped
+                val femurPtY = sol.hip.y + (sol.knee.y - sol.hip.y) * uClamped
+                val femurPtZ = sol.hip.z + (sol.knee.z - sol.hip.z) * uClamped
+                val rvx = outPx - femurPtX
+                val rvy = outPy - femurPtY
+                val rvz = outPz - femurPtZ
+                val radialLen = sqrt(rvx * rvx + rvy * rvy + rvz * rvz).coerceAtLeast(1e-4f)
+                val dirOther = sol.contactDirToOther
+                val facingDot = ((rvx * dirOther.x + rvy * dirOther.y + rvz * dirOther.z) / radialLen).coerceIn(-1f, 1f)
+                val facingMask = smoothStep(0.05f, 0.95f, facingDot) * wHip
+                if (facingMask > 0.002f) {
+                    val squash = baseComp * facingMask
+                    val antSwell = squash * 0.24f * (rvz / radialLen)
+                    outPx -= dirOther.x * squash
+                    outPy -= dirOther.y * squash
+                    outPz = outPz - dirOther.z * squash + antSwell
+                    val normTilt = 0.28f * facingMask * (baseComp / MAX_SOFT_COMPRESS_PER_LEG)
+                    outNx += dirOther.x * normTilt
+                    outNy += dirOther.y * normTilt
+                }
+            }
+        }
+
+        if (useFullFrontThigh && wHip > 0.01f) {
+            val side = sol.side
+            if ((stageMask and STAGE_MIDLINE) != 0) {
+                val wallW = smoothStep(0.08f, 0.35f, wHip)
+                val signedOutX = outPx * side
+                if (wallW > 0.001f && signedOutX < 0.095f) {
+                    val compressedX = 0.018f + 0.077f * exp(((signedOutX - 0.095f) / 0.088f).coerceAtLeast(-10f))
+                    val blendedX = signedOutX + (compressedX - signedOutX) * wallW
+                    val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
+                    outPx = side * blendedX
+                    outPz += (-pressIn) * 0.18f * smoothStep(-0.10f, 0.65f, outPz)
+                    val wallTilt = ((-pressIn) / 0.12f).coerceIn(0f, 0.35f)
+                    outNx -= side * wallTilt
+                }
+            }
+            if ((stageMask and STAGE_ENVELOPE) != 0 &&
+                wHip > 0.40f && outPz > 0.10f && outNz > -0.10f && outPy > -0.60f && outPy < 0.78f && abs(outPx) < 0.48f
+            ) {
+                val ovalCore = sqrt(
+                    (outPx / 0.45f).let { it * it } +
+                        ((outPy - 0.04f) / 0.64f).let { it * it }
+                )
+                if (ovalCore < 1.02f) {
+                    val antMask = smoothStep(0.10f, 0.28f, outPz) * smoothStep(-0.10f, 0.20f, outNz) * smoothStep(0.40f, 0.75f, wHip)
+                    val envMask = smoothStep(1.02f, 0.72f, ovalCore) * smoothStep(-0.60f, -0.34f, outPy) * antMask
+                    val patchFloorZ = 0.45f + 0.14f * smoothStep(-0.25f, 0.45f, outPy)
+                    if (outPz < patchFloorZ) {
+                        outPz += (patchFloorZ - outPz) * envMask
+                    }
+                }
+            }
+        }
+
+        if ((stageMask and STAGE_MATTRESS) != 0 && outPy < -0.50f) {
+            val rawFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPy) + 0.005f
+            val thighFloorZ = if (useFullFrontThigh && restZ < rawFloorZ) {
+                restZ + (rawFloorZ - restZ) * smoothStep(0.20f, 0.70f, wHip)
+            } else {
+                rawFloorZ
+            }
+            if (outPz < thighFloorZ) outPz = thighFloorZ
+        }
+
+        inOut6[0] = outPx; inOut6[1] = outPy; inOut6[2] = outPz
+        inOut6[3] = outNx; inOut6[4] = outNy; inOut6[5] = outNz
+    }
+
     fun applyTwoBoneIkLegPose(
         bodyMesh: DynamicGlMesh,
         toesMesh: DynamicGlMesh,
@@ -998,7 +1105,9 @@ internal object BlossomLegIkRig {
         useUpperThighPivot: Boolean = false,
         useFullFrontThigh: Boolean = false,
         vulvaPatchMesh: DynamicGlMesh? = null,
-        vulvaPatchCache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache? = null
+        vulvaPatchCache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache? = null,
+        stageMask: Int = STAGE_ALL,
+        deferPatchSeamLock: Boolean = false
     ) {
         val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -1151,86 +1260,30 @@ internal object BlossomLegIkRig {
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             }
 
-            // Localized soft-tissue compression strictly at the active inner-thigh / knee contact patch!
+            // Shared post-rotation modifiers (contact compression, midline cushion, anterior envelope, mattress clamp)
             val hFem = bHFem[k]
-            if (hasContactCompress && hFem in 0.16f..1.12f && wFoot < 0.05f) {
-                val baseComp = sampleStationCompression(sol.contactCompress, hFem, stationU)
-                if (baseComp > 0.001f) {
-                    val uClamped = hFem.coerceIn(0f, 1f)
-                    val femurPtX = sol.hip.x + (sol.knee.x - sol.hip.x) * uClamped
-                    val femurPtY = sol.hip.y + (sol.knee.y - sol.hip.y) * uClamped
-                    val femurPtZ = sol.hip.z + (sol.knee.z - sol.hip.z) * uClamped
-                    val rvx = outPx - femurPtX
-                    val rvy = outPy - femurPtY
-                    val rvz = outPz - femurPtZ
-                    val radialLen = sqrt(rvx * rvx + rvy * rvy + rvz * rvz).coerceAtLeast(1e-4f)
-                    val dirOther = sol.contactDirToOther
-                    // Facing factor: +1 on the inner thigh surface facing the opposite leg, 0 on outer thigh
-                    val facingDot = ((rvx * dirOther.x + rvy * dirOther.y + rvz * dirOther.z) / radialLen).coerceIn(-1f, 1f)
-                    val facingMask = smoothStep(0.05f, 0.95f, facingDot) * wHip
-                    if (facingMask > 0.002f) {
-                        val squash = baseComp * facingMask
-                        // Flatten inward away from the opposite leg + gentle anterior/posterior volume conserve
-                        val antSwell = squash * 0.24f * (rvz / radialLen)
-                        outPx -= dirOther.x * squash
-                        outPy -= dirOther.y * squash
-                        outPz = outPz - dirOther.z * squash + antSwell
-                        // Tilt surface normal gently toward the contact interface for realistic touch crease shading
-                        val normTilt = 0.28f * facingMask * (baseComp / MAX_SOFT_COMPRESS_PER_LEG)
-                        outNx += dirOther.x * normTilt
-                        outNy += dirOther.y * normTilt
-                    }
-                }
+            if (wFoot < 0.05f) {
+                tmp6[0] = outPx; tmp6[1] = outPy; tmp6[2] = outPz
+                tmp6[3] = outNx; tmp6[4] = outNy; tmp6[5] = outNz
+                applyFullFrontThighModifiers(
+                    restZ = z,
+                    wHip = wHip,
+                    hFem = hFem,
+                    sol = sol,
+                    hasContactCompress = hasContactCompress,
+                    stationU = stationU,
+                    useFullFrontThigh = useFullFrontThigh,
+                    stageMask = stageMask,
+                    inOut6 = tmp6
+                )
+                outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+                outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             }
 
-            if (useFullFrontThigh && wHip > 0.01f && wFoot < 0.05f) {
-                val side = sol.side
-                // 1. Soft non-crossing midline adipose cushion gated smoothly by wHip so stationary
-                //    pelvic/perineal vertices near the midline are untouched while moving upper thighs
-                //    press snugly together with zero interpenetration or foldover.
-                val wallW = smoothStep(0.08f, 0.35f, wHip)
-                val signedOutX = outPx * side
-                if (wallW > 0.001f && signedOutX < 0.095f) {
-                    val compressedX = 0.018f + 0.077f * exp(((signedOutX - 0.095f) / 0.088f).coerceAtLeast(-10f))
-                    val blendedX = signedOutX + (compressedX - signedOutX) * wallW
-                    val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
-                    outPx = side * blendedX
-                    outPz += (-pressIn) * 0.18f * smoothStep(-0.10f, 0.65f, outPz)
-                    val wallTilt = ((-pressIn) / 0.12f).coerceIn(0f, 0.35f)
-                    outNx -= side * wallTilt
-                }
-                // 2. Anterior vulva-core envelope guard: strictly protects the stationary central
-                //    labia majora / vestibule / mons core (|x| <= 0.44, y in -0.56..0.72) so moving
-                //    anterior inner-thigh vertices glide cleanly forward (+Z) and NEVER clip through
-                //    the vulva mask!
-                if (wHip > 0.40f && outPz > 0.10f && outNz > -0.10f && outPy > -0.60f && outPy < 0.78f && abs(outPx) < 0.48f) {
-                    val ovalCore = sqrt(
-                        (outPx / 0.45f).let { it * it } +
-                            ((outPy - 0.04f) / 0.64f).let { it * it }
-                    )
-                    if (ovalCore < 1.02f) {
-                        val antMask = smoothStep(0.10f, 0.28f, outPz) * smoothStep(-0.10f, 0.20f, outNz) * smoothStep(0.40f, 0.75f, wHip)
-                        val envMask = smoothStep(1.02f, 0.72f, ovalCore) * smoothStep(-0.60f, -0.34f, outPy) * antMask
-                        val patchFloorZ = 0.45f + 0.14f * smoothStep(-0.25f, 0.45f, outPy)
-                        if (outPz < patchFloorZ) {
-                            outPz += (patchFloorZ - outPz) * envMask
-                        }
-                    }
-                }
-            }
-
-            // Keep posterior thighs, lower shins & foot soles cleanly above the exam mattress
+            // Keep foot soles cleanly above the exam mattress
             var finalZ = outPz
-            if (y < -3.40f && finalZ < footFloorZ) {
+            if ((stageMask and STAGE_MATTRESS) != 0 && y < -3.40f && finalZ < footFloorZ) {
                 finalZ = footFloorZ
-            } else if (outPy < -0.50f) {
-                val rawFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPy) + 0.005f
-                val thighFloorZ = if (useFullFrontThigh && z < rawFloorZ) {
-                    z + (rawFloorZ - z) * smoothStep(0.20f, 0.70f, wHip)
-                } else {
-                    rawFloorZ
-                }
-                if (finalZ < thighFloorZ) finalZ = thighFloorZ
             }
 
             val nLen = sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
@@ -1241,15 +1294,39 @@ internal object BlossomLegIkRig {
             bData[dst + 4] = outNy / nLen
             bData[dst + 5] = outNz / nLen
         }
+
+        // Smooth area-weighted geometric normals across the non-rigid pelvic-thigh shear band
+        // (skipped when deferPatchSeamLock == true so VulvaGeometryBuilder can run it ONCE after glutes!)
+        if (!deferPatchSeamLock && useFullFrontThigh && (stageMask and STAGE_GEOM_NORMALS) != 0 &&
+            (!lSol.isRestPose || !rSol.isRestPose)
+        ) {
+            applyPelvicThighGeometricNormals(bodyMesh, cache, poseStrength = 1f)
+        }
         if (commitBody) {
             bodyMesh.commitVertices()
         }
 
-        // v48.0 Lockstep outer-skirt co-deformation on blossomVulvaPatchMesh when useFullFrontThigh is ON:
-        // Uses the EXACT SAME shared hip weight + femur transform + midline cushion so Seam D moves
-        // identically on both meshes (0.000mm gap) while keeping labia/clitoris/hood/perineum/anus 100% pinned.
+        // v48.0–v51.0 Co-deformation + authoritative barycentric Seam D lock on blossomVulvaPatchMesh:
+        // When deferPatchSeamLock == true, VulvaGeometryBuilder runs applyGluteElasticity() first,
+        // then applies geometric normals & reconstructVulvaPatchSeamFromDeformedBody() against the
+        // FINAL deformed bodyMesh so legs + glutes both drive Seam D with zero separation!
         if (useFullFrontThigh && vulvaPatchMesh != null && vulvaPatchCache != null && vulvaPatchCache.hasPosedRestSnapshot) {
-            applyFullFrontThighToVulvaPatch(vulvaPatchMesh, vulvaPatchCache, pairSol)
+            applyFullFrontThighToVulvaPatch(
+                vulvaPatchMesh = vulvaPatchMesh,
+                cache = vulvaPatchCache,
+                pairSol = pairSol,
+                stageMask = stageMask,
+                commitPatch = deferPatchSeamLock.not() && bodyMesh.vertexCount <= 0
+            )
+            if (!deferPatchSeamLock) {
+                reconstructVulvaPatchSeamFromDeformedBody(
+                    bodyMesh = bodyMesh,
+                    vulvaPatchMesh = vulvaPatchMesh,
+                    cache = vulvaPatchCache,
+                    seamSmoothActive = true,
+                    commitPatch = true
+                )
+            }
         }
 
         if (!includeToesAndNails) return
@@ -1376,7 +1453,9 @@ internal object BlossomLegIkRig {
     fun applyFullFrontThighToVulvaPatch(
         vulvaPatchMesh: DynamicGlMesh,
         cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache,
-        pairSol: LegPairIkSolution
+        pairSol: LegPairIkSolution,
+        stageMask: Int = STAGE_ALL,
+        commitPatch: Boolean = true
     ) {
         if (!cache.hasPosedRestSnapshot) return
         val lSol = pairSol.left
@@ -1426,13 +1505,6 @@ internal object BlossomLegIkRig {
                 continue
             }
 
-            var outPx: Float
-            var outPy: Float
-            var outPz: Float
-            var outNx: Float
-            var outNy: Float
-            var outNz: Float
-
             if (wHip >= 0.999f) {
                 BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFemur, sol.poseFemur, x, y, z, nx, ny, nz, tmp6)
             } else {
@@ -1449,87 +1521,218 @@ internal object BlossomLegIkRig {
                     wHip, tmp6
                 )
             }
-            outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
-            outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
 
-            if (hasContactCompress) {
-                val ax = abs(x)
-                val hFem = ((ax - HIP_FULL_AX) * fdxF + (y - HIP_FULL_Y) * fdyF + (z - HIP_FULL_Z) * fdzF) / fLenF2
-                if (hFem in 0.16f..1.12f) {
-                    val baseComp = sampleStationCompression(sol.contactCompress, hFem, CONTACT_STATION_U_FULL_FRONT)
-                    if (baseComp > 0.001f) {
-                        val uClamped = hFem.coerceIn(0f, 1f)
-                        val femurPtX = sol.hip.x + (sol.knee.x - sol.hip.x) * uClamped
-                        val femurPtY = sol.hip.y + (sol.knee.y - sol.hip.y) * uClamped
-                        val femurPtZ = sol.hip.z + (sol.knee.z - sol.hip.z) * uClamped
-                        val rvx = outPx - femurPtX
-                        val rvy = outPy - femurPtY
-                        val rvz = outPz - femurPtZ
-                        val radialLen = sqrt(rvx * rvx + rvy * rvy + rvz * rvz).coerceAtLeast(1e-4f)
-                        val dirOther = sol.contactDirToOther
-                        val facingDot = ((rvx * dirOther.x + rvy * dirOther.y + rvz * dirOther.z) / radialLen).coerceIn(-1f, 1f)
-                        val facingMask = smoothStep(0.05f, 0.95f, facingDot) * wHip
-                        if (facingMask > 0.002f) {
-                            val squash = baseComp * facingMask
-                            val antSwell = squash * 0.24f * (rvz / radialLen)
-                            outPx -= dirOther.x * squash
-                            outPy -= dirOther.y * squash
-                            outPz = outPz - dirOther.z * squash + antSwell
-                            val normTilt = 0.28f * facingMask * (baseComp / MAX_SOFT_COMPRESS_PER_LEG)
-                            outNx += dirOther.x * normTilt
-                            outNy += dirOther.y * normTilt
-                        }
-                    }
-                }
-            }
+            val ax = abs(x)
+            val hFem = ((ax - HIP_FULL_AX) * fdxF + (y - HIP_FULL_Y) * fdyF + (z - HIP_FULL_Z) * fdzF) / fLenF2
+            applyFullFrontThighModifiers(
+                restZ = z,
+                wHip = wHip,
+                hFem = hFem,
+                sol = sol,
+                hasContactCompress = hasContactCompress,
+                stationU = CONTACT_STATION_U_FULL_FRONT,
+                useFullFrontThigh = true,
+                stageMask = stageMask,
+                inOut6 = tmp6
+            )
 
-            val side = sol.side
-            val wallW = smoothStep(0.08f, 0.35f, wHip)
-            val signedOutX = outPx * side
-            if (wallW > 0.001f && signedOutX < 0.095f) {
-                val compressedX = 0.018f + 0.077f * exp(((signedOutX - 0.095f) / 0.088f).coerceAtLeast(-10f))
-                val blendedX = signedOutX + (compressedX - signedOutX) * wallW
-                val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
-                outPx = side * blendedX
-                outPz += (-pressIn) * 0.18f * smoothStep(-0.10f, 0.65f, outPz)
-                val wallTilt = ((-pressIn) / 0.12f).coerceIn(0f, 0.35f)
-                outNx -= side * wallTilt
-            }
-            if (wHip > 0.40f && outPz > 0.10f && outNz > -0.10f && outPy > -0.60f && outPy < 0.78f && abs(outPx) < 0.48f) {
-                val ovalCore = sqrt(
-                    (outPx / 0.45f).let { it * it } +
-                        ((outPy - 0.04f) / 0.64f).let { it * it }
-                )
-                if (ovalCore < 1.02f) {
-                    val antMask = smoothStep(0.10f, 0.28f, outPz) * smoothStep(-0.10f, 0.20f, outNz) * smoothStep(0.40f, 0.75f, wHip)
-                    val envMask = smoothStep(1.02f, 0.72f, ovalCore) * smoothStep(-0.60f, -0.34f, outPy) * antMask
-                    val patchFloorZ = 0.45f + 0.14f * smoothStep(-0.25f, 0.45f, outPy)
-                    if (outPz < patchFloorZ) {
-                        outPz += (patchFloorZ - outPz) * envMask
-                    }
-                }
-            }
-
-            var finalZ = outPz
-            if (outPy < -0.50f) {
-                val rawFloorZ = BlossomBodyBuilder.mattressSurfaceZ(outPy) + 0.005f
-                val thighFloorZ = if (z < rawFloorZ) {
-                    z + (rawFloorZ - z) * smoothStep(0.20f, 0.70f, wHip)
-                } else {
-                    rawFloorZ
-                }
-                if (finalZ < thighFloorZ) finalZ = thighFloorZ
-            }
-
-            val nLen = sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
-            pData[dst] = outPx
-            pData[dst + 1] = outPy
-            pData[dst + 2] = finalZ
-            pData[dst + 3] = outNx / nLen
-            pData[dst + 4] = outNy / nLen
-            pData[dst + 5] = outNz / nLen
+            val nLen = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
+            pData[dst] = tmp6[0]
+            pData[dst + 1] = tmp6[1]
+            pData[dst + 2] = tmp6[2]
+            pData[dst + 3] = tmp6[3] / nLen
+            pData[dst + 4] = tmp6[4] / nLen
+            pData[dst + 5] = tmp6[5] / nLen
         }
-        vulvaPatchMesh.commitVertices()
+        if (commitPatch) {
+            vulvaPatchMesh.commitVertices()
+        }
+    }
+
+    /**
+     * v51.0 Geometric normal continuity pass for the pelvic-thigh transition band:
+     * computes area-weighted geometric vertex normals across the precomputed non-rigid hip-weight
+     * shear triangles of [bodyMesh] and blends them smoothly into the bone-rotated vertex normals
+     * (peaking where `0 < wHip < 1` and fading identically to 0 at rest and on rigid regions).
+     */
+    fun applyPelvicThighGeometricNormals(
+        bodyMesh: DynamicGlMesh,
+        cache: BlossomSdfBodyBuilder.LegSkinCache,
+        poseStrength: Float
+    ) {
+        val tris = cache.fullFrontNormalTris
+        val verts = cache.fullFrontNormalVerts
+        val blendW = cache.fullFrontNormalBlendW
+        if (tris.isEmpty() || verts.isEmpty() || poseStrength <= 1e-4f) return
+
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val bData = bodyMesh.vertexData
+        val vCount = bodyMesh.vertexCount
+        val accNx = FloatArray(vCount)
+        val accNy = FloatArray(vCount)
+        val accNz = FloatArray(vCount)
+
+        var ti = 0
+        while (ti + 2 < tris.size) {
+            val a = tris[ti]
+            val b = tris[ti + 1]
+            val c = tris[ti + 2]
+            ti += 3
+
+            val ao = a * stride
+            val bo = b * stride
+            val co = c * stride
+            val e1x = bData[bo] - bData[ao]
+            val e1y = bData[bo + 1] - bData[ao + 1]
+            val e1z = bData[bo + 2] - bData[ao + 2]
+            val e2x = bData[co] - bData[ao]
+            val e2y = bData[co + 1] - bData[ao + 1]
+            val e2z = bData[co + 2] - bData[ao + 2]
+
+            // Unnormalized cross product = 2 * triangle area * unit face normal (exact area weighting!)
+            val fnx = e1y * e2z - e1z * e2y
+            val fny = e1z * e2x - e1x * e2z
+            val fnz = e1x * e2y - e1y * e2x
+
+            accNx[a] += fnx; accNy[a] += fny; accNz[a] += fnz
+            accNx[b] += fnx; accNy[b] += fny; accNz[b] += fnz
+            accNx[c] += fnx; accNy[c] += fny; accNz[c] += fnz
+        }
+
+        val strength = poseStrength.coerceIn(0f, 1f)
+        for (k in verts.indices) {
+            val v = verts[k]
+            val gx = accNx[v]; val gy = accNy[v]; val gz = accNz[v]
+            val gLen = sqrt(gx * gx + gy * gy + gz * gz)
+            if (gLen <= 1e-6f) continue
+            val gnx = gx / gLen; val gny = gy / gLen; val gnz = gz / gLen
+
+            val o = v * stride
+            val onx = bData[o + 3]; val ony = bData[o + 4]; val onz = bData[o + 5]
+            // Guard against opposite winding (only blend if hemisphere-aligned)
+            if (onx * gnx + ony * gny + onz * gnz < -0.25f) continue
+
+            val w = (blendW[k] * strength).coerceIn(0f, 1f)
+            val mx = onx * (1f - w) + gnx * w
+            val my = ony * (1f - w) + gny * w
+            val mz = onz * (1f - w) + gnz * w
+            val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
+            bData[o + 3] = mx / mLen
+            bData[o + 4] = my / mLen
+            bData[o + 5] = mz / mLen
+        }
+    }
+
+    /**
+     * v51.0 Authoritative post-body barycentric Seam D reconstruction pass:
+     * Runs AFTER ALL body deformation passes (leg IK + glute elasticity + geometric normals).
+     * Reconstructs exact deformed Seam D target positions & normals on [vulvaPatchMesh] directly
+     * from the live deformed triangles of [bodyMesh] using persistent `(seamTriA/B/C, seamBaryA/B/C)`
+     * attachments, blending smoothly across the outer skirt `[0.80..0.96]` to `1.0` on the outer rim
+     * `[0.96..1.00]` while preserving 100% of the protected central anatomical interior (`edgeR < 0.80`).
+     */
+    fun reconstructVulvaPatchSeamFromDeformedBody(
+        bodyMesh: DynamicGlMesh,
+        vulvaPatchMesh: DynamicGlMesh,
+        cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache,
+        seamSmoothActive: Boolean,
+        commitPatch: Boolean = true
+    ) {
+        if (!cache.hasPosedRestSnapshot) return
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val bData = bodyMesh.vertexData
+        val pData = vulvaPatchMesh.vertexData
+        val snap = cache.posedRestPosNorm
+
+        val edgeRs = cache.edgeR
+        val hasMatch = cache.hasSeamMatch
+        val triAs = cache.seamTriA
+        val triBs = cache.seamTriB
+        val triCs = cache.seamTriC
+        val baryAs = cache.seamBaryA
+        val baryBs = cache.seamBaryB
+        val baryCs = cache.seamBaryC
+        val restBodyX = cache.seamMeshX
+        val restBodyY = cache.seamMeshY
+        val restBodyZ = cache.seamMeshZ
+        val startR = BlossomSdfBodyBuilder.SEAM_A_MESH_POS_BLEND_START
+        val endR = BlossomSdfBodyBuilder.SEAM_A_MESH_POS_BLEND_END
+
+        val baseX = cache.baseX
+        val baseY = cache.baseY
+        for (i in 0 until cache.count) {
+            val er = edgeRs[i]
+            if (er < startR || !hasMatch[i]) continue
+
+            val t = ((er - startR) / (endR - startR)).coerceIn(0f, 1f)
+            var lockW = t * t * t * (t * (t * 6f - 15f) + 10f)
+            if (lockW <= 1e-5f) continue
+
+            // Protect the anatomical core (mons pubis, labia, perineum, anus) from coarse body-triangle
+            // barycentric bleed when an adjacent body vertex moves laterally during deep thigh squeeze.
+            val rAx = abs(baseX[i])
+            val rBy = baseY[i]
+            val coreHalfW = when {
+                rBy >= 0.42f -> 0.465f
+                rBy >= -0.40f -> 0.345f
+                rBy >= -0.835f -> 0.205f
+                else -> 0f
+            }
+            if (coreHalfW > 0f && rAx < coreHalfW + 0.06f) {
+                val latFree = smoothStep(coreHalfW, coreHalfW + 0.06f, rAx)
+                lockW *= latFree
+                if (lockW <= 1e-5f) continue
+            }
+
+            val ao = triAs[i] * stride
+            val bo = triBs[i] * stride
+            val co = triCs[i] * stride
+            val w0 = baryAs[i]
+            val w1 = baryBs[i]
+            val w2 = baryCs[i]
+
+            val bx = w0 * bData[ao] + w1 * bData[bo] + w2 * bData[co]
+            val by = w0 * bData[ao + 1] + w1 * bData[bo + 1] + w2 * bData[co + 1]
+            val bz = w0 * bData[ao + 2] + w1 * bData[bo + 2] + w2 * bData[co + 2]
+
+            var bnx = w0 * bData[ao + 3] + w1 * bData[bo + 3] + w2 * bData[co + 3]
+            var bny = w0 * bData[ao + 4] + w1 * bData[bo + 4] + w2 * bData[co + 4]
+            var bnz = w0 * bData[ao + 5] + w1 * bData[bo + 5] + w2 * bData[co + 5]
+            val bnLen = sqrt(bnx * bnx + bny * bny + bnz * bnz).coerceAtLeast(1e-5f)
+            bnx /= bnLen; bny /= bnLen; bnz /= bnLen
+
+            val targetX: Float
+            val targetY: Float
+            val targetZ: Float
+            if (seamSmoothActive) {
+                targetX = bx
+                targetY = by
+                targetZ = bz
+            } else {
+                // Preserve exact legacy rest offset when Seam A is OFF while still tracking deformed body deltas
+                val src = i * 6
+                targetX = snap[src] + (bx - restBodyX[i])
+                targetY = snap[src + 1] + (by - restBodyY[i])
+                targetZ = snap[src + 2] + (bz - restBodyZ[i])
+            }
+
+            val dst = i * stride
+            pData[dst] = pData[dst] * (1f - lockW) + targetX * lockW
+            pData[dst + 1] = pData[dst + 1] * (1f - lockW) + targetY * lockW
+            pData[dst + 2] = pData[dst + 2] * (1f - lockW) + targetZ * lockW
+
+            val mx = pData[dst + 3] * (1f - lockW) + bnx * lockW
+            val my = pData[dst + 4] * (1f - lockW) + bny * lockW
+            val mz = pData[dst + 5] * (1f - lockW) + bnz * lockW
+            val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
+            pData[dst + 3] = mx / mLen
+            pData[dst + 4] = my / mLen
+            pData[dst + 5] = mz / mLen
+        }
+
+        if (commitPatch) {
+            vulvaPatchMesh.commitVertices()
+        }
     }
 
     /**
