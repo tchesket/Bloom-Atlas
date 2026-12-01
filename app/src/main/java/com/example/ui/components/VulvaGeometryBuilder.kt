@@ -189,9 +189,11 @@ data class VulvaDeformationState(
     val betaRealismUpperThighPivot: Boolean = false,
     // v47.0 Separate opt-in Beta toggle (default false in base state for test isolation; ON by default in UI session v53.0)
     val betaRealismFullFrontThigh: Boolean = false,
-    // v53.0 Localized proximal medial thigh volume restoration (default false in base state for A/B test isolation; ON at 0.55f in UI session)
+    // v53.0–v56.0 Localized proximal medial thigh volume restoration (v55.0 baseline preserved at 0.55f / 0.0f / 0.0f)
     val betaRealismProximalMedialThighVolume: Boolean = false,
     val betaRealismProximalMedialThighVolumeStrength: Float = 0.55f,
+    val betaRealismProximalMedialSuperiorReach: Float = 0.0f,
+    val betaRealismProximalMedialFemoralInfluence: Float = 0.0f,
     // v47.0 HR-linked clitoral engorgement fraction (0..0.60; sentinel -1f preserves legacy 0.27*arousalWetness fallback)
     val clitoralEngorgement: Float = -1f,
     // v47.0 Independent Left/Right arm poses (composable; default REST defers to legacy selfSpreadPose)
@@ -328,6 +330,8 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedBetaRealismFullFrontThigh: Boolean? = null
     private var lastAppliedBetaRealismProximalMedialThighVolume: Boolean? = null
     private var lastAppliedBetaRealismProximalMedialThighVolumeStrength = Float.NaN
+    private var lastAppliedBetaRealismProximalMedialSuperiorReach = Float.NaN
+    private var lastAppliedBetaRealismProximalMedialFemoralInfluence = Float.NaN
     private var lastAppliedPatchFullFrontThigh: Boolean = false
     private var lastAppliedLeftLegTremor = Float.NaN
     private var lastAppliedRightLegTremor = Float.NaN
@@ -858,9 +862,22 @@ class VulvaAnatomySceneMesh {
             } else {
                 0f
             }
+            val effProxMedSupReach = if (state.betaRealismProximalMedialThighVolume) {
+                state.betaRealismProximalMedialSuperiorReach.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val effProxMedFemInf = if (state.betaRealismProximalMedialThighVolume) {
+                state.betaRealismProximalMedialFemoralInfluence.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
             val proxMedVolChanged = state.betaRealismProximalMedialThighVolume != lastAppliedBetaRealismProximalMedialThighVolume ||
-                (state.betaRealismProximalMedialThighVolume &&
-                    state.betaRealismProximalMedialThighVolumeStrength != lastAppliedBetaRealismProximalMedialThighVolumeStrength)
+                (state.betaRealismProximalMedialThighVolume && (
+                    state.betaRealismProximalMedialThighVolumeStrength != lastAppliedBetaRealismProximalMedialThighVolumeStrength ||
+                        state.betaRealismProximalMedialSuperiorReach != lastAppliedBetaRealismProximalMedialSuperiorReach ||
+                        state.betaRealismProximalMedialFemoralInfluence != lastAppliedBetaRealismProximalMedialFemoralInfluence
+                    ))
             val tremorChanged = state.leftLegTremor != lastAppliedLeftLegTremor ||
                 state.rightLegTremor != lastAppliedRightLegTremor
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
@@ -919,9 +936,12 @@ class VulvaAnatomySceneMesh {
                     leftLegExtend = state.leftLegExtend,
                     rightLegExtend = state.rightLegExtend,
                     deferPatchSeamLock = true,
-                    proximalMedialVolumeStrength = effProxMedVolStrength
+                    proximalMedialVolumeStrength = effProxMedVolStrength,
+                    proximalMedialSuperiorReach = effProxMedSupReach,
+                    proximalMedialFemoralInfluence = effProxMedFemInf
                 )
-                val patchDriven = state.betaRealismFullFrontThigh || effProxMedVolStrength > 1e-4f
+                val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
+                val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive
                 if (!patchDriven && lastAppliedPatchFullFrontThigh) {
                     BlossomLegIkRig.restoreVulvaPatchFromRestSnapshot(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -949,10 +969,10 @@ class VulvaAnatomySceneMesh {
                         commitBody = false
                     )
                 }
-                // v51.0–v53.0 Geometric normal continuity across the deformed pelvic-thigh shear band
-                // & proximal medial volume zone (runs ONCE after BOTH legs + glutes have deformed blossomBodyMesh!)
+                // v51.0–v56.0 Geometric normal continuity across the deformed pelvic-thigh shear band
+                // & proximal/superior medial volume zone (runs ONCE after BOTH legs + glutes have deformed blossomBodyMesh!)
                 if ((state.betaRealismFullFrontThigh && (!legsAtExactRest || !glutesNowZero)) ||
-                    effProxMedVolStrength > 1e-4f
+                    anyProxMedActive
                 ) {
                     val poseMag = max(
                         max(abs(state.leftLegSpread), abs(state.rightLegSpread)),
@@ -969,13 +989,15 @@ class VulvaAnatomySceneMesh {
                         bodyMesh = blossomBodyMesh,
                         cache = blossomLegSkinCache,
                         poseStrength = normalStrength,
-                        proximalMedialVolumeStrength = effProxMedVolStrength
+                        proximalMedialVolumeStrength = effProxMedVolStrength,
+                        proximalMedialSuperiorReach = effProxMedSupReach,
+                        proximalMedialFemoralInfluence = effProxMedFemInf
                     )
                 }
-                // v51.0–v53.0 Authoritative post-body barycentric Seam D reconstruction:
+                // v51.0–v56.0 Authoritative post-body barycentric Seam D reconstruction:
                 // Runs AFTER ALL body deformations (leg IK + proximal volume + glute elasticity + geometric normals)
                 // so the outer vulva patch perimeter locks directly onto the live deformed body triangles!
-                if (state.betaRealismFullFrontThigh || !glutesNowZero || effProxMedVolStrength > 1e-4f) {
+                if (state.betaRealismFullFrontThigh || !glutesNowZero || anyProxMedActive) {
                     BlossomLegIkRig.reconstructVulvaPatchSeamFromDeformedBody(
                         bodyMesh = blossomBodyMesh,
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -995,6 +1017,8 @@ class VulvaAnatomySceneMesh {
                 lastAppliedBetaRealismFullFrontThigh = state.betaRealismFullFrontThigh
                 lastAppliedBetaRealismProximalMedialThighVolume = state.betaRealismProximalMedialThighVolume
                 lastAppliedBetaRealismProximalMedialThighVolumeStrength = state.betaRealismProximalMedialThighVolumeStrength
+                lastAppliedBetaRealismProximalMedialSuperiorReach = state.betaRealismProximalMedialSuperiorReach
+                lastAppliedBetaRealismProximalMedialFemoralInfluence = state.betaRealismProximalMedialFemoralInfluence
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
                 lastAppliedLeftFootPlanted = state.leftFootPlanted
@@ -1005,8 +1029,8 @@ class VulvaAnatomySceneMesh {
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
                 lastAppliedRightGluteY = state.rightGluteY
-            } else if (vulvaNeedsUpdate && (state.betaRealismFullFrontThigh || effProxMedVolStrength > 1e-4f)) {
-                // Re-apply v48.0–v53.0 outer-skirt thigh deformation + authoritative barycentric Seam D lock
+            } else if (vulvaNeedsUpdate && (state.betaRealismFullFrontThigh || effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f)) {
+                // Re-apply v48.0–v56.0 outer-skirt thigh deformation + authoritative barycentric Seam D lock
                 // onto the freshly rebuilt vulva patch so touching the labia/hood while legs/glutes are posed
                 // never breaks Seam D continuity.
                 if (state.betaRealismFullFrontThigh) {
@@ -1030,7 +1054,9 @@ class VulvaAnatomySceneMesh {
                         cache = blossomVulvaPatchCache,
                         pairSol = pairSol,
                         commitPatch = false,
-                        proximalMedialVolumeStrength = effProxMedVolStrength
+                        proximalMedialVolumeStrength = effProxMedVolStrength,
+                        proximalMedialSuperiorReach = effProxMedSupReach,
+                        proximalMedialFemoralInfluence = effProxMedFemInf
                     )
                     legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
                 }

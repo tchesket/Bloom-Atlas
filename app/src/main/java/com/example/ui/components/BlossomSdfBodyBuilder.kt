@@ -3129,7 +3129,9 @@ internal object BlossomSdfBodyBuilder {
         val fullFrontNormalVerts: IntArray = IntArray(0),
         val fullFrontNormalBlendW: FloatArray = FloatArray(0),
         // v53.0 Proximal medial thigh volume zone geometric normal blend weights (strictly unused when strength == 0)
-        val proximalMedialNormalBlendW: FloatArray = FloatArray(0)
+        val proximalMedialNormalBlendW: FloatArray = FloatArray(0),
+        // v56.0 Superior medial root normal blend weights (strictly unused when superiorReach == 0 && femoralInfluence == 0)
+        val proximalSuperiorNormalBlendW: FloatArray = FloatArray(0)
     )
 
     fun buildLegSkinCache(
@@ -3363,25 +3365,32 @@ internal object BlossomSdfBodyBuilder {
             toeNailsSides[k] = if (nData[src] >= 0f) 1f else -1f
         }
 
-        // Precompute compact v51.0–v53.0 pelvic-thigh transition band & proximal medial volume zone
-        // triangles for sub-millisecond smooth geometric normal continuity.
+        // Precompute compact v51.0–v56.0 pelvic-thigh transition band & proximal/superior medial
+        // volume zone triangles for sub-millisecond smooth geometric normal continuity.
         val vCount = bodyMesh.vertexCount
         val vertWFull = FloatArray(vCount)
         val vertMedVolNormW = FloatArray(vCount)
+        val vertSupMedNormW = FloatArray(vCount)
         for (k in 0 until count) {
             val v = bodyIndices[k]
             val wFull = bodyIkFullFrontThighHipW[k]
             vertWFull[v] = wFull
-            if (wFull > 0.04f) {
+            if (wFull > 0.01f) {
                 val hF = bodyIkFullFrontThighHFem[k]
                 val bOff = k * 6
                 val vx = bodyBase[bOff]; val vy = bodyBase[bOff + 1]
                 val vAx = abs(vx)
-                if (hF in 0.16f..0.78f && vy in -2.35f..0.38f && vAx in 0.24f..1.52f) {
+                if (wFull > 0.04f && hF in 0.16f..0.78f && vy in -2.35f..0.38f && vAx in 0.24f..1.52f) {
                     val axialW = smoothStep(0.16f, 0.30f, hF) * (1f - smoothStep(0.56f, 0.78f, hF))
                     val medX = smoothStep(0.24f, 0.46f, vAx) * (1f - smoothStep(1.16f, 1.52f, vAx))
                     val groinW = smoothStep(0.05f, 0.30f, wFull)
                     vertMedVolNormW[v] = (axialW * medX * groinW).coerceIn(0f, 1f)
+                }
+                if (hF in 0.06f..0.44f && vy in -1.35f..0.48f && vAx in 0.20f..1.25f) {
+                    val supAxialW = smoothStep(0.06f, 0.16f, hF) * (1f - smoothStep(0.32f, 0.44f, hF))
+                    val supMedX = smoothStep(0.20f, 0.38f, vAx) * (1f - smoothStep(0.95f, 1.25f, vAx))
+                    val supGroinW = smoothStep(0.01f, 0.18f, wFull)
+                    vertSupMedNormW[v] = (supAxialW * supMedX * supGroinW).coerceIn(0f, 1f)
                 }
             }
         }
@@ -3399,14 +3408,15 @@ internal object BlossomSdfBodyBuilder {
             val minW = min(wa, min(wb, wc))
             val maxW = max(wa, max(wb, wc))
             val inShearBand = maxW > 0.01f && minW < 0.99f
-            val inMedVolBand = vertMedVolNormW[a] > 0.01f || vertMedVolNormW[b] > 0.01f || vertMedVolNormW[c] > 0.01f
+            val inMedVolBand = vertMedVolNormW[a] > 0.01f || vertMedVolNormW[b] > 0.01f || vertMedVolNormW[c] > 0.01f ||
+                vertSupMedNormW[a] > 0.01f || vertSupMedNormW[b] > 0.01f || vertSupMedNormW[c] > 0.01f
             if (inShearBand || inMedVolBand) {
                 triSelBuf[triSelLen++] = a
                 triSelBuf[triSelLen++] = b
                 triSelBuf[triSelLen++] = c
-                if (wa in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f) activeNormalVert[a] = true
-                if (wb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f) activeNormalVert[b] = true
-                if (wc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f) activeNormalVert[c] = true
+                if (wa in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f || vertSupMedNormW[a] > 0.01f) activeNormalVert[a] = true
+                if (wb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f || vertSupMedNormW[b] > 0.01f) activeNormalVert[b] = true
+                if (wc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f || vertSupMedNormW[c] > 0.01f) activeNormalVert[c] = true
             }
         }
         idxBufBody.position(0)
@@ -3417,6 +3427,7 @@ internal object BlossomSdfBodyBuilder {
         val fullFrontNormalVerts = IntArray(nVertCount)
         val fullFrontNormalBlendW = FloatArray(nVertCount)
         val proximalMedialNormalBlendW = FloatArray(nVertCount)
+        val proximalSuperiorNormalBlendW = FloatArray(nVertCount)
         var nvOut = 0
         for (v in 0 until vCount) {
             if (activeNormalVert[v]) {
@@ -3428,6 +3439,7 @@ internal object BlossomSdfBodyBuilder {
                     (s * s).coerceIn(0f, 1f)
                 } else 0f
                 proximalMedialNormalBlendW[nvOut] = vertMedVolNormW[v]
+                proximalSuperiorNormalBlendW[nvOut] = vertSupMedNormW[v]
                 nvOut++
             }
         }
@@ -3458,7 +3470,8 @@ internal object BlossomSdfBodyBuilder {
             fullFrontNormalTris = triSelBuf.copyOf(triSelLen),
             fullFrontNormalVerts = fullFrontNormalVerts,
             fullFrontNormalBlendW = fullFrontNormalBlendW,
-            proximalMedialNormalBlendW = proximalMedialNormalBlendW
+            proximalMedialNormalBlendW = proximalMedialNormalBlendW,
+            proximalSuperiorNormalBlendW = proximalSuperiorNormalBlendW
         )
     }
 
@@ -3600,7 +3613,9 @@ internal object BlossomSdfBodyBuilder {
         leftLegExtend: Float = 0f,
         rightLegExtend: Float = 0f,
         deferPatchSeamLock: Boolean = false,
-        proximalMedialVolumeStrength: Float = 0f
+        proximalMedialVolumeStrength: Float = 0f,
+        proximalMedialSuperiorReach: Float = 0f,
+        proximalMedialFemoralInfluence: Float = 0f
     ): BlossomLegIkRig.LegShadowContact {
         if (useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
@@ -3634,7 +3649,9 @@ internal object BlossomSdfBodyBuilder {
                 vulvaPatchMesh = vulvaPatchMesh,
                 vulvaPatchCache = vulvaPatchCache,
                 deferPatchSeamLock = deferPatchSeamLock,
-                proximalMedialVolumeStrength = proximalMedialVolumeStrength
+                proximalMedialVolumeStrength = proximalMedialVolumeStrength,
+                proximalMedialSuperiorReach = proximalMedialSuperiorReach,
+                proximalMedialFemoralInfluence = proximalMedialFemoralInfluence
             )
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }

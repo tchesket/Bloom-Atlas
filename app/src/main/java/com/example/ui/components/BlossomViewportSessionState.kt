@@ -378,11 +378,15 @@ class BlossomViewportSessionState {
     internal val betaRealismFullFrontThighState = mutableStateOf(true)
     var betaRealismFullFrontThigh: Boolean by betaRealismFullFrontThighState
 
-    // v53.0 Localized proximal medial thigh volume restoration (conservative 55% default, toggleable & adjustable)
+    // v53.0–v56.0 Localized proximal medial thigh volume restoration (v55.0 baseline preserved at 55% / 0% / 0% defaults)
     internal val betaRealismProximalMedialThighVolumeState = mutableStateOf(true)
     var betaRealismProximalMedialThighVolume: Boolean by betaRealismProximalMedialThighVolumeState
     internal val betaRealismProximalMedialThighVolumeStrengthState = mutableFloatStateOf(0.55f)
     var betaRealismProximalMedialThighVolumeStrength: Float by betaRealismProximalMedialThighVolumeStrengthState
+    internal val betaRealismProximalMedialSuperiorReachState = mutableFloatStateOf(0.0f)
+    var betaRealismProximalMedialSuperiorReach: Float by betaRealismProximalMedialSuperiorReachState
+    internal val betaRealismProximalMedialFemoralInfluenceState = mutableFloatStateOf(0.0f)
+    var betaRealismProximalMedialFemoralInfluence: Float by betaRealismProximalMedialFemoralInfluenceState
 
     // v53.0 Promoted ON by default for automatic 136 BPM hand gestures
     internal val betaEventGesturesEnabledState = mutableStateOf(true)

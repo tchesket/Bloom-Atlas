@@ -1184,6 +1184,8 @@ fun InteractiveVulva3DCanvas(
     var betaRealismFullFrontThigh by sessionState.betaRealismFullFrontThighState
     var betaRealismProximalMedialThighVolume by sessionState.betaRealismProximalMedialThighVolumeState
     var betaRealismProximalMedialThighVolumeStrength by sessionState.betaRealismProximalMedialThighVolumeStrengthState
+    var betaRealismProximalMedialSuperiorReach by sessionState.betaRealismProximalMedialSuperiorReachState
+    var betaRealismProximalMedialFemoralInfluence by sessionState.betaRealismProximalMedialFemoralInfluenceState
     var betaEventGesturesEnabled by sessionState.betaEventGesturesEnabledState
     var selectedGesturePreviewRoutine by sessionState.selectedGesturePreviewRoutineState
     var gesturePreviewActive by sessionState.gesturePreviewActiveState
@@ -4728,12 +4730,26 @@ fun InteractiveVulva3DCanvas(
                                         }
                                     )
                                     AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
-                                        BetaStrengthSliderRow(
-                                            label = "Volume strength",
-                                            value = betaRealismProximalMedialThighVolumeStrength,
-                                            tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
-                                            onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
-                                        )
+                                        Column {
+                                            BetaStrengthSliderRow(
+                                                label = "Volume strength",
+                                                value = betaRealismProximalMedialThighVolumeStrength,
+                                                tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
+                                                onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
+                                            )
+                                            BetaStrengthSliderRow(
+                                                label = "Superior correction reach",
+                                                value = betaRealismProximalMedialSuperiorReach,
+                                                tag = "slider_beta_realism_proximal_medial_superior_reach",
+                                                onValueChange = { betaRealismProximalMedialSuperiorReach = it }
+                                            )
+                                            BetaStrengthSliderRow(
+                                                label = "Proximal femoral influence",
+                                                value = betaRealismProximalMedialFemoralInfluence,
+                                                tag = "slider_beta_realism_proximal_medial_femoral_influence",
+                                                onValueChange = { betaRealismProximalMedialFemoralInfluence = it }
+                                            )
+                                        }
                                     }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -5535,12 +5551,26 @@ fun InteractiveVulva3DCanvas(
                                         }
                                     )
                                     AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
-                                        BetaStrengthSliderRow(
-                                            label = "Volume strength",
-                                            value = betaRealismProximalMedialThighVolumeStrength,
-                                            tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
-                                            onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
-                                        )
+                                        Column {
+                                            BetaStrengthSliderRow(
+                                                label = "Volume strength",
+                                                value = betaRealismProximalMedialThighVolumeStrength,
+                                                tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
+                                                onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
+                                            )
+                                            BetaStrengthSliderRow(
+                                                label = "Superior correction reach",
+                                                value = betaRealismProximalMedialSuperiorReach,
+                                                tag = "slider_beta_realism_proximal_medial_superior_reach",
+                                                onValueChange = { betaRealismProximalMedialSuperiorReach = it }
+                                            )
+                                            BetaStrengthSliderRow(
+                                                label = "Proximal femoral influence",
+                                                value = betaRealismProximalMedialFemoralInfluence,
+                                                tag = "slider_beta_realism_proximal_medial_femoral_influence",
+                                                onValueChange = { betaRealismProximalMedialFemoralInfluence = it }
+                                            )
+                                        }
                                     }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -7073,6 +7103,8 @@ private fun BlossomGlViewportSync(
         betaRealismFullFrontThigh = sessionState.betaRealismFullFrontThigh,
         betaRealismProximalMedialThighVolume = sessionState.betaRealismProximalMedialThighVolume,
         betaRealismProximalMedialThighVolumeStrength = sessionState.betaRealismProximalMedialThighVolumeStrength,
+        betaRealismProximalMedialSuperiorReach = sessionState.betaRealismProximalMedialSuperiorReach,
+        betaRealismProximalMedialFemoralInfluence = sessionState.betaRealismProximalMedialFemoralInfluence,
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,
