@@ -7821,7 +7821,7 @@ class BlossomGeometryUnitTest {
         assertEquals(-0.62f, session.camTargetZ, 1e-5f)
         assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
         assertEquals(0f, session.clitoralEngorgement, 0f)
-        assertFalse("Full front-thigh hip mobility beta toggle must default OFF", session.betaRealismFullFrontThigh)
+        assertTrue("Full front-thigh hip mobility beta toggle must default ON in v53.0", session.betaRealismFullFrontThigh)
         assertFalse("Persistent eyesHeldClosed must default OFF", session.eyesHeldClosed)
         assertFalse("Movements panel must default closed", session.showMovementsMenu)
 

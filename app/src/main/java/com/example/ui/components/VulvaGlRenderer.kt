@@ -880,7 +880,11 @@ class VulvaGlTextureView(
         )
         GLES20.glUniform4f(
             uBetaRealismFlags2Loc,
-            if (legsMode && currentDeform.betaRealismDynamicCreases) 1.0f else 0.0f,
+            if (legsMode && currentDeform.betaRealismDynamicCreases) {
+                currentDeform.betaRealismDynamicCreasesStrength.coerceIn(0f, 1f)
+            } else {
+                0.0f
+            },
             currentDeform.headTurn.coerceIn(-1f, 1f),
             currentDeform.leftLegSpread.coerceIn(-1.2f, 1.2f),
             currentDeform.rightLegSpread.coerceIn(-1.2f, 1.2f)
@@ -3003,9 +3007,10 @@ class VulvaGlTextureView(
                     wetness = clamp(wetness + nippleTipMask * 0.065 + ringOnly * 0.022, 0.02, 0.92);
                 }
 
-                // v27.0–v28.0 Feature 5: Dynamic Skin Creasing & Anatomical Landmarks (vertex-locked to moving legs!)
+                // v27.0–v53.0 Feature 5: Dynamic Skin Creasing & Anatomical Landmarks (adjustable intensity, vertex-locked to moving legs!)
                 float dynamicLandmarkAo = 1.0;
-                if (uBetaRealismFlags2.x > 0.5 && bodyRealismMask > 0.02) {
+                float dynCreaseStr = clamp(uBetaRealismFlags2.x, 0.0, 1.0);
+                if (dynCreaseStr > 0.005 && bodyRealismMask > 0.02) {
                     float axL = abs(vRestPos.x);
                     float yL = vRestPos.y;
                     float hTurn = uBetaRealismFlags2.y;
@@ -3023,10 +3028,10 @@ class VulvaGlTextureView(
                         float scmRidge = exp(-dScm * dScm) * neckZone * scmTension;
                         float scmSlope = (-2.0 * dScm) * scmRidge * sideSignN;
                         vec3 scmDir = normalize(vec3(1.0, -0.24 * sideSignN, 0.0));
-                        microGrad += (scmDir - N * dot(scmDir, N)) * (scmSlope * 0.075);
+                        microGrad += (scmDir - N * dot(scmDir, N)) * (scmSlope * 0.075 * dynCreaseStr);
                         // Delicate suprasternal hollow right between both clavicular heads
                         float notchHollow = exp(-sq(axL / 0.12) - sq((yL - 4.72) / 0.14)) * neckZone;
-                        dynamicLandmarkAo *= (1.0 - notchHollow * 0.14);
+                        dynamicLandmarkAo *= (1.0 - notchHollow * 0.14 * dynCreaseStr);
                     }
 
                     // 2) Clavicle hollow & subtle collar highlight contour
@@ -3037,8 +3042,8 @@ class VulvaGlTextureView(
                         float clavLineY = 4.68 + 0.11 * smoothstep(0.15, 1.25, axL);
                         float dClav = (yL - clavLineY) / 0.085;
                         float clavHollow = exp(-sq((yL - (clavLineY + 0.09)) / 0.08)) * clavBand;
-                        microGrad += vec3(0.0, -dClav * exp(-dClav * dClav) * clavBand * 0.065, 0.0);
-                        dynamicLandmarkAo *= (1.0 - clavHollow * 0.10);
+                        microGrad += vec3(0.0, -dClav * exp(-dClav * dClav) * clavBand * 0.065 * dynCreaseStr, 0.0);
+                        dynamicLandmarkAo *= (1.0 - clavHollow * 0.10 * dynCreaseStr);
                     }
 
                     // 3) Soft abdominal linea alba & lower costal rib-arch contour
@@ -3046,10 +3051,10 @@ class VulvaGlTextureView(
                                    (1.0 - smoothstep(0.75, 1.15, axL)) * smoothstep(0.25, 0.72, N.z);
                     if (abZone > 0.01) {
                         float lineaAlba = exp(-sq(axL / 0.075)) * smoothstep(1.15, 1.65, yL) * (1.0 - smoothstep(2.65, 3.15, yL));
-                        dynamicLandmarkAo *= (1.0 - lineaAlba * 0.065);
+                        dynamicLandmarkAo *= (1.0 - lineaAlba * 0.065 * dynCreaseStr);
                     }
 
-                    // 4) v28.0 FIXED: Vertex-locked inguinal / hip-flexion compression crease & patella contour!
+                    // 4) v28.0–v53.0 Vertex-locked inguinal / hip-flexion compression crease & patella contour!
                     // Evaluated strictly in unposed bind-pose coordinates (bindPos from aBodyBindHole) on blossomBodyMesh
                     // so thigh/hip creases & kneecap contours move 100% locked to her skin during leg spreads & HR slams!
                     if (isBodyMeshBind) {
@@ -3062,25 +3067,25 @@ class VulvaGlTextureView(
                                               smoothstep(0.56, 0.80, bAx) * (1.0 - smoothstep(1.24, 1.54, bAx)) *
                                               smoothstep(0.10, 0.55, N.z) * (1.0 - pelvicRegionMask * 0.85);
                         if (hipCreaseZone > 0.01) {
-                            float squeezeW = clamp(0.42 + max(0.0, -sideLegSpread) * 0.78 + max(0.0, -sideKneeShift) * 0.38 - max(0.0, sideLegSpread) * 0.16, 0.20, 1.38);
+                            float squeezeW = clamp(0.40 + max(0.0, -sideLegSpread) * 0.72 + max(0.0, -sideKneeShift) * 0.34 - max(0.0, sideLegSpread) * 0.16, 0.18, 1.28);
                             float creaseY = -0.62 + (bAx - 0.62) * 1.12;
-                            float dCrease = (bY - creaseY) / 0.092;
-                            float cVal = exp(-dCrease * dCrease) * hipCreaseZone * squeezeW;
-                            microGrad += vec3(0.0, dCrease * cVal * 0.070, 0.0);
-                            dynamicLandmarkAo *= (1.0 - cVal * 0.14);
+                            float dCrease = (bY - creaseY) / 0.098;
+                            float cVal = exp(-dCrease * dCrease) * hipCreaseZone * squeezeW * dynCreaseStr;
+                            microGrad += vec3(0.0, dCrease * cVal * 0.056, 0.0);
+                            dynamicLandmarkAo *= (1.0 - cVal * 0.115);
                         }
 
                         // 5) Vertex-locked anatomical kneecap (patella) contour centered at shared v34.0 bind knee
                         float kneeDist = length(vec2((bAx - ${BlossomSdfBodyBuilder.KNEE_BIND_AX}) / 0.26, (bY - (${BlossomSdfBodyBuilder.KNEE_BIND_Y})) / 0.26));
                         float patellaRing = exp(-sq((kneeDist - 0.86) / 0.30)) *
                                             smoothstep(${BlossomSdfBodyBuilder.KNEE_BIND_Z - 0.62f}, ${BlossomSdfBodyBuilder.KNEE_BIND_Z - 0.20f}, bindPos.z) * smoothstep(0.18, 0.62, N.z);
-                        dynamicLandmarkAo *= (1.0 - patellaRing * 0.085);
+                        dynamicLandmarkAo *= (1.0 - patellaRing * 0.085 * dynCreaseStr);
                     }
 
                     // 6) Subtle inner-elbow flexion crease on resting arms (fades smoothly as selfSpreadPose bends arms)
                     float elbowCrease = exp(-sq((abs(vWorldPos.x) - 1.98) / 0.28) - sq((vWorldPos.y - 2.38) / 0.075)) *
                                         smoothstep(0.10, 0.60, N.z) * (1.0 - uBetaRealismPose.x * 0.65);
-                    dynamicLandmarkAo *= (1.0 - elbowCrease * 0.09);
+                    dynamicLandmarkAo *= (1.0 - elbowCrease * 0.09 * dynCreaseStr);
                 }
 
                 N = normalize(N + microGrad);

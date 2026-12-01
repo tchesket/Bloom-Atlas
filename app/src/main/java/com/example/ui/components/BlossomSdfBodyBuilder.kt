@@ -3127,7 +3127,9 @@ internal object BlossomSdfBodyBuilder {
         // area-weighted geometric normal continuity under non-rigid hip-weight shear!
         val fullFrontNormalTris: IntArray = IntArray(0),
         val fullFrontNormalVerts: IntArray = IntArray(0),
-        val fullFrontNormalBlendW: FloatArray = FloatArray(0)
+        val fullFrontNormalBlendW: FloatArray = FloatArray(0),
+        // v53.0 Proximal medial thigh volume zone geometric normal blend weights (strictly unused when strength == 0)
+        val proximalMedialNormalBlendW: FloatArray = FloatArray(0)
     )
 
     fun buildLegSkinCache(
@@ -3361,12 +3363,27 @@ internal object BlossomSdfBodyBuilder {
             toeNailsSides[k] = if (nData[src] >= 0f) 1f else -1f
         }
 
-        // Precompute compact v51.0 pelvic-thigh transition band (triangles touching vertices with
-        // 0.01 < wIkFullFrontThigh < 0.99) for sub-millisecond smooth geometric normal continuity.
+        // Precompute compact v51.0–v53.0 pelvic-thigh transition band & proximal medial volume zone
+        // triangles for sub-millisecond smooth geometric normal continuity.
         val vCount = bodyMesh.vertexCount
         val vertWFull = FloatArray(vCount)
+        val vertMedVolNormW = FloatArray(vCount)
         for (k in 0 until count) {
-            vertWFull[bodyIndices[k]] = bodyIkFullFrontThighHipW[k]
+            val v = bodyIndices[k]
+            val wFull = bodyIkFullFrontThighHipW[k]
+            vertWFull[v] = wFull
+            if (wFull > 0.04f) {
+                val hF = bodyIkFullFrontThighHFem[k]
+                val bOff = k * 6
+                val vx = bodyBase[bOff]; val vy = bodyBase[bOff + 1]
+                val vAx = abs(vx)
+                if (hF in 0.16f..0.78f && vy in -2.35f..0.38f && vAx in 0.24f..1.52f) {
+                    val axialW = smoothStep(0.16f, 0.30f, hF) * (1f - smoothStep(0.56f, 0.78f, hF))
+                    val medX = smoothStep(0.24f, 0.46f, vAx) * (1f - smoothStep(1.16f, 1.52f, vAx))
+                    val groinW = smoothStep(0.05f, 0.30f, wFull)
+                    vertMedVolNormW[v] = (axialW * medX * groinW).coerceIn(0f, 1f)
+                }
+            }
         }
         val activeNormalVert = BooleanArray(vCount)
         val triCount = bodyMesh.indexCount / 3
@@ -3381,13 +3398,15 @@ internal object BlossomSdfBodyBuilder {
             val wa = vertWFull[a]; val wb = vertWFull[b]; val wc = vertWFull[c]
             val minW = min(wa, min(wb, wc))
             val maxW = max(wa, max(wb, wc))
-            if (maxW > 0.01f && minW < 0.99f) {
+            val inShearBand = maxW > 0.01f && minW < 0.99f
+            val inMedVolBand = vertMedVolNormW[a] > 0.01f || vertMedVolNormW[b] > 0.01f || vertMedVolNormW[c] > 0.01f
+            if (inShearBand || inMedVolBand) {
                 triSelBuf[triSelLen++] = a
                 triSelBuf[triSelLen++] = b
                 triSelBuf[triSelLen++] = c
-                if (wa in 0.01f..0.99f) activeNormalVert[a] = true
-                if (wb in 0.01f..0.99f) activeNormalVert[b] = true
-                if (wc in 0.01f..0.99f) activeNormalVert[c] = true
+                if (wa in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f) activeNormalVert[a] = true
+                if (wb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f) activeNormalVert[b] = true
+                if (wc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f) activeNormalVert[c] = true
             }
         }
         idxBufBody.position(0)
@@ -3397,13 +3416,18 @@ internal object BlossomSdfBodyBuilder {
         }
         val fullFrontNormalVerts = IntArray(nVertCount)
         val fullFrontNormalBlendW = FloatArray(nVertCount)
+        val proximalMedialNormalBlendW = FloatArray(nVertCount)
         var nvOut = 0
         for (v in 0 until vCount) {
             if (activeNormalVert[v]) {
                 fullFrontNormalVerts[nvOut] = v
-                val s = sin(PI.toFloat() * vertWFull[v].coerceIn(0f, 1f))
-                // Peaks smoothly across the non-rigid deformation shear band (0 at w=0 and w=1)
-                fullFrontNormalBlendW[nvOut] = (s * s).coerceIn(0f, 1f)
+                val wf = vertWFull[v]
+                // Strictly 0 outside 0.01..0.99 so v51.0 baseline (proximalMedialVolumeStrength == 0) is bit-identical
+                fullFrontNormalBlendW[nvOut] = if (wf in 0.01f..0.99f) {
+                    val s = sin(PI.toFloat() * wf)
+                    (s * s).coerceIn(0f, 1f)
+                } else 0f
+                proximalMedialNormalBlendW[nvOut] = vertMedVolNormW[v]
                 nvOut++
             }
         }
@@ -3433,7 +3457,8 @@ internal object BlossomSdfBodyBuilder {
             toeNailsSides = toeNailsSides,
             fullFrontNormalTris = triSelBuf.copyOf(triSelLen),
             fullFrontNormalVerts = fullFrontNormalVerts,
-            fullFrontNormalBlendW = fullFrontNormalBlendW
+            fullFrontNormalBlendW = fullFrontNormalBlendW,
+            proximalMedialNormalBlendW = proximalMedialNormalBlendW
         )
     }
 
@@ -3574,7 +3599,8 @@ internal object BlossomSdfBodyBuilder {
         vulvaPatchCache: BlossomVulvaPatchCache? = null,
         leftLegExtend: Float = 0f,
         rightLegExtend: Float = 0f,
-        deferPatchSeamLock: Boolean = false
+        deferPatchSeamLock: Boolean = false,
+        proximalMedialVolumeStrength: Float = 0f
     ): BlossomLegIkRig.LegShadowContact {
         if (useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
@@ -3607,7 +3633,8 @@ internal object BlossomSdfBodyBuilder {
                 useFullFrontThigh = useFullFrontThigh,
                 vulvaPatchMesh = vulvaPatchMesh,
                 vulvaPatchCache = vulvaPatchCache,
-                deferPatchSeamLock = deferPatchSeamLock
+                deferPatchSeamLock = deferPatchSeamLock,
+                proximalMedialVolumeStrength = proximalMedialVolumeStrength
             )
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }

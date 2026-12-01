@@ -358,6 +358,8 @@ class BlossomViewportSessionState {
 
     internal val betaRealismDynamicCreasesState = mutableStateOf(true)
     var betaRealismDynamicCreases: Boolean by betaRealismDynamicCreasesState
+    internal val betaRealismDynamicCreasesStrengthState = mutableFloatStateOf(0.55f)
+    var betaRealismDynamicCreasesStrength: Float by betaRealismDynamicCreasesStrengthState
 
     internal val betaRealismFacialMicroState = mutableStateOf(true)
     var betaRealismFacialMicro: Boolean by betaRealismFacialMicroState
@@ -368,16 +370,22 @@ class BlossomViewportSessionState {
     internal val betaRealismHipThighSwingState = mutableStateOf(true)
     var betaRealismHipThighSwing: Boolean by betaRealismHipThighSwingState
 
-    // v45.0 Opt-in Beta toggle (OFF by default so existing leg behavior stays 100% unaffected until toggled ON)
+    // v45.0 Legacy internal fallback pivot (superseded by Full front-thigh hip mobility)
     internal val betaRealismUpperThighPivotState = mutableStateOf(false)
     var betaRealismUpperThighPivot: Boolean by betaRealismUpperThighPivotState
 
-    // v47.0 Separate opt-in Beta toggle for A/B comparison (OFF by default)
-    internal val betaRealismFullFrontThighState = mutableStateOf(false)
+    // v53.0 Promoted ON by default (toggleable for A/B comparison)
+    internal val betaRealismFullFrontThighState = mutableStateOf(true)
     var betaRealismFullFrontThigh: Boolean by betaRealismFullFrontThighState
 
-    // v50.0 Opt-in Beta toggle for automatic 136 BPM hand gestures (OFF by default)
-    internal val betaEventGesturesEnabledState = mutableStateOf(false)
+    // v53.0 Localized proximal medial thigh volume restoration (conservative 55% default, toggleable & adjustable)
+    internal val betaRealismProximalMedialThighVolumeState = mutableStateOf(true)
+    var betaRealismProximalMedialThighVolume: Boolean by betaRealismProximalMedialThighVolumeState
+    internal val betaRealismProximalMedialThighVolumeStrengthState = mutableFloatStateOf(0.55f)
+    var betaRealismProximalMedialThighVolumeStrength: Float by betaRealismProximalMedialThighVolumeStrengthState
+
+    // v53.0 Promoted ON by default for automatic 136 BPM hand gestures
+    internal val betaEventGesturesEnabledState = mutableStateOf(true)
     var betaEventGesturesEnabled: Boolean by betaEventGesturesEnabledState
 
     // v50.0 Session-persisted 136 BPM event gesture & Beta Lab Gesture Preview state machine
@@ -454,6 +462,7 @@ class BlossomViewportSessionState {
         betaRealismHipThighSwing = false
         betaRealismUpperThighPivot = false
         betaRealismFullFrontThigh = false
+        betaRealismProximalMedialThighVolume = false
         betaEventGesturesEnabled = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false

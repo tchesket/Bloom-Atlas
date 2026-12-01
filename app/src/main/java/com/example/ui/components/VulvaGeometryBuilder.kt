@@ -165,6 +165,8 @@ data class VulvaDeformationState(
     val betaRealismEyesAndLashes: Boolean = false,
     val betaRealismContactShadows: Boolean = false,
     val betaRealismDynamicCreases: Boolean = false,
+    // v53.0 Adjustable intensity for Dynamic creases & landmarks (0..1; 0.55f conservative default softens inguinal creases)
+    val betaRealismDynamicCreasesStrength: Float = 0.55f,
     val betaRealismFacialMicro: Boolean = false,
     val betaRealismSurfaceMicro: Boolean = false,
     val betaRealismHipThighSwing: Boolean = false,
@@ -185,8 +187,11 @@ data class VulvaDeformationState(
     val betaRealismSoftRestingEyes: Boolean = false,
     // v45.0 Beta toggle (OFF by default in both base state & UI session so existing behavior stays bit-identical)
     val betaRealismUpperThighPivot: Boolean = false,
-    // v47.0 Separate opt-in Beta toggle (OFF by default for A/B comparison with v46 upper-thigh pivot)
+    // v47.0 Separate opt-in Beta toggle (default false in base state for test isolation; ON by default in UI session v53.0)
     val betaRealismFullFrontThigh: Boolean = false,
+    // v53.0 Localized proximal medial thigh volume restoration (default false in base state for A/B test isolation; ON at 0.55f in UI session)
+    val betaRealismProximalMedialThighVolume: Boolean = false,
+    val betaRealismProximalMedialThighVolumeStrength: Float = 0.55f,
     // v47.0 HR-linked clitoral engorgement fraction (0..0.60; sentinel -1f preserves legacy 0.27*arousalWetness fallback)
     val clitoralEngorgement: Float = -1f,
     // v47.0 Independent Left/Right arm poses (composable; default REST defers to legacy selfSpreadPose)
@@ -321,6 +326,8 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedBetaRealismHipThighSwing: Boolean? = null
     private var lastAppliedBetaRealismUpperThighPivot: Boolean? = null
     private var lastAppliedBetaRealismFullFrontThigh: Boolean? = null
+    private var lastAppliedBetaRealismProximalMedialThighVolume: Boolean? = null
+    private var lastAppliedBetaRealismProximalMedialThighVolumeStrength = Float.NaN
     private var lastAppliedPatchFullFrontThigh: Boolean = false
     private var lastAppliedLeftLegTremor = Float.NaN
     private var lastAppliedRightLegTremor = Float.NaN
@@ -846,6 +853,14 @@ class VulvaAnatomySceneMesh {
             val hipThighSwingChanged = state.betaRealismHipThighSwing != lastAppliedBetaRealismHipThighSwing
             val upperThighPivotChanged = state.betaRealismUpperThighPivot != lastAppliedBetaRealismUpperThighPivot
             val fullFrontThighChanged = state.betaRealismFullFrontThigh != lastAppliedBetaRealismFullFrontThigh
+            val effProxMedVolStrength = if (state.betaRealismProximalMedialThighVolume) {
+                state.betaRealismProximalMedialThighVolumeStrength.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val proxMedVolChanged = state.betaRealismProximalMedialThighVolume != lastAppliedBetaRealismProximalMedialThighVolume ||
+                (state.betaRealismProximalMedialThighVolume &&
+                    state.betaRealismProximalMedialThighVolumeStrength != lastAppliedBetaRealismProximalMedialThighVolumeStrength)
             val tremorChanged = state.leftLegTremor != lastAppliedLeftLegTremor ||
                 state.rightLegTremor != lastAppliedRightLegTremor
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
@@ -854,7 +869,7 @@ class VulvaAnatomySceneMesh {
                 state.rightLegExtend != lastAppliedRightLegExtend
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
-                tremorChanged || footPlantedChanged || legExtendChanged
+                proxMedVolChanged || tremorChanged || footPlantedChanged || legExtendChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
                 state.rightGluteX != lastAppliedRightGluteX ||
@@ -903,15 +918,17 @@ class VulvaAnatomySceneMesh {
                     vulvaPatchCache = blossomVulvaPatchCache,
                     leftLegExtend = state.leftLegExtend,
                     rightLegExtend = state.rightLegExtend,
-                    deferPatchSeamLock = true
+                    deferPatchSeamLock = true,
+                    proximalMedialVolumeStrength = effProxMedVolStrength
                 )
-                if (!state.betaRealismFullFrontThigh && lastAppliedPatchFullFrontThigh) {
+                val patchDriven = state.betaRealismFullFrontThigh || effProxMedVolStrength > 1e-4f
+                if (!patchDriven && lastAppliedPatchFullFrontThigh) {
                     BlossomLegIkRig.restoreVulvaPatchFromRestSnapshot(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
                         cache = blossomVulvaPatchCache
                     )
                 }
-                lastAppliedPatchFullFrontThigh = state.betaRealismFullFrontThigh
+                lastAppliedPatchFullFrontThigh = patchDriven
                 bodyMeshDirty = true
                 if (legsChanged) {
                     nailsMeshDirty = true
@@ -932,9 +949,11 @@ class VulvaAnatomySceneMesh {
                         commitBody = false
                     )
                 }
-                // v51.0 Geometric normal continuity across the deformed pelvic-thigh shear band
-                // (runs ONCE after BOTH legs + glutes have deformed blossomBodyMesh!)
-                if (state.betaRealismFullFrontThigh && (!legsAtExactRest || !glutesNowZero)) {
+                // v51.0–v53.0 Geometric normal continuity across the deformed pelvic-thigh shear band
+                // & proximal medial volume zone (runs ONCE after BOTH legs + glutes have deformed blossomBodyMesh!)
+                if ((state.betaRealismFullFrontThigh && (!legsAtExactRest || !glutesNowZero)) ||
+                    effProxMedVolStrength > 1e-4f
+                ) {
                     val poseMag = max(
                         max(abs(state.leftLegSpread), abs(state.rightLegSpread)),
                         max(
@@ -945,17 +964,18 @@ class VulvaAnatomySceneMesh {
                             )
                         )
                     )
-                    val normalStrength = (poseMag / 0.25f).coerceIn(0f, 1f)
+                    val normalStrength = if (state.betaRealismFullFrontThigh) (poseMag / 0.25f).coerceIn(0f, 1f) else 0f
                     BlossomLegIkRig.applyPelvicThighGeometricNormals(
                         bodyMesh = blossomBodyMesh,
                         cache = blossomLegSkinCache,
-                        poseStrength = normalStrength
+                        poseStrength = normalStrength,
+                        proximalMedialVolumeStrength = effProxMedVolStrength
                     )
                 }
-                // v51.0 Authoritative post-body barycentric Seam D reconstruction:
-                // Runs AFTER ALL body deformations (leg IK + glute elasticity + geometric normals)
+                // v51.0–v53.0 Authoritative post-body barycentric Seam D reconstruction:
+                // Runs AFTER ALL body deformations (leg IK + proximal volume + glute elasticity + geometric normals)
                 // so the outer vulva patch perimeter locks directly onto the live deformed body triangles!
-                if (state.betaRealismFullFrontThigh || !glutesNowZero) {
+                if (state.betaRealismFullFrontThigh || !glutesNowZero || effProxMedVolStrength > 1e-4f) {
                     BlossomLegIkRig.reconstructVulvaPatchSeamFromDeformedBody(
                         bodyMesh = blossomBodyMesh,
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -973,6 +993,8 @@ class VulvaAnatomySceneMesh {
                 lastAppliedBetaRealismHipThighSwing = state.betaRealismHipThighSwing
                 lastAppliedBetaRealismUpperThighPivot = state.betaRealismUpperThighPivot
                 lastAppliedBetaRealismFullFrontThigh = state.betaRealismFullFrontThigh
+                lastAppliedBetaRealismProximalMedialThighVolume = state.betaRealismProximalMedialThighVolume
+                lastAppliedBetaRealismProximalMedialThighVolumeStrength = state.betaRealismProximalMedialThighVolumeStrength
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
                 lastAppliedLeftFootPlanted = state.leftFootPlanted
@@ -983,31 +1005,35 @@ class VulvaAnatomySceneMesh {
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
                 lastAppliedRightGluteY = state.rightGluteY
-            } else if (vulvaNeedsUpdate && state.betaRealismFullFrontThigh) {
-                // Re-apply v48.0–v51.0 outer-skirt thigh deformation + authoritative barycentric Seam D lock
+            } else if (vulvaNeedsUpdate && (state.betaRealismFullFrontThigh || effProxMedVolStrength > 1e-4f)) {
+                // Re-apply v48.0–v53.0 outer-skirt thigh deformation + authoritative barycentric Seam D lock
                 // onto the freshly rebuilt vulva patch so touching the labia/hood while legs/glutes are posed
                 // never breaks Seam D continuity.
-                val pairSol = BlossomLegIkRig.solveLegPairIk(
-                    leftSpread = state.leftLegSpread,
-                    rightSpread = state.rightLegSpread,
-                    leftKneeShift = state.leftKneeShift,
-                    rightKneeShift = state.rightKneeShift,
-                    leftTremor = state.leftLegTremor,
-                    rightTremor = state.rightLegTremor,
-                    leftFootPlanted = state.leftFootPlanted,
-                    rightFootPlanted = state.rightFootPlanted,
-                    heelTracker = blossomLegHeelTracker,
-                    useUpperThighPivot = state.betaRealismUpperThighPivot,
-                    useFullFrontThigh = true,
-                    leftExtend = state.leftLegExtend,
-                    rightExtend = state.rightLegExtend
-                )
-                BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
-                    vulvaPatchMesh = blossomVulvaPatchMesh,
-                    cache = blossomVulvaPatchCache,
-                    pairSol = pairSol,
-                    commitPatch = false
-                )
+                if (state.betaRealismFullFrontThigh) {
+                    val pairSol = BlossomLegIkRig.solveLegPairIk(
+                        leftSpread = state.leftLegSpread,
+                        rightSpread = state.rightLegSpread,
+                        leftKneeShift = state.leftKneeShift,
+                        rightKneeShift = state.rightKneeShift,
+                        leftTremor = state.leftLegTremor,
+                        rightTremor = state.rightLegTremor,
+                        leftFootPlanted = state.leftFootPlanted,
+                        rightFootPlanted = state.rightFootPlanted,
+                        heelTracker = blossomLegHeelTracker,
+                        useUpperThighPivot = state.betaRealismUpperThighPivot,
+                        useFullFrontThigh = true,
+                        leftExtend = state.leftLegExtend,
+                        rightExtend = state.rightLegExtend
+                    )
+                    BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
+                        vulvaPatchMesh = blossomVulvaPatchMesh,
+                        cache = blossomVulvaPatchCache,
+                        pairSol = pairSol,
+                        commitPatch = false,
+                        proximalMedialVolumeStrength = effProxMedVolStrength
+                    )
+                    legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
+                }
                 BlossomLegIkRig.reconstructVulvaPatchSeamFromDeformedBody(
                     bodyMesh = blossomBodyMesh,
                     vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -1015,7 +1041,6 @@ class VulvaAnatomySceneMesh {
                     seamSmoothActive = state.betaSmoothVulvaSeam,
                     commitPatch = true
                 )
-                legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
                 lastAppliedPatchFullFrontThigh = true
             }
             val useIndependentArms = state.leftArmPose != BlossomArmPose.REST ||

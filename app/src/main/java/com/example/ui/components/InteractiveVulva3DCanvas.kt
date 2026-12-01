@@ -1176,11 +1176,14 @@ fun InteractiveVulva3DCanvas(
     var betaRealismEyesAndLashes by sessionState.betaRealismEyesAndLashesState
     var betaRealismContactShadows by sessionState.betaRealismContactShadowsState
     var betaRealismDynamicCreases by sessionState.betaRealismDynamicCreasesState
+    var betaRealismDynamicCreasesStrength by sessionState.betaRealismDynamicCreasesStrengthState
     var betaRealismFacialMicro by sessionState.betaRealismFacialMicroState
     var betaRealismSurfaceMicro by sessionState.betaRealismSurfaceMicroState
     var betaRealismHipThighSwing by sessionState.betaRealismHipThighSwingState
     var betaRealismUpperThighPivot by sessionState.betaRealismUpperThighPivotState
     var betaRealismFullFrontThigh by sessionState.betaRealismFullFrontThighState
+    var betaRealismProximalMedialThighVolume by sessionState.betaRealismProximalMedialThighVolumeState
+    var betaRealismProximalMedialThighVolumeStrength by sessionState.betaRealismProximalMedialThighVolumeStrengthState
     var betaEventGesturesEnabled by sessionState.betaEventGesturesEnabledState
     var selectedGesturePreviewRoutine by sessionState.selectedGesturePreviewRoutineState
     var gesturePreviewActive by sessionState.gesturePreviewActiveState
@@ -4444,6 +4447,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismSurfaceMicro) 1 else 0) +
                     (if (betaRealismHipThighSwing) 1 else 0) +
                     (if (betaRealismFullFrontThigh) 1 else 0) +
+                    (if (betaRealismProximalMedialThighVolume) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4464,6 +4468,8 @@ fun InteractiveVulva3DCanvas(
                 } else {
                     (if (betaLife2ShowHeartRate) 1 else 0) +
                         (if (betaRealismFullFrontThigh) 1 else 0) +
+                        (if (betaRealismProximalMedialThighVolume) 1 else 0) +
+                        (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
                 val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
@@ -4706,6 +4712,52 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Proximal medial thigh volume",
+                                        subtitle = "Restores localized upper-inner adductor fullness & smooths the adduction contour",
+                                        checked = betaRealismProximalMedialThighVolume,
+                                        tag = "toggle_beta_realism_proximal_medial_thigh_volume",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismProximalMedialThighVolume = !betaRealismProximalMedialThighVolume
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
+                                        BetaStrengthSliderRow(
+                                            label = "Volume strength",
+                                            value = betaRealismProximalMedialThighVolumeStrength,
+                                            tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
+                                            onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
+                                        )
+                                    }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Dynamic creases & landmarks",
+                                        subtitle = "Adjustable hip creases, kneecaps, neck tendons & clavicles",
+                                        checked = betaRealismDynamicCreases,
+                                        tag = "toggle_beta_realism_dynamic_creases",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismDynamicCreases = !betaRealismDynamicCreases
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = betaRealismDynamicCreases) {
+                                        BetaStrengthSliderRow(
+                                            label = "Crease intensity",
+                                            value = betaRealismDynamicCreasesStrength,
+                                            tag = "slider_beta_realism_dynamic_creases_strength",
+                                            onValueChange = { betaRealismDynamicCreasesStrength = it }
+                                        )
+                                    }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -5399,6 +5451,14 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    AnimatedVisibility(visible = betaRealismDynamicCreases) {
+                                        BetaStrengthSliderRow(
+                                            label = "Crease intensity",
+                                            value = betaRealismDynamicCreasesStrength,
+                                            tag = "slider_beta_realism_dynamic_creases_strength",
+                                            onValueChange = { betaRealismDynamicCreasesStrength = it }
+                                        )
+                                    }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -5459,6 +5519,29 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Proximal medial thigh volume",
+                                        subtitle = "Restores localized upper-inner adductor fullness & smooths the adduction contour",
+                                        checked = betaRealismProximalMedialThighVolume,
+                                        tag = "toggle_beta_realism_proximal_medial_thigh_volume",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismProximalMedialThighVolume = !betaRealismProximalMedialThighVolume
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
+                                        BetaStrengthSliderRow(
+                                            label = "Volume strength",
+                                            value = betaRealismProximalMedialThighVolumeStrength,
+                                            tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
+                                            onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
+                                        )
+                                    }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -6982,11 +7065,14 @@ private fun BlossomGlViewportSync(
         betaRealismEyesAndLashes = sessionState.betaRealismEyesAndLashes,
         betaRealismContactShadows = sessionState.betaRealismContactShadows,
         betaRealismDynamicCreases = sessionState.betaRealismDynamicCreases,
+        betaRealismDynamicCreasesStrength = sessionState.betaRealismDynamicCreasesStrength,
         betaRealismFacialMicro = sessionState.betaRealismFacialMicro,
         betaRealismSurfaceMicro = sessionState.betaRealismSurfaceMicro,
         betaRealismHipThighSwing = betaRealismHipThighSwing,
         betaRealismUpperThighPivot = sessionState.betaRealismUpperThighPivot,
         betaRealismFullFrontThigh = sessionState.betaRealismFullFrontThigh,
+        betaRealismProximalMedialThighVolume = sessionState.betaRealismProximalMedialThighVolume,
+        betaRealismProximalMedialThighVolumeStrength = sessionState.betaRealismProximalMedialThighVolumeStrength,
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,

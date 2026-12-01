@@ -571,10 +571,9 @@ class BlossomLegPivotRigTest {
 
     @Test
     fun v47BetaFullFrontThighToggleMobilityAndDeepSqueezeMaskClearance() {
-        // 1. Toggle defaults OFF, resets cleanly, is independent from v46 betaRealismUpperThighPivot, and reverts bit-identically
+        // 1. Toggle defaults ON in v53.0 UI session, resets cleanly, is independent from v46 betaRealismUpperThighPivot, and reverts bit-identically
         val session = BlossomViewportSessionState()
-        assertFalse("Full front-thigh hip mobility must default OFF", session.betaRealismFullFrontThigh)
-        session.betaRealismFullFrontThigh = true
+        assertTrue("Full front-thigh hip mobility must default ON in v53.0", session.betaRealismFullFrontThigh)
         assertFalse("Enabling v47 toggle must not auto-toggle v46 toggle", session.betaRealismUpperThighPivot)
         session.disableAllBetaToggles()
         assertFalse("disableAllBetaToggles must turn betaRealismFullFrontThigh OFF", session.betaRealismFullFrontThigh)
