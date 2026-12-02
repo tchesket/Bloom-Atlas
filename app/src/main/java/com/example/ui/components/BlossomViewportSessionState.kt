@@ -358,7 +358,7 @@ class BlossomViewportSessionState {
 
     internal val betaRealismDynamicCreasesState = mutableStateOf(true)
     var betaRealismDynamicCreases: Boolean by betaRealismDynamicCreasesState
-    internal val betaRealismDynamicCreasesStrengthState = mutableFloatStateOf(0.55f)
+    internal val betaRealismDynamicCreasesStrengthState = mutableFloatStateOf(0.65f)
     var betaRealismDynamicCreasesStrength: Float by betaRealismDynamicCreasesStrengthState
 
     internal val betaRealismFacialMicroState = mutableStateOf(true)
@@ -378,14 +378,14 @@ class BlossomViewportSessionState {
     internal val betaRealismFullFrontThighState = mutableStateOf(true)
     var betaRealismFullFrontThigh: Boolean by betaRealismFullFrontThighState
 
-    // v53.0–v56.0 Localized proximal medial thigh volume restoration (v55.0 baseline preserved at 55% / 0% / 0% defaults)
+    // v53.0–v59.0 Localized proximal medial thigh volume restoration (defaults: 75% volume / 10% superior reach / 20% femoral influence)
     internal val betaRealismProximalMedialThighVolumeState = mutableStateOf(true)
     var betaRealismProximalMedialThighVolume: Boolean by betaRealismProximalMedialThighVolumeState
-    internal val betaRealismProximalMedialThighVolumeStrengthState = mutableFloatStateOf(0.55f)
+    internal val betaRealismProximalMedialThighVolumeStrengthState = mutableFloatStateOf(0.75f)
     var betaRealismProximalMedialThighVolumeStrength: Float by betaRealismProximalMedialThighVolumeStrengthState
-    internal val betaRealismProximalMedialSuperiorReachState = mutableFloatStateOf(0.0f)
+    internal val betaRealismProximalMedialSuperiorReachState = mutableFloatStateOf(0.10f)
     var betaRealismProximalMedialSuperiorReach: Float by betaRealismProximalMedialSuperiorReachState
-    internal val betaRealismProximalMedialFemoralInfluenceState = mutableFloatStateOf(0.0f)
+    internal val betaRealismProximalMedialFemoralInfluenceState = mutableFloatStateOf(0.20f)
     var betaRealismProximalMedialFemoralInfluence: Float by betaRealismProximalMedialFemoralInfluenceState
 
     // v57.0 Geometry-aware 3D SDF thigh-vs-pelvis ownership (ON by default; toggleable for bit-identical v56 A/B)

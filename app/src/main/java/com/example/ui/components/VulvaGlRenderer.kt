@@ -1034,12 +1034,27 @@ class VulvaGlTextureView(
 
                 val ccwBuf = mesh.labiaHoodArchCcwIndexBuffer
                 ccwBuf.position(0)
+                val maxArchIdxBytes = mesh.labiaHoodArchMesh.indexCount * 2
                 GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.archCcwIboId)
                 GLES20.glBufferData(
                     GLES20.GL_ELEMENT_ARRAY_BUFFER,
-                    mesh.labiaHoodArchMesh.indexCount * 2,
+                    maxArchIdxBytes,
                     ccwBuf,
                     GLES20.GL_STATIC_DRAW
+                )
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.archCoreIboId)
+                GLES20.glBufferData(
+                    GLES20.GL_ELEMENT_ARRAY_BUFFER,
+                    maxArchIdxBytes,
+                    null,
+                    GLES20.GL_DYNAMIC_DRAW
+                )
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.archSkirtIboId)
+                GLES20.glBufferData(
+                    GLES20.GL_ELEMENT_ARRAY_BUFFER,
+                    maxArchIdxBytes,
+                    null,
+                    GLES20.GL_DYNAMIC_DRAW
                 )
             }
             if (session.archAlphaVersion != mesh.labiaHoodArchAlphaVersion) {
@@ -1059,22 +1074,22 @@ class VulvaGlTextureView(
                     val coreBuf = mesh.labiaHoodArchCoreIndexBuffer
                     coreBuf.position(0)
                     GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.archCoreIboId)
-                    GLES20.glBufferData(
+                    GLES20.glBufferSubData(
                         GLES20.GL_ELEMENT_ARRAY_BUFFER,
+                        0,
                         mesh.labiaHoodArchCoreIndexCount * 2,
-                        coreBuf,
-                        GLES20.GL_DYNAMIC_DRAW
+                        coreBuf
                     )
                 }
                 if (mesh.labiaHoodArchSkirtIndexCount > 0) {
                     val skirtBuf = mesh.labiaHoodArchSkirtIndexBuffer
                     skirtBuf.position(0)
                     GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.archSkirtIboId)
-                    GLES20.glBufferData(
+                    GLES20.glBufferSubData(
                         GLES20.GL_ELEMENT_ARRAY_BUFFER,
+                        0,
                         mesh.labiaHoodArchSkirtIndexCount * 2,
-                        skirtBuf,
-                        GLES20.GL_DYNAMIC_DRAW
+                        skirtBuf
                     )
                 }
                 session.archSplitVersion = mesh.labiaHoodArchSplitVersion

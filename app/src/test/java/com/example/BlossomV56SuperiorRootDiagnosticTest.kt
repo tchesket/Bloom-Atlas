@@ -69,9 +69,9 @@ class BlossomV56SuperiorRootDiagnosticTest {
     fun v56SessionDefaultsPreserveV55ConfigurationAndPersistThreeSliders() {
         val session = BlossomViewportSessionState()
         assertTrue(session.betaRealismProximalMedialThighVolume)
-        assertEquals(0.55f, session.betaRealismProximalMedialThighVolumeStrength, 1e-6f)
-        assertEquals(0.0f, session.betaRealismProximalMedialSuperiorReach, 1e-6f)
-        assertEquals(0.0f, session.betaRealismProximalMedialFemoralInfluence, 1e-6f)
+        assertEquals(0.75f, session.betaRealismProximalMedialThighVolumeStrength, 1e-6f)
+        assertEquals(0.10f, session.betaRealismProximalMedialSuperiorReach, 1e-6f)
+        assertEquals(0.20f, session.betaRealismProximalMedialFemoralInfluence, 1e-6f)
 
         val baseDeform = VulvaDeformationState()
         assertFalse(baseDeform.betaRealismProximalMedialThighVolume)

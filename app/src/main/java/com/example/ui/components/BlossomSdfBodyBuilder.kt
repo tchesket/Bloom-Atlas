@@ -164,6 +164,11 @@ internal object BlossomSdfBodyBuilder {
         betaShortPerineum: Boolean = false,
         betaBlendVulvaSeamColor: Boolean = false
     ): Float {
+        val ex = x / PATCH_RX
+        val rawEy = (y - PATCH_CENTER_Y) / PATCH_RY
+        if (ex * ex + rawEy * rawEy <= SEAM_B_MAT_FEATHER_START * SEAM_B_MAT_FEATHER_START) {
+            return 1f
+        }
         val edgeR = evaluatePatchOvalR(x, y).coerceIn(0f, 1f)
         val anusCenterY = if (betaShortPerineum) -0.782f else -0.86f
         val anusProtect = exp(-((x / 0.17f).let { it * it } + ((y - anusCenterY) / 0.16f).let { it * it }))
@@ -226,7 +231,22 @@ internal object BlossomSdfBodyBuilder {
         val cleanSdfOwnershipHipW = FloatArray(count)
         val rawSdfOwnershipW = FloatArray(count)
         val pelvicCoreProtectionW = FloatArray(count)
+        var activeHipVertIndices: IntArray = IntArray(0)
         var hasOwnershipCache: Boolean = false
+
+        // v59.0 Cached static per-vertex seam masks & blended rest attributes (rebuilt only on beta toggle change)
+        val cachedVMask = FloatArray(count)
+        val cachedMatMask = FloatArray(count)
+        val cachedNormalBlend = FloatArray(count)
+        val cachedPx = FloatArray(count)
+        val cachedPy = FloatArray(count)
+        val cachedBaseZ = FloatArray(count)
+        val cachedBaseAo = FloatArray(count)
+        val cachedBasePigment = FloatArray(count)
+        val cachedBaseNx = FloatArray(count)
+        val cachedBaseNy = FloatArray(count)
+        val cachedBaseNz = FloatArray(count)
+        var cachedStaticBlendKey: Int = -1
 
         fun copyFrom(src: BlossomVulvaPatchCache) {
             System.arraycopy(src.baseX, 0, baseX, 0, count)
@@ -260,7 +280,9 @@ internal object BlossomSdfBodyBuilder {
             System.arraycopy(src.cleanSdfOwnershipHipW, 0, cleanSdfOwnershipHipW, 0, count)
             System.arraycopy(src.rawSdfOwnershipW, 0, rawSdfOwnershipW, 0, count)
             System.arraycopy(src.pelvicCoreProtectionW, 0, pelvicCoreProtectionW, 0, count)
+            activeHipVertIndices = src.activeHipVertIndices.copyOf()
             hasOwnershipCache = src.hasOwnershipCache
+            cachedStaticBlendKey = -1
         }
     }
 
@@ -2063,10 +2085,14 @@ internal object BlossomSdfBodyBuilder {
      * Real-time 60 FPS update of Blossom's Ultra-HD deformable vulva patch with zero-seam
      * normal, height, AO, and pigment matching onto the unified SDF body.
      */
+    fun interface VulvaDetailEvaluator {
+        fun evaluate(x: Float, y: Float): VulvaSurfaceSample
+    }
+
     fun updateBlossomVulvaPatch(
         mesh: DynamicGlMesh,
         cache: BlossomVulvaPatchCache,
-        detailEvaluator: (x: Float, y: Float) -> VulvaSurfaceSample,
+        detailEvaluator: VulvaDetailEvaluator,
         computeNormals: (FloatArray, Int, Int, Boolean, Boolean) -> Unit,
         leftGluteX: Float = 0f,
         leftGluteY: Float = 0f,
@@ -2074,7 +2100,8 @@ internal object BlossomSdfBodyBuilder {
         rightGluteY: Float = 0f,
         betaShortPerineum: Boolean = false,
         betaSmoothVulvaSeam: Boolean = false,
-        betaBlendVulvaSeamColor: Boolean = false
+        betaBlendVulvaSeamColor: Boolean = false,
+        commitPatch: Boolean = true
     ) {
         val data = mesh.vertexData
         val cols = cache.cols
@@ -2085,16 +2112,28 @@ internal object BlossomSdfBodyBuilder {
         val rx = rightGluteX.coerceIn(-1f, 1f)
         val ry = rightGluteY.coerceIn(-1f, 1f)
         val hasGluteShift = abs(lx) > 1e-4f || abs(ly) > 1e-4f || abs(rx) > 1e-4f || abs(ry) > 1e-4f
-        val anusCenterY = if (betaShortPerineum) -0.782f else -0.86f
+        val blendKey = (if (betaShortPerineum) 1 else 0) or
+            (if (betaSmoothVulvaSeam) 2 else 0) or
+            (if (betaBlendVulvaSeamColor) 4 else 0)
+        val cVMask = cache.cachedVMask
+        val cMatMask = cache.cachedMatMask
+        val cNormBlend = cache.cachedNormalBlend
+        val cPx = cache.cachedPx
+        val cPy = cache.cachedPy
+        val cBaseZ = cache.cachedBaseZ
+        val cBaseAo = cache.cachedBaseAo
+        val cBasePigment = cache.cachedBasePigment
+        val cBaseNx = cache.cachedBaseNx
+        val cBaseNy = cache.cachedBaseNy
+        val cBaseNz = cache.cachedBaseNz
 
-        for (r in 0 until rows) {
-            for (c in 0 until cols) {
-                val i = r * cols + c
+        if (cache.cachedStaticBlendKey != blendKey) {
+            val anusCenterY = if (betaShortPerineum) -0.782f else -0.86f
+            for (i in 0 until cache.count) {
                 val x = cache.baseX[i]
                 val y = cache.baseY[i]
                 val edgeR = cache.edgeR[i]
 
-                // Protect crisp perianal detail at (0, anusCenterY) while feathering outer perimeter cleanly
                 val anusProtect = exp(-((x / 0.17f).let { it * it } + ((y - anusCenterY) / 0.16f).let { it * it }))
                 val posFeather = if (betaSmoothVulvaSeam) {
                     1f - quinticStep(SEAM_A_POS_FEATHER_START, SEAM_A_POS_FEATHER_END, edgeR)
@@ -2106,10 +2145,8 @@ internal object BlossomSdfBodyBuilder {
                 } else {
                     anusProtect
                 }
-                val vMask = (posFeather + (1f - posFeather) * anusPosProtect * 0.75f).coerceIn(0f, 1f)
+                cVMask[i] = (posFeather + (1f - posFeather) * anusPosProtect * 0.75f).coerceIn(0f, 1f)
 
-                // Seam B (Color) is completely decoupled from Seam A (Geometry):
-                // Widens pigment, mucosa, AO & wetness fade across outer ~40% of patch radius [0.56..0.96]
                 val matFeather = if (betaBlendVulvaSeamColor) {
                     1f - quinticStep(SEAM_B_MAT_FEATHER_START, SEAM_B_MAT_FEATHER_END, edgeR)
                 } else {
@@ -2120,90 +2157,43 @@ internal object BlossomSdfBodyBuilder {
                 } else {
                     anusProtect
                 }
-                val matMask = (matFeather + (1f - matFeather) * anusMatProtect * 0.82f).coerceIn(0f, 1f)
-                val d = if (vMask > 1e-6f || matMask > 1e-6f) detailEvaluator(x, y) else null
+                cMatMask[i] = (matFeather + (1f - matFeather) * anusMatProtect * 0.82f).coerceIn(0f, 1f)
 
-                val dz = (d?.dz ?: 0f) * vMask
                 var px = x
                 var py = y
                 var baseZ = cache.baseZ[i]
                 var baseAo = cache.baseAo[i]
                 var basePigment = cache.basePigment[i]
-
-                val pz: Float
                 if (betaSmoothVulvaSeam) {
-                    // Seam A (Geometry): Blend full 3D (px, py, pz) smoothly onto exact rendered body triangle surface
-                    // across [0.80..0.96] with ZERO step/dive at the outermost ring -> flush rim even from grazing right-rim views!
                     if (edgeR >= SEAM_A_MESH_POS_BLEND_START && cache.hasSeamMatch[i]) {
                         val seamBlend = quinticStep(SEAM_A_MESH_POS_BLEND_START, SEAM_A_MESH_POS_BLEND_END, edgeR)
                         px = x * (1f - seamBlend) + cache.seamMeshX[i] * seamBlend
                         py = y * (1f - seamBlend) + cache.seamMeshY[i] * seamBlend
                         baseZ = baseZ * (1f - seamBlend) + cache.seamMeshZ[i] * seamBlend
                     }
-                    pz = baseZ + dz
                 } else {
-                    // Baseline exact behavior
                     val overlapBias = 0.0012f * smoothStep(0.82f, 0.90f, edgeR) * (1f - smoothStep(0.93f, 0.96f, edgeR)) -
                         0.0024f * smoothStep(0.95f, 1.00f, edgeR)
-                    pz = baseZ + dz + overlapBias
+                    baseZ += overlapBias
                 }
-
-                // Seam B (Color): Match surrounding body triangle's exact interpolated AO & pigment at the outer edge
                 if (betaBlendVulvaSeamColor && edgeR >= SEAM_B_BODY_MAT_BLEND_START && cache.hasSeamMatch[i]) {
                     val matSeamBlend = quinticStep(SEAM_B_BODY_MAT_BLEND_START, SEAM_B_BODY_MAT_BLEND_END, edgeR)
                     baseAo = baseAo * (1f - matSeamBlend) + cache.seamMeshAo[i] * matSeamBlend
                     basePigment = basePigment * (1f - matSeamBlend) + cache.seamMeshPigment[i] * matSeamBlend
                 }
+                cPx[i] = px
+                cPy[i] = py
+                cBaseZ[i] = baseZ
+                cBaseAo[i] = baseAo
+                cBasePigment[i] = basePigment
 
-                // Seamlessly apply matching gluteal soft-tissue yield on the perianal buttock cheeks left & right of the anus
-                var finalPz = pz
-                if (hasGluteShift && y < -0.34f) {
-                    val gw = gluteElasticWeight(x, y, baseZ)
-                    if (gw > 0.002f) {
-                        val side = if (x >= 0f) 1f else -1f
-                        val gx = if (side < 0f) lx else rx
-                        val gy = if (side < 0f) ly else ry
-                        val compressMag = (abs(gx) + abs(gy)).coerceIn(0f, 1.4f)
-                        px += gx * 0.068f * gw
-                        py += gy * 0.064f * gw
-                        val gdz = (-0.015f * compressMag + 0.020f * (-gx * side)) * gw
-                        finalPz = max(finalPz + gdz, mattressSurfaceZ(py) + 0.008f)
-                    }
+                val anusNormProt = exp(-((x / 0.16f).let { it * it } + ((y - anusCenterY) / 0.15f).let { it * it }))
+                cNormBlend[i] = if (betaSmoothVulvaSeam) {
+                    val pFade = anusNormProt * (1f - quinticStep(SEAM_A_ANUS_PROTECT_FADE_START, SEAM_A_ANUS_PROTECT_FADE_END, edgeR))
+                    (quinticStep(SEAM_A_NORMAL_BLEND_START, SEAM_A_NORMAL_BLEND_END, edgeR) * (1f - pFade * 0.85f)).coerceIn(0f, 1f)
+                } else {
+                    (smoothStep(0.66f, 0.93f, edgeR) * (1f - anusNormProt * 0.82f)).coerceIn(0f, 1f)
                 }
-
-                val mucosa = ((d?.mucosa ?: 0f) * matMask).coerceIn(0f, 1f)
-                val wetness = (BODY_BASE_WETNESS + (d?.wetness ?: 0f) * matMask).coerceIn(0f, 1f)
-                val detailAo = 1f - (1f - (d?.ao ?: 1f)) * matMask
-                val ao = (baseAo * detailAo).coerceIn(0.06f, 1f)
-                val pigment = (basePigment + (d?.pigment ?: 0f) * matMask).coerceIn(0f, 1f)
-
-                val vIdx = i * stride
-                data[vIdx] = px
-                data[vIdx + 1] = py
-                data[vIdx + 2] = finalPz
-                data[vIdx + 6] = mucosa
-                data[vIdx + 7] = wetness
-                data[vIdx + 8] = ao
-                data[vIdx + 9] = pigment
-            }
-        }
-
-        computeNormals(data, cols, rows, false, false)
-
-        // Wide, smooth outer-skirt normal matching to the unified SDF body's normals -> ZERO seam!
-        for (i in 0 until cache.count) {
-            val edgeR = cache.edgeR[i]
-            val bx = cache.baseX[i]
-            val by = cache.baseY[i]
-            val anusProtect = exp(-((bx / 0.16f).let { it * it } + ((by - anusCenterY) / 0.15f).let { it * it }))
-            val normalBlend = if (betaSmoothVulvaSeam) {
-                val anusNormProtect = anusProtect * (1f - quinticStep(SEAM_A_ANUS_PROTECT_FADE_START, SEAM_A_ANUS_PROTECT_FADE_END, edgeR))
-                (quinticStep(SEAM_A_NORMAL_BLEND_START, SEAM_A_NORMAL_BLEND_END, edgeR) * (1f - anusNormProtect * 0.85f)).coerceIn(0f, 1f)
-            } else {
-                (smoothStep(0.66f, 0.93f, edgeR) * (1f - anusProtect * 0.82f)).coerceIn(0f, 1f)
-            }
-            if (normalBlend > 0.001f) {
-                val vIdx = i * stride
                 var bnx = cache.baseNx[i]
                 var bny = cache.baseNy[i]
                 var bnz = cache.baseNz[i]
@@ -2215,10 +2205,71 @@ internal object BlossomSdfBodyBuilder {
                     val sLen = sqrt(bnx * bnx + bny * bny + bnz * bnz).coerceAtLeast(1e-5f)
                     bnx /= sLen; bny /= sLen; bnz /= sLen
                 }
-                if (hasGluteShift && by < -0.34f) {
-                    val gw = gluteElasticWeight(bx, by, cache.baseZ[i])
+                cBaseNx[i] = bnx
+                cBaseNy[i] = bny
+                cBaseNz[i] = bnz
+            }
+            cache.cachedStaticBlendKey = blendKey
+        }
+
+        val baseXArr = cache.baseX
+        val baseYArr = cache.baseY
+        val baseZArr = cache.baseZ
+        for (i in 0 until cache.count) {
+            val vMask = cVMask[i]
+            val matMask = cMatMask[i]
+            val d = if (vMask > 1e-6f || matMask > 1e-6f) detailEvaluator.evaluate(baseXArr[i], baseYArr[i]) else null
+
+            var px = cPx[i]
+            var py = cPy[i]
+            var finalPz = cBaseZ[i] + (d?.dz ?: 0f) * vMask
+            val baseAo = cBaseAo[i]
+            val basePigment = cBasePigment[i]
+
+            if (hasGluteShift && baseYArr[i] < -0.34f) {
+                val gw = gluteElasticWeight(baseXArr[i], baseYArr[i], baseZArr[i])
+                if (gw > 0.002f) {
+                    val side = if (baseXArr[i] >= 0f) 1f else -1f
+                    val gx = if (side < 0f) lx else rx
+                    val gy = if (side < 0f) ly else ry
+                    val compressMag = (abs(gx) + abs(gy)).coerceIn(0f, 1.4f)
+                    px += gx * 0.068f * gw
+                    py += gy * 0.064f * gw
+                    val gdz = (-0.015f * compressMag + 0.020f * (-gx * side)) * gw
+                    finalPz = max(finalPz + gdz, mattressSurfaceZ(py) + 0.008f)
+                }
+            }
+
+            val mucosa = ((d?.mucosa ?: 0f) * matMask).coerceIn(0f, 1f)
+            val wetness = (BODY_BASE_WETNESS + (d?.wetness ?: 0f) * matMask).coerceIn(0f, 1f)
+            val detailAo = 1f - (1f - (d?.ao ?: 1f)) * matMask
+            val ao = (baseAo * detailAo).coerceIn(0.06f, 1f)
+            val pigment = (basePigment + (d?.pigment ?: 0f) * matMask).coerceIn(0f, 1f)
+
+            val vIdx = i * stride
+            data[vIdx] = px
+            data[vIdx + 1] = py
+            data[vIdx + 2] = finalPz
+            data[vIdx + 6] = mucosa
+            data[vIdx + 7] = wetness
+            data[vIdx + 8] = ao
+            data[vIdx + 9] = pigment
+        }
+
+        computeNormals(data, cols, rows, false, false)
+
+        // Wide, smooth outer-skirt normal matching to the unified SDF body's normals -> ZERO seam!
+        for (i in 0 until cache.count) {
+            val normalBlend = cNormBlend[i]
+            if (normalBlend > 0.001f) {
+                val vIdx = i * stride
+                var bnx = cBaseNx[i]
+                var bny = cBaseNy[i]
+                var bnz = cBaseNz[i]
+                if (hasGluteShift && baseYArr[i] < -0.34f) {
+                    val gw = gluteElasticWeight(baseXArr[i], baseYArr[i], baseZArr[i])
                     if (gw > 0.002f) {
-                        val side = if (bx >= 0f) 1f else -1f
+                        val side = if (baseXArr[i] >= 0f) 1f else -1f
                         val gx = if (side < 0f) lx else rx
                         val gy = if (side < 0f) ly else ry
                         bnx += gx * 0.08f * gw
@@ -2244,6 +2295,7 @@ internal object BlossomSdfBodyBuilder {
         }
 
         val restSnap = cache.posedRestPosNorm
+        val needOwnershipEval = !cache.hasOwnershipCache
         val fullW = cache.fullFrontThighHipW
         val sdfW = cache.sdfThighOwnershipHipW
         val cleanW = cache.cleanSdfOwnershipHipW
@@ -2261,16 +2313,45 @@ internal object BlossomSdfBodyBuilder {
             restSnap[dst + 3] = data[src + 3]
             restSnap[dst + 4] = data[src + 4]
             restSnap[dst + 5] = data[src + 5]
-            fullW[i] = evaluateFullFrontThighHipWeight(rx, ry, rz)
-            sdfW[i] = evaluateSdfThighPelvisHipWeight(rx, ry, rz)
-            cleanW[i] = evaluateCleanSdfThighPelvisHipWeight(rx, ry, rz)
-            rawW[i] = evaluateRawSdfThighOwnership(rx, ry, rz)
-            coreW[i] = evaluateAnatomicalPelvicCoreProtection(rx, ry, rz)
+            if (needOwnershipEval) {
+                val fw = evaluateFullFrontThighHipWeight(rx, ry, rz)
+                val sw = evaluateSdfThighPelvisHipWeight(rx, ry, rz)
+                val cw = evaluateCleanSdfThighPelvisHipWeight(rx, ry, rz)
+                fullW[i] = fw
+                sdfW[i] = sw
+                cleanW[i] = cw
+                rawW[i] = evaluateRawSdfThighOwnership(rx, ry, rz)
+                coreW[i] = evaluateAnatomicalPelvicCoreProtection(rx, ry, rz)
+            }
         }
         cache.hasPosedRestSnapshot = true
-        cache.hasOwnershipCache = true
+        if (needOwnershipEval) {
+            val edgeRs = cache.edgeR
+            val hasSeam = cache.hasSeamMatch
+            var activeCount = 0
+            for (i in 0 until cache.count) {
+                if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f ||
+                    (edgeRs[i] >= SEAM_A_MESH_POS_BLEND_START && hasSeam[i])
+                ) {
+                    activeCount++
+                }
+            }
+            val activeIdx = IntArray(activeCount)
+            var ak = 0
+            for (i in 0 until cache.count) {
+                if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f ||
+                    (edgeRs[i] >= SEAM_A_MESH_POS_BLEND_START && hasSeam[i])
+                ) {
+                    activeIdx[ak++] = i
+                }
+            }
+            cache.activeHipVertIndices = activeIdx
+            cache.hasOwnershipCache = true
+        }
 
-        mesh.commitVertices()
+        if (commitPatch) {
+            mesh.commitVertices()
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -2729,6 +2810,8 @@ internal object BlossomSdfBodyBuilder {
         // 3. Always refresh persistent 3D barycentric body-triangle seam attachments against current rest bodyMesh
         // so both Seam A/B rest matching AND v51.0 deformed Seam D reconstruction stay exact for every Beta combo!
         populateVulvaPatchSeamTargets(bodyMesh, patchCache)
+        patchCache.hasOwnershipCache = false
+        patchCache.cachedStaticBlendKey = -1
     }
 
     /**

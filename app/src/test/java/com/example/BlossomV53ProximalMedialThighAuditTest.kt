@@ -175,9 +175,9 @@ class BlossomV53ProximalMedialThighAuditTest {
         assertFalse("Show heart rate (BPM) must stay OFF by default", session.betaLife2ShowHeartRate)
         assertFalse("Legacy internal v46 upper thigh pivot must stay OFF", session.betaRealismUpperThighPivot)
 
-        // Conservative slider defaults
-        assertEquals(0.55f, session.betaRealismProximalMedialThighVolumeStrength, 1e-5f)
-        assertEquals(0.55f, session.betaRealismDynamicCreasesStrength, 1e-5f)
+        // v59.0 calibrated UI slider defaults
+        assertEquals(0.75f, session.betaRealismProximalMedialThighVolumeStrength, 1e-5f)
+        assertEquals(0.65f, session.betaRealismDynamicCreasesStrength, 1e-5f)
 
         // Base VulvaDeformationState keeps beta flags OFF for clean A/B & regression isolation
         val baseDeform = VulvaDeformationState()

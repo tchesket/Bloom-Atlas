@@ -2068,7 +2068,14 @@ internal object BlossomLegIkRig {
         val lProxCtx = if (hasProxMedAny) buildProximalMedialSideContext(lSol) else null
         val rProxCtx = if (hasProxMedAny) buildProximalMedialSideContext(rSol) else null
 
-        for (i in 0 until cache.count) {
+        val activeVerts = if (cache.hasOwnershipCache && cache.activeHipVertIndices.isNotEmpty()) {
+            cache.activeHipVertIndices
+        } else {
+            null
+        }
+        val loopCount = activeVerts?.size ?: cache.count
+        for (iter in 0 until loopCount) {
+            val i = activeVerts?.get(iter) ?: iter
             val src = i * 6
             val restX = snap[src]; val restY = snap[src + 1]; val restZ = snap[src + 2]
             val nx = snap[src + 3]; val ny = snap[src + 4]; val nz = snap[src + 5]
