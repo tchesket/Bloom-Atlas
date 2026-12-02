@@ -1188,8 +1188,11 @@ fun InteractiveVulva3DCanvas(
     var betaRealismProximalMedialFemoralInfluence by sessionState.betaRealismProximalMedialFemoralInfluenceState
     var betaRealismSdfThighOwnership by sessionState.betaRealismSdfThighOwnershipState
     var betaRealismCleanSdfThighRing by sessionState.betaRealismCleanSdfThighRingState
+    var betaRealismGlutealFemoralContinuity by sessionState.betaRealismGlutealFemoralContinuityState
     var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
     var betaDiagThighWeightMode by sessionState.betaDiagThighWeightModeState
+    var betaDiagWireframe by sessionState.betaDiagWireframeState
+    var betaDiagDeformStage by sessionState.betaDiagDeformStageState
     var betaEventGesturesEnabled by sessionState.betaEventGesturesEnabledState
     var selectedGesturePreviewRoutine by sessionState.selectedGesturePreviewRoutineState
     var gesturePreviewActive by sessionState.gesturePreviewActiveState
@@ -3899,9 +3902,7 @@ fun InteractiveVulva3DCanvas(
 
                                                 if (zone == TouchTargetZone.VULVA ||
                                                     zone == TouchTargetZone.LEFT_BREAST ||
-                                                    zone == TouchTargetZone.RIGHT_BREAST ||
-                                                    zone == TouchTargetZone.LEFT_GLUTE ||
-                                                    zone == TouchTargetZone.RIGHT_GLUTE
+                                                    zone == TouchTargetZone.RIGHT_BREAST
                                                 ) {
                                                     touchedElasticZone = true
                                                     touchedSettleableZone = true
@@ -3914,8 +3915,10 @@ fun InteractiveVulva3DCanvas(
                                                 }
 
                                                 when (zone) {
-                                                    TouchTargetZone.NONE -> {
-                                                        // Cleanly ignore touches on arms, hands, torso, or background
+                                                    TouchTargetZone.NONE,
+                                                    TouchTargetZone.LEFT_GLUTE,
+                                                    TouchTargetZone.RIGHT_GLUTE -> {
+                                                        // Cleanly ignore touches on arms, hands, torso, buttocks, or background
                                                     }
                                                     TouchTargetZone.LEFT_BREAST,
                                                     TouchTargetZone.RIGHT_BREAST -> {
@@ -3927,18 +3930,6 @@ fun InteractiveVulva3DCanvas(
                                                         registerPhysiologicalStimulus(0.54f, isDragMotion = false)
                                                         if (latestHapticsEnabled) {
                                                             hapticsEngine.triggerTap(SensitivityTier.HIGH)
-                                                        }
-                                                    }
-                                                    TouchTargetZone.LEFT_GLUTE,
-                                                    TouchTargetZone.RIGHT_GLUTE -> {
-                                                        sessionState.recordTouchTelemetry(
-                                                            regionLabel = if (zone == TouchTargetZone.LEFT_GLUTE) "left buttock" else "right buttock",
-                                                            actionType = "tap",
-                                                            isOngoing = true
-                                                        )
-                                                        registerPhysiologicalStimulus(0.26f, isDragMotion = false)
-                                                        if (latestHapticsEnabled) {
-                                                            hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                                         }
                                                     }
                                                     TouchTargetZone.LEFT_LEG,
@@ -4045,35 +4036,9 @@ fun InteractiveVulva3DCanvas(
                                                             }
                                                         }
                                                     }
-                                                    TouchTargetZone.LEFT_GLUTE -> {
-                                                        val gluteGain = (1.50f / zoomScale.coerceAtLeast(0.20f)).coerceIn(2.4f, 6.8f)
-                                                        dLeftGluteX += rawDx * gluteGain
-                                                        dLeftGluteY += -rawDy * gluteGain
-                                                        if (hypot(rawDx, rawDy) > 0.003f) {
-                                                            registerPhysiologicalStimulus(0.28f, isDragMotion = true)
-                                                        }
-                                                        val nowMs = System.currentTimeMillis()
-                                                        if (hypot(rawDx, rawDy) > 0.006f && nowMs - lastDragFeedbackMs >= 125L) {
-                                                            lastDragFeedbackMs = nowMs
-                                                            if (latestHapticsEnabled) {
-                                                                hapticsEngine.triggerDragPulse(SensitivityTier.MODERATE)
-                                                            }
-                                                        }
-                                                    }
+                                                    TouchTargetZone.LEFT_GLUTE,
                                                     TouchTargetZone.RIGHT_GLUTE -> {
-                                                        val gluteGain = (1.50f / zoomScale.coerceAtLeast(0.20f)).coerceIn(2.4f, 6.8f)
-                                                        dRightGluteX += rawDx * gluteGain
-                                                        dRightGluteY += -rawDy * gluteGain
-                                                        if (hypot(rawDx, rawDy) > 0.003f) {
-                                                            registerPhysiologicalStimulus(0.28f, isDragMotion = true)
-                                                        }
-                                                        val nowMs = System.currentTimeMillis()
-                                                        if (hypot(rawDx, rawDy) > 0.006f && nowMs - lastDragFeedbackMs >= 125L) {
-                                                            lastDragFeedbackMs = nowMs
-                                                            if (latestHapticsEnabled) {
-                                                                hapticsEngine.triggerDragPulse(SensitivityTier.MODERATE)
-                                                            }
-                                                        }
+                                                        // Buttock touch dragging removed: glutes deform continuously with legs
                                                     }
                                                     TouchTargetZone.HEAD -> {
                                                         if (existing.mouthHoldActive) {
@@ -4456,6 +4421,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismProximalMedialThighVolume) 1 else 0) +
                     (if (betaRealismSdfThighOwnership) 1 else 0) +
                     (if (betaRealismCleanSdfThighRing) 1 else 0) +
+                    (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4479,6 +4445,7 @@ fun InteractiveVulva3DCanvas(
                         (if (betaRealismProximalMedialThighVolume) 1 else 0) +
                         (if (betaRealismSdfThighOwnership) 1 else 0) +
                         (if (betaRealismCleanSdfThighRing) 1 else 0) +
+                        (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -4794,8 +4761,23 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
-                                        title = "Thigh weight heatmap (Diag)",
-                                        subtitle = "Diagnostic surface overlay (blue 0% to red 100%) with 25/50/75% contour lines",
+                                        title = "Gluteal-femoral structural continuity",
+                                        subtitle = "Couples posterior buttocks continuously into upper thighs during extension & closes cheeks over anus when legs close (off = v58)",
+                                        checked = betaRealismGlutealFemoralContinuity,
+                                        tag = "toggle_beta_realism_gluteal_femoral_continuity",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Mesh & skinning diagnostics",
+                                        subtitle = "9-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
                                         checked = betaDiagThighWeightHeatmap,
                                         tag = "toggle_beta_diag_thigh_weight_heatmap",
                                         compact = true,
@@ -4807,9 +4789,19 @@ fun InteractiveVulva3DCanvas(
                                     AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
                                         BetaDiagHeatmapModeSelector(
                                             selectedMode = betaDiagThighWeightMode,
+                                            wireframeEnabled = betaDiagWireframe,
+                                            selectedStage = betaDiagDeformStage,
                                             tagPrefix = "diag_mode_compact",
                                             onSelect = { mode ->
                                                 betaDiagThighWeightMode = mode
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            onToggleWireframe = {
+                                                betaDiagWireframe = !betaDiagWireframe
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            onSelectStage = { stage ->
+                                                betaDiagDeformStage = stage
                                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                             }
                                         )
@@ -5670,8 +5662,23 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
-                                        title = "Thigh weight heatmap (Diag)",
-                                        subtitle = "Diagnostic surface overlay (blue 0% to red 100%) with 25/50/75% contour lines",
+                                        title = "Gluteal-femoral structural continuity",
+                                        subtitle = "Couples posterior buttocks continuously into upper thighs during extension & closes cheeks over anus when legs close (off = v58)",
+                                        checked = betaRealismGlutealFemoralContinuity,
+                                        tag = "toggle_beta_realism_gluteal_femoral_continuity_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Mesh & skinning diagnostics",
+                                        subtitle = "9-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
                                         checked = betaDiagThighWeightHeatmap,
                                         tag = "toggle_beta_diag_thigh_weight_heatmap_full",
                                         compact = true,
@@ -5683,9 +5690,19 @@ fun InteractiveVulva3DCanvas(
                                     AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
                                         BetaDiagHeatmapModeSelector(
                                             selectedMode = betaDiagThighWeightMode,
+                                            wireframeEnabled = betaDiagWireframe,
+                                            selectedStage = betaDiagDeformStage,
                                             tagPrefix = "diag_mode_full",
                                             onSelect = { mode ->
                                                 betaDiagThighWeightMode = mode
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            onToggleWireframe = {
+                                                betaDiagWireframe = !betaDiagWireframe
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            onSelectStage = { stage ->
+                                                betaDiagDeformStage = stage
                                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                             }
                                         )
@@ -6436,7 +6453,7 @@ fun InteractiveVulva3DCanvas(
             text = if (isOrbitMode) {
                 "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Orbit 3D: drag to rotate, or pinch & slide two fingers to zoom/pan head-to-toe."
             } else {
-                "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Touch labia, hood, breasts, or glutes; drag legs or face to turn/nod (they stay put), or ask Blossom to spread."
+                "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Touch labia, hood, or breasts; drag legs or face to turn/nod (they stay put), or ask Blossom to spread."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -6947,14 +6964,31 @@ private fun BetaStrengthSliderRow(
 @Composable
 private fun BetaDiagHeatmapModeSelector(
     selectedMode: Int,
+    wireframeEnabled: Boolean,
+    selectedStage: Int,
     tagPrefix: String,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    onToggleWireframe: () -> Unit,
+    onSelectStage: (Int) -> Unit
 ) {
     val modeOptions = listOf(
         BlossomLegIkRig.DIAG_MODE_EFFECTIVE_W to "Effective W",
         BlossomLegIkRig.DIAG_MODE_RAW_SDF to "Raw SDF",
         BlossomLegIkRig.DIAG_MODE_PELVIC_CORE_MASK to "Core Mask",
-        BlossomLegIkRig.DIAG_MODE_DISPLACEMENT to "Displacement"
+        BlossomLegIkRig.DIAG_MODE_DISPLACEMENT to "Displace",
+        BlossomLegIkRig.DIAG_MODE_MESH_PARTS to "Mesh Parts",
+        BlossomLegIkRig.DIAG_MODE_EDGE_STRAIN to "Edge Strain",
+        BlossomLegIkRig.DIAG_MODE_TRI_VALIDITY to "Tri Valid",
+        BlossomLegIkRig.DIAG_MODE_GLUTE_OWNERSHIP to "Glute Own",
+        BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES to "Boundary"
+    )
+    val stageOptions = listOf(
+        BlossomLegIkRig.DEFORM_STAGE_FINAL to "Final",
+        BlossomLegIkRig.DEFORM_STAGE_REST_SDF to "Rest SDF",
+        BlossomLegIkRig.DEFORM_STAGE_SKELETAL_RAW to "Skeletal",
+        BlossomLegIkRig.DEFORM_STAGE_CORE_PROTECTED to "+Core",
+        BlossomLegIkRig.DEFORM_STAGE_POSE_CORRECTED to "+Pose",
+        BlossomLegIkRig.DEFORM_STAGE_CONSTRAINTS to "+Constr"
     )
     Column(
         modifier = Modifier
@@ -6962,7 +6996,7 @@ private fun BetaDiagHeatmapModeSelector(
             .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        modeOptions.chunked(2).forEach { rowItems ->
+        modeOptions.chunked(3).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -6991,22 +7025,122 @@ private fun BetaDiagHeatmapModeSelector(
                                 shape = RoundedCornerShape(8.dp)
                             )
                             .clickable { onSelect(modeId) }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
                             .testTag("${tagPrefix}_$modeId")
                             .semantics {
-                                contentDescription = "Heatmap mode $label${if (isSelected) ", selected" else ""}"
+                                contentDescription = "Diagnostic mode $label${if (isSelected) ", selected" else ""}"
                             },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 8.5.sp,
-                                lineHeight = 11.sp
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp
                             ),
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        // Wireframe overlay toggle
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(
+                    if (wireframeEnabled) {
+                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.90f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (wireframeEnabled) {
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.90f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                )
+                .clickable { onToggleWireframe() }
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .testTag("${tagPrefix}_wireframe")
+                .semantics {
+                    contentDescription = "Wireframe overlay${if (wireframeEnabled) ", enabled" else ", disabled"}"
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (wireframeEnabled) "Wireframe Edges: ON" else "Wireframe Edges: OFF",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                fontWeight = if (wireframeEnabled) FontWeight.Bold else FontWeight.Medium,
+                color = if (wireframeEnabled) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1
+            )
+        }
+        // Deformation pipeline stage isolation selector
+        Text(
+            text = "Deformation Stage Isolation",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            modifier = Modifier.padding(top = 2.dp, start = 2.dp)
+        )
+        stageOptions.chunked(3).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                rowItems.forEach { (stageId, label) ->
+                    val isSelected = selectedStage == stageId
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                                }
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.90f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onSelectStage(stageId) }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag("${tagPrefix}_stage_$stageId")
+                            .semantics {
+                                contentDescription = "Deformation stage $label${if (isSelected) ", selected" else ""}"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -7300,8 +7434,11 @@ private fun BlossomGlViewportSync(
         betaRealismProximalMedialFemoralInfluence = sessionState.betaRealismProximalMedialFemoralInfluence,
         betaRealismSdfThighOwnership = sessionState.betaRealismSdfThighOwnership,
         betaRealismCleanSdfThighRing = sessionState.betaRealismCleanSdfThighRing,
+        betaRealismGlutealFemoralContinuity = sessionState.betaRealismGlutealFemoralContinuity,
         betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
         betaDiagThighWeightMode = sessionState.betaDiagThighWeightMode,
+        betaDiagWireframe = sessionState.betaDiagWireframe,
+        betaDiagDeformStage = sessionState.betaDiagDeformStage,
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,

@@ -141,7 +141,12 @@ class VulvaGlTextureView(
         val vboId: Int,
         val iboId: Int,
         var uploadedVertexVersion: Int = -1,
-        var uploadedIndexVersion: Int = -1
+        var uploadedIndexVersion: Int = -1,
+        var wireframeIboId: Int = 0,
+        var wireframeIndexCount: Int = 0,
+        var boundaryIboId: Int = 0,
+        var boundaryIndexCount: Int = 0,
+        var diagLineIndexVersion: Int = -1
     )
 
     private class RenderSession(
@@ -1180,12 +1185,24 @@ class VulvaGlTextureView(
                         glMesh === mesh.labiaHoodArchMesh ||
                         glMesh === mesh.glansMesh)
                 GLES20.glUniform1f(uBetaV2NaturalPelvicFinishLoc, if (useNaturalPelvicFinish) 1.0f else 0.0f)
+                val diagModeNow = currentDeform.betaDiagThighWeightMode.coerceIn(0, BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES)
+                val isMeshPartsDiag = diagModeNow == BlossomLegIkRig.DIAG_MODE_MESH_PARTS
+                val isNoContourDiag = isMeshPartsDiag ||
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_EDGE_STRAIN ||
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_TRI_VALIDITY ||
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES
+                val useDiagHeatmapMesh = legsMode &&
+                    materialType < 0.5f &&
+                    currentDeform.betaDiagThighWeightHeatmap &&
+                    (isMeshPartsDiag || glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh)
+                val diagUniformVal = when {
+                    !useDiagHeatmapMesh -> 0.0f
+                    isMeshPartsDiag -> 2.4f
+                    isNoContourDiag -> 2.0f
+                    else -> 1.0f
+                }
                 if (uDiagWeightHeatmapLoc >= 0) {
-                    val useDiagHeatmapMesh = legsMode &&
-                        materialType < 0.5f &&
-                        currentDeform.betaDiagThighWeightHeatmap &&
-                        (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh)
-                    GLES20.glUniform1f(uDiagWeightHeatmapLoc, if (useDiagHeatmapMesh) 1.0f else 0.0f)
+                    GLES20.glUniform1f(uDiagWeightHeatmapLoc, diagUniformVal)
                 }
 
                 val vboEntry = ensureMeshBuffers(glMesh)
@@ -1314,6 +1331,56 @@ class VulvaGlTextureView(
                         GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
                     }
                 }
+
+                // v60.0 Lazy diagnostic GL_LINES overlay (actual wireframe edges & open 1-triangle boundary edges)
+                val wantWireOverlay = legsMode && materialType < 0.5f && currentDeform.betaDiagThighWeightHeatmap &&
+                    currentDeform.betaDiagWireframe &&
+                    (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.labiaHoodArchMesh)
+                val wantBoundaryOverlay = legsMode && materialType < 0.5f && currentDeform.betaDiagThighWeightHeatmap &&
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES &&
+                    (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh)
+                if ((wantWireOverlay || wantBoundaryOverlay) && uDiagWeightHeatmapLoc >= 0) {
+                    if (vboEntry.diagLineIndexVersion != glMesh.indexVersion) {
+                        val (wireIdx, boundIdx) = BlossomLegIkRig.buildWireframeAndBoundaryLineIndices(glMesh)
+                        if (vboEntry.wireframeIboId == 0) {
+                            val ids = IntArray(2)
+                            GLES20.glGenBuffers(2, ids, 0)
+                            vboEntry.wireframeIboId = ids[0]
+                            vboEntry.boundaryIboId = ids[1]
+                        }
+                        vboEntry.wireframeIndexCount = wireIdx.size
+                        if (wireIdx.isNotEmpty()) {
+                            val wb = java.nio.ByteBuffer.allocateDirect(wireIdx.size * 2).order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                            wb.put(wireIdx); wb.position(0)
+                            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.wireframeIboId)
+                            GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, wireIdx.size * 2, wb, GLES20.GL_STATIC_DRAW)
+                        }
+                        vboEntry.boundaryIndexCount = boundIdx.size
+                        if (boundIdx.isNotEmpty()) {
+                            val bb = java.nio.ByteBuffer.allocateDirect(boundIdx.size * 2).order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                            bb.put(boundIdx); bb.position(0)
+                            GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.boundaryIboId)
+                            GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, boundIdx.size * 2, bb, GLES20.GL_STATIC_DRAW)
+                        }
+                        vboEntry.diagLineIndexVersion = glMesh.indexVersion
+                    }
+                    GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
+                    GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+                    if (wantWireOverlay && vboEntry.wireframeIndexCount > 0) {
+                        GLES20.glUniform1f(uDiagWeightHeatmapLoc, 3.0f)
+                        GLES20.glLineWidth(1.5f)
+                        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.wireframeIboId)
+                        GLES20.glDrawElements(GLES20.GL_LINES, vboEntry.wireframeIndexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+                    }
+                    if (wantBoundaryOverlay && vboEntry.boundaryIndexCount > 0) {
+                        GLES20.glUniform1f(uDiagWeightHeatmapLoc, 4.0f)
+                        GLES20.glLineWidth(3.5f)
+                        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.boundaryIboId)
+                        GLES20.glDrawElements(GLES20.GL_LINES, vboEntry.boundaryIndexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+                    }
+                    GLES20.glDepthFunc(GLES20.GL_LESS)
+                    GLES20.glLineWidth(1.0f)
+                }
             }
         }
 
@@ -1393,11 +1460,13 @@ class VulvaGlTextureView(
         }
         if (session.eglDisplay != EGL14.EGL_NO_DISPLAY && session.eglContext != EGL14.EGL_NO_CONTEXT) {
             if (session.meshVbos.isNotEmpty()) {
-                val ids = IntArray(session.meshVbos.size * 2)
+                val ids = IntArray(session.meshVbos.size * 4)
                 var k = 0
                 session.meshVbos.values.forEach { entry ->
                     ids[k++] = entry.vboId
                     ids[k++] = entry.iboId
+                    if (entry.wireframeIboId != 0) ids[k++] = entry.wireframeIboId
+                    if (entry.boundaryIboId != 0) ids[k++] = entry.boundaryIboId
                 }
                 GLES20.glDeleteBuffers(k, ids, 0)
                 session.meshVbos.clear()
@@ -1529,7 +1598,14 @@ class VulvaGlTextureView(
             holeOvalRThreshold: Float = SEAM_D_HOLE_OVAL_R
         ): Boolean {
             if (!betaSmoothBodyHoleCutoff) return false
-            val holeOvalR = kotlin.math.sqrt(bindOvalX * bindOvalX + bindOvalY * bindOvalY)
+            val rawR = kotlin.math.sqrt(bindOvalX * bindOvalX + bindOvalY * bindOvalY)
+            val effEy = if (bindOvalY < 0f) {
+                val ry = BlossomSdfBodyBuilder.inferiorPatchRyAt(kotlin.math.abs(bindOvalX), rawR)
+                bindOvalY * (BlossomSdfBodyBuilder.PATCH_RY / ry)
+            } else {
+                bindOvalY
+            }
+            val holeOvalR = kotlin.math.sqrt(bindOvalX * bindOvalX + effEy * effEy)
             return bindZ > -0.92f && bindNz > 0.04f && holeOvalR < holeOvalRThreshold
         }
 
@@ -2840,10 +2916,24 @@ class VulvaGlTextureView(
                 // Evaluated strictly in unposed bind-pose anterior pelvic coordinates (vBodyBindHole) so
                 // posed limbs (e.g., strongly squeezed inner thighs passing in front of the pelvis) stay 100% opaque.
                 if (uBetaSmoothBodyHole > 0.5) {
-                    float holeOvalR = length(vBodyBindHole.xy);
+                    float rawHoleR = length(vBodyBindHole.xy);
+                    float effHoleEy = vBodyBindHole.y;
+                    if (effHoleEy < 0.0) {
+                        float holeLat = smoothstep(0.06, 0.62, abs(vBodyBindHole.x));
+                        float holeRimRy = mix(0.908, 1.02, holeLat);
+                        float holeOuterFade = smoothstep(0.62, 0.96, rawHoleR);
+                        float holeRy = mix(1.02, holeRimRy, holeOuterFade);
+                        effHoleEy = effHoleEy * (1.02 / holeRy);
+                    }
+                    float holeOvalR = length(vec2(vBodyBindHole.x, effHoleEy));
                     if (vBodyBindHole.z > -0.92 && vBodyBindHole.w > 0.04 && holeOvalR < uSmoothBodyHoleOvalR) {
                         discard;
                     }
+                }
+                if (uDiagWeightHeatmap > 2.5) {
+                    vec3 lineCol = (uDiagWeightHeatmap > 3.5) ? vec3(1.0, 0.14, 0.88) : vec3(0.92, 0.97, 1.0);
+                    gl_FragColor = vec4(lineCol, 1.0);
+                    return;
                 }
                 float mucosa = clamp(vMat.x, 0.0, 1.0);
                 float wetness = clamp(vMat.y, 0.0, 1.0);
@@ -3844,7 +3934,7 @@ class VulvaGlTextureView(
                 float mappedLuma = dot(mapped, vec3(0.299, 0.587, 0.114));
                 mapped = clamp(mix(vec3(mappedLuma), mapped, 1.03), 0.0, 1.0);
 
-                if (uDiagWeightHeatmap > 0.5 && vMat.x < 0.85) {
+                if (uDiagWeightHeatmap > 0.5 && (vMat.x < 0.85 || uDiagWeightHeatmap > 2.2)) {
                     float hw = clamp(vMat.w, 0.0, 1.0);
                     vec3 c0 = vec3(0.08, 0.16, 0.48);
                     vec3 c1 = vec3(0.06, 0.62, 0.78);
@@ -3855,10 +3945,14 @@ class VulvaGlTextureView(
                         : (hw < 0.50) ? mix(c1, c2, (hw - 0.25) * 4.0)
                         : (hw < 0.75) ? mix(c2, c3, (hw - 0.50) * 4.0)
                         : mix(c3, c4, (hw - 0.75) * 4.0);
-                    float iso = min(min(abs(hw - 0.25), abs(hw - 0.50)), abs(hw - 0.75));
-                    float isoLine = 1.0 - smoothstep(0.008, 0.018, iso);
                     float shade = 0.36 + 0.64 * max(NdotL1, 0.0);
-                    mapped = mix(hCol * shade, vec3(1.0), isoLine * 0.78);
+                    if (uDiagWeightHeatmap < 1.5) {
+                        float iso = min(min(abs(hw - 0.25), abs(hw - 0.50)), abs(hw - 0.75));
+                        float isoLine = 1.0 - smoothstep(0.008, 0.018, iso);
+                        mapped = mix(hCol * shade, vec3(1.0), isoLine * 0.78);
+                    } else {
+                        mapped = hCol * shade;
+                    }
                 }
 
                 float outAlpha = (uArchAlphaPass > 1.5) ? archAlpha : 1.0;

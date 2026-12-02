@@ -247,34 +247,11 @@ internal object BlossomTouchHitResolver {
             return TouchHitResult(zone = TouchTargetZone.HEAD, isLowerMouthChin = isMouthChin)
         }
 
-        // 4 & 5. Snug 3D-Projected Thigh/Calf Capsules & Posterior Gluteal Cheeks (isolated from hands, arms, vulva & edges!)
+        // 4. Snug 3D-Projected Thigh/Calf Capsules (isolated from hands, arms, vulva & edges; buttock touch-points removed)
         val leftLegDist = evaluateLegCapsuleDist(rawScreenNorm, projector, side = -1f, spread = deform.leftLegSpread)
         val rightLegDist = evaluateLegCapsuleDist(rawScreenNorm, projector, side = +1f, spread = deform.rightLegSpread)
         val bestLegDist = minOf(leftLegDist, rightLegDist)
 
-        // Left & right buttock cheeks: primary medial cheeks directly left/right of her anus + outer cheeks in 3/4 views
-        val leftPerianalGluteW = floatArrayOf(-0.64f, -0.90f, -0.32f)
-        val rightPerianalGluteW = floatArrayOf(0.64f, -0.90f, -0.32f)
-        val leftOuterGluteW = floatArrayOf(-1.14f, -0.74f, -0.78f)
-        val rightOuterGluteW = floatArrayOf(1.14f, -0.74f, -0.78f)
-        val leftGluteDist = minOf(
-            evaluateGluteEllipseDist(rawScreenNorm, projector, leftPerianalGluteW, worldRadius = 0.40f),
-            evaluateGluteEllipseDist(rawScreenNorm, projector, leftOuterGluteW, worldRadius = 0.40f)
-        )
-        val rightGluteDist = minOf(
-            evaluateGluteEllipseDist(rawScreenNorm, projector, rightPerianalGluteW, worldRadius = 0.40f),
-            evaluateGluteEllipseDist(rawScreenNorm, projector, rightOuterGluteW, worldRadius = 0.40f)
-        )
-        val bestGluteDist = minOf(leftGluteDist, rightGluteDist)
-
-        if (bestGluteDist <= 1.0f && (bestLegDist > 1.0f || bestGluteDist < bestLegDist * 0.90f)) {
-            val zone = if (leftGluteDist <= rightGluteDist) {
-                TouchTargetZone.LEFT_GLUTE
-            } else {
-                TouchTargetZone.RIGHT_GLUTE
-            }
-            return TouchHitResult(zone = zone)
-        }
         if (bestLegDist <= 1.0f) {
             val zone = if (leftLegDist <= rightLegDist) {
                 TouchTargetZone.LEFT_LEG

@@ -396,11 +396,19 @@ class BlossomViewportSessionState {
     internal val betaRealismCleanSdfThighRingState = mutableStateOf(true)
     var betaRealismCleanSdfThighRing: Boolean by betaRealismCleanSdfThighRingState
 
-    // v57.0–v58.0 Diagnostic vertex-weight heatmap visualization (OFF by default; 4 modes: Effective W, Raw SDF, Core Mask, Displacement)
+    // v60.0 Gluteal-femoral structural continuity (ON by default in UI; toggle OFF for bit-identical v58 A/B)
+    internal val betaRealismGlutealFemoralContinuityState = mutableStateOf(true)
+    var betaRealismGlutealFemoralContinuity: Boolean by betaRealismGlutealFemoralContinuityState
+
+    // v57.0–v60.0 Diagnostic visualization overlay (OFF by default; 9 surface modes + wireframe + 6 deformation stages)
     internal val betaDiagThighWeightHeatmapState = mutableStateOf(false)
     var betaDiagThighWeightHeatmap: Boolean by betaDiagThighWeightHeatmapState
     internal val betaDiagThighWeightModeState = mutableIntStateOf(0)
     var betaDiagThighWeightMode: Int by betaDiagThighWeightModeState
+    internal val betaDiagWireframeState = mutableStateOf(false)
+    var betaDiagWireframe: Boolean by betaDiagWireframeState
+    internal val betaDiagDeformStageState = mutableIntStateOf(0)
+    var betaDiagDeformStage: Int by betaDiagDeformStageState
 
     // v53.0 Promoted ON by default for automatic 136 BPM hand gestures
     internal val betaEventGesturesEnabledState = mutableStateOf(true)
@@ -483,8 +491,11 @@ class BlossomViewportSessionState {
         betaRealismProximalMedialThighVolume = false
         betaRealismSdfThighOwnership = false
         betaRealismCleanSdfThighRing = false
+        betaRealismGlutealFemoralContinuity = false
         betaDiagThighWeightHeatmap = false
         betaDiagThighWeightMode = 0
+        betaDiagWireframe = false
+        betaDiagDeformStage = 0
         betaEventGesturesEnabled = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
