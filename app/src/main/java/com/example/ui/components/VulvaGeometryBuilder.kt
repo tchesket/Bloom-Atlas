@@ -196,8 +196,11 @@ data class VulvaDeformationState(
     val betaRealismProximalMedialFemoralInfluence: Float = 0.0f,
     // v57.0 Geometry-aware SDF thigh-vs-pelvis ownership (default false in base state for test isolation; ON in UI session)
     val betaRealismSdfThighOwnership: Boolean = false,
-    // v57.0 Optional diagnostic hip-weight heatmap overlay (default false; zero cost when OFF)
+    // v58.0 Clean signed-distance anatomical thigh-pelvis ownership ring (default false in base state for test isolation; ON in UI session)
+    val betaRealismCleanSdfThighRing: Boolean = false,
+    // v57.0–v58.0 Optional diagnostic hip-weight heatmap overlay & mode selector (0=EffectiveW, 1=RawSDF, 2=CoreMask, 3=Displacement; zero cost when OFF)
     val betaDiagThighWeightHeatmap: Boolean = false,
+    val betaDiagThighWeightMode: Int = 0,
     // v47.0 HR-linked clitoral engorgement fraction (0..0.60; sentinel -1f preserves legacy 0.27*arousalWetness fallback)
     val clitoralEngorgement: Float = -1f,
     // v47.0 Independent Left/Right arm poses (composable; default REST defers to legacy selfSpreadPose)
@@ -337,7 +340,9 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedBetaRealismProximalMedialSuperiorReach = Float.NaN
     private var lastAppliedBetaRealismProximalMedialFemoralInfluence = Float.NaN
     private var lastAppliedBetaRealismSdfThighOwnership: Boolean? = null
+    private var lastAppliedBetaRealismCleanSdfThighRing: Boolean? = null
     private var lastAppliedDiagWeightHeatmap: Boolean = false
+    private var lastAppliedDiagWeightMode: Int = -1
     private var savedBodyDiagPigment: FloatArray? = null
     private var savedPatchDiagPigment: FloatArray? = null
     private var lastAppliedPatchFullFrontThigh: Boolean = false
@@ -887,6 +892,7 @@ class VulvaAnatomySceneMesh {
                         state.betaRealismProximalMedialFemoralInfluence != lastAppliedBetaRealismProximalMedialFemoralInfluence
                     ))
             val sdfThighOwnershipChanged = state.betaRealismSdfThighOwnership != lastAppliedBetaRealismSdfThighOwnership
+            val cleanSdfThighRingChanged = state.betaRealismCleanSdfThighRing != lastAppliedBetaRealismCleanSdfThighRing
             val tremorChanged = state.leftLegTremor != lastAppliedLeftLegTremor ||
                 state.rightLegTremor != lastAppliedRightLegTremor
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
@@ -895,7 +901,8 @@ class VulvaAnatomySceneMesh {
                 state.rightLegExtend != lastAppliedRightLegExtend
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
-                proxMedVolChanged || sdfThighOwnershipChanged || tremorChanged || footPlantedChanged || legExtendChanged
+                proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
+                tremorChanged || footPlantedChanged || legExtendChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
                 state.rightGluteX != lastAppliedRightGluteX ||
@@ -948,7 +955,8 @@ class VulvaAnatomySceneMesh {
                     proximalMedialVolumeStrength = effProxMedVolStrength,
                     proximalMedialSuperiorReach = effProxMedSupReach,
                     proximalMedialFemoralInfluence = effProxMedFemInf,
-                    useSdfThighOwnership = state.betaRealismSdfThighOwnership
+                    useSdfThighOwnership = state.betaRealismSdfThighOwnership,
+                    useCleanSdfThighRing = state.betaRealismCleanSdfThighRing
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive
@@ -1002,7 +1010,8 @@ class VulvaAnatomySceneMesh {
                         proximalMedialVolumeStrength = effProxMedVolStrength,
                         proximalMedialSuperiorReach = effProxMedSupReach,
                         proximalMedialFemoralInfluence = effProxMedFemInf,
-                        useSdfThighOwnership = state.betaRealismFullFrontThigh && state.betaRealismSdfThighOwnership
+                        useSdfThighOwnership = state.betaRealismFullFrontThigh && state.betaRealismSdfThighOwnership,
+                        useCleanSdfThighRing = state.betaRealismFullFrontThigh && state.betaRealismCleanSdfThighRing
                     )
                 }
                 // v51.0–v56.0 Authoritative post-body barycentric Seam D reconstruction:
@@ -1031,6 +1040,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedBetaRealismProximalMedialSuperiorReach = state.betaRealismProximalMedialSuperiorReach
                 lastAppliedBetaRealismProximalMedialFemoralInfluence = state.betaRealismProximalMedialFemoralInfluence
                 lastAppliedBetaRealismSdfThighOwnership = state.betaRealismSdfThighOwnership
+                lastAppliedBetaRealismCleanSdfThighRing = state.betaRealismCleanSdfThighRing
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
                 lastAppliedLeftFootPlanted = state.leftFootPlanted
@@ -1069,7 +1079,8 @@ class VulvaAnatomySceneMesh {
                         proximalMedialVolumeStrength = effProxMedVolStrength,
                         proximalMedialSuperiorReach = effProxMedSupReach,
                         proximalMedialFemoralInfluence = effProxMedFemInf,
-                        useSdfThighOwnership = state.betaRealismSdfThighOwnership
+                        useSdfThighOwnership = state.betaRealismSdfThighOwnership,
+                        useCleanSdfThighRing = state.betaRealismCleanSdfThighRing
                     )
                     legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
                 }
@@ -1283,10 +1294,23 @@ class VulvaAnatomySceneMesh {
             }
 
             // Coalesced single GPU-buffer sync per update() across legs, glutes, arms, and neck
-            // v57.0 Optional diagnostic thigh-weight heatmap pigment encoding (strictly zero-op when OFF)
+            // v57.0–v58.0 Optional 4-mode diagnostic thigh-weight heatmap pigment encoding (strictly zero-op when OFF)
             val diagHeatmapActive = state.betaDiagThighWeightHeatmap
+            val diagMode = state.betaDiagThighWeightMode.coerceIn(0, 3)
+            val diagPoseSensitive = (diagMode == BlossomLegIkRig.DIAG_MODE_DISPLACEMENT) ||
+                (diagMode == BlossomLegIkRig.DIAG_MODE_EFFECTIVE_W && effProxMedFemInf > 1e-4f)
             val diagHeatmapNeedsSync = diagHeatmapActive != lastAppliedDiagWeightHeatmap ||
-                (diagHeatmapActive && (sdfThighOwnershipChanged || fullFrontThighChanged || upperThighPivotChanged || vulvaNeedsUpdate || betaChanged))
+                (diagHeatmapActive && (
+                    diagMode != lastAppliedDiagWeightMode ||
+                        cleanSdfThighRingChanged ||
+                        sdfThighOwnershipChanged ||
+                        fullFrontThighChanged ||
+                        upperThighPivotChanged ||
+                        proxMedVolChanged ||
+                        vulvaNeedsUpdate ||
+                        betaChanged ||
+                        (diagPoseSensitive && (legsChanged || glutesChanged))
+                    ))
             if (diagHeatmapNeedsSync) {
                 val stride = DynamicGlMesh.FLOATS_PER_VERTEX
                 if (diagHeatmapActive) {
@@ -1297,21 +1321,6 @@ class VulvaAnatomySceneMesh {
                         for (i in 0 until bCount) saved[i] = bData[i * stride + 9]
                         savedBodyDiagPigment = saved
                     }
-                    for (i in 0 until bCount) bData[i * stride + 9] = 0f
-                    val useSdfW = state.betaRealismFullFrontThigh && state.betaRealismSdfThighOwnership &&
-                        blossomLegSkinCache.bodyIkSdfThighOwnershipHipW.isNotEmpty()
-                    val activeHipW = when {
-                        useSdfW -> blossomLegSkinCache.bodyIkSdfThighOwnershipHipW
-                        state.betaRealismFullFrontThigh -> blossomLegSkinCache.bodyIkFullFrontThighHipW
-                        state.betaRealismUpperThighPivot -> blossomLegSkinCache.bodyIkUpperThighHipW
-                        else -> blossomLegSkinCache.bodyIkHipW
-                    }
-                    val bIdx = blossomLegSkinCache.bodyVertIndices
-                    for (k in bIdx.indices) {
-                        bData[bIdx[k] * stride + 9] = activeHipW[k].coerceIn(0f, 1f)
-                    }
-                    bodyMeshDirty = true
-
                     val pData = blossomVulvaPatchMesh.vertexData
                     val pCount = blossomVulvaPatchMesh.vertexCount
                     if (savedPatchDiagPigment == null || savedPatchDiagPigment!!.size != pCount || vulvaNeedsUpdate) {
@@ -1319,20 +1328,39 @@ class VulvaAnatomySceneMesh {
                         for (i in 0 until pCount) savedP[i] = pData[i * stride + 9]
                         savedPatchDiagPigment = savedP
                     }
-                    val snap = blossomVulvaPatchCache.posedRestPosNorm
-                    val hasSnap = blossomVulvaPatchCache.hasPosedRestSnapshot && snap.size >= pCount * 6
-                    for (i in 0 until pCount) {
-                        val rx = if (hasSnap) snap[i * 6] else pData[i * stride]
-                        val ry = if (hasSnap) snap[i * 6 + 1] else pData[i * stride + 1]
-                        val rz = if (hasSnap) snap[i * 6 + 2] else pData[i * stride + 2]
-                        val w = when {
-                            useSdfW -> BlossomSdfBodyBuilder.evaluateSdfThighPelvisHipWeight(rx, ry, rz)
-                            state.betaRealismFullFrontThigh -> BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(rx, ry, rz)
-                            else -> 0f
-                        }
-                        pData[i * stride + 9] = w.coerceIn(0f, 1f)
+                    val diagPairSol = if (diagMode == BlossomLegIkRig.DIAG_MODE_EFFECTIVE_W && effProxMedFemInf > 1e-4f) {
+                        BlossomLegIkRig.solveLegPairIk(
+                            leftSpread = state.leftLegSpread,
+                            rightSpread = state.rightLegSpread,
+                            leftKneeShift = state.leftKneeShift,
+                            rightKneeShift = state.rightKneeShift,
+                            leftTremor = state.leftLegTremor,
+                            rightTremor = state.rightLegTremor,
+                            leftFootPlanted = state.leftFootPlanted,
+                            rightFootPlanted = state.rightFootPlanted,
+                            heelTracker = blossomLegHeelTracker,
+                            useUpperThighPivot = state.betaRealismUpperThighPivot,
+                            useFullFrontThigh = state.betaRealismFullFrontThigh,
+                            leftExtend = state.leftLegExtend,
+                            rightExtend = state.rightLegExtend
+                        )
+                    } else {
+                        null
                     }
-                    blossomVulvaPatchMesh.commitVertices()
+                    BlossomLegIkRig.writeDiagnosticOverlayPigments(
+                        bodyMesh = blossomBodyMesh,
+                        legCache = blossomLegSkinCache,
+                        vulvaPatchMesh = blossomVulvaPatchMesh,
+                        patchCache = blossomVulvaPatchCache,
+                        diagMode = diagMode,
+                        useFullFrontThigh = state.betaRealismFullFrontThigh,
+                        useUpperThighPivot = state.betaRealismUpperThighPivot,
+                        useSdfThighOwnership = state.betaRealismSdfThighOwnership,
+                        useCleanSdfThighRing = state.betaRealismCleanSdfThighRing,
+                        proximalMedialFemoralInfluence = effProxMedFemInf,
+                        pairSol = diagPairSol
+                    )
+                    bodyMeshDirty = true
                 } else {
                     savedBodyDiagPigment?.let { saved ->
                         val bData = blossomBodyMesh.vertexData
@@ -1350,6 +1378,7 @@ class VulvaAnatomySceneMesh {
                     savedPatchDiagPigment = null
                 }
                 lastAppliedDiagWeightHeatmap = diagHeatmapActive
+                lastAppliedDiagWeightMode = if (diagHeatmapActive) diagMode else -1
             }
             if (bodyMeshDirty) {
                 blossomBodyMesh.commitVertices()

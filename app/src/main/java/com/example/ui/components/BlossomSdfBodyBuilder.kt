@@ -220,6 +220,14 @@ internal object BlossomSdfBodyBuilder {
         val posedRestPosNorm = FloatArray(count * 6)
         var hasPosedRestSnapshot: Boolean = false
 
+        // v58.0 Rest-space cached thigh-pelvis ownership & diagnostic fields (zero per-frame SDF cost!)
+        val fullFrontThighHipW = FloatArray(count)
+        val sdfThighOwnershipHipW = FloatArray(count)
+        val cleanSdfOwnershipHipW = FloatArray(count)
+        val rawSdfOwnershipW = FloatArray(count)
+        val pelvicCoreProtectionW = FloatArray(count)
+        var hasOwnershipCache: Boolean = false
+
         fun copyFrom(src: BlossomVulvaPatchCache) {
             System.arraycopy(src.baseX, 0, baseX, 0, count)
             System.arraycopy(src.baseY, 0, baseY, 0, count)
@@ -245,6 +253,14 @@ internal object BlossomSdfBodyBuilder {
             System.arraycopy(src.seamBaryB, 0, seamBaryB, 0, count)
             System.arraycopy(src.seamBaryC, 0, seamBaryC, 0, count)
             System.arraycopy(src.hasSeamMatch, 0, hasSeamMatch, 0, count)
+            System.arraycopy(src.posedRestPosNorm, 0, posedRestPosNorm, 0, count * 6)
+            hasPosedRestSnapshot = src.hasPosedRestSnapshot
+            System.arraycopy(src.fullFrontThighHipW, 0, fullFrontThighHipW, 0, count)
+            System.arraycopy(src.sdfThighOwnershipHipW, 0, sdfThighOwnershipHipW, 0, count)
+            System.arraycopy(src.cleanSdfOwnershipHipW, 0, cleanSdfOwnershipHipW, 0, count)
+            System.arraycopy(src.rawSdfOwnershipW, 0, rawSdfOwnershipW, 0, count)
+            System.arraycopy(src.pelvicCoreProtectionW, 0, pelvicCoreProtectionW, 0, count)
+            hasOwnershipCache = src.hasOwnershipCache
         }
     }
 
@@ -2228,17 +2244,31 @@ internal object BlossomSdfBodyBuilder {
         }
 
         val restSnap = cache.posedRestPosNorm
+        val fullW = cache.fullFrontThighHipW
+        val sdfW = cache.sdfThighOwnershipHipW
+        val cleanW = cache.cleanSdfOwnershipHipW
+        val rawW = cache.rawSdfOwnershipW
+        val coreW = cache.pelvicCoreProtectionW
         for (i in 0 until cache.count) {
             val src = i * stride
             val dst = i * 6
-            restSnap[dst] = data[src]
-            restSnap[dst + 1] = data[src + 1]
-            restSnap[dst + 2] = data[src + 2]
+            val rx = data[src]
+            val ry = data[src + 1]
+            val rz = data[src + 2]
+            restSnap[dst] = rx
+            restSnap[dst + 1] = ry
+            restSnap[dst + 2] = rz
             restSnap[dst + 3] = data[src + 3]
             restSnap[dst + 4] = data[src + 4]
             restSnap[dst + 5] = data[src + 5]
+            fullW[i] = evaluateFullFrontThighHipWeight(rx, ry, rz)
+            sdfW[i] = evaluateSdfThighPelvisHipWeight(rx, ry, rz)
+            cleanW[i] = evaluateCleanSdfThighPelvisHipWeight(rx, ry, rz)
+            rawW[i] = evaluateRawSdfThighOwnership(rx, ry, rz)
+            coreW[i] = evaluateAnatomicalPelvicCoreProtection(rx, ry, rz)
         }
         cache.hasPosedRestSnapshot = true
+        cache.hasOwnershipCache = true
 
         mesh.commitVertices()
     }
@@ -2639,6 +2669,9 @@ internal object BlossomSdfBodyBuilder {
         val legBase = legCache.bodyBasePosNorm
         val legFullW = legCache.bodyIkFullFrontThighHipW
         val legSdfW = legCache.bodyIkSdfThighOwnershipHipW
+        val legCleanSdfW = legCache.bodyIkCleanSdfOwnershipHipW
+        val legRawSdfW = legCache.bodyRawSdfOwnershipW
+        val legCoreProtW = legCache.bodyPelvicCoreProtectionW
         val legFullHFem = legCache.bodyIkFullFrontThighHFem
         val fdxF = KNEE_BIND_AX - HIP_FULL_FRONT_AX
         val fdyF = KNEE_BIND_Y - HIP_FULL_FRONT_Y
@@ -2652,10 +2685,19 @@ internal object BlossomSdfBodyBuilder {
             val lx = bData[src]; val ly = bData[src + 1]; val lz = bData[src + 2]
             legBase[dst] = lx; legBase[dst + 1] = ly; legBase[dst + 2] = lz
             legBase[dst + 3] = bData[src + 3]; legBase[dst + 4] = bData[src + 4]; legBase[dst + 5] = bData[src + 5]
-            // Keep full-front-thigh & v57 SDF ownership skinning weights strictly in sync with updated rest pelvis vertices!
+            // Keep full-front-thigh, v57 SDF ownership, and v58 clean SDF ownership strictly in sync with rest pelvis!
             legFullW[k] = evaluateFullFrontThighHipWeight(lx, ly, lz)
             if (legSdfW.isNotEmpty()) {
                 legSdfW[k] = evaluateSdfThighPelvisHipWeight(lx, ly, lz)
+            }
+            if (legCleanSdfW.isNotEmpty()) {
+                legCleanSdfW[k] = evaluateCleanSdfThighPelvisHipWeight(lx, ly, lz)
+            }
+            if (legRawSdfW.isNotEmpty()) {
+                legRawSdfW[k] = evaluateRawSdfThighOwnership(lx, ly, lz)
+            }
+            if (legCoreProtW.isNotEmpty()) {
+                legCoreProtW[k] = evaluateAnatomicalPelvicCoreProtection(lx, ly, lz)
             }
             legFullHFem[k] = ((abs(lx) - HIP_FULL_FRONT_AX) * fdxF + (ly - HIP_FULL_FRONT_Y) * fdyF + (lz - HIP_FULL_FRONT_Z) * fdzF) / fLenF2
         }
@@ -3274,6 +3316,103 @@ internal object BlossomSdfBodyBuilder {
         return if (w > 0.001f) w else 0f
     }
 
+    /**
+     * v58.0 Pure raw 3D SDF thigh-vs-pelvis ownership field (`0.0` = pelvis/torso/glute, `1.0` = femur/
+     * glute-bridge/adductor-root, `0.5` = exact `dUpperLeg == dPelvis` isosurface), completely free of
+     * any legacy `groinLineX`/`belowLabia`/`baseAnchorRx` coordinate masks.
+     */
+    internal fun evaluateRawSdfThighOwnership(x: Float, y: Float, z: Float): Float {
+        if (y > 1.56f) return 0f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 0f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 0f
+        val sdfDiff = evaluatePelvisVsUpperLegSdfDiff(ax, y, z)
+        return smoothStep(0.45f, -0.45f, sdfDiff)
+    }
+
+    /**
+     * v58.0 Signed distance (in world units) outside the narrow stationary anatomical pelvic core:
+     *  - `<= 0` strictly inside the protected core (mons pubis, clitoris, labia majora/minora,
+     *    vestibule, perineum, anus, medial gluteal cleft, and lower abdomen above the oblique
+     *    inguinal ligament).
+     *  - `> 0` Euclidean clearance outside the core boundary into the proximal thigh.
+     *
+     * Uses a single C1-smooth tapered midline capsule (`y = -0.88` anus to `y = +0.42` mons) smoothly
+     * joined (`smin`) with the straight oblique inguinal ligament plane — eliminating the legacy
+     * `groinLineX`/`belowLabia`/`baseAnchorRx` step transitions and vertical X-walls.
+     */
+    internal fun evaluateAnatomicalPelvicCoreSignedDist(ax: Float, y: Float, z: Float): Float {
+        // Tapered midline anatomical core capsule: anus/gluteal cleft (r=0.275 at y=-0.96) -> labia majora
+        // (r=0.365 at y=0.00) -> mons base (r=0.420 at y=+0.42). Below y=-0.96 the capsule closes
+        // in a smooth semicircle directly underneath the anus, freeing the inner thigh cleanly while
+        // preventing posterior cleft foldover and guaranteeing strict zero core drift.
+        val tCore = ((y + 0.96f) / 1.38f).coerceIn(0f, 1f)
+        val cy = -0.96f + 1.38f * tCore
+        val rCore = 0.275f + 0.100f * tCore + 0.045f * tCore * tCore
+        val dyCore = y - cy
+        val dMidCore = sqrt(ax * ax + dyCore * dyCore) - rCore
+
+        // Straight oblique inguinal ligament plane running from pubic tubercle (ax=0.38, y=+0.38)
+        // up to outer iliac hip crest (ax=1.65, y=+1.09); normalized by 1/sqrt(1 + 0.56^2) = 0.873.
+        val yInguinal = 0.38f + 0.56f * (ax - 0.38f).coerceAtLeast(0f)
+        val dBelowInguinal = (yInguinal - y) * 0.873f
+
+        // Smooth union of protected regions (= smin of signed clearances outside each protected region)
+        // rounds the mons-to-inguinal corner cleanly with zero Cartesian L-kink.
+        return smin(dMidCore, dBelowInguinal, 0.18f)
+    }
+
+    /**
+     * v58.0 Diagnostic & architectural pelvic-core protection mask (`1.0` = strictly stationary
+     * anatomical pelvic core/torso, `0.0` = unprotected femoral region).
+     */
+    internal fun evaluateAnatomicalPelvicCoreProtection(x: Float, y: Float, z: Float): Float {
+        if (y > 1.50f) return 1f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 1f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 1f
+        val sCore = evaluateAnatomicalPelvicCoreSignedDist(ax, y, z)
+        return (1f - smoothStep(0.0f, 0.18f, sCore)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * v58.0 Clean Geometry-Aware SDF Thigh-Pelvis Ownership weight.
+     *
+     * Composes the true 3D SDF competition (`dPelvis - dUpperLeg`) and the narrow anatomical pelvic
+     * core signed distance (`sCore`) purely in 3D signed-distance space (`smin`), then maps the
+     * unified signed distance through a single bounded-slope C1 ramp.
+     *
+     * Completely removes the legacy `groinLineX`, `belowLabia`, `baseAnchorRx`, `coreClear`,
+     * `postInferiorEase`, `infExtGuard`, `belowAnusFree`, `buttockMul`, and `lowerLimbFull` product
+     * hacks that caused the scalloped U-shaped dips and weight reversals on the upper-inner thigh,
+     * producing a single smooth, monotonic circumferential transition ring around the upper thigh
+     * root (inguinal crease -> outer labia/perineum -> infragluteal fold) with strict zero core drift.
+     */
+    internal fun evaluateCleanSdfThighPelvisHipWeight(x: Float, y: Float, z: Float): Float {
+        if (y > 1.48f) return 0f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 0f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 0f
+
+        val sCore = evaluateAnatomicalPelvicCoreSignedDist(ax, y, z)
+        if (sCore <= 0f) return 0f
+
+        // True 1-Lipschitz 3D SDF competition distance: since |grad(dPelvis)| <= 1 and
+        // |grad(dUpperLeg)| <= 1, 0.5 * (dPelvis - dUpperLeg) has |grad(sSdf)| <= 1 everywhere!
+        // Positive = femur/glute-bridge/adductor-root side; negative = torso/glute-cheek side.
+        // Bias +0.15 + bandWidth 0.56 centers the 50% contour along the anatomical upper-thigh ring
+        // while keeping spatial weight gradients physically smooth across deep adduction & extension.
+        val sSdf = 0.5f * (-evaluatePelvisVsUpperLegSdfDiff(ax, y, z)) + 0.15f
+        val sCombined = smin(sSdf, sCore, 0.15f)
+        if (sCombined <= 0f) return 0f
+
+        // Single uniform-width C1 bounded-slope ramp across the smooth 3D anatomical junction ring.
+        // Because |grad(sCombined)| <= 1, bandWidth directly bounds max |grad(w)| everywhere!
+        val bandWidth = 0.56f
+        val w = c1BoundedRamp(sCombined / bandWidth, a0 = 0.14f, a1 = 0.24f)
+        return if (w > 0.001f) w.coerceIn(0f, 1f) else 0f
+    }
+
     class LegSkinCache(
         val bodyVertIndices: IntArray,
         val bodyBasePosNorm: FloatArray,
@@ -3309,7 +3448,13 @@ internal object BlossomSdfBodyBuilder {
         // v57.0 Geometry-aware SDF thigh-vs-pelvis ownership hip weights & geometric normal blend weights
         // (strictly unused when betaRealismSdfThighOwnership == false, preserving v56.0 bit-identically)
         val bodyIkSdfThighOwnershipHipW: FloatArray = FloatArray(0),
-        val sdfOwnershipNormalBlendW: FloatArray = FloatArray(0)
+        val sdfOwnershipNormalBlendW: FloatArray = FloatArray(0),
+        // v58.0 Clean signed-distance SDF thigh-pelvis ownership ring + separated rest-space diagnostic caches
+        // (strictly unused when betaRealismCleanSdfThighRing == false, preserving v57.0 bit-identically)
+        val bodyIkCleanSdfOwnershipHipW: FloatArray = FloatArray(0),
+        val bodyRawSdfOwnershipW: FloatArray = FloatArray(0),
+        val bodyPelvicCoreProtectionW: FloatArray = FloatArray(0),
+        val cleanSdfOwnershipNormalBlendW: FloatArray = FloatArray(0)
     )
 
     fun buildLegSkinCache(
@@ -3333,6 +3478,9 @@ internal object BlossomSdfBodyBuilder {
         val ikUpperThighHipWBuf = FloatArray(bodyMesh.vertexCount)
         val ikFullFrontThighHipWBuf = FloatArray(bodyMesh.vertexCount)
         val ikSdfThighOwnershipHipWBuf = FloatArray(bodyMesh.vertexCount)
+        val ikCleanSdfOwnershipHipWBuf = FloatArray(bodyMesh.vertexCount)
+        val rawSdfOwnershipWBuf = FloatArray(bodyMesh.vertexCount)
+        val pelvicCoreProtectionWBuf = FloatArray(bodyMesh.vertexCount)
         val ikShinWBuf = FloatArray(bodyMesh.vertexCount)
         val ikFootWBuf = FloatArray(bodyMesh.vertexCount)
         val ikHFemBuf = FloatArray(bodyMesh.vertexCount)
@@ -3454,8 +3602,12 @@ internal object BlossomSdfBodyBuilder {
             val wIkFullFrontThigh = evaluateFullFrontThighHipWeight(x, y, z)
             // v57.0 Beta ("SDF thigh-pelvis ownership"): geometry-aware 3D SDF thigh-vs-pelvis ownership
             val wIkSdfThighOwnership = evaluateSdfThighPelvisHipWeight(x, y, z)
+            // v58.0 Beta ("Anatomical thigh-pelvis ring"): clean signed-distance SDF ownership + narrow core mask
+            val wIkCleanSdfOwnership = evaluateCleanSdfThighPelvisHipWeight(x, y, z)
 
-            if (w > 0.001f || wHipSwing > 0.001f || wIkHip > 0.001f || wIkUpperThigh > 0.001f || wIkFullFrontThigh > 0.001f || wIkSdfThighOwnership > 0.001f) {
+            if (w > 0.001f || wHipSwing > 0.001f || wIkHip > 0.001f || wIkUpperThigh > 0.001f ||
+                wIkFullFrontThigh > 0.001f || wIkSdfThighOwnership > 0.001f || wIkCleanSdfOwnership > 0.001f
+            ) {
                 // Planted-foot knee/upper-leg shift weight: 0 at pelvis & vulva, rises smoothly to 1.0 at knee,
                 // and tapers cleanly back to 0.0 above ankle/foot (y <= -3.86) so feet stay 100% planted!
                 val ankleAnchor = smoothStep(-3.86f, -2.56f, y)
@@ -3491,6 +3643,9 @@ internal object BlossomSdfBodyBuilder {
                 ikUpperThighHipWBuf[count] = if (wIkUpperThigh > 0.001f) wIkUpperThigh.coerceIn(0f, 1f) else 0f
                 ikFullFrontThighHipWBuf[count] = if (wIkFullFrontThigh > 0.001f) wIkFullFrontThigh.coerceIn(0f, 1f) else 0f
                 ikSdfThighOwnershipHipWBuf[count] = if (wIkSdfThighOwnership > 0.001f) wIkSdfThighOwnership.coerceIn(0f, 1f) else 0f
+                ikCleanSdfOwnershipHipWBuf[count] = if (wIkCleanSdfOwnership > 0.001f) wIkCleanSdfOwnership.coerceIn(0f, 1f) else 0f
+                rawSdfOwnershipWBuf[count] = evaluateRawSdfThighOwnership(x, y, z)
+                pelvicCoreProtectionWBuf[count] = evaluateAnatomicalPelvicCoreProtection(x, y, z)
                 ikShinWBuf[count] = wIkShin
                 ikFootWBuf[count] = wIkFoot
                 ikHFemBuf[count] = hFem
@@ -3512,6 +3667,9 @@ internal object BlossomSdfBodyBuilder {
         val bodyIkUpperThighHipW = ikUpperThighHipWBuf.copyOf(count)
         val bodyIkFullFrontThighHipW = ikFullFrontThighHipWBuf.copyOf(count)
         val bodyIkSdfThighOwnershipHipW = ikSdfThighOwnershipHipWBuf.copyOf(count)
+        val bodyIkCleanSdfOwnershipHipW = ikCleanSdfOwnershipHipWBuf.copyOf(count)
+        val bodyRawSdfOwnershipW = rawSdfOwnershipWBuf.copyOf(count)
+        val bodyPelvicCoreProtectionW = pelvicCoreProtectionWBuf.copyOf(count)
         val bodyIkShinW = ikShinWBuf.copyOf(count)
         val bodyIkFootW = ikFootWBuf.copyOf(count)
         val bodyIkHFem = ikHFemBuf.copyOf(count)
@@ -3548,19 +3706,22 @@ internal object BlossomSdfBodyBuilder {
             toeNailsSides[k] = if (nData[src] >= 0f) 1f else -1f
         }
 
-        // Precompute compact v51.0–v57.0 pelvic-thigh transition band, proximal/superior medial
+        // Precompute compact v51.0–v58.0 pelvic-thigh transition band, proximal/superior medial
         // volume zone, and SDF ownership shear-band triangles for sub-millisecond smooth geometric normals.
         val vCount = bodyMesh.vertexCount
         val vertWFull = FloatArray(vCount)
         val vertWSdf = FloatArray(vCount)
+        val vertWCleanSdf = FloatArray(vCount)
         val vertMedVolNormW = FloatArray(vCount)
         val vertSupMedNormW = FloatArray(vCount)
         for (k in 0 until count) {
             val v = bodyIndices[k]
             val wFull = bodyIkFullFrontThighHipW[k]
             val wSdf = bodyIkSdfThighOwnershipHipW[k]
+            val wCleanSdf = bodyIkCleanSdfOwnershipHipW[k]
             vertWFull[v] = wFull
             vertWSdf[v] = wSdf
+            vertWCleanSdf[v] = wCleanSdf
             if (wFull > 0.01f) {
                 val hF = bodyIkFullFrontThighHFem[k]
                 val bOff = k * 6
@@ -3596,15 +3757,17 @@ internal object BlossomSdfBodyBuilder {
             val inShearBand = maxW > 0.01f && minW < 0.99f
             val sa = vertWSdf[a]; val sb = vertWSdf[b]; val sc = vertWSdf[c]
             val inSdfShearBand = max(sa, max(sb, sc)) > 0.01f && min(sa, min(sb, sc)) < 0.99f
+            val ca = vertWCleanSdf[a]; val cb = vertWCleanSdf[b]; val cc = vertWCleanSdf[c]
+            val inCleanSdfShearBand = max(ca, max(cb, cc)) > 0.01f && min(ca, min(cb, cc)) < 0.99f
             val inMedVolBand = vertMedVolNormW[a] > 0.01f || vertMedVolNormW[b] > 0.01f || vertMedVolNormW[c] > 0.01f ||
                 vertSupMedNormW[a] > 0.01f || vertSupMedNormW[b] > 0.01f || vertSupMedNormW[c] > 0.01f
-            if (inShearBand || inSdfShearBand || inMedVolBand) {
+            if (inShearBand || inSdfShearBand || inCleanSdfShearBand || inMedVolBand) {
                 triSelBuf[triSelLen++] = a
                 triSelBuf[triSelLen++] = b
                 triSelBuf[triSelLen++] = c
-                if (wa in 0.01f..0.99f || sa in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f || vertSupMedNormW[a] > 0.01f) activeNormalVert[a] = true
-                if (wb in 0.01f..0.99f || sb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f || vertSupMedNormW[b] > 0.01f) activeNormalVert[b] = true
-                if (wc in 0.01f..0.99f || sc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f || vertSupMedNormW[c] > 0.01f) activeNormalVert[c] = true
+                if (wa in 0.01f..0.99f || sa in 0.01f..0.99f || ca in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f || vertSupMedNormW[a] > 0.01f) activeNormalVert[a] = true
+                if (wb in 0.01f..0.99f || sb in 0.01f..0.99f || cb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f || vertSupMedNormW[b] > 0.01f) activeNormalVert[b] = true
+                if (wc in 0.01f..0.99f || sc in 0.01f..0.99f || cc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f || vertSupMedNormW[c] > 0.01f) activeNormalVert[c] = true
             }
         }
         idxBufBody.position(0)
@@ -3617,12 +3780,14 @@ internal object BlossomSdfBodyBuilder {
         val proximalMedialNormalBlendW = FloatArray(nVertCount)
         val proximalSuperiorNormalBlendW = FloatArray(nVertCount)
         val sdfOwnershipNormalBlendW = FloatArray(nVertCount)
+        val cleanSdfOwnershipNormalBlendW = FloatArray(nVertCount)
         var nvOut = 0
         for (v in 0 until vCount) {
             if (activeNormalVert[v]) {
                 fullFrontNormalVerts[nvOut] = v
                 val wf = vertWFull[v]
                 val ws = vertWSdf[v]
+                val wc = vertWCleanSdf[v]
                 // Strictly 0 outside 0.01..0.99 so v51.0–v56.0 baseline stays bit-identical
                 fullFrontNormalBlendW[nvOut] = if (wf in 0.01f..0.99f) {
                     val s = sin(PI.toFloat() * wf)
@@ -3630,6 +3795,10 @@ internal object BlossomSdfBodyBuilder {
                 } else 0f
                 sdfOwnershipNormalBlendW[nvOut] = if (ws in 0.01f..0.99f) {
                     val s = sin(PI.toFloat() * ws)
+                    (s * s).coerceIn(0f, 1f)
+                } else 0f
+                cleanSdfOwnershipNormalBlendW[nvOut] = if (wc in 0.01f..0.99f) {
+                    val s = sin(PI.toFloat() * wc)
                     (s * s).coerceIn(0f, 1f)
                 } else 0f
                 proximalMedialNormalBlendW[nvOut] = vertMedVolNormW[v]
@@ -3667,7 +3836,11 @@ internal object BlossomSdfBodyBuilder {
             proximalMedialNormalBlendW = proximalMedialNormalBlendW,
             proximalSuperiorNormalBlendW = proximalSuperiorNormalBlendW,
             bodyIkSdfThighOwnershipHipW = bodyIkSdfThighOwnershipHipW,
-            sdfOwnershipNormalBlendW = sdfOwnershipNormalBlendW
+            sdfOwnershipNormalBlendW = sdfOwnershipNormalBlendW,
+            bodyIkCleanSdfOwnershipHipW = bodyIkCleanSdfOwnershipHipW,
+            bodyRawSdfOwnershipW = bodyRawSdfOwnershipW,
+            bodyPelvicCoreProtectionW = bodyPelvicCoreProtectionW,
+            cleanSdfOwnershipNormalBlendW = cleanSdfOwnershipNormalBlendW
         )
     }
 
@@ -3812,7 +3985,8 @@ internal object BlossomSdfBodyBuilder {
         proximalMedialVolumeStrength: Float = 0f,
         proximalMedialSuperiorReach: Float = 0f,
         proximalMedialFemoralInfluence: Float = 0f,
-        useSdfThighOwnership: Boolean = false
+        useSdfThighOwnership: Boolean = false,
+        useCleanSdfThighRing: Boolean = false
     ): BlossomLegIkRig.LegShadowContact {
         if (useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
@@ -3849,7 +4023,8 @@ internal object BlossomSdfBodyBuilder {
                 proximalMedialVolumeStrength = proximalMedialVolumeStrength,
                 proximalMedialSuperiorReach = proximalMedialSuperiorReach,
                 proximalMedialFemoralInfluence = proximalMedialFemoralInfluence,
-                useSdfThighOwnership = useSdfThighOwnership
+                useSdfThighOwnership = useSdfThighOwnership,
+                useCleanSdfThighRing = useCleanSdfThighRing
             )
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }

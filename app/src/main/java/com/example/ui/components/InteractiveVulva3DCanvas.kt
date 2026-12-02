@@ -1187,7 +1187,9 @@ fun InteractiveVulva3DCanvas(
     var betaRealismProximalMedialSuperiorReach by sessionState.betaRealismProximalMedialSuperiorReachState
     var betaRealismProximalMedialFemoralInfluence by sessionState.betaRealismProximalMedialFemoralInfluenceState
     var betaRealismSdfThighOwnership by sessionState.betaRealismSdfThighOwnershipState
+    var betaRealismCleanSdfThighRing by sessionState.betaRealismCleanSdfThighRingState
     var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
+    var betaDiagThighWeightMode by sessionState.betaDiagThighWeightModeState
     var betaEventGesturesEnabled by sessionState.betaEventGesturesEnabledState
     var selectedGesturePreviewRoutine by sessionState.selectedGesturePreviewRoutineState
     var gesturePreviewActive by sessionState.gesturePreviewActiveState
@@ -4453,6 +4455,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismFullFrontThigh) 1 else 0) +
                     (if (betaRealismProximalMedialThighVolume) 1 else 0) +
                     (if (betaRealismSdfThighOwnership) 1 else 0) +
+                    (if (betaRealismCleanSdfThighRing) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4475,6 +4478,7 @@ fun InteractiveVulva3DCanvas(
                         (if (betaRealismFullFrontThigh) 1 else 0) +
                         (if (betaRealismProximalMedialThighVolume) 1 else 0) +
                         (if (betaRealismSdfThighOwnership) 1 else 0) +
+                        (if (betaRealismCleanSdfThighRing) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -4775,8 +4779,23 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
+                                        title = "Anatomical thigh-pelvis ring",
+                                        subtitle = "Smooth continuous 3D SDF ring around the upper thigh root with stationary pelvic core (off = v57)",
+                                        checked = betaRealismCleanSdfThighRing,
+                                        tag = "toggle_beta_realism_clean_sdf_thigh_ring",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismCleanSdfThighRing = !betaRealismCleanSdfThighRing
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
                                         title = "Thigh weight heatmap (Diag)",
-                                        subtitle = "Visualizes hip skinning weights (blue pelvis to red femur) with 25/50/75% contour lines",
+                                        subtitle = "Diagnostic surface overlay (blue 0% to red 100%) with 25/50/75% contour lines",
                                         checked = betaDiagThighWeightHeatmap,
                                         tag = "toggle_beta_diag_thigh_weight_heatmap",
                                         compact = true,
@@ -4785,6 +4804,16 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
+                                        BetaDiagHeatmapModeSelector(
+                                            selectedMode = betaDiagThighWeightMode,
+                                            tagPrefix = "diag_mode_compact",
+                                            onSelect = { mode ->
+                                                betaDiagThighWeightMode = mode
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            }
+                                        )
+                                    }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -5626,8 +5655,23 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
+                                        title = "Anatomical thigh-pelvis ring",
+                                        subtitle = "Smooth continuous 3D SDF ring around the upper thigh root with stationary pelvic core (off = v57)",
+                                        checked = betaRealismCleanSdfThighRing,
+                                        tag = "toggle_beta_realism_clean_sdf_thigh_ring_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismCleanSdfThighRing = !betaRealismCleanSdfThighRing
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
                                         title = "Thigh weight heatmap (Diag)",
-                                        subtitle = "Visualizes hip skinning weights (blue pelvis to red femur) with 25/50/75% contour lines",
+                                        subtitle = "Diagnostic surface overlay (blue 0% to red 100%) with 25/50/75% contour lines",
                                         checked = betaDiagThighWeightHeatmap,
                                         tag = "toggle_beta_diag_thigh_weight_heatmap_full",
                                         compact = true,
@@ -5636,6 +5680,16 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
+                                        BetaDiagHeatmapModeSelector(
+                                            selectedMode = betaDiagThighWeightMode,
+                                            tagPrefix = "diag_mode_full",
+                                            onSelect = { mode ->
+                                                betaDiagThighWeightMode = mode
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            }
+                                        )
+                                    }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -6890,6 +6944,81 @@ private fun BetaStrengthSliderRow(
     }
 }
 
+@Composable
+private fun BetaDiagHeatmapModeSelector(
+    selectedMode: Int,
+    tagPrefix: String,
+    onSelect: (Int) -> Unit
+) {
+    val modeOptions = listOf(
+        BlossomLegIkRig.DIAG_MODE_EFFECTIVE_W to "Effective W",
+        BlossomLegIkRig.DIAG_MODE_RAW_SDF to "Raw SDF",
+        BlossomLegIkRig.DIAG_MODE_PELVIC_CORE_MASK to "Core Mask",
+        BlossomLegIkRig.DIAG_MODE_DISPLACEMENT to "Displacement"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        modeOptions.chunked(2).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                rowItems.forEach { (modeId, label) ->
+                    val isSelected = selectedMode == modeId
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                }
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.90f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                },
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onSelect(modeId) }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("${tagPrefix}_$modeId")
+                            .semantics {
+                                contentDescription = "Heatmap mode $label${if (isSelected) ", selected" else ""}"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 8.5.sp,
+                                lineHeight = 11.sp
+                            ),
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun hitTest3DVulva(
     nx: Float,
     ny: Float,
@@ -7170,7 +7299,9 @@ private fun BlossomGlViewportSync(
         betaRealismProximalMedialSuperiorReach = sessionState.betaRealismProximalMedialSuperiorReach,
         betaRealismProximalMedialFemoralInfluence = sessionState.betaRealismProximalMedialFemoralInfluence,
         betaRealismSdfThighOwnership = sessionState.betaRealismSdfThighOwnership,
+        betaRealismCleanSdfThighRing = sessionState.betaRealismCleanSdfThighRing,
         betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
+        betaDiagThighWeightMode = sessionState.betaDiagThighWeightMode,
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,

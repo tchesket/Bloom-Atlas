@@ -939,7 +939,10 @@ class VulvaGlTextureView(
             GLES20.glUniform4f(uRightCalfShadowLoc, legSh.rightCalfX, legSh.rightCalfY, legSh.rightCalfClearance, legSh.rightCalfDirY)
         }
         if (uDiagWeightHeatmapLoc >= 0) {
-            GLES20.glUniform1f(uDiagWeightHeatmapLoc, if (legsMode && currentDeform.betaDiagThighWeightHeatmap) 1.0f else 0.0f)
+            // Default OFF globally; enabled per-mesh inside drawMeshList strictly for blossomBodyMesh
+            // and blossomVulvaPatchMesh so nipples/breasts/labiaHoodArch/head/hands never read their
+            // natural pigmentation channel (aMat.w) as diagnostic hip weights.
+            GLES20.glUniform1f(uDiagWeightHeatmapLoc, 0.0f)
         }
 
         GLES20.glEnableVertexAttribArray(aPosLoc)
@@ -1162,6 +1165,13 @@ class VulvaGlTextureView(
                         glMesh === mesh.labiaHoodArchMesh ||
                         glMesh === mesh.glansMesh)
                 GLES20.glUniform1f(uBetaV2NaturalPelvicFinishLoc, if (useNaturalPelvicFinish) 1.0f else 0.0f)
+                if (uDiagWeightHeatmapLoc >= 0) {
+                    val useDiagHeatmapMesh = legsMode &&
+                        materialType < 0.5f &&
+                        currentDeform.betaDiagThighWeightHeatmap &&
+                        (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh)
+                    GLES20.glUniform1f(uDiagWeightHeatmapLoc, if (useDiagHeatmapMesh) 1.0f else 0.0f)
+                }
 
                 val vboEntry = ensureMeshBuffers(glMesh)
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboEntry.vboId)

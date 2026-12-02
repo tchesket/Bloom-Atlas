@@ -993,6 +993,12 @@ internal object BlossomLegIkRig {
     internal const val STAGE_GEOM_NORMALS = 16
     internal const val STAGE_ALL = STAGE_CONTACT or STAGE_MIDLINE or STAGE_ENVELOPE or STAGE_MATTRESS or STAGE_GEOM_NORMALS
 
+    // v58.0 Diagnostic visualization modes for thigh-pelvis ownership & deformation inspection
+    const val DIAG_MODE_EFFECTIVE_W = 0
+    const val DIAG_MODE_RAW_SDF = 1
+    const val DIAG_MODE_PELVIC_CORE_MASK = 2
+    const val DIAG_MODE_DISPLACEMENT = 3
+
     /**
      * v53.0–v56.0 Precomputed per-side orthonormal femur context for localized proximal medial thigh
      * volume restoration, superior root reach (with flexion/adduction coupling and femur-aligned
@@ -1412,10 +1418,13 @@ internal object BlossomLegIkRig {
         proximalMedialVolumeStrength: Float = 0f,
         proximalMedialSuperiorReach: Float = 0f,
         proximalMedialFemoralInfluence: Float = 0f,
-        useSdfThighOwnership: Boolean = false
+        useSdfThighOwnership: Boolean = false,
+        useCleanSdfThighRing: Boolean = false
     ) {
         val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
-        val effectiveSdfOwnership = useFullFrontThigh && useSdfThighOwnership && cache.bodyIkSdfThighOwnershipHipW.isNotEmpty()
+        val effectiveCleanSdf = useFullFrontThigh && useCleanSdfThighRing && cache.bodyIkCleanSdfOwnershipHipW.isNotEmpty()
+        val effectiveSdfOwnership = useFullFrontThigh && !effectiveCleanSdf && useSdfThighOwnership && cache.bodyIkSdfThighOwnershipHipW.isNotEmpty()
+        val anySdfOwnership = effectiveCleanSdf || effectiveSdfOwnership
         val proxMedStr = proximalMedialVolumeStrength.coerceIn(0f, 1f)
         val proxSupReach = proximalMedialSuperiorReach.coerceIn(0f, 1f)
         val proxFemInf = proximalMedialFemoralInfluence.coerceIn(0f, 1f)
@@ -1428,6 +1437,7 @@ internal object BlossomLegIkRig {
         val bBase = cache.bodyBasePosNorm
         val bSides = cache.bodySides
         val bHipW = when {
+            effectiveCleanSdf -> cache.bodyIkCleanSdfOwnershipHipW
             effectiveSdfOwnership -> cache.bodyIkSdfThighOwnershipHipW
             useFullFrontThigh -> cache.bodyIkFullFrontThighHipW
             effectiveUpper -> cache.bodyIkUpperThighHipW
@@ -1493,7 +1503,7 @@ internal object BlossomLegIkRig {
                 continue
             }
 
-            val wHipLegacy = if (effectiveSdfOwnership) cache.bodyIkFullFrontThighHipW[k] else wHip
+            val wHipLegacy = if (anySdfOwnership) cache.bodyIkFullFrontThighHipW[k] else wHip
             val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
             // Parameter #3 (v56.0): Optional localized proximal femoral influence boost on upper medial root
             val hFem = bHFem[k]
@@ -1684,14 +1694,15 @@ internal object BlossomLegIkRig {
                 proximalMedialVolumeStrength = proxMedStr,
                 proximalMedialSuperiorReach = proxSupReach,
                 proximalMedialFemoralInfluence = proxFemInf,
-                useSdfThighOwnership = effectiveSdfOwnership
+                useSdfThighOwnership = effectiveSdfOwnership,
+                useCleanSdfThighRing = effectiveCleanSdf
             )
         }
         if (commitBody) {
             bodyMesh.commitVertices()
         }
 
-        // v48.0–v57.0 Co-deformation + authoritative barycentric Seam D lock on blossomVulvaPatchMesh:
+        // v48.0–v58.0 Co-deformation + authoritative barycentric Seam D lock on blossomVulvaPatchMesh:
         // When deferPatchSeamLock == true, VulvaGeometryBuilder runs applyGluteElasticity() first,
         // then applies geometric normals & reconstructVulvaPatchSeamFromDeformedBody() against the
         // FINAL deformed bodyMesh so legs + glutes + proximal volume all drive Seam D with zero separation!
@@ -1705,7 +1716,8 @@ internal object BlossomLegIkRig {
                 proximalMedialVolumeStrength = proxMedStr,
                 proximalMedialSuperiorReach = proxSupReach,
                 proximalMedialFemoralInfluence = proxFemInf,
-                useSdfThighOwnership = effectiveSdfOwnership
+                useSdfThighOwnership = effectiveSdfOwnership,
+                useCleanSdfThighRing = effectiveCleanSdf
             )
             if (!deferPatchSeamLock) {
                 reconstructVulvaPatchSeamFromDeformedBody(
@@ -1835,6 +1847,175 @@ internal object BlossomLegIkRig {
     }
 
     /**
+     * v58.0 Populates diagnostic scalar visualization values into `aMat.w` (pigment slot) on ONLY
+     * `bodyMesh` and `vulvaPatchMesh` using rest-space cached ownership arrays (zero per-frame SDF calls!):
+     *  - `DIAG_MODE_EFFECTIVE_W (0)`: Live effective hip weight `wHipEff` (active ownership + live `proxFemInf`)
+     *  - `DIAG_MODE_RAW_SDF (1)`: Pure raw 3D SDF thigh-vs-pelvis field (no pelvic protection mask)
+     *  - `DIAG_MODE_PELVIC_CORE_MASK (2)`: Narrow stationary anatomical pelvic-core protection mask (`1` = protected core/torso)
+     *  - `DIAG_MODE_DISPLACEMENT (3)`: Post-constraint vertex displacement `|p_final - p_rest| / 0.85`
+     */
+    internal fun writeDiagnosticOverlayPigments(
+        bodyMesh: DynamicGlMesh,
+        legCache: BlossomSdfBodyBuilder.LegSkinCache,
+        vulvaPatchMesh: DynamicGlMesh,
+        patchCache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache,
+        diagMode: Int,
+        useFullFrontThigh: Boolean,
+        useUpperThighPivot: Boolean,
+        useSdfThighOwnership: Boolean,
+        useCleanSdfThighRing: Boolean,
+        proximalMedialFemoralInfluence: Float,
+        pairSol: LegPairIkSolution?
+    ) {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val bData = bodyMesh.vertexData
+        val bCount = bodyMesh.vertexCount
+        val pData = vulvaPatchMesh.vertexData
+        val pCount = vulvaPatchMesh.vertexCount
+
+        // Torso/upper-body vertices outside legCache: protected core/torso = 1 in Core Mask mode, 0 in all others
+        val defaultBodyVal = if (diagMode == DIAG_MODE_PELVIC_CORE_MASK) 1f else 0f
+        for (i in 0 until bCount) bData[i * stride + 9] = defaultBodyVal
+
+        val bIdx = legCache.bodyVertIndices
+        val bBase = legCache.bodyBasePosNorm
+        val bSides = legCache.bodySides
+        val bFootW = legCache.bodyIkFootW
+        val effectiveCleanSdf = useFullFrontThigh && useCleanSdfThighRing && legCache.bodyIkCleanSdfOwnershipHipW.isNotEmpty()
+        val effectiveSdf = useFullFrontThigh && !effectiveCleanSdf && useSdfThighOwnership && legCache.bodyIkSdfThighOwnershipHipW.isNotEmpty()
+        val anySdf = effectiveCleanSdf || effectiveSdf
+        val proxFemInf = proximalMedialFemoralInfluence.coerceIn(0f, 1f)
+        val needLiveProxFem = diagMode == DIAG_MODE_EFFECTIVE_W && proxFemInf > 1e-4f && pairSol != null &&
+            (!pairSol.left.isRestPose || !pairSol.right.isRestPose)
+        val lProxCtx = if (needLiveProxFem) buildProximalMedialSideContext(pairSol!!.left) else null
+        val rProxCtx = if (needLiveProxFem) buildProximalMedialSideContext(pairSol!!.right) else null
+
+        when (diagMode) {
+            DIAG_MODE_RAW_SDF -> {
+                val rawB = legCache.bodyRawSdfOwnershipW
+                if (rawB.size == bIdx.size) {
+                    for (k in bIdx.indices) bData[bIdx[k] * stride + 9] = rawB[k].coerceIn(0f, 1f)
+                }
+                val rawP = patchCache.rawSdfOwnershipW
+                if (patchCache.hasOwnershipCache && rawP.size >= pCount) {
+                    for (i in 0 until pCount) pData[i * stride + 9] = rawP[i].coerceIn(0f, 1f)
+                } else {
+                    for (i in 0 until pCount) pData[i * stride + 9] = 0f
+                }
+            }
+            DIAG_MODE_PELVIC_CORE_MASK -> {
+                val coreB = legCache.bodyPelvicCoreProtectionW
+                if (coreB.size == bIdx.size) {
+                    for (k in bIdx.indices) bData[bIdx[k] * stride + 9] = coreB[k].coerceIn(0f, 1f)
+                }
+                val coreP = patchCache.pelvicCoreProtectionW
+                if (patchCache.hasOwnershipCache && coreP.size >= pCount) {
+                    for (i in 0 until pCount) pData[i * stride + 9] = coreP[i].coerceIn(0f, 1f)
+                } else {
+                    for (i in 0 until pCount) pData[i * stride + 9] = 1f
+                }
+            }
+            DIAG_MODE_DISPLACEMENT -> {
+                val invScale = 1f / 0.85f
+                for (k in bIdx.indices) {
+                    val dst = bIdx[k] * stride
+                    val src = k * 6
+                    val dx = bData[dst] - bBase[src]
+                    val dy = bData[dst + 1] - bBase[src + 1]
+                    val dz = bData[dst + 2] - bBase[src + 2]
+                    val disp = sqrt(dx * dx + dy * dy + dz * dz) * invScale
+                    bData[dst + 9] = disp.coerceIn(0f, 1f)
+                }
+                val snap = patchCache.posedRestPosNorm
+                val hasSnap = patchCache.hasPosedRestSnapshot && snap.size >= pCount * 6
+                for (i in 0 until pCount) {
+                    val dst = i * stride
+                    if (hasSnap) {
+                        val dx = pData[dst] - snap[i * 6]
+                        val dy = pData[dst + 1] - snap[i * 6 + 1]
+                        val dz = pData[dst + 2] - snap[i * 6 + 2]
+                        pData[dst + 9] = (sqrt(dx * dx + dy * dy + dz * dz) * invScale).coerceIn(0f, 1f)
+                    } else {
+                        pData[dst + 9] = 0f
+                    }
+                }
+            }
+            else -> {
+                // DIAG_MODE_EFFECTIVE_W (0): actual live effective hip weight (including proxFemInf when active)
+                val activeHipW = when {
+                    effectiveCleanSdf -> legCache.bodyIkCleanSdfOwnershipHipW
+                    effectiveSdf -> legCache.bodyIkSdfThighOwnershipHipW
+                    useFullFrontThigh -> legCache.bodyIkFullFrontThighHipW
+                    useUpperThighPivot -> legCache.bodyIkUpperThighHipW
+                    else -> legCache.bodyIkHipW
+                }
+                val bHFem = when {
+                    useFullFrontThigh -> legCache.bodyIkFullFrontThighHFem
+                    useUpperThighPivot -> legCache.bodyIkUpperThighHFem
+                    else -> legCache.bodyIkHFem
+                }
+                for (k in bIdx.indices) {
+                    val baseW = activeHipW[k]
+                    val wEff = if (needLiveProxFem && bFootW[k] < 0.05f) {
+                        val isLeft = bSides[k] < 0f
+                        val sol = if (isLeft) pairSol!!.left else pairSol!!.right
+                        val ctx = if (isLeft) lProxCtx else rProxCtx
+                        if (ctx != null && !sol.isRestPose) {
+                            val src = k * 6
+                            val wLeg = if (anySdf) legCache.bodyIkFullFrontThighHipW[k] else baseW
+                            val sdfBoost = (baseW - wLeg).coerceAtLeast(0f)
+                            evaluateEffectiveProximalHipWeight(
+                                bBase[src], bBase[src + 1], bBase[src + 2],
+                                baseW, bHFem[k], ctx, proxFemInf, sdfBoost
+                            )
+                        } else {
+                            baseW
+                        }
+                    } else {
+                        baseW
+                    }
+                    bData[bIdx[k] * stride + 9] = wEff.coerceIn(0f, 1f)
+                }
+
+                val snap = patchCache.posedRestPosNorm
+                val hasSnap = patchCache.hasPosedRestSnapshot && snap.size >= pCount * 6
+                val fdxF = KNEE_AX - HIP_FULL_AX
+                val fdyF = KNEE_Y - HIP_FULL_Y
+                val fdzF = KNEE_Z - HIP_FULL_Z
+                val fLenF2 = fdxF * fdxF + fdyF * fdyF + fdzF * fdzF
+                for (i in 0 until pCount) {
+                    val rx = if (hasSnap) snap[i * 6] else pData[i * stride]
+                    val ry = if (hasSnap) snap[i * 6 + 1] else pData[i * stride + 1]
+                    val rz = if (hasSnap) snap[i * 6 + 2] else pData[i * stride + 2]
+                    val wLeg = if (patchCache.hasOwnershipCache) patchCache.fullFrontThighHipW[i] else 0f
+                    val baseW = when {
+                        effectiveCleanSdf -> if (patchCache.hasOwnershipCache) patchCache.cleanSdfOwnershipHipW[i] else 0f
+                        effectiveSdf -> if (patchCache.hasOwnershipCache) patchCache.sdfThighOwnershipHipW[i] else 0f
+                        useFullFrontThigh -> wLeg
+                        else -> 0f
+                    }
+                    val wEff = if (needLiveProxFem && baseW > 0.0001f) {
+                        val isLeft = rx < 0f
+                        val sol = if (isLeft) pairSol!!.left else pairSol!!.right
+                        val ctx = if (isLeft) lProxCtx else rProxCtx
+                        if (ctx != null && !sol.isRestPose) {
+                            val hFem = ((abs(rx) - HIP_FULL_AX) * fdxF + (ry - HIP_FULL_Y) * fdyF + (rz - HIP_FULL_Z) * fdzF) / fLenF2
+                            val sdfBoost = (baseW - wLeg).coerceAtLeast(0f)
+                            evaluateEffectiveProximalHipWeight(rx, ry, rz, baseW, hFem, ctx, proxFemInf, sdfBoost)
+                        } else {
+                            baseW
+                        }
+                    } else {
+                        baseW
+                    }
+                    pData[i * stride + 9] = wEff.coerceIn(0f, 1f)
+                }
+            }
+        }
+        vulvaPatchMesh.commitVertices()
+    }
+
+    /**
      * Applies the exact same v48.0 full-front-thigh femur transform as `blossomBodyMesh` strictly
      * to the peripheral outer skin skirt of `blossomVulvaPatchMesh` (`evaluateFullFrontThighHipWeight > 0`,
      * strictly outside the labia majora, clitoral hood/glans, vestibule, mons, perineum, and anus).
@@ -1848,7 +2029,8 @@ internal object BlossomLegIkRig {
         proximalMedialVolumeStrength: Float = 0f,
         proximalMedialSuperiorReach: Float = 0f,
         proximalMedialFemoralInfluence: Float = 0f,
-        useSdfThighOwnership: Boolean = false
+        useSdfThighOwnership: Boolean = false,
+        useCleanSdfThighRing: Boolean = false
     ) {
         if (!cache.hasPosedRestSnapshot) return
         val proxMedStr = proximalMedialVolumeStrength.coerceIn(0f, 1f)
@@ -1900,11 +2082,23 @@ internal object BlossomLegIkRig {
                 continue
             }
 
-            val wHipLegacy = BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(restX, restY, restZ)
-            val wHip = if (useSdfThighOwnership) {
-                BlossomSdfBodyBuilder.evaluateSdfThighPelvisHipWeight(restX, restY, restZ)
+            val wHipLegacy = if (cache.hasOwnershipCache) {
+                cache.fullFrontThighHipW[i]
             } else {
-                wHipLegacy
+                BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(restX, restY, restZ)
+            }
+            val wHip = when {
+                useCleanSdfThighRing -> if (cache.hasOwnershipCache) {
+                    cache.cleanSdfOwnershipHipW[i]
+                } else {
+                    BlossomSdfBodyBuilder.evaluateCleanSdfThighPelvisHipWeight(restX, restY, restZ)
+                }
+                useSdfThighOwnership -> if (cache.hasOwnershipCache) {
+                    cache.sdfThighOwnershipHipW[i]
+                } else {
+                    BlossomSdfBodyBuilder.evaluateSdfThighPelvisHipWeight(restX, restY, restZ)
+                }
+                else -> wHipLegacy
             }
             if (wHip <= 0.0001f) {
                 pData[dst] = restX; pData[dst + 1] = restY; pData[dst + 2] = restZ
@@ -2020,14 +2214,15 @@ internal object BlossomLegIkRig {
         proximalMedialVolumeStrength: Float = 0f,
         proximalMedialSuperiorReach: Float = 0f,
         proximalMedialFemoralInfluence: Float = 0f,
-        useSdfThighOwnership: Boolean = false
+        useSdfThighOwnership: Boolean = false,
+        useCleanSdfThighRing: Boolean = false
     ) {
         val tris = cache.fullFrontNormalTris
         val verts = cache.fullFrontNormalVerts
-        val blendW = if (useSdfThighOwnership && cache.sdfOwnershipNormalBlendW.isNotEmpty()) {
-            cache.sdfOwnershipNormalBlendW
-        } else {
-            cache.fullFrontNormalBlendW
+        val blendW = when {
+            useCleanSdfThighRing && cache.cleanSdfOwnershipNormalBlendW.isNotEmpty() -> cache.cleanSdfOwnershipNormalBlendW
+            useSdfThighOwnership && cache.sdfOwnershipNormalBlendW.isNotEmpty() -> cache.sdfOwnershipNormalBlendW
+            else -> cache.fullFrontNormalBlendW
         }
         val medBlendW = cache.proximalMedialNormalBlendW
         val supBlendW = cache.proximalSuperiorNormalBlendW
