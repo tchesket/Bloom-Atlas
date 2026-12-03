@@ -109,7 +109,8 @@ internal object BlossomSdfBodyBuilder {
 
     fun buildAnteriorSurfaceLut(
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false
+        betaSoftButtockTable: Boolean = false,
+        betaInferiorGlutealReconcile: Boolean = false
     ): AnteriorSurfaceLut {
         val count = LUT_SIZE * LUT_SIZE
         val zTable = FloatArray(count)
@@ -123,7 +124,8 @@ internal object BlossomSdfBodyBuilder {
                     x = x,
                     y = y,
                     betaShortPerineum = betaShortPerineum,
-                    betaSoftButtockTable = betaSoftButtockTable
+                    betaSoftButtockTable = betaSoftButtockTable,
+                    betaInferiorGlutealReconcile = betaInferiorGlutealReconcile
                 )
                 val idx = j * LUT_SIZE + i
                 zTable[idx] = s.z
@@ -247,6 +249,12 @@ internal object BlossomSdfBodyBuilder {
         var pelvicSeamNormalTris: IntArray = IntArray(0)
         var pelvicSeamNormalVerts: IntArray = IntArray(0)
         var pelvicSeamNormalBlendW: FloatArray = FloatArray(0)
+        // v63.0 Rest-space cached inferior gluteal & pelvic seam reconciliation weights + zero-alloc normal lists
+        val infGluteReconcileHipW = FloatArray(count)
+        val infGluteReconcileCoreProtW = FloatArray(count)
+        var infGluteReconcileNormalTris: IntArray = IntArray(0)
+        var infGluteReconcileNormalVerts: IntArray = IntArray(0)
+        var infGluteReconcileNormalBlendW: FloatArray = FloatArray(0)
         val normalAccNx = FloatArray(count)
         val normalAccNy = FloatArray(count)
         val normalAccNz = FloatArray(count)
@@ -312,6 +320,11 @@ internal object BlossomSdfBodyBuilder {
             pelvicSeamNormalTris = src.pelvicSeamNormalTris.copyOf()
             pelvicSeamNormalVerts = src.pelvicSeamNormalVerts.copyOf()
             pelvicSeamNormalBlendW = src.pelvicSeamNormalBlendW.copyOf()
+            System.arraycopy(src.infGluteReconcileHipW, 0, infGluteReconcileHipW, 0, count)
+            System.arraycopy(src.infGluteReconcileCoreProtW, 0, infGluteReconcileCoreProtW, 0, count)
+            infGluteReconcileNormalTris = src.infGluteReconcileNormalTris.copyOf()
+            infGluteReconcileNormalVerts = src.infGluteReconcileNormalVerts.copyOf()
+            infGluteReconcileNormalBlendW = src.infGluteReconcileNormalBlendW.copyOf()
             activeHipVertIndices = src.activeHipVertIndices.copyOf()
             hasOwnershipCache = src.hasOwnershipCache
             cachedStaticBlendKey = -1
@@ -339,7 +352,8 @@ internal object BlossomSdfBodyBuilder {
         y: Float,
         z: Float,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false
+        betaSoftButtockTable: Boolean = false,
+        betaInferiorGlutealReconcile: Boolean = false
     ): Float {
         val ax = abs(x)
 
@@ -451,8 +465,39 @@ internal object BlossomSdfBodyBuilder {
         val cleftShiftY = if (betaShortPerineum) 0.078f else 0f
         val cleftMask = smoothStep(-0.42f + cleftShiftY, -0.88f + cleftShiftY, y) *
             (1f - smoothStep(0.16f, 0.42f, z + 0.42f))
-        val cleftIndent = 0.095f * exp(-((x / 0.105f).let { it * it })) * cleftMask
+        val cleftIndent = if (betaInferiorGlutealReconcile) {
+            // v63.0 Soften & broaden the sub-anal intergluteal cleft strictly below the anus (y < -0.84)
+            // so the lower underside rounds smoothly into an arch instead of carving twin steep steps across 1.7 voxels.
+            val subAnalCleftT = smoothStep(-0.84f, -1.06f, y) * smoothStep(-0.78f, -0.44f, z)
+            val cleftSigma = 0.105f + 0.055f * subAnalCleftT
+            val cleftAmp = 0.095f * (1f - 0.56f * subAnalCleftT)
+            cleftAmp * exp(-((x / cleftSigma).let { it * it })) * cleftMask
+        } else {
+            0.095f * exp(-((x / 0.105f).let { it * it })) * cleftMask
+        }
         var dPelvis = smin(dTorso, dGlute, 0.36f) + cleftIndent
+
+        // v63.0 Smooth inferomedial gluteal-to-proximal-medial-thigh soft-tissue bridge filling the concave
+        // hollow between the bottom of dGlute (y ~ -1.02) and dAdductorRoot (ax >= 0.64), strictly below the
+        // anus and behind the anterior vulva/perineum (0 change on anterior vulva, labia, perineum, or anus!).
+        if (betaInferiorGlutealReconcile && y in -1.44f..-0.76f && ax in 0.04f..1.18f && z in -0.96f..-0.14f) {
+            val bridgeZone = smoothStep(-0.78f, -0.94f, y) *
+                (1f - smoothStep(-1.14f, -1.42f, y)) *
+                smoothStep(-0.16f, -0.36f, z) *
+                (1f - smoothStep(-0.74f, -0.94f, z)) *
+                smoothStep(0.04f, 0.20f, ax) *
+                (1f - smoothStep(0.74f, 1.14f, ax))
+            if (bridgeZone > 1e-4f) {
+                val dInfGluteBridge = sdCapsule(
+                    ax, y, z,
+                    0.22f, -0.92f, -0.54f,
+                    0.58f, -1.10f, -0.36f,
+                    0.21f, 0.24f
+                )
+                val dPelvisBridged = smin(dPelvis, dInfGluteBridge, 0.24f)
+                dPelvis += (dPelvisBridged - dPelvis) * bridgeZone
+            }
+        }
 
         // Beta 2: Soft natural infragluteal fold under each buttock cheek that fades smoothly toward
         // the outer thigh (posterior-inferior only; no squared shelf against the mattress)
@@ -1228,14 +1273,15 @@ internal object BlossomSdfBodyBuilder {
         z: Float,
         eps: Float = 0.014f,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false
+        betaSoftButtockTable: Boolean = false,
+        betaInferiorGlutealReconcile: Boolean = false
     ): FloatArray {
-        val dx = evaluateBodySdf(x + eps, y, z, betaShortPerineum, betaSoftButtockTable) -
-            evaluateBodySdf(x - eps, y, z, betaShortPerineum, betaSoftButtockTable)
-        val dy = evaluateBodySdf(x, y + eps, z, betaShortPerineum, betaSoftButtockTable) -
-            evaluateBodySdf(x, y - eps, z, betaShortPerineum, betaSoftButtockTable)
-        val dz = evaluateBodySdf(x, y, z + eps, betaShortPerineum, betaSoftButtockTable) -
-            evaluateBodySdf(x, y, z - eps, betaShortPerineum, betaSoftButtockTable)
+        val dx = evaluateBodySdf(x + eps, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile) -
+            evaluateBodySdf(x - eps, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
+        val dy = evaluateBodySdf(x, y + eps, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile) -
+            evaluateBodySdf(x, y - eps, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
+        val dz = evaluateBodySdf(x, y, z + eps, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile) -
+            evaluateBodySdf(x, y, z - eps, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
         val len = sqrt(dx * dx + dy * dy + dz * dz)
         return if (len > 1e-6f) {
             floatArrayOf(dx / len, dy / len, dz / len)
@@ -1345,12 +1391,13 @@ internal object BlossomSdfBodyBuilder {
         x: Float,
         y: Float,
         betaShortPerineum: Boolean = false,
-        betaSoftButtockTable: Boolean = false
+        betaSoftButtockTable: Boolean = false,
+        betaInferiorGlutealReconcile: Boolean = false
     ): SdfSurfaceSample {
         // Start comfortably in front of the anterior pelvis & inner thighs and sphere-trace backward along -Z
         var z = 1.40f
         for (step in 0 until 40) {
-            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable)
+            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
             if (abs(d) < 0.0006f) break
             z -= d.coerceIn(-0.22f, 0.38f)
             if (z < -1.30f) {
@@ -1360,10 +1407,10 @@ internal object BlossomSdfBodyBuilder {
         }
         // 5 Newton-Raphson polish iterations along Z for < 0.0001mm surface precision
         for (it in 0 until 5) {
-            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable)
+            val d = evaluateBodySdf(x, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
             if (abs(d) < 0.0001f) break
-            val dz = (evaluateBodySdf(x, y, z + 0.006f, betaShortPerineum, betaSoftButtockTable) -
-                evaluateBodySdf(x, y, z - 0.006f, betaShortPerineum, betaSoftButtockTable)) / 0.012f
+            val dz = (evaluateBodySdf(x, y, z + 0.006f, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile) -
+                evaluateBodySdf(x, y, z - 0.006f, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)) / 0.012f
             if (abs(dz) > 0.10f) {
                 z -= (d / dz).coerceIn(-0.08f, 0.08f)
             } else {
@@ -1375,7 +1422,8 @@ internal object BlossomSdfBodyBuilder {
             y = y,
             z = z,
             betaShortPerineum = betaShortPerineum,
-            betaSoftButtockTable = betaSoftButtockTable
+            betaSoftButtockTable = betaSoftButtockTable,
+            betaInferiorGlutealReconcile = betaInferiorGlutealReconcile
         )
         val (ao, pigment) = evaluateBodyMaterial(
             x = x,
@@ -2340,6 +2388,8 @@ internal object BlossomSdfBodyBuilder {
         val inferoCoreW = cache.inferomedialCoreProtW
         val seamContW = cache.pelvicSeamContHipW
         val seamContCoreW = cache.pelvicSeamContCoreProtW
+        val infGluteRecW = cache.infGluteReconcileHipW
+        val infGluteRecCoreW = cache.infGluteReconcileCoreProtW
         for (i in 0 until cache.count) {
             val src = i * stride
             val dst = i * 6
@@ -2359,18 +2409,21 @@ internal object BlossomSdfBodyBuilder {
                 val gw = evaluateGlutealFemoralContinuityHipWeight(rx, ry, rz)
                 val iw = evaluateInferomedialGlutealHipWeight(rx, ry, rz)
                 val vw = evaluatePelvicSeamContinuityHipWeight(rx, ry, rz)
+                val rw = evaluateInferiorGlutealReconcileHipWeight(rx, ry, rz)
                 fullW[i] = fw
                 sdfW[i] = sw
                 cleanW[i] = cw
                 gluteContW[i] = gw
                 inferoGluteW[i] = iw
                 seamContW[i] = vw
+                infGluteRecW[i] = rw
                 rawW[i] = evaluateRawSdfThighOwnership(rx, ry, rz)
                 coreW[i] = evaluateAnatomicalPelvicCoreProtection(rx, ry, rz)
                 gluteCoreW[i] = evaluateGlutealContinuityCoreProtection(rx, ry, rz)
                 gluteBridgeW[i] = evaluateGlutealFemoralBridgeOwnership(rx, ry, rz)
                 inferoCoreW[i] = evaluateInferomedialGlutealCoreProtection(rx, ry, rz)
                 seamContCoreW[i] = evaluatePelvicSeamContinuityCoreProtection(rx, ry, rz)
+                infGluteRecCoreW[i] = evaluateInferiorGlutealReconcileCoreProtection(rx, ry, rz)
             }
         }
         cache.hasPosedRestSnapshot = true
@@ -2381,6 +2434,7 @@ internal object BlossomSdfBodyBuilder {
             for (i in 0 until cache.count) {
                 if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f ||
                     gluteContW[i] > 0.0001f || inferoGluteW[i] > 0.0001f || seamContW[i] > 0.0001f ||
+                    infGluteRecW[i] > 0.0001f ||
                     (edgeRs[i] >= SEAM_A_MESH_POS_BLEND_START && hasSeam[i])
                 ) {
                     activeCount++
@@ -2391,6 +2445,7 @@ internal object BlossomSdfBodyBuilder {
             for (i in 0 until cache.count) {
                 if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f ||
                     gluteContW[i] > 0.0001f || inferoGluteW[i] > 0.0001f || seamContW[i] > 0.0001f ||
+                    infGluteRecW[i] > 0.0001f ||
                     (edgeRs[i] >= SEAM_A_MESH_POS_BLEND_START && hasSeam[i])
                 ) {
                     activeIdx[ak++] = i
@@ -2398,7 +2453,7 @@ internal object BlossomSdfBodyBuilder {
             }
             cache.activeHipVertIndices = activeIdx
 
-            // v61.0 & v62.0 Precompute compact active triangle/vertex lists for zero-allocation patch normals
+            // v61.0–v63.0 Precompute compact active triangle/vertex lists for zero-allocation patch normals
             fun buildPatchNormalLists(hipW: FloatArray): Triple<IntArray, IntArray, FloatArray> {
                 val ib = mesh.indexBuffer
                 val triCount = mesh.indexCount / 3
@@ -2452,6 +2507,10 @@ internal object BlossomSdfBodyBuilder {
             cache.pelvicSeamNormalTris = sTris
             cache.pelvicSeamNormalVerts = sVerts
             cache.pelvicSeamNormalBlendW = sBlend
+            val (rTris, rVerts, rBlend) = buildPatchNormalLists(infGluteRecW)
+            cache.infGluteReconcileNormalTris = rTris
+            cache.infGluteReconcileNormalVerts = rVerts
+            cache.infGluteReconcileNormalBlendW = rBlend
             cache.hasOwnershipCache = true
         }
 
@@ -2471,7 +2530,9 @@ internal object BlossomSdfBodyBuilder {
         val isAnteriorCollar: BooleanArray,
         val inButtockZone: BooleanArray,
         val smoothNeighborOffsets: IntArray, // CSR offsets (length = bodyVertIndices.size + 1) for un-recessed rim smoothing
-        val smoothNeighborVerts: IntArray    // Body vertex indices of 1-ring neighbors for Seam A rim smoothing
+        val smoothNeighborVerts: IntArray,   // Body vertex indices of 1-ring neighbors for Seam A rim smoothing
+        val infGluteSmoothOffsets: IntArray = IntArray(0), // v63.0 CSR offsets for inferior buttock/cleft underside smoothing
+        val infGluteSmoothVerts: IntArray = IntArray(0)
     )
 
     fun buildPelvisBetaCache(bodyMesh: DynamicGlMesh): PelvisBetaCache {
@@ -2546,23 +2607,55 @@ internal object BlossomSdfBodyBuilder {
         }
 
         // Precompute 1-ring neighbors (excluding deeply recessed inner vertices) for anterior rim smoothing
+        // AND v63.0 inferior buttock/cleft underside smoothing (reconciles coarse voxel facets under cleft).
         val maxDeg = 12
         val nbMat = IntArray(count * maxDeg)
         val nbDeg = IntArray(count)
-        fun addNeighbor(cacheK: Int, nbBodyVert: Int) {
-            if (!isAntCollar[cacheK]) return
-            if (ovalR[cacheK] < SEAM_A_BODY_SMOOTH_INNER || ovalR[cacheK] >= SEAM_A_BODY_SMOOTH_OUTER) return
-            // Skip recessed inner neighbors so collar recess never drags rim vertices inward
-            val nbK = vertToCache[nbBodyVert]
-            if (nbK >= 0 && isAntCollar[nbK] && ovalR[nbK] < SEAM_A_BODY_SMOOTH_INNER) return
-            val deg = nbDeg[cacheK]
-            val rowOff = cacheK * maxDeg
-            for (d in 0 until deg) {
-                if (nbMat[rowOff + d] == nbBodyVert) return
+        val igMat = IntArray(count * maxDeg)
+        val igDeg = IntArray(count)
+        val inInfGluteSmooth = BooleanArray(count)
+        for (k in 0 until count) {
+            if (!inButtock[k]) continue
+            if (isAntCollar[k] && ovalR[k] < SEAM_A_BODY_SMOOTH_INNER) continue
+            val uOff = k * 3
+            val ux = unrecessed[uOff]; val uy = unrecessed[uOff + 1]; val uz = unrecessed[uOff + 2]
+            if (uy in -1.36f..-0.78f && abs(ux) < 0.92f && uz in -0.94f..-0.16f) {
+                inInfGluteSmooth[k] = true
             }
-            if (deg < maxDeg) {
-                nbMat[rowOff + deg] = nbBodyVert
-                nbDeg[cacheK] = deg + 1
+        }
+        fun addNeighbor(cacheK: Int, nbBodyVert: Int) {
+            val nbK = vertToCache[nbBodyVert]
+            val nbRecessed = nbK >= 0 && isAntCollar[nbK] && ovalR[nbK] < SEAM_A_BODY_SMOOTH_INNER
+            if (nbRecessed) return
+            if (isAntCollar[cacheK] && ovalR[cacheK] >= SEAM_A_BODY_SMOOTH_INNER && ovalR[cacheK] < SEAM_A_BODY_SMOOTH_OUTER) {
+                val deg = nbDeg[cacheK]
+                val rowOff = cacheK * maxDeg
+                var dup = false
+                for (d in 0 until deg) {
+                    if (nbMat[rowOff + d] == nbBodyVert) {
+                        dup = true
+                        break
+                    }
+                }
+                if (!dup && deg < maxDeg) {
+                    nbMat[rowOff + deg] = nbBodyVert
+                    nbDeg[cacheK] = deg + 1
+                }
+            }
+            if (inInfGluteSmooth[cacheK]) {
+                val deg = igDeg[cacheK]
+                val rowOff = cacheK * maxDeg
+                var dup = false
+                for (d in 0 until deg) {
+                    if (igMat[rowOff + d] == nbBodyVert) {
+                        dup = true
+                        break
+                    }
+                }
+                if (!dup && deg < maxDeg) {
+                    igMat[rowOff + deg] = nbBodyVert
+                    igDeg[cacheK] = deg + 1
+                }
             }
         }
         val idxBufMesh = bodyMesh.indexBuffer
@@ -2583,16 +2676,26 @@ internal object BlossomSdfBodyBuilder {
 
         val nbOffsets = IntArray(count + 1)
         var totalNb = 0
+        val igOffsets = IntArray(count + 1)
+        var totalIg = 0
         for (k in 0 until count) {
             nbOffsets[k] = totalNb
             totalNb += nbDeg[k]
+            igOffsets[k] = totalIg
+            totalIg += igDeg[k]
         }
         nbOffsets[count] = totalNb
+        igOffsets[count] = totalIg
         val nbVerts = IntArray(totalNb)
+        val igVerts = IntArray(totalIg)
         for (k in 0 until count) {
             val deg = nbDeg[k]
             if (deg > 0) {
                 System.arraycopy(nbMat, k * maxDeg, nbVerts, nbOffsets[k], deg)
+            }
+            val gDeg = igDeg[k]
+            if (gDeg > 0) {
+                System.arraycopy(igMat, k * maxDeg, igVerts, igOffsets[k], gDeg)
             }
         }
 
@@ -2604,7 +2707,9 @@ internal object BlossomSdfBodyBuilder {
             isAnteriorCollar = isAntCollar,
             inButtockZone = inButtock,
             smoothNeighborOffsets = nbOffsets,
-            smoothNeighborVerts = nbVerts
+            smoothNeighborVerts = nbVerts,
+            infGluteSmoothOffsets = igOffsets,
+            infGluteSmoothVerts = igVerts
         )
     }
 
@@ -2624,7 +2729,8 @@ internal object BlossomSdfBodyBuilder {
         betaShortPerineum: Boolean,
         betaSoftButtockTable: Boolean,
         betaSmoothVulvaSeam: Boolean,
-        betaBlendVulvaSeamColor: Boolean = false
+        betaBlendVulvaSeamColor: Boolean = false,
+        betaInferiorGlutealReconcile: Boolean = false
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -2635,8 +2741,8 @@ internal object BlossomSdfBodyBuilder {
         val isAnts = pelvisCache.isAnteriorCollar
         val inButtocks = pelvisCache.inButtockZone
 
-        val bodyChanged = betaShortPerineum || betaSoftButtockTable || betaSmoothVulvaSeam
-        val sdfChanged = betaShortPerineum || betaSoftButtockTable
+        val bodyChanged = betaShortPerineum || betaSoftButtockTable || betaSmoothVulvaSeam || betaInferiorGlutealReconcile
+        val sdfChanged = betaShortPerineum || betaSoftButtockTable || betaInferiorGlutealReconcile
         val anusCenterY = if (betaShortPerineum) -0.782f else -0.86f
         val inPelvis = BooleanArray(bodyMesh.vertexCount)
         for (k in indices.indices) {
@@ -2674,15 +2780,15 @@ internal object BlossomSdfBodyBuilder {
             if (sdfChanged && inButtocks[k]) {
                 // Smooth damped projection onto toggled pelvic/buttock SDF
                 for (it in 0 until 4) {
-                    val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable)
+                    val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
                     if (abs(dVal) < 0.0004f) break
-                    val norm = evaluateBodyNormal(px, py, pz, eps = 0.015f, betaShortPerineum, betaSoftButtockTable)
+                    val norm = evaluateBodyNormal(px, py, pz, eps = 0.015f, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
                     val step = dVal.coerceIn(-0.07f, 0.07f)
                     px -= norm[0] * step
                     py -= norm[1] * step
                     pz -= norm[2] * step
                 }
-                val finalNorm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable)
+                val finalNorm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
                 nx = finalNorm[0]; ny = finalNorm[1]; nz = finalNorm[2]
                 val mat = evaluateBodyMaterial(px, py, pz, nx, ny, nz, betaShortPerineum, betaSoftButtockTable)
                 ao = mat.first; pig = mat.second
@@ -2733,11 +2839,9 @@ internal object BlossomSdfBodyBuilder {
             bData[dst + 9] = pig
         }
 
-        // 1B. Seam A (Geometry): 2 local Laplacian smoothing + exact SDF=0 projection passes across the
-        // un-recessed rim & immediately surrounding skin band [0.84..1.26] to eliminate Surface Nets ripple shading!
-        if (betaSmoothVulvaSeam) {
-            val nbOffsets = pelvisCache.smoothNeighborOffsets
-            val nbVerts = pelvisCache.smoothNeighborVerts
+        // 1B. Seam A (Geometry) + v63.0 Inferior Gluteal Underside: local Laplacian smoothing + exact SDF=0 projection
+        // passes (runs ONLY on toggle change, zero per-frame cost!).
+        if (betaSmoothVulvaSeam || betaInferiorGlutealReconcile) {
             val tmpX = FloatArray(indices.size)
             val tmpY = FloatArray(indices.size)
             val tmpZ = FloatArray(indices.size)
@@ -2757,84 +2861,155 @@ internal object BlossomSdfBodyBuilder {
                 gluteIdxMap[gluteIdxRef[gi]] = gi
             }
 
-            repeat(SEAM_A_BODY_SMOOTH_PASSES) {
-                for (k in indices.indices) {
-                    val start = nbOffsets[k]
-                    val end = nbOffsets[k + 1]
-                    if (end <= start) {
-                        touched[k] = false
-                        continue
-                    }
-                    val rOval = ovalRs[k]
-                    val inRamp = quinticStep(SEAM_A_BODY_SMOOTH_INNER, 0.90f, rOval)
-                    val outRamp = 1f - quinticStep(SEAM_A_BODY_SMOOTH_FADE_START, SEAM_A_BODY_SMOOTH_OUTER, rOval)
-                    val w = SEAM_A_BODY_SMOOTH_LAMBDA * inRamp * outRamp
-                    if (w < 1e-4f) {
-                        touched[k] = false
-                        continue
-                    }
-                    var sx = 0f; var sy = 0f; var sz = 0f
-                    for (e in start until end) {
-                        val nbVert = nbVerts[e]
-                        if (inPelvis[nbVert]) {
-                            val nbOff = nbVert * stride
-                            sx += bData[nbOff]
-                            sy += bData[nbOff + 1]
-                            sz += bData[nbOff + 2]
-                        } else {
-                            val lSlot = legIdxMap[nbVert]
-                            if (lSlot >= 0) {
-                                val off = lSlot * 6
-                                sx += legBaseRef[off]
-                                sy += legBaseRef[off + 1]
-                                sz += legBaseRef[off + 2]
+            if (betaSmoothVulvaSeam) {
+                val nbOffsets = pelvisCache.smoothNeighborOffsets
+                val nbVerts = pelvisCache.smoothNeighborVerts
+                repeat(SEAM_A_BODY_SMOOTH_PASSES) {
+                    for (k in indices.indices) {
+                        val start = nbOffsets[k]
+                        val end = nbOffsets[k + 1]
+                        if (end <= start) {
+                            touched[k] = false
+                            continue
+                        }
+                        val rOval = ovalRs[k]
+                        val inRamp = quinticStep(SEAM_A_BODY_SMOOTH_INNER, 0.90f, rOval)
+                        val outRamp = 1f - quinticStep(SEAM_A_BODY_SMOOTH_FADE_START, SEAM_A_BODY_SMOOTH_OUTER, rOval)
+                        val w = SEAM_A_BODY_SMOOTH_LAMBDA * inRamp * outRamp
+                        if (w < 1e-4f) {
+                            touched[k] = false
+                            continue
+                        }
+                        var sx = 0f; var sy = 0f; var sz = 0f
+                        for (e in start until end) {
+                            val nbVert = nbVerts[e]
+                            if (inPelvis[nbVert]) {
+                                val nbOff = nbVert * stride
+                                sx += bData[nbOff]
+                                sy += bData[nbOff + 1]
+                                sz += bData[nbOff + 2]
                             } else {
-                                val gSlot = gluteIdxMap[nbVert]
-                                if (gSlot >= 0) {
-                                    val off = gSlot * 6
-                                    sx += gluteRestRef[off]
-                                    sy += gluteRestRef[off + 1]
-                                    sz += gluteRestRef[off + 2]
+                                val lSlot = legIdxMap[nbVert]
+                                if (lSlot >= 0) {
+                                    val off = lSlot * 6
+                                    sx += legBaseRef[off]
+                                    sy += legBaseRef[off + 1]
+                                    sz += legBaseRef[off + 2]
                                 } else {
-                                    val nbOff = nbVert * stride
-                                    sx += bData[nbOff]
-                                    sy += bData[nbOff + 1]
-                                    sz += bData[nbOff + 2]
+                                    val gSlot = gluteIdxMap[nbVert]
+                                    if (gSlot >= 0) {
+                                        val off = gSlot * 6
+                                        sx += gluteRestRef[off]
+                                        sy += gluteRestRef[off + 1]
+                                        sz += gluteRestRef[off + 2]
+                                    } else {
+                                        val nbOff = nbVert * stride
+                                        sx += bData[nbOff]
+                                        sy += bData[nbOff + 1]
+                                        sz += bData[nbOff + 2]
+                                    }
                                 }
                             }
                         }
-                    }
-                    val invDeg = 1f / (end - start)
-                    val dst = indices[k] * stride
-                    var px = bData[dst] * (1f - w) + (sx * invDeg) * w
-                    var py = bData[dst + 1] * (1f - w) + (sy * invDeg) * w
-                    var pz = bData[dst + 2] * (1f - w) + (sz * invDeg) * w
+                        val invDeg = 1f / (end - start)
+                        val dst = indices[k] * stride
+                        var px = bData[dst] * (1f - w) + (sx * invDeg) * w
+                        var py = bData[dst + 1] * (1f - w) + (sy * invDeg) * w
+                        var pz = bData[dst + 2] * (1f - w) + (sz * invDeg) * w
 
-                    // Project smoothly back onto exact SDF=0 isosurface
-                    for (it in 0 until 2) {
-                        val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable)
-                        if (abs(dVal) < 0.0002f) break
-                        val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable)
-                        val step = dVal.coerceIn(-0.04f, 0.04f)
-                        px -= nrm[0] * step; py -= nrm[1] * step; pz -= nrm[2] * step
+                        // Project smoothly back onto exact SDF=0 isosurface
+                        for (it in 0 until 2) {
+                            val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
+                            if (abs(dVal) < 0.0002f) break
+                            val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
+                            val step = dVal.coerceIn(-0.04f, 0.04f)
+                            px -= nrm[0] * step; py -= nrm[1] * step; pz -= nrm[2] * step
+                        }
+                        tmpX[k] = px; tmpY[k] = py; tmpZ[k] = pz
+                        touched[k] = true
                     }
-                    tmpX[k] = px; tmpY[k] = py; tmpZ[k] = pz
-                    touched[k] = true
+                    for (k in indices.indices) {
+                        if (!touched[k]) continue
+                        val dst = indices[k] * stride
+                        val px = tmpX[k]; val py = tmpY[k]; val pz = tmpZ[k]
+                        val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile)
+                        val mat = evaluateBodyMaterial(px, py, pz, nrm[0], nrm[1], nrm[2], betaShortPerineum, betaSoftButtockTable)
+                        bData[dst] = px
+                        bData[dst + 1] = py
+                        bData[dst + 2] = pz
+                        bData[dst + 3] = nrm[0]
+                        bData[dst + 4] = nrm[1]
+                        bData[dst + 5] = nrm[2]
+                        bData[dst + 8] = mat.first
+                        bData[dst + 9] = mat.second
+                    }
                 }
-                for (k in indices.indices) {
-                    if (!touched[k]) continue
-                    val dst = indices[k] * stride
-                    val px = tmpX[k]; val py = tmpY[k]; val pz = tmpZ[k]
-                    val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable)
-                    val mat = evaluateBodyMaterial(px, py, pz, nrm[0], nrm[1], nrm[2], betaShortPerineum, betaSoftButtockTable)
-                    bData[dst] = px
-                    bData[dst + 1] = py
-                    bData[dst + 2] = pz
-                    bData[dst + 3] = nrm[0]
-                    bData[dst + 4] = nrm[1]
-                    bData[dst + 5] = nrm[2]
-                    bData[dst + 8] = mat.first
-                    bData[dst + 9] = mat.second
+            }
+
+            // v63.0 Two tangential Laplacian + SDF=0 projection passes on the inferior buttock/cleft underside
+            // to smooth coarse polygonal Surface Nets facets below the anus without touching the anterior vulva!
+            if (betaInferiorGlutealReconcile && pelvisCache.infGluteSmoothOffsets.size == indices.size + 1) {
+                val igOffsets = pelvisCache.infGluteSmoothOffsets
+                val igVerts = pelvisCache.infGluteSmoothVerts
+                repeat(2) {
+                    for (k in indices.indices) {
+                        val start = igOffsets[k]
+                        val end = igOffsets[k + 1]
+                        if (end <= start) {
+                            touched[k] = false
+                            continue
+                        }
+                        val dst = indices[k] * stride
+                        val cx = bData[dst]; val cy = bData[dst + 1]; val cz = bData[dst + 2]
+                        val yRamp = smoothStep(-0.78f, -0.92f, cy) * (1f - smoothStep(-1.22f, -1.36f, cy))
+                        val xRamp = 1f - smoothStep(0.62f, 0.90f, abs(cx))
+                        val zRamp = smoothStep(-0.18f, -0.34f, cz) * (1f - smoothStep(-0.78f, -0.94f, cz))
+                        val w = 0.38f * yRamp * xRamp * zRamp
+                        if (w < 1e-4f) {
+                            touched[k] = false
+                            continue
+                        }
+                        var sx = 0f; var sy = 0f; var sz = 0f
+                        for (e in start until end) {
+                            val nbVert = igVerts[e]
+                            if (inPelvis[nbVert]) {
+                                val nbOff = nbVert * stride
+                                sx += bData[nbOff]; sy += bData[nbOff + 1]; sz += bData[nbOff + 2]
+                            } else {
+                                val lSlot = legIdxMap[nbVert]
+                                if (lSlot >= 0) {
+                                    val off = lSlot * 6
+                                    sx += legBaseRef[off]; sy += legBaseRef[off + 1]; sz += legBaseRef[off + 2]
+                                } else {
+                                    val nbOff = nbVert * stride
+                                    sx += bData[nbOff]; sy += bData[nbOff + 1]; sz += bData[nbOff + 2]
+                                }
+                            }
+                        }
+                        val invDeg = 1f / (end - start)
+                        var px = cx * (1f - w) + (sx * invDeg) * w
+                        var py = cy * (1f - w) + (sy * invDeg) * w
+                        var pz = cz * (1f - w) + (sz * invDeg) * w
+                        for (it in 0 until 2) {
+                            val dVal = evaluateBodySdf(px, py, pz, betaShortPerineum, betaSoftButtockTable, true)
+                            if (abs(dVal) < 0.0002f) break
+                            val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, true)
+                            val step = dVal.coerceIn(-0.04f, 0.04f)
+                            px -= nrm[0] * step; py -= nrm[1] * step; pz -= nrm[2] * step
+                        }
+                        tmpX[k] = px; tmpY[k] = py; tmpZ[k] = pz
+                        touched[k] = true
+                    }
+                    for (k in indices.indices) {
+                        if (!touched[k]) continue
+                        val dst = indices[k] * stride
+                        val px = tmpX[k]; val py = tmpY[k]; val pz = tmpZ[k]
+                        val nrm = evaluateBodyNormal(px, py, pz, eps = 0.014f, betaShortPerineum, betaSoftButtockTable, true)
+                        val mat = evaluateBodyMaterial(px, py, pz, nrm[0], nrm[1], nrm[2], betaShortPerineum, betaSoftButtockTable)
+                        bData[dst] = px; bData[dst + 1] = py; bData[dst + 2] = pz
+                        bData[dst + 3] = nrm[0]; bData[dst + 4] = nrm[1]; bData[dst + 5] = nrm[2]
+                        bData[dst + 8] = mat.first; bData[dst + 9] = mat.second
+                    }
                 }
             }
         }
@@ -2866,6 +3041,8 @@ internal object BlossomSdfBodyBuilder {
         val legInferoCoreProtW = legCache.bodyInferomedialCoreProtW
         val legSeamContW = legCache.bodyIkPelvicSeamContHipW
         val legSeamContCoreProtW = legCache.bodyPelvicSeamContCoreProtW
+        val legInfGluteRecW = legCache.bodyIkInfGluteReconcileHipW
+        val legInfGluteRecCoreProtW = legCache.bodyInfGluteReconcileCoreProtW
         val legFullHFem = legCache.bodyIkFullFrontThighHFem
         val fdxF = KNEE_BIND_AX - HIP_FULL_FRONT_AX
         val fdyF = KNEE_BIND_Y - HIP_FULL_FRONT_Y
@@ -2879,7 +3056,7 @@ internal object BlossomSdfBodyBuilder {
             val lx = bData[src]; val ly = bData[src + 1]; val lz = bData[src + 2]
             legBase[dst] = lx; legBase[dst + 1] = ly; legBase[dst + 2] = lz
             legBase[dst + 3] = bData[src + 3]; legBase[dst + 4] = bData[src + 4]; legBase[dst + 5] = bData[src + 5]
-            // Keep full-front-thigh, v57/v58 SDF ownership, v60 gluteal-femoral continuity, v61 inferomedial coupling, and v62 seam continuity strictly in sync with rest pelvis!
+            // Keep full-front-thigh, v57/v58 SDF ownership, v60–v63 continuity weights strictly in sync with rest pelvis!
             legFullW[k] = evaluateFullFrontThighHipWeight(lx, ly, lz)
             if (legSdfW.isNotEmpty()) {
                 legSdfW[k] = evaluateSdfThighPelvisHipWeight(lx, ly, lz)
@@ -2914,9 +3091,16 @@ internal object BlossomSdfBodyBuilder {
             if (legSeamContCoreProtW.isNotEmpty()) {
                 legSeamContCoreProtW[k] = evaluatePelvicSeamContinuityCoreProtection(lx, ly, lz)
             }
+            if (legInfGluteRecW.isNotEmpty()) {
+                legInfGluteRecW[k] = evaluateInferiorGlutealReconcileHipWeight(lx, ly, lz)
+            }
+            if (legInfGluteRecCoreProtW.isNotEmpty()) {
+                legInfGluteRecCoreProtW[k] = evaluateInferiorGlutealReconcileCoreProtection(lx, ly, lz)
+            }
             legFullHFem[k] = ((abs(lx) - HIP_FULL_FRONT_AX) * fdxF + (ly - HIP_FULL_FRONT_Y) * fdyF + (lz - HIP_FULL_FRONT_Z) * fdzF) / fLenF2
         }
 
+        BlossomLegIkRig.invalidateDiagTopologyCache(legCache)
         bodyMesh.commitVertices()
 
         // 2. Refresh vulva patch base cache (instant copy when OFF, localized lower-region resample when SDF changed)
@@ -2929,7 +3113,8 @@ internal object BlossomSdfBodyBuilder {
                         x = patchCache.baseX[i],
                         y = py,
                         betaShortPerineum = betaShortPerineum,
-                        betaSoftButtockTable = betaSoftButtockTable
+                        betaSoftButtockTable = betaSoftButtockTable,
+                        betaInferiorGlutealReconcile = betaInferiorGlutealReconcile
                     )
                     patchCache.baseZ[i] = sample.z
                     patchCache.baseNx[i] = sample.nx
@@ -3970,6 +4155,102 @@ internal object BlossomSdfBodyBuilder {
         return if (w > 0.001f) w.coerceIn(0f, 1f) else 0f
     }
 
+    /**
+     * v63.0 Terminated anatomical pelvic core signed distance for "Inferior gluteal & pelvic seam reconciliation":
+     *  - Keeps anterior vulva, clitoris, vestibule, labia minora, labia majora crest, mons pubis,
+     *    and the anal orifice (`y = -0.78, |x| <= 0.066, z > -0.34`) strictly anchored (`sCore <= 0 -> 0.00000` drift).
+     *  - Terminates the rigid core capsule cleanly right at the anal verge (`cy = y.coerceIn(-0.82f, 0.42f)`)
+     *    instead of stretching a frozen column down to `y = -1.24`, freeing the entire sub-anal cleft and
+     *    inferior gluteal arch (`y < -0.88`) to deform continuously via bilateral left+right soft-tissue blending
+     *    so ZERO twin vampire-fang pincers form during hip extension!
+     */
+    internal fun evaluateInferiorGlutealReconcileCoreSignedDist(ax: Float, y: Float, z: Float): Float {
+        val cy = y.coerceIn(-0.82f, 0.42f)
+        val tUpper = ((y + 0.36f) / 0.78f).coerceIn(0f, 1f)
+        val rUpper = 0.232f + 0.060f * tUpper + 0.050f * tUpper * tUpper
+        val tPerineum = smoothStep(-0.36f, -0.74f, y)
+        val rCore = rUpper * (1f - tPerineum) + 0.066f * tPerineum
+
+        val dyCore = y - cy
+        val dzPost = (-0.34f - z).coerceAtLeast(0f) * smoothStep(-0.32f, -0.76f, y) * 0.55f
+        val dMidCore = sqrt(ax * ax + dyCore * dyCore + dzPost * dzPost) - rCore
+
+        val postUpperFactor = smoothStep(-0.24f, -0.72f, z)
+        val yInguinal = 0.40f + 0.58f * (ax - 0.34f).coerceAtLeast(0f)
+        val ySacralOrigin = -0.10f + 0.62f * smoothStep(0.14f, 1.32f, ax)
+        val yUpperBound = yInguinal * (1f - postUpperFactor) + ySacralOrigin * postUpperFactor
+        val dBelowUpper = (yUpperBound - y) * 0.873f
+
+        return smin(dMidCore, dBelowUpper, 0.20f)
+    }
+
+    internal fun evaluateInferiorGlutealReconcileCoreProtection(x: Float, y: Float, z: Float): Float {
+        if (y > 1.50f) return 1f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 1f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 1f
+        val sCore = evaluateInferiorGlutealReconcileCoreSignedDist(ax, y, z)
+        return (1f - smoothStep(0.0f, 0.26f, sCore)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * v63.0 Unified "Inferior gluteal & pelvic seam reconciliation" hip skinning weight:
+     *  - Pairs with true bilateral left+right soft-tissue blending near the sagittal midline (`|x| < 0.26`)
+     *    so the sub-anal intergluteal arch (`y < -0.88`) carries smooth, continuous femoral ownership across
+     *    ALL `|x| >= 0` with zero frozen pincer tips and zero midline tearing even in asymmetric poses.
+     *  - Strictly preserves `0.00000` drift on anterior vulva/labia/clitoris/mons/anal verge and `1.0000`
+     *    across the entire lower limb (`y <= -2.28`) for flawless knees, shins, ankles & feet.
+     */
+    internal fun evaluateInferiorGlutealReconcileHipWeight(x: Float, y: Float, z: Float): Float {
+        if (y > 1.48f) return 0f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 0f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 0f
+
+        val sCore = evaluateInferiorGlutealReconcileCoreSignedDist(ax, y, z)
+        if (sCore <= 0f) return 0f
+
+        val baseSdf = 0.5f * (-evaluatePelvisVsUpperLegSdfDiff(ax, y, z)) + 0.185f
+        val dInfGluteHamstring = sdCapsule(ax, y, z, 0.34f, -0.84f, -0.66f, 1.08f, -1.28f, -0.16f, 0.58f, 0.50f)
+        val dSacralUpper = sdEllipsoid(ax - 0.54f, y - (-0.14f), z - (-0.68f), 0.62f, 0.42f, 0.42f)
+        val infBridgeSdf = 0.5f * (dSacralUpper - dInfGluteHamstring) + 0.14f
+        val infPostBlend = smoothStep(-0.18f, -0.58f, z) * smoothStep(0.08f, -0.56f, y)
+        val sSdf = baseSdf + (infBridgeSdf - baseSdf).coerceAtLeast(0f) * (0.26f * infPostBlend)
+
+        val sCombined = smin(sSdf, sCore, 0.20f)
+        val postMattressEase = smoothStep(-0.24f, -0.90f, z) * smoothStep(-0.18f, -1.16f, y)
+        val bandWidth = 0.60f + 0.44f * postMattressEase
+        var w = if (sCombined > 0f) {
+            c1BoundedRamp(sCombined / bandWidth, a0 = 0.14f, a1 = 0.26f)
+        } else {
+            0f
+        }
+
+        val deepBackPitchDamp = smoothStep(-0.34f, -0.84f, z) * smoothStep(-1.46f, -0.68f, y)
+        w *= (1f - 0.58f * deepBackPitchDamp)
+
+        // Bilateral-safe continuous sub-anal & inferomedial gluteal bridge floor spanning ALL |x| >= 0 below anus
+        val infY = smoothStep(-0.44f, -0.84f, y) * (1f - smoothStep(-1.18f, -1.54f, y))
+        val infZ = smoothStep(-0.04f, -0.30f, z) * (1f - smoothStep(-0.78f, -1.08f, z))
+        val coreRamp = c1BoundedRamp(sCore / 0.36f, a0 = 0.12f, a1 = 0.24f)
+        val wInfFloor = 0.30f * coreRamp * infY * infZ
+        if (wInfFloor > 1e-5f) {
+            val k = 0.06f
+            val h = (k - abs(w - wInfFloor)).coerceAtLeast(0f) / k
+            w = (max(w, wInfFloor) + h * h * (0.25f * k) * smoothStep(0f, 0.04f, wInfFloor)).coerceIn(0f, 1f)
+        }
+
+        val gluteBase = 0.085f * smoothStep(0f, 0.34f, sCore) *
+            smoothStep(-0.28f, -0.68f, z) *
+            smoothStep(0.08f, -0.46f, y) *
+            (1f - smoothStep(-1.06f, -1.38f, y))
+        w = w + gluteBase * (1f - w)
+
+        val lowerLimbFull = smoothStep(-1.52f, -2.28f, y)
+        w = w + lowerLimbFull * (1f - w)
+        return if (w > 0.001f) w.coerceIn(0f, 1f) else 0f
+    }
+
     class LegSkinCache(
         val bodyVertIndices: IntArray,
         val bodyBasePosNorm: FloatArray,
@@ -4028,7 +4309,12 @@ internal object BlossomSdfBodyBuilder {
         // (strictly unused when betaRealismPelvicSeamContinuity == false, preserving v61.0 bit-identically)
         val bodyIkPelvicSeamContHipW: FloatArray = FloatArray(0),
         val bodyPelvicSeamContCoreProtW: FloatArray = FloatArray(0),
-        val pelvicSeamContNormalBlendW: FloatArray = FloatArray(0)
+        val pelvicSeamContNormalBlendW: FloatArray = FloatArray(0),
+        // v63.0 Inferior gluteal & pelvic seam reconciliation rest-space caches
+        // (strictly unused when betaRealismInferiorGlutealReconcile == false, preserving v62.0 bit-identically)
+        val bodyIkInfGluteReconcileHipW: FloatArray = FloatArray(0),
+        val bodyInfGluteReconcileCoreProtW: FloatArray = FloatArray(0),
+        val infGluteReconcileNormalBlendW: FloatArray = FloatArray(0)
     )
 
     fun buildLegSkinCache(
@@ -4062,6 +4348,8 @@ internal object BlossomSdfBodyBuilder {
         val inferomedialCoreProtWBuf = FloatArray(bodyMesh.vertexCount)
         val ikPelvicSeamContHipWBuf = FloatArray(bodyMesh.vertexCount)
         val pelvicSeamContCoreProtWBuf = FloatArray(bodyMesh.vertexCount)
+        val ikInfGluteReconcileHipWBuf = FloatArray(bodyMesh.vertexCount)
+        val infGluteReconcileCoreProtWBuf = FloatArray(bodyMesh.vertexCount)
         val ikShinWBuf = FloatArray(bodyMesh.vertexCount)
         val ikFootWBuf = FloatArray(bodyMesh.vertexCount)
         val ikHFemBuf = FloatArray(bodyMesh.vertexCount)
@@ -4191,10 +4479,13 @@ internal object BlossomSdfBodyBuilder {
             val wIkInferomedialGlute = evaluateInferomedialGlutealHipWeight(x, y, z)
             // v62.0 Beta ("Pelvic-thigh seam & root continuity"): unified superior-medial root & pincer-free inferior continuity
             val wIkPelvicSeamCont = evaluatePelvicSeamContinuityHipWeight(x, y, z)
+            // v63.0 Beta ("Inferior gluteal & pelvic seam reconciliation"): terminated sub-anal core + bilateral-safe continuous arch
+            val wIkInfGluteReconcile = evaluateInferiorGlutealReconcileHipWeight(x, y, z)
 
             if (w > 0.001f || wHipSwing > 0.001f || wIkHip > 0.001f || wIkUpperThigh > 0.001f ||
                 wIkFullFrontThigh > 0.001f || wIkSdfThighOwnership > 0.001f || wIkCleanSdfOwnership > 0.001f ||
-                wIkGluteContinuity > 0.001f || wIkInferomedialGlute > 0.001f || wIkPelvicSeamCont > 0.001f
+                wIkGluteContinuity > 0.001f || wIkInferomedialGlute > 0.001f || wIkPelvicSeamCont > 0.001f ||
+                wIkInfGluteReconcile > 0.001f
             ) {
                 // Planted-foot knee/upper-leg shift weight: 0 at pelvis & vulva, rises smoothly to 1.0 at knee,
                 // and tapers cleanly back to 0.0 above ankle/foot (y <= -3.86) so feet stay 100% planted!
@@ -4241,6 +4532,8 @@ internal object BlossomSdfBodyBuilder {
                 inferomedialCoreProtWBuf[count] = evaluateInferomedialGlutealCoreProtection(x, y, z)
                 ikPelvicSeamContHipWBuf[count] = if (wIkPelvicSeamCont > 0.001f) wIkPelvicSeamCont.coerceIn(0f, 1f) else 0f
                 pelvicSeamContCoreProtWBuf[count] = evaluatePelvicSeamContinuityCoreProtection(x, y, z)
+                ikInfGluteReconcileHipWBuf[count] = if (wIkInfGluteReconcile > 0.001f) wIkInfGluteReconcile.coerceIn(0f, 1f) else 0f
+                infGluteReconcileCoreProtWBuf[count] = evaluateInferiorGlutealReconcileCoreProtection(x, y, z)
                 ikShinWBuf[count] = wIkShin
                 ikFootWBuf[count] = wIkFoot
                 ikHFemBuf[count] = hFem
@@ -4272,6 +4565,8 @@ internal object BlossomSdfBodyBuilder {
         val bodyInferomedialCoreProtW = inferomedialCoreProtWBuf.copyOf(count)
         val bodyIkPelvicSeamContHipW = ikPelvicSeamContHipWBuf.copyOf(count)
         val bodyPelvicSeamContCoreProtW = pelvicSeamContCoreProtWBuf.copyOf(count)
+        val bodyIkInfGluteReconcileHipW = ikInfGluteReconcileHipWBuf.copyOf(count)
+        val bodyInfGluteReconcileCoreProtW = infGluteReconcileCoreProtWBuf.copyOf(count)
         val bodyIkShinW = ikShinWBuf.copyOf(count)
         val bodyIkFootW = ikFootWBuf.copyOf(count)
         val bodyIkHFem = ikHFemBuf.copyOf(count)
@@ -4317,6 +4612,7 @@ internal object BlossomSdfBodyBuilder {
         val vertWGluteCont = FloatArray(vCount)
         val vertWInferoGlute = FloatArray(vCount)
         val vertWSeamCont = FloatArray(vCount)
+        val vertWInfGluteRec = FloatArray(vCount)
         val vertMedVolNormW = FloatArray(vCount)
         val vertSupMedNormW = FloatArray(vCount)
         for (k in 0 until count) {
@@ -4327,12 +4623,14 @@ internal object BlossomSdfBodyBuilder {
             val wGluteCont = bodyIkGluteContinuityHipW[k]
             val wInferoGlute = bodyIkInferomedialGluteHipW[k]
             val wSeamCont = bodyIkPelvicSeamContHipW[k]
+            val wInfGluteRec = bodyIkInfGluteReconcileHipW[k]
             vertWFull[v] = wFull
             vertWSdf[v] = wSdf
             vertWCleanSdf[v] = wCleanSdf
             vertWGluteCont[v] = wGluteCont
             vertWInferoGlute[v] = wInferoGlute
             vertWSeamCont[v] = wSeamCont
+            vertWInfGluteRec[v] = wInfGluteRec
             if (wFull > 0.01f) {
                 val hF = bodyIkFullFrontThighHFem[k]
                 val bOff = k * 6
@@ -4376,15 +4674,17 @@ internal object BlossomSdfBodyBuilder {
             val inInferoShearBand = max(ia, max(ib, ic)) > 0.01f && min(ia, min(ib, ic)) < 0.99f
             val va = vertWSeamCont[a]; val vb = vertWSeamCont[b]; val vc = vertWSeamCont[c]
             val inSeamContShearBand = max(va, max(vb, vc)) > 0.01f && min(va, min(vb, vc)) < 0.99f
+            val ra = vertWInfGluteRec[a]; val rb = vertWInfGluteRec[b]; val rc = vertWInfGluteRec[c]
+            val inInfGluteRecShearBand = max(ra, max(rb, rc)) > 0.01f && min(ra, min(rb, rc)) < 0.99f
             val inMedVolBand = vertMedVolNormW[a] > 0.01f || vertMedVolNormW[b] > 0.01f || vertMedVolNormW[c] > 0.01f ||
                 vertSupMedNormW[a] > 0.01f || vertSupMedNormW[b] > 0.01f || vertSupMedNormW[c] > 0.01f
-            if (inShearBand || inSdfShearBand || inCleanSdfShearBand || inGluteShearBand || inInferoShearBand || inSeamContShearBand || inMedVolBand) {
+            if (inShearBand || inSdfShearBand || inCleanSdfShearBand || inGluteShearBand || inInferoShearBand || inSeamContShearBand || inInfGluteRecShearBand || inMedVolBand) {
                 triSelBuf[triSelLen++] = a
                 triSelBuf[triSelLen++] = b
                 triSelBuf[triSelLen++] = c
-                if (wa in 0.01f..0.99f || sa in 0.01f..0.99f || ca in 0.01f..0.99f || ga in 0.01f..0.99f || ia in 0.01f..0.99f || va in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f || vertSupMedNormW[a] > 0.01f) activeNormalVert[a] = true
-                if (wb in 0.01f..0.99f || sb in 0.01f..0.99f || cb in 0.01f..0.99f || gb in 0.01f..0.99f || ib in 0.01f..0.99f || vb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f || vertSupMedNormW[b] > 0.01f) activeNormalVert[b] = true
-                if (wc in 0.01f..0.99f || sc in 0.01f..0.99f || cc in 0.01f..0.99f || gc in 0.01f..0.99f || ic in 0.01f..0.99f || vc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f || vertSupMedNormW[c] > 0.01f) activeNormalVert[c] = true
+                if (wa in 0.01f..0.99f || sa in 0.01f..0.99f || ca in 0.01f..0.99f || ga in 0.01f..0.99f || ia in 0.01f..0.99f || va in 0.01f..0.99f || ra in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f || vertSupMedNormW[a] > 0.01f) activeNormalVert[a] = true
+                if (wb in 0.01f..0.99f || sb in 0.01f..0.99f || cb in 0.01f..0.99f || gb in 0.01f..0.99f || ib in 0.01f..0.99f || vb in 0.01f..0.99f || rb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f || vertSupMedNormW[b] > 0.01f) activeNormalVert[b] = true
+                if (wc in 0.01f..0.99f || sc in 0.01f..0.99f || cc in 0.01f..0.99f || gc in 0.01f..0.99f || ic in 0.01f..0.99f || vc in 0.01f..0.99f || rc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f || vertSupMedNormW[c] > 0.01f) activeNormalVert[c] = true
             }
         }
         idxBufBody.position(0)
@@ -4401,6 +4701,7 @@ internal object BlossomSdfBodyBuilder {
         val gluteContinuityNormalBlendW = FloatArray(nVertCount)
         val inferomedialNormalBlendW = FloatArray(nVertCount)
         val pelvicSeamContNormalBlendW = FloatArray(nVertCount)
+        val infGluteReconcileNormalBlendW = FloatArray(nVertCount)
         var nvOut = 0
         for (v in 0 until vCount) {
             if (activeNormalVert[v]) {
@@ -4411,7 +4712,8 @@ internal object BlossomSdfBodyBuilder {
                 val wg = vertWGluteCont[v]
                 val wi = vertWInferoGlute[v]
                 val wv = vertWSeamCont[v]
-                // Strictly 0 outside 0.01..0.99 so v51.0–v61.0 baselines stay bit-identical
+                val wr = vertWInfGluteRec[v]
+                // Strictly 0 outside 0.01..0.99 so v51.0–v62.0 baselines stay bit-identical
                 fullFrontNormalBlendW[nvOut] = if (wf in 0.01f..0.99f) {
                     val s = sin(PI.toFloat() * wf)
                     (s * s).coerceIn(0f, 1f)
@@ -4437,6 +4739,11 @@ internal object BlossomSdfBodyBuilder {
                 pelvicSeamContNormalBlendW[nvOut] = if (wv in 0.005f..0.99f) {
                     val s = sin(PI.toFloat() * wv)
                     val band = smoothStep(0.005f, 0.12f, wv) * smoothStep(0.99f, 0.84f, wv)
+                    max(s * s, 0.94f * band).coerceIn(0f, 1f)
+                } else 0f
+                infGluteReconcileNormalBlendW[nvOut] = if (wr in 0.005f..0.99f) {
+                    val s = sin(PI.toFloat() * wr)
+                    val band = smoothStep(0.005f, 0.12f, wr) * smoothStep(0.99f, 0.84f, wr)
                     max(s * s, 0.94f * band).coerceIn(0f, 1f)
                 } else 0f
                 proximalMedialNormalBlendW[nvOut] = vertMedVolNormW[v]
@@ -4488,7 +4795,10 @@ internal object BlossomSdfBodyBuilder {
             inferomedialNormalBlendW = inferomedialNormalBlendW,
             bodyIkPelvicSeamContHipW = bodyIkPelvicSeamContHipW,
             bodyPelvicSeamContCoreProtW = bodyPelvicSeamContCoreProtW,
-            pelvicSeamContNormalBlendW = pelvicSeamContNormalBlendW
+            pelvicSeamContNormalBlendW = pelvicSeamContNormalBlendW,
+            bodyIkInfGluteReconcileHipW = bodyIkInfGluteReconcileHipW,
+            bodyInfGluteReconcileCoreProtW = bodyInfGluteReconcileCoreProtW,
+            infGluteReconcileNormalBlendW = infGluteReconcileNormalBlendW
         )
     }
 
@@ -4638,6 +4948,7 @@ internal object BlossomSdfBodyBuilder {
         useGlutealFemoralContinuity: Boolean = false,
         useInferomedialGlutealCoupling: Boolean = false,
         usePelvicSeamContinuity: Boolean = false,
+        useInferiorGlutealReconcile: Boolean = false,
         diagDeformStage: Int = BlossomLegIkRig.DEFORM_STAGE_FINAL
     ): BlossomLegIkRig.LegShadowContact {
         if (useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f) {
@@ -4680,6 +4991,7 @@ internal object BlossomSdfBodyBuilder {
                 useGlutealFemoralContinuity = useGlutealFemoralContinuity,
                 useInferomedialGlutealCoupling = useInferomedialGlutealCoupling,
                 usePelvicSeamContinuity = usePelvicSeamContinuity,
+                useInferiorGlutealReconcile = useInferiorGlutealReconcile,
                 diagDeformStage = diagDeformStage
             )
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)

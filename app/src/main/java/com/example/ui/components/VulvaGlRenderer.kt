@@ -214,6 +214,7 @@ class VulvaGlTextureView(
     private var uBetaSoftHairLoc = -1
     private var uBetaSmoothBodyHoleLoc = -1
     private var uSmoothBodyHoleOvalRLoc = -1
+    private var uInferiorGlutealReconcileLoc = -1
     private var uArchAlphaPassLoc = -1
     private var uBetaWarmTransitionZoneLoc = -1
     private var uBetaRefineInnerLabiaLoc = -1
@@ -587,6 +588,7 @@ class VulvaGlTextureView(
         uBetaSoftHairLoc = GLES20.glGetUniformLocation(program, "uBetaSoftHair")
         uBetaSmoothBodyHoleLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothBodyHole")
         uSmoothBodyHoleOvalRLoc = GLES20.glGetUniformLocation(program, "uSmoothBodyHoleOvalR")
+        uInferiorGlutealReconcileLoc = GLES20.glGetUniformLocation(program, "uInferiorGlutealReconcile")
         uArchAlphaPassLoc = GLES20.glGetUniformLocation(program, "uArchAlphaPass")
         uBetaWarmTransitionZoneLoc = GLES20.glGetUniformLocation(program, "uBetaWarmTransitionZone")
         uBetaRefineInnerLabiaLoc = GLES20.glGetUniformLocation(program, "uBetaRefineInnerLabia")
@@ -674,7 +676,14 @@ class VulvaGlTextureView(
         GLES20.glUniform1f(uLightModeLoc, if (dramaticSideLight) 1.0f else 0.0f)
         GLES20.glUniform1f(uBetaSmoothNeckSeamLoc, if (currentDeform.betaSmoothNeckSeam) 1.0f else 0.0f)
         GLES20.glUniform1f(uBetaSoftHairLoc, if (currentDeform.betaSoftHair) 1.0f else 0.0f)
-        GLES20.glUniform1f(uSmoothBodyHoleOvalRLoc, SEAM_D_HOLE_OVAL_R)
+        GLES20.glUniform1f(
+            uSmoothBodyHoleOvalRLoc,
+            if (currentDeform.betaRealismInferiorGlutealReconcile) 0.962f else SEAM_D_HOLE_OVAL_R
+        )
+        GLES20.glUniform1f(
+            uInferiorGlutealReconcileLoc,
+            if (currentDeform.betaRealismInferiorGlutealReconcile) 1.0f else 0.0f
+        )
 
         // Advance natural periodic chest & abdominal breathing phase (true physiological speed regardless of idle frame pacing)
         val nowNs = System.nanoTime()
@@ -2303,6 +2312,7 @@ class VulvaGlTextureView(
             uniform float uBetaSoftHair;
             uniform float uBetaSmoothBodyHole;
             uniform float uSmoothBodyHoleOvalR;
+            uniform float uInferiorGlutealReconcile;
             uniform float uArchAlphaPass;
             uniform float uBetaWarmTransitionZone;
             uniform float uBetaRefineInnerLabia;
@@ -2926,7 +2936,9 @@ class VulvaGlTextureView(
                         effHoleEy = effHoleEy * (1.02 / holeRy);
                     }
                     float holeOvalR = length(vec2(vBodyBindHole.x, effHoleEy));
-                    if (vBodyBindHole.z > -0.92 && vBodyBindHole.w > 0.04 && holeOvalR < uSmoothBodyHoleOvalR) {
+                    float minHoleNz = (uInferiorGlutealReconcile > 0.5 && vBodyBindHole.y < -0.50) ? -0.35 : 0.04;
+                    float minHoleZ = (uInferiorGlutealReconcile > 0.5 && vBodyBindHole.y < -0.50) ? -0.76 : -0.92;
+                    if (vBodyBindHole.z > minHoleZ && vBodyBindHole.w > minHoleNz && holeOvalR < uSmoothBodyHoleOvalR) {
                         discard;
                     }
                 }

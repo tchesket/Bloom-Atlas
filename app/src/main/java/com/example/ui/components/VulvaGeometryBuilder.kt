@@ -204,6 +204,8 @@ data class VulvaDeformationState(
     val betaRealismInferomedialGlutealCoupling: Boolean = false,
     // v62.0 Structural pelvic-thigh seam continuity, superior-medial contour shift & inferior pincer elimination (default false in base state for bit-identical v61 preservation; ON in UI session)
     val betaRealismPelvicSeamContinuity: Boolean = false,
+    // v63.0 Inferior gluteal & pelvic seam reconciliation: rest-SDF cleft & bridge refill, bilateral sub-anal ownership, overlap clearance & Seam D underside discard (default false in base state for bit-identical v62 preservation; ON in UI session)
+    val betaRealismInferiorGlutealReconcile: Boolean = false,
     // v57.0–v60.0 Optional diagnostic overlay (9 modes: 0=EffectiveW, 1=RawSDF, 2=CoreMask, 3=Displacement,
     // 4=MeshParts, 5=EdgeStrain, 6=TriValidity, 7=GluteOwn, 8=Boundary; plus wireframe & 6-stage isolation; zero cost when OFF)
     val betaDiagThighWeightHeatmap: Boolean = false,
@@ -353,6 +355,7 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedBetaRealismGlutealFemoralContinuity: Boolean? = null
     private var lastAppliedBetaRealismInferomedialGlutealCoupling: Boolean? = null
     private var lastAppliedBetaRealismPelvicSeamContinuity: Boolean? = null
+    private var lastAppliedBetaRealismInferiorGlutealReconcile: Boolean? = null
     private var lastAppliedDiagWeightHeatmap: Boolean = false
     private var lastAppliedDiagWeightMode: Int = -1
     private var lastAppliedDiagDeformStage: Int = 0
@@ -458,6 +461,7 @@ class VulvaAnatomySceneMesh {
     private var lastBetaSoftButtockTable = false
     private var lastBetaSmoothVulvaSeam = false
     private var lastBetaBlendVulvaSeamColor = false
+    private var lastBetaInferiorGlutealReconcile = false
     private var lastBetaSmoothNeckSeam = false
     private var lastBetaSoftHair = false
     private var lastGlansArousalSwell = Float.NaN
@@ -478,6 +482,7 @@ class VulvaAnatomySceneMesh {
     private var syncedAnteriorLut: BlossomSdfBodyBuilder.AnteriorSurfaceLut? = null
     private var syncedLutShortPerineum = false
     private var syncedLutSoftButtock = false
+    private var syncedLutInfGluteReconcile = false
     private val baselineVulvaPatchCache = BlossomSdfBodyBuilder.buildVulvaPatchCache()
     private val blossomVulvaPatchCache = BlossomSdfBodyBuilder.BlossomVulvaPatchCache(
         BlossomSdfBodyBuilder.VULVA_PATCH_COLS,
@@ -884,7 +889,8 @@ class VulvaAnatomySceneMesh {
             val betaChanged = state.betaShortPerineum != lastBetaShortPerineum ||
                 state.betaSoftButtockTable != lastBetaSoftButtockTable ||
                 state.betaSmoothVulvaSeam != lastBetaSmoothVulvaSeam ||
-                state.betaBlendVulvaSeamColor != lastBetaBlendVulvaSeamColor
+                state.betaBlendVulvaSeamColor != lastBetaBlendVulvaSeamColor ||
+                state.betaRealismInferiorGlutealReconcile != lastBetaInferiorGlutealReconcile
             if (betaChanged) {
                 BlossomSdfBodyBuilder.applyPelvisBetaRefinements(
                     bodyMesh = blossomBodyMesh,
@@ -896,12 +902,14 @@ class VulvaAnatomySceneMesh {
                     betaShortPerineum = state.betaShortPerineum,
                     betaSoftButtockTable = state.betaSoftButtockTable,
                     betaSmoothVulvaSeam = state.betaSmoothVulvaSeam,
-                    betaBlendVulvaSeamColor = state.betaBlendVulvaSeamColor
+                    betaBlendVulvaSeamColor = state.betaBlendVulvaSeamColor,
+                    betaInferiorGlutealReconcile = state.betaRealismInferiorGlutealReconcile
                 )
                 lastBetaShortPerineum = state.betaShortPerineum
                 lastBetaSoftButtockTable = state.betaSoftButtockTable
                 lastBetaSmoothVulvaSeam = state.betaSmoothVulvaSeam
                 lastBetaBlendVulvaSeamColor = state.betaBlendVulvaSeamColor
+                lastBetaInferiorGlutealReconcile = state.betaRealismInferiorGlutealReconcile
                 // Sync bind-pose Seam D coordinates strictly for the unposed anterior pelvic rim
                 // (never touches moving leg/arm/head vertices; runs before applyLegSpread re-poses legs)
                 syncBodyBindHoleFromMesh(onlyAnteriorPelvisCollar = true)
@@ -1055,6 +1063,7 @@ class VulvaAnatomySceneMesh {
             val gluteContinuityChanged = state.betaRealismGlutealFemoralContinuity != lastAppliedBetaRealismGlutealFemoralContinuity
             val inferoGluteChanged = state.betaRealismInferomedialGlutealCoupling != lastAppliedBetaRealismInferomedialGlutealCoupling
             val pelvicSeamContChanged = state.betaRealismPelvicSeamContinuity != lastAppliedBetaRealismPelvicSeamContinuity
+            val infGluteReconcileChanged = state.betaRealismInferiorGlutealReconcile != lastAppliedBetaRealismInferiorGlutealReconcile
             val effDiagDeformStage = if (state.betaDiagThighWeightHeatmap) {
                 state.betaDiagDeformStage.coerceIn(0, BlossomLegIkRig.DEFORM_STAGE_CONSTRAINTS)
             } else {
@@ -1070,7 +1079,7 @@ class VulvaAnatomySceneMesh {
             val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
-                gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || diagDeformStageChanged ||
+                gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged || diagDeformStageChanged ||
                 tremorChanged || footPlantedChanged || legExtendChanged
             val glutesChanged = state.leftGluteX != lastAppliedLeftGluteX ||
                 state.leftGluteY != lastAppliedLeftGluteY ||
@@ -1137,6 +1146,7 @@ class VulvaAnatomySceneMesh {
                     useGlutealFemoralContinuity = state.betaRealismGlutealFemoralContinuity,
                     useInferomedialGlutealCoupling = state.betaRealismInferomedialGlutealCoupling,
                     usePelvicSeamContinuity = state.betaRealismPelvicSeamContinuity,
+                    useInferiorGlutealReconcile = state.betaRealismInferiorGlutealReconcile,
                     diagDeformStage = effDiagDeformStage
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
@@ -1168,7 +1178,7 @@ class VulvaAnatomySceneMesh {
                         commitBody = false
                     )
                 }
-                // v51.0–v60.0 Geometric normal continuity across the deformed pelvic-thigh & gluteal-femoral shear band
+                // v51.0–v63.0 Geometric normal continuity across the deformed pelvic-thigh & gluteal-femoral shear band
                 if (effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL &&
                     ((state.betaRealismFullFrontThigh && (!legsAtExactRest || !glutesNowZero)) ||
                         anyProxMedActive)
@@ -1195,10 +1205,11 @@ class VulvaAnatomySceneMesh {
                         useCleanSdfThighRing = state.betaRealismFullFrontThigh && state.betaRealismCleanSdfThighRing,
                         useGlutealFemoralContinuity = state.betaRealismFullFrontThigh && state.betaRealismGlutealFemoralContinuity,
                         useInferomedialGlutealCoupling = state.betaRealismFullFrontThigh && state.betaRealismInferomedialGlutealCoupling,
-                        usePelvicSeamContinuity = state.betaRealismFullFrontThigh && state.betaRealismPelvicSeamContinuity
+                        usePelvicSeamContinuity = state.betaRealismFullFrontThigh && state.betaRealismPelvicSeamContinuity,
+                        useInferiorGlutealReconcile = state.betaRealismFullFrontThigh && state.betaRealismInferiorGlutealReconcile
                     )
                 }
-                // v51.0–v62.0 Authoritative post-body barycentric Seam D reconstruction (skipped in intermediate stage isolation)
+                // v51.0–v63.0 Authoritative post-body barycentric Seam D reconstruction (skipped in intermediate stage isolation)
                 if (state.betaRealismFullFrontThigh || !glutesNowZero || anyProxMedActive) {
                     if (effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL) {
                         BlossomLegIkRig.reconstructVulvaPatchSeamFromDeformedBody(
@@ -1208,7 +1219,8 @@ class VulvaAnatomySceneMesh {
                             seamSmoothActive = state.betaSmoothVulvaSeam,
                             commitPatch = true,
                             useInferomedialGlutealCoupling = state.betaRealismFullFrontThigh && state.betaRealismInferomedialGlutealCoupling,
-                            usePelvicSeamContinuity = state.betaRealismFullFrontThigh && state.betaRealismPelvicSeamContinuity
+                            usePelvicSeamContinuity = state.betaRealismFullFrontThigh && state.betaRealismPelvicSeamContinuity,
+                            useInferiorGlutealReconcile = state.betaRealismFullFrontThigh && state.betaRealismInferiorGlutealReconcile
                         )
                     } else {
                         blossomVulvaPatchMesh.commitVertices()
@@ -1232,6 +1244,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedBetaRealismGlutealFemoralContinuity = state.betaRealismGlutealFemoralContinuity
                 lastAppliedBetaRealismInferomedialGlutealCoupling = state.betaRealismInferomedialGlutealCoupling
                 lastAppliedBetaRealismPelvicSeamContinuity = state.betaRealismPelvicSeamContinuity
+                lastAppliedBetaRealismInferiorGlutealReconcile = state.betaRealismInferiorGlutealReconcile
                 lastAppliedDiagDeformStage = effDiagDeformStage
                 lastAppliedLeftLegTremor = state.leftLegTremor
                 lastAppliedRightLegTremor = state.rightLegTremor
@@ -1276,6 +1289,7 @@ class VulvaAnatomySceneMesh {
                         useGlutealFemoralContinuity = state.betaRealismGlutealFemoralContinuity,
                         useInferomedialGlutealCoupling = state.betaRealismInferomedialGlutealCoupling,
                         usePelvicSeamContinuity = state.betaRealismPelvicSeamContinuity,
+                        useInferiorGlutealReconcile = state.betaRealismInferiorGlutealReconcile,
                         diagDeformStage = effDiagDeformStage
                     )
                     legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
@@ -1288,7 +1302,8 @@ class VulvaAnatomySceneMesh {
                         seamSmoothActive = state.betaSmoothVulvaSeam,
                         commitPatch = true,
                         useInferomedialGlutealCoupling = state.betaRealismFullFrontThigh && state.betaRealismInferomedialGlutealCoupling,
-                        usePelvicSeamContinuity = state.betaRealismFullFrontThigh && state.betaRealismPelvicSeamContinuity
+                        usePelvicSeamContinuity = state.betaRealismFullFrontThigh && state.betaRealismPelvicSeamContinuity,
+                        useInferiorGlutealReconcile = state.betaRealismFullFrontThigh && state.betaRealismInferiorGlutealReconcile
                     )
                 } else {
                     blossomVulvaPatchMesh.commitVertices()
@@ -1506,6 +1521,8 @@ class VulvaAnatomySceneMesh {
             val diagHeatmapNeedsSync = diagHeatmapActive != lastAppliedDiagWeightHeatmap ||
                 (diagHeatmapActive && (
                     diagMode != lastAppliedDiagWeightMode ||
+                        infGluteReconcileChanged ||
+                        pelvicSeamContChanged ||
                         inferoGluteChanged ||
                         gluteContinuityChanged ||
                         cleanSdfThighRingChanged ||
@@ -1577,7 +1594,8 @@ class VulvaAnatomySceneMesh {
                         pairSol = diagPairSol,
                         useGlutealFemoralContinuity = state.betaRealismGlutealFemoralContinuity,
                         useInferomedialGlutealCoupling = state.betaRealismInferomedialGlutealCoupling,
-                        usePelvicSeamContinuity = state.betaRealismPelvicSeamContinuity
+                        usePelvicSeamContinuity = state.betaRealismPelvicSeamContinuity,
+                        useInferiorGlutealReconcile = state.betaRealismInferiorGlutealReconcile
                     )
                     // Mesh Parts mode (4): assign distinct categorical IDs across ALL rendered skin/mucosa meshes
                     if (diagMode == BlossomLegIkRig.DIAG_MODE_MESH_PARTS) {
@@ -1765,23 +1783,26 @@ class VulvaAnatomySceneMesh {
     // SHARED EXACT CENTRAL BODY SURFACE HEIGHT (FLUSH ROOT ANCHORING!)
     // -------------------------------------------------------------------------
     private fun resolveAnteriorLut(s: VulvaDeformationState): BlossomSdfBodyBuilder.AnteriorSurfaceLut {
-        if (!s.betaV3MedialRootContinuity || (!s.betaShortPerineum && !s.betaSoftButtockTable)) {
+        if ((!s.betaV3MedialRootContinuity || (!s.betaShortPerineum && !s.betaSoftButtockTable)) && !s.betaRealismInferiorGlutealReconcile) {
             return blossomAnteriorLut
         }
         val cached = syncedAnteriorLut
         if (cached != null &&
             syncedLutShortPerineum == s.betaShortPerineum &&
-            syncedLutSoftButtock == s.betaSoftButtockTable
+            syncedLutSoftButtock == s.betaSoftButtockTable &&
+            syncedLutInfGluteReconcile == s.betaRealismInferiorGlutealReconcile
         ) {
             return cached
         }
         val rebuilt = BlossomSdfBodyBuilder.buildAnteriorSurfaceLut(
             betaShortPerineum = s.betaShortPerineum,
-            betaSoftButtockTable = s.betaSoftButtockTable
+            betaSoftButtockTable = s.betaSoftButtockTable,
+            betaInferiorGlutealReconcile = s.betaRealismInferiorGlutealReconcile
         )
         syncedAnteriorLut = rebuilt
         syncedLutShortPerineum = s.betaShortPerineum
         syncedLutSoftButtock = s.betaSoftButtockTable
+        syncedLutInfGluteReconcile = s.betaRealismInferiorGlutealReconcile
         return rebuilt
     }
 

@@ -1191,6 +1191,7 @@ fun InteractiveVulva3DCanvas(
     var betaRealismGlutealFemoralContinuity by sessionState.betaRealismGlutealFemoralContinuityState
     var betaRealismInferomedialGlutealCoupling by sessionState.betaRealismInferomedialGlutealCouplingState
     var betaRealismPelvicSeamContinuity by sessionState.betaRealismPelvicSeamContinuityState
+    var betaRealismInferiorGlutealReconcile by sessionState.betaRealismInferiorGlutealReconcileState
     var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
     var betaDiagThighWeightMode by sessionState.betaDiagThighWeightModeState
     var betaDiagWireframe by sessionState.betaDiagWireframeState
@@ -4426,6 +4427,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
                     (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
                     (if (betaRealismPelvicSeamContinuity) 1 else 0) +
+                    (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4452,6 +4454,7 @@ fun InteractiveVulva3DCanvas(
                         (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
                         (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
                         (if (betaRealismPelvicSeamContinuity) 1 else 0) +
+                        (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -4804,6 +4807,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismPelvicSeamContinuity = !betaRealismPelvicSeamContinuity
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Inferior gluteal & pelvic seam reconciliation",
+                                        subtitle = "Fills inferomedial buttock-to-thigh transition, smooths sub-anal cleft & reconciles bilateral ownership and patch overlap (off = v62)",
+                                        checked = betaRealismInferiorGlutealReconcile,
+                                        tag = "toggle_beta_realism_inferior_gluteal_reconcile",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismInferiorGlutealReconcile = !betaRealismInferiorGlutealReconcile
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -5735,6 +5753,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismPelvicSeamContinuity = !betaRealismPelvicSeamContinuity
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Inferior gluteal & pelvic seam reconciliation",
+                                        subtitle = "Fills inferomedial buttock-to-thigh transition, smooths sub-anal cleft & reconciles bilateral ownership and patch overlap (off = v62)",
+                                        checked = betaRealismInferiorGlutealReconcile,
+                                        tag = "toggle_beta_realism_inferior_gluteal_reconcile_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismInferiorGlutealReconcile = !betaRealismInferiorGlutealReconcile
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -7503,6 +7536,7 @@ private fun BlossomGlViewportSync(
         betaRealismGlutealFemoralContinuity = sessionState.betaRealismGlutealFemoralContinuity,
         betaRealismInferomedialGlutealCoupling = sessionState.betaRealismInferomedialGlutealCoupling,
         betaRealismPelvicSeamContinuity = sessionState.betaRealismPelvicSeamContinuity,
+        betaRealismInferiorGlutealReconcile = sessionState.betaRealismInferiorGlutealReconcile,
         betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
         betaDiagThighWeightMode = sessionState.betaDiagThighWeightMode,
         betaDiagWireframe = sessionState.betaDiagWireframe,
