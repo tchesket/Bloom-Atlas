@@ -400,6 +400,10 @@ class BlossomViewportSessionState {
     internal val betaRealismGlutealFemoralContinuityState = mutableStateOf(true)
     var betaRealismGlutealFemoralContinuity: Boolean by betaRealismGlutealFemoralContinuityState
 
+    // v61.0 Inferomedial gluteal & perianal coupling (ON by default in UI; toggle OFF for bit-identical v60 A/B)
+    internal val betaRealismInferomedialGlutealCouplingState = mutableStateOf(true)
+    var betaRealismInferomedialGlutealCoupling: Boolean by betaRealismInferomedialGlutealCouplingState
+
     // v57.0–v60.0 Diagnostic visualization overlay (OFF by default; 9 surface modes + wireframe + 6 deformation stages)
     internal val betaDiagThighWeightHeatmapState = mutableStateOf(false)
     var betaDiagThighWeightHeatmap: Boolean by betaDiagThighWeightHeatmapState
@@ -492,6 +496,7 @@ class BlossomViewportSessionState {
         betaRealismSdfThighOwnership = false
         betaRealismCleanSdfThighRing = false
         betaRealismGlutealFemoralContinuity = false
+        betaRealismInferomedialGlutealCoupling = false
         betaDiagThighWeightHeatmap = false
         betaDiagThighWeightMode = 0
         betaDiagWireframe = false

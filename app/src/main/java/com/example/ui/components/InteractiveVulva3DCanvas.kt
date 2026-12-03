@@ -1189,6 +1189,7 @@ fun InteractiveVulva3DCanvas(
     var betaRealismSdfThighOwnership by sessionState.betaRealismSdfThighOwnershipState
     var betaRealismCleanSdfThighRing by sessionState.betaRealismCleanSdfThighRingState
     var betaRealismGlutealFemoralContinuity by sessionState.betaRealismGlutealFemoralContinuityState
+    var betaRealismInferomedialGlutealCoupling by sessionState.betaRealismInferomedialGlutealCouplingState
     var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
     var betaDiagThighWeightMode by sessionState.betaDiagThighWeightModeState
     var betaDiagWireframe by sessionState.betaDiagWireframeState
@@ -4422,6 +4423,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismSdfThighOwnership) 1 else 0) +
                     (if (betaRealismCleanSdfThighRing) 1 else 0) +
                     (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
+                    (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4446,6 +4448,7 @@ fun InteractiveVulva3DCanvas(
                         (if (betaRealismSdfThighOwnership) 1 else 0) +
                         (if (betaRealismCleanSdfThighRing) 1 else 0) +
                         (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
+                        (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -4768,6 +4771,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Inferomedial gluteal coupling",
+                                        subtitle = "Couples perianal & lower-inner buttock skin smoothly with thigh flexion, extension, abduction & adduction while anchoring vulva and anus (off = v60)",
+                                        checked = betaRealismInferomedialGlutealCoupling,
+                                        tag = "toggle_beta_realism_inferomedial_gluteal_coupling",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismInferomedialGlutealCoupling = !betaRealismInferomedialGlutealCoupling
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -5669,6 +5687,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Inferomedial gluteal coupling",
+                                        subtitle = "Couples perianal & lower-inner buttock skin smoothly with thigh flexion, extension, abduction & adduction while anchoring vulva and anus (off = v60)",
+                                        checked = betaRealismInferomedialGlutealCoupling,
+                                        tag = "toggle_beta_realism_inferomedial_gluteal_coupling_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismInferomedialGlutealCoupling = !betaRealismInferomedialGlutealCoupling
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -7435,6 +7468,7 @@ private fun BlossomGlViewportSync(
         betaRealismSdfThighOwnership = sessionState.betaRealismSdfThighOwnership,
         betaRealismCleanSdfThighRing = sessionState.betaRealismCleanSdfThighRing,
         betaRealismGlutealFemoralContinuity = sessionState.betaRealismGlutealFemoralContinuity,
+        betaRealismInferomedialGlutealCoupling = sessionState.betaRealismInferomedialGlutealCoupling,
         betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
         betaDiagThighWeightMode = sessionState.betaDiagThighWeightMode,
         betaDiagWireframe = sessionState.betaDiagWireframe,

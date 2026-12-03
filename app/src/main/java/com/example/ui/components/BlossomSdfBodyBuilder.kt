@@ -235,6 +235,15 @@ internal object BlossomSdfBodyBuilder {
         val gluteContinuityHipW = FloatArray(count)
         val gluteContinuityCoreProtW = FloatArray(count)
         val gluteBridgeOwnW = FloatArray(count)
+        // v61.0 Rest-space cached inferomedial gluteal & perianal soft-tissue coupling weights
+        val inferomedialGluteHipW = FloatArray(count)
+        val inferomedialCoreProtW = FloatArray(count)
+        var inferomedialNormalTris: IntArray = IntArray(0)
+        var inferomedialNormalVerts: IntArray = IntArray(0)
+        var inferomedialNormalBlendW: FloatArray = FloatArray(0)
+        val normalAccNx = FloatArray(count)
+        val normalAccNy = FloatArray(count)
+        val normalAccNz = FloatArray(count)
         var activeHipVertIndices: IntArray = IntArray(0)
         var hasOwnershipCache: Boolean = false
 
@@ -287,6 +296,11 @@ internal object BlossomSdfBodyBuilder {
             System.arraycopy(src.gluteContinuityHipW, 0, gluteContinuityHipW, 0, count)
             System.arraycopy(src.gluteContinuityCoreProtW, 0, gluteContinuityCoreProtW, 0, count)
             System.arraycopy(src.gluteBridgeOwnW, 0, gluteBridgeOwnW, 0, count)
+            System.arraycopy(src.inferomedialGluteHipW, 0, inferomedialGluteHipW, 0, count)
+            System.arraycopy(src.inferomedialCoreProtW, 0, inferomedialCoreProtW, 0, count)
+            inferomedialNormalTris = src.inferomedialNormalTris.copyOf()
+            inferomedialNormalVerts = src.inferomedialNormalVerts.copyOf()
+            inferomedialNormalBlendW = src.inferomedialNormalBlendW.copyOf()
             activeHipVertIndices = src.activeHipVertIndices.copyOf()
             hasOwnershipCache = src.hasOwnershipCache
             cachedStaticBlendKey = -1
@@ -2311,6 +2325,8 @@ internal object BlossomSdfBodyBuilder {
         val gluteContW = cache.gluteContinuityHipW
         val gluteCoreW = cache.gluteContinuityCoreProtW
         val gluteBridgeW = cache.gluteBridgeOwnW
+        val inferoGluteW = cache.inferomedialGluteHipW
+        val inferoCoreW = cache.inferomedialCoreProtW
         for (i in 0 until cache.count) {
             val src = i * stride
             val dst = i * 6
@@ -2328,14 +2344,17 @@ internal object BlossomSdfBodyBuilder {
                 val sw = evaluateSdfThighPelvisHipWeight(rx, ry, rz)
                 val cw = evaluateCleanSdfThighPelvisHipWeight(rx, ry, rz)
                 val gw = evaluateGlutealFemoralContinuityHipWeight(rx, ry, rz)
+                val iw = evaluateInferomedialGlutealHipWeight(rx, ry, rz)
                 fullW[i] = fw
                 sdfW[i] = sw
                 cleanW[i] = cw
                 gluteContW[i] = gw
+                inferoGluteW[i] = iw
                 rawW[i] = evaluateRawSdfThighOwnership(rx, ry, rz)
                 coreW[i] = evaluateAnatomicalPelvicCoreProtection(rx, ry, rz)
                 gluteCoreW[i] = evaluateGlutealContinuityCoreProtection(rx, ry, rz)
                 gluteBridgeW[i] = evaluateGlutealFemoralBridgeOwnership(rx, ry, rz)
+                inferoCoreW[i] = evaluateInferomedialGlutealCoreProtection(rx, ry, rz)
             }
         }
         cache.hasPosedRestSnapshot = true
@@ -2344,7 +2363,8 @@ internal object BlossomSdfBodyBuilder {
             val hasSeam = cache.hasSeamMatch
             var activeCount = 0
             for (i in 0 until cache.count) {
-                if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f || gluteContW[i] > 0.0001f ||
+                if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f ||
+                    gluteContW[i] > 0.0001f || inferoGluteW[i] > 0.0001f ||
                     (edgeRs[i] >= SEAM_A_MESH_POS_BLEND_START && hasSeam[i])
                 ) {
                     activeCount++
@@ -2353,13 +2373,63 @@ internal object BlossomSdfBodyBuilder {
             val activeIdx = IntArray(activeCount)
             var ak = 0
             for (i in 0 until cache.count) {
-                if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f || gluteContW[i] > 0.0001f ||
+                if (fullW[i] > 0.0001f || sdfW[i] > 0.0001f || cleanW[i] > 0.0001f ||
+                    gluteContW[i] > 0.0001f || inferoGluteW[i] > 0.0001f ||
                     (edgeRs[i] >= SEAM_A_MESH_POS_BLEND_START && hasSeam[i])
                 ) {
                     activeIdx[ak++] = i
                 }
             }
             cache.activeHipVertIndices = activeIdx
+
+            // v61.0 Precompute compact active triangle/vertex lists for zero-allocation inferomedial patch normals
+            val ib = mesh.indexBuffer
+            val triCount = mesh.indexCount / 3
+            var nTriCount = 0
+            for (t in 0 until triCount) {
+                val a = ib.get(t * 3).toInt() and 0xFFFF
+                val b = ib.get(t * 3 + 1).toInt() and 0xFFFF
+                val c = ib.get(t * 3 + 2).toInt() and 0xFFFF
+                if (inferoGluteW[a] > 0.005f || inferoGluteW[b] > 0.005f || inferoGluteW[c] > 0.005f) {
+                    nTriCount++
+                }
+            }
+            val nTris = IntArray(nTriCount * 3)
+            var nt = 0
+            for (t in 0 until triCount) {
+                val a = ib.get(t * 3).toInt() and 0xFFFF
+                val b = ib.get(t * 3 + 1).toInt() and 0xFFFF
+                val c = ib.get(t * 3 + 2).toInt() and 0xFFFF
+                if (inferoGluteW[a] > 0.005f || inferoGluteW[b] > 0.005f || inferoGluteW[c] > 0.005f) {
+                    nTris[nt++] = a
+                    nTris[nt++] = b
+                    nTris[nt++] = c
+                }
+            }
+            var nVertCount = 0
+            for (i in 0 until cache.count) {
+                if (inferoGluteW[i] > 0.005f) nVertCount++
+            }
+            val nVerts = IntArray(nVertCount)
+            val nBlend = FloatArray(nVertCount)
+            var nv = 0
+            for (i in 0 until cache.count) {
+                val wi = inferoGluteW[i]
+                if (wi > 0.005f) {
+                    val rimLock = if (hasSeam[i] && edgeRs[i] >= SEAM_A_MESH_POS_BLEND_START) {
+                        val rt = ((edgeRs[i] - SEAM_A_MESH_POS_BLEND_START) / (SEAM_A_MESH_POS_BLEND_END - SEAM_A_MESH_POS_BLEND_START)).coerceIn(0f, 1f)
+                        rt * rt * rt * (rt * (rt * 6f - 15f) + 10f)
+                    } else {
+                        0f
+                    }
+                    nVerts[nv] = i
+                    nBlend[nv] = (smoothStep(0.005f, 0.09f, wi) * 0.88f * (1f - 0.80f * rimLock)).coerceIn(0f, 1f)
+                    nv++
+                }
+            }
+            cache.inferomedialNormalTris = nTris
+            cache.inferomedialNormalVerts = nVerts
+            cache.inferomedialNormalBlendW = nBlend
             cache.hasOwnershipCache = true
         }
 
@@ -2770,6 +2840,8 @@ internal object BlossomSdfBodyBuilder {
         val legGluteContW = legCache.bodyIkGluteContinuityHipW
         val legGluteCoreProtW = legCache.bodyGluteContinuityCoreProtW
         val legGluteBridgeOwnW = legCache.bodyGluteBridgeOwnW
+        val legInferoGluteW = legCache.bodyIkInferomedialGluteHipW
+        val legInferoCoreProtW = legCache.bodyInferomedialCoreProtW
         val legFullHFem = legCache.bodyIkFullFrontThighHFem
         val fdxF = KNEE_BIND_AX - HIP_FULL_FRONT_AX
         val fdyF = KNEE_BIND_Y - HIP_FULL_FRONT_Y
@@ -2783,7 +2855,7 @@ internal object BlossomSdfBodyBuilder {
             val lx = bData[src]; val ly = bData[src + 1]; val lz = bData[src + 2]
             legBase[dst] = lx; legBase[dst + 1] = ly; legBase[dst + 2] = lz
             legBase[dst + 3] = bData[src + 3]; legBase[dst + 4] = bData[src + 4]; legBase[dst + 5] = bData[src + 5]
-            // Keep full-front-thigh, v57/v58 SDF ownership, and v60 gluteal-femoral continuity strictly in sync with rest pelvis!
+            // Keep full-front-thigh, v57/v58 SDF ownership, v60 gluteal-femoral continuity, and v61 inferomedial coupling strictly in sync with rest pelvis!
             legFullW[k] = evaluateFullFrontThighHipWeight(lx, ly, lz)
             if (legSdfW.isNotEmpty()) {
                 legSdfW[k] = evaluateSdfThighPelvisHipWeight(lx, ly, lz)
@@ -2805,6 +2877,12 @@ internal object BlossomSdfBodyBuilder {
             }
             if (legGluteBridgeOwnW.isNotEmpty()) {
                 legGluteBridgeOwnW[k] = evaluateGlutealFemoralBridgeOwnership(lx, ly, lz)
+            }
+            if (legInferoGluteW.isNotEmpty()) {
+                legInferoGluteW[k] = evaluateInferomedialGlutealHipWeight(lx, ly, lz)
+            }
+            if (legInferoCoreProtW.isNotEmpty()) {
+                legInferoCoreProtW[k] = evaluateInferomedialGlutealCoreProtection(lx, ly, lz)
             }
             legFullHFem[k] = ((abs(lx) - HIP_FULL_FRONT_AX) * fdxF + (ly - HIP_FULL_FRONT_Y) * fdyF + (lz - HIP_FULL_FRONT_Z) * fdzF) / fLenF2
         }
@@ -3653,6 +3731,91 @@ internal object BlossomSdfBodyBuilder {
         return if (w > 0.001f) w.coerceIn(0f, 1f) else 0f
     }
 
+    /**
+     * v61.0 Anatomically-localized pelvic core signed distance for "Inferomedial gluteal coupling":
+     *  - Preserves exact v58/v60 anterior vulva, clitoris, labia majora/minora, vestibule, and mons
+     *    pubis pinning above `y = -0.42` (0.00000 drift!).
+     *  - Below the posterior labial commissure (`y < -0.42`), tapers the central midline anchor radius
+     *    smoothly down to the actual anal orifice (`r = 0.062` centered at `y = -0.74..-0.88`) across
+     *    ALL depths (both front-facing perianal/inferomedial buttock skin at `z = -0.50..+0.06` AND
+     *    posterior gluteal cheeks at `z < -0.50`).
+     *  - Keeps the anal opening itself anchored while freeing surrounding perianal skin and the
+     *    inferomedial buttocks to deform continuously with hip flexion, extension, abduction, and
+     *    adduction (allowing the buttocks to close together smoothly over the anus when legs shut).
+     */
+    internal fun evaluateInferomedialGlutealCoreSignedDist(ax: Float, y: Float, z: Float): Float {
+        val tCore = ((y + 0.96f) / 1.38f).coerceIn(0f, 1f)
+        val baseRCore = 0.275f + 0.100f * tCore + 0.045f * tCore * tCore
+        val cy = y.coerceIn(-0.90f, 0.42f)
+
+        // Smooth C1 release below the posterior labial commissure (y = -0.38..-0.84, keeping anterior
+        // vulva/labia y >= -0.38 strictly 0.00000!) plus posterior gluteal depth release behind z = -0.34.
+        val infPerianalTaper = smoothStep(-0.38f, -0.84f, y) * (1f - smoothStep(0.02f, 0.22f, z))
+        val postDepthRelease = smoothStep(-0.34f, -0.78f, z) * (1f - smoothStep(-0.32f, 0.14f, y))
+        val release = infPerianalTaper + postDepthRelease * (1f - infPerianalTaper)
+        val rCore = baseRCore * (1f - release) + 0.068f * release
+
+        val dyCore = y - cy
+        val dMidCore = sqrt(ax * ax + dyCore * dyCore) - rCore
+
+        val postUpperFactor = smoothStep(-0.24f, -0.72f, z)
+        val yInguinal = 0.38f + 0.56f * (ax - 0.38f).coerceAtLeast(0f)
+        val ySacralOrigin = -0.10f + 0.62f * smoothStep(0.14f, 1.32f, ax)
+        val yUpperBound = yInguinal * (1f - postUpperFactor) + ySacralOrigin * postUpperFactor
+        val dBelowUpper = (yUpperBound - y) * 0.873f
+
+        return smin(dMidCore, dBelowUpper, 0.22f)
+    }
+
+    internal fun evaluateInferomedialGlutealCoreProtection(x: Float, y: Float, z: Float): Float {
+        if (y > 1.50f) return 1f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 1f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 1f
+        val sCore = evaluateInferomedialGlutealCoreSignedDist(ax, y, z)
+        return (1f - smoothStep(0.0f, 0.30f, sCore)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * v61.0 "Inferomedial gluteal coupling" hip skinning weight.
+     *
+     * Eliminates the frozen front-facing perianal / inferomedial buttock band (`|x| = 0.08..0.44`,
+     * `y = -1.10..-0.54`, `z = -0.50..+0.02`) using a strictly monotonic C1-smooth floor above v60's
+     * proven zero-inversion [evaluateGlutealFemoralContinuityHipWeight] (`w60`):
+     *  - Rises smoothly from `0.00` at the anal orifice (`sCore = 0`) up to a bounded floor (`<= 0.135`)
+     *    that sits strictly below `w60` at the thigh root (`|x| >= 0.42`), then blends into `w60` via
+     *    a C1 quadratic soft-maximum — guaranteeing zero lateral hill/valley reversal (`dw/dax >= 0`)
+     *    and exact bit-identical `w60` preservation across the anterior groin, lateral hip, and thigh.
+     */
+    internal fun evaluateInferomedialGlutealHipWeight(x: Float, y: Float, z: Float): Float {
+        if (y > 1.48f) return 0f
+        val ax = abs(x)
+        if (isRestingHandOrDistalForearm(ax, y, z)) return 0f
+        if (y > 0.44f && evaluateArmVsTorsoWeight(x, y, z) > 0.001f) return 0f
+
+        val sCore = evaluateInferomedialGlutealCoreSignedDist(ax, y, z)
+        if (sCore <= 0f) return 0f
+
+        val w60 = evaluateGlutealFemoralContinuityHipWeight(x, y, z)
+
+        // Monotonic C1 inferomedial/perianal bridge floor (NO lateral cut-down wall -> zero dw/dax < 0!):
+        // strictly below anterior vulva (y < -0.40) and posterior to anterior groin crease (z < -0.04).
+        val infY = smoothStep(-0.40f, -0.80f, y) * (1f - smoothStep(-1.08f, -1.44f, y))
+        val infZ = smoothStep(-0.04f, -0.28f, z) * (1f - smoothStep(-0.68f, -1.04f, z))
+        val coreRamp = c1BoundedRamp(sCore / 0.42f, a0 = 0.12f, a1 = 0.24f)
+        val wInfFloor = 0.185f * coreRamp * infY * infZ
+
+        // C1-smooth soft maximum between w60 and wInfFloor (strictly == w60 where wInfFloor == 0)
+        val w = if (wInfFloor > 1e-5f) {
+            val k = 0.055f
+            val h = (k - abs(w60 - wInfFloor)).coerceAtLeast(0f) / k
+            (max(w60, wInfFloor) + h * h * (0.25f * k) * smoothStep(0f, 0.04f, wInfFloor)).coerceIn(0f, 1f)
+        } else {
+            w60
+        }
+        return if (w > 0.001f) w else 0f
+    }
+
     class LegSkinCache(
         val bodyVertIndices: IntArray,
         val bodyBasePosNorm: FloatArray,
@@ -3701,7 +3864,12 @@ internal object BlossomSdfBodyBuilder {
         val bodyIkGluteContinuityHipW: FloatArray = FloatArray(0),
         val bodyGluteContinuityCoreProtW: FloatArray = FloatArray(0),
         val bodyGluteBridgeOwnW: FloatArray = FloatArray(0),
-        val gluteContinuityNormalBlendW: FloatArray = FloatArray(0)
+        val gluteContinuityNormalBlendW: FloatArray = FloatArray(0),
+        // v61.0 Inferomedial gluteal & perianal soft-tissue coupling rest-space caches
+        // (strictly unused when betaRealismInferomedialGlutealCoupling == false, preserving v60.0 bit-identically)
+        val bodyIkInferomedialGluteHipW: FloatArray = FloatArray(0),
+        val bodyInferomedialCoreProtW: FloatArray = FloatArray(0),
+        val inferomedialNormalBlendW: FloatArray = FloatArray(0)
     )
 
     fun buildLegSkinCache(
@@ -3731,6 +3899,8 @@ internal object BlossomSdfBodyBuilder {
         val ikGluteContinuityHipWBuf = FloatArray(bodyMesh.vertexCount)
         val gluteContinuityCoreProtWBuf = FloatArray(bodyMesh.vertexCount)
         val gluteBridgeOwnWBuf = FloatArray(bodyMesh.vertexCount)
+        val ikInferomedialGluteHipWBuf = FloatArray(bodyMesh.vertexCount)
+        val inferomedialCoreProtWBuf = FloatArray(bodyMesh.vertexCount)
         val ikShinWBuf = FloatArray(bodyMesh.vertexCount)
         val ikFootWBuf = FloatArray(bodyMesh.vertexCount)
         val ikHFemBuf = FloatArray(bodyMesh.vertexCount)
@@ -3856,10 +4026,12 @@ internal object BlossomSdfBodyBuilder {
             val wIkCleanSdfOwnership = evaluateCleanSdfThighPelvisHipWeight(x, y, z)
             // v60.0 Beta ("Gluteal-femoral structural continuity"): continuous posterior gluteal-to-femoral ownership
             val wIkGluteContinuity = evaluateGlutealFemoralContinuityHipWeight(x, y, z)
+            // v61.0 Beta ("Inferomedial gluteal coupling"): localized perianal & inferomedial gluteal coupling
+            val wIkInferomedialGlute = evaluateInferomedialGlutealHipWeight(x, y, z)
 
             if (w > 0.001f || wHipSwing > 0.001f || wIkHip > 0.001f || wIkUpperThigh > 0.001f ||
                 wIkFullFrontThigh > 0.001f || wIkSdfThighOwnership > 0.001f || wIkCleanSdfOwnership > 0.001f ||
-                wIkGluteContinuity > 0.001f
+                wIkGluteContinuity > 0.001f || wIkInferomedialGlute > 0.001f
             ) {
                 // Planted-foot knee/upper-leg shift weight: 0 at pelvis & vulva, rises smoothly to 1.0 at knee,
                 // and tapers cleanly back to 0.0 above ankle/foot (y <= -3.86) so feet stay 100% planted!
@@ -3902,6 +4074,8 @@ internal object BlossomSdfBodyBuilder {
                 ikGluteContinuityHipWBuf[count] = if (wIkGluteContinuity > 0.001f) wIkGluteContinuity.coerceIn(0f, 1f) else 0f
                 gluteContinuityCoreProtWBuf[count] = evaluateGlutealContinuityCoreProtection(x, y, z)
                 gluteBridgeOwnWBuf[count] = evaluateGlutealFemoralBridgeOwnership(x, y, z)
+                ikInferomedialGluteHipWBuf[count] = if (wIkInferomedialGlute > 0.001f) wIkInferomedialGlute.coerceIn(0f, 1f) else 0f
+                inferomedialCoreProtWBuf[count] = evaluateInferomedialGlutealCoreProtection(x, y, z)
                 ikShinWBuf[count] = wIkShin
                 ikFootWBuf[count] = wIkFoot
                 ikHFemBuf[count] = hFem
@@ -3929,6 +4103,8 @@ internal object BlossomSdfBodyBuilder {
         val bodyIkGluteContinuityHipW = ikGluteContinuityHipWBuf.copyOf(count)
         val bodyGluteContinuityCoreProtW = gluteContinuityCoreProtWBuf.copyOf(count)
         val bodyGluteBridgeOwnW = gluteBridgeOwnWBuf.copyOf(count)
+        val bodyIkInferomedialGluteHipW = ikInferomedialGluteHipWBuf.copyOf(count)
+        val bodyInferomedialCoreProtW = inferomedialCoreProtWBuf.copyOf(count)
         val bodyIkShinW = ikShinWBuf.copyOf(count)
         val bodyIkFootW = ikFootWBuf.copyOf(count)
         val bodyIkHFem = ikHFemBuf.copyOf(count)
@@ -3972,6 +4148,7 @@ internal object BlossomSdfBodyBuilder {
         val vertWSdf = FloatArray(vCount)
         val vertWCleanSdf = FloatArray(vCount)
         val vertWGluteCont = FloatArray(vCount)
+        val vertWInferoGlute = FloatArray(vCount)
         val vertMedVolNormW = FloatArray(vCount)
         val vertSupMedNormW = FloatArray(vCount)
         for (k in 0 until count) {
@@ -3980,10 +4157,12 @@ internal object BlossomSdfBodyBuilder {
             val wSdf = bodyIkSdfThighOwnershipHipW[k]
             val wCleanSdf = bodyIkCleanSdfOwnershipHipW[k]
             val wGluteCont = bodyIkGluteContinuityHipW[k]
+            val wInferoGlute = bodyIkInferomedialGluteHipW[k]
             vertWFull[v] = wFull
             vertWSdf[v] = wSdf
             vertWCleanSdf[v] = wCleanSdf
             vertWGluteCont[v] = wGluteCont
+            vertWInferoGlute[v] = wInferoGlute
             if (wFull > 0.01f) {
                 val hF = bodyIkFullFrontThighHFem[k]
                 val bOff = k * 6
@@ -4023,15 +4202,17 @@ internal object BlossomSdfBodyBuilder {
             val inCleanSdfShearBand = max(ca, max(cb, cc)) > 0.01f && min(ca, min(cb, cc)) < 0.99f
             val ga = vertWGluteCont[a]; val gb = vertWGluteCont[b]; val gc = vertWGluteCont[c]
             val inGluteShearBand = max(ga, max(gb, gc)) > 0.01f && min(ga, min(gb, gc)) < 0.99f
+            val ia = vertWInferoGlute[a]; val ib = vertWInferoGlute[b]; val ic = vertWInferoGlute[c]
+            val inInferoShearBand = max(ia, max(ib, ic)) > 0.01f && min(ia, min(ib, ic)) < 0.99f
             val inMedVolBand = vertMedVolNormW[a] > 0.01f || vertMedVolNormW[b] > 0.01f || vertMedVolNormW[c] > 0.01f ||
                 vertSupMedNormW[a] > 0.01f || vertSupMedNormW[b] > 0.01f || vertSupMedNormW[c] > 0.01f
-            if (inShearBand || inSdfShearBand || inCleanSdfShearBand || inGluteShearBand || inMedVolBand) {
+            if (inShearBand || inSdfShearBand || inCleanSdfShearBand || inGluteShearBand || inInferoShearBand || inMedVolBand) {
                 triSelBuf[triSelLen++] = a
                 triSelBuf[triSelLen++] = b
                 triSelBuf[triSelLen++] = c
-                if (wa in 0.01f..0.99f || sa in 0.01f..0.99f || ca in 0.01f..0.99f || ga in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f || vertSupMedNormW[a] > 0.01f) activeNormalVert[a] = true
-                if (wb in 0.01f..0.99f || sb in 0.01f..0.99f || cb in 0.01f..0.99f || gb in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f || vertSupMedNormW[b] > 0.01f) activeNormalVert[b] = true
-                if (wc in 0.01f..0.99f || sc in 0.01f..0.99f || cc in 0.01f..0.99f || gc in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f || vertSupMedNormW[c] > 0.01f) activeNormalVert[c] = true
+                if (wa in 0.01f..0.99f || sa in 0.01f..0.99f || ca in 0.01f..0.99f || ga in 0.01f..0.99f || ia in 0.01f..0.99f || vertMedVolNormW[a] > 0.01f || vertSupMedNormW[a] > 0.01f) activeNormalVert[a] = true
+                if (wb in 0.01f..0.99f || sb in 0.01f..0.99f || cb in 0.01f..0.99f || gb in 0.01f..0.99f || ib in 0.01f..0.99f || vertMedVolNormW[b] > 0.01f || vertSupMedNormW[b] > 0.01f) activeNormalVert[b] = true
+                if (wc in 0.01f..0.99f || sc in 0.01f..0.99f || cc in 0.01f..0.99f || gc in 0.01f..0.99f || ic in 0.01f..0.99f || vertMedVolNormW[c] > 0.01f || vertSupMedNormW[c] > 0.01f) activeNormalVert[c] = true
             }
         }
         idxBufBody.position(0)
@@ -4046,6 +4227,7 @@ internal object BlossomSdfBodyBuilder {
         val sdfOwnershipNormalBlendW = FloatArray(nVertCount)
         val cleanSdfOwnershipNormalBlendW = FloatArray(nVertCount)
         val gluteContinuityNormalBlendW = FloatArray(nVertCount)
+        val inferomedialNormalBlendW = FloatArray(nVertCount)
         var nvOut = 0
         for (v in 0 until vCount) {
             if (activeNormalVert[v]) {
@@ -4054,7 +4236,8 @@ internal object BlossomSdfBodyBuilder {
                 val ws = vertWSdf[v]
                 val wc = vertWCleanSdf[v]
                 val wg = vertWGluteCont[v]
-                // Strictly 0 outside 0.01..0.99 so v51.0–v58.0 baseline stays bit-identical
+                val wi = vertWInferoGlute[v]
+                // Strictly 0 outside 0.01..0.99 so v51.0–v60.0 baselines stay bit-identical
                 fullFrontNormalBlendW[nvOut] = if (wf in 0.01f..0.99f) {
                     val s = sin(PI.toFloat() * wf)
                     (s * s).coerceIn(0f, 1f)
@@ -4071,6 +4254,11 @@ internal object BlossomSdfBodyBuilder {
                     val s = sin(PI.toFloat() * wg)
                     val band = smoothStep(0.005f, 0.14f, wg) * smoothStep(0.99f, 0.84f, wg)
                     max(s * s, 0.92f * band).coerceIn(0f, 1f)
+                } else 0f
+                inferomedialNormalBlendW[nvOut] = if (wi in 0.005f..0.99f) {
+                    val s = sin(PI.toFloat() * wi)
+                    val band = smoothStep(0.005f, 0.12f, wi) * smoothStep(0.99f, 0.84f, wi)
+                    max(s * s, 0.94f * band).coerceIn(0f, 1f)
                 } else 0f
                 proximalMedialNormalBlendW[nvOut] = vertMedVolNormW[v]
                 proximalSuperiorNormalBlendW[nvOut] = vertSupMedNormW[v]
@@ -4115,7 +4303,10 @@ internal object BlossomSdfBodyBuilder {
             bodyIkGluteContinuityHipW = bodyIkGluteContinuityHipW,
             bodyGluteContinuityCoreProtW = bodyGluteContinuityCoreProtW,
             bodyGluteBridgeOwnW = bodyGluteBridgeOwnW,
-            gluteContinuityNormalBlendW = gluteContinuityNormalBlendW
+            gluteContinuityNormalBlendW = gluteContinuityNormalBlendW,
+            bodyIkInferomedialGluteHipW = bodyIkInferomedialGluteHipW,
+            bodyInferomedialCoreProtW = bodyInferomedialCoreProtW,
+            inferomedialNormalBlendW = inferomedialNormalBlendW
         )
     }
 
@@ -4263,6 +4454,7 @@ internal object BlossomSdfBodyBuilder {
         useSdfThighOwnership: Boolean = false,
         useCleanSdfThighRing: Boolean = false,
         useGlutealFemoralContinuity: Boolean = false,
+        useInferomedialGlutealCoupling: Boolean = false,
         diagDeformStage: Int = BlossomLegIkRig.DEFORM_STAGE_FINAL
     ): BlossomLegIkRig.LegShadowContact {
         if (useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f) {
@@ -4303,6 +4495,7 @@ internal object BlossomSdfBodyBuilder {
                 useSdfThighOwnership = useSdfThighOwnership,
                 useCleanSdfThighRing = useCleanSdfThighRing,
                 useGlutealFemoralContinuity = useGlutealFemoralContinuity,
+                useInferomedialGlutealCoupling = useInferomedialGlutealCoupling,
                 diagDeformStage = diagDeformStage
             )
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
