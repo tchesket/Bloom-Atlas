@@ -1201,6 +1201,7 @@ fun InteractiveVulva3DCanvas(
     var betaRealismPerinealProportion by sessionState.betaRealismPerinealProportionState
     var betaRealismInferomedialGlutealVolume by sessionState.betaRealismInferomedialGlutealVolumeState
     var betaRealismInferomedialGlutealVolumeStrength by sessionState.betaRealismInferomedialGlutealVolumeStrengthState
+    var betaRealismDistributedGlutealVolume by sessionState.betaRealismDistributedGlutealVolumeState
     var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
     var betaDiagThighWeightMode by sessionState.betaDiagThighWeightModeState
     var betaDiagWireframe by sessionState.betaDiagWireframeState
@@ -4556,6 +4557,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismJointVolumePreservation) 1 else 0) +
                     (if (betaRealismPerinealProportion) 1 else 0) +
                     (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
+                    (if (betaRealismDistributedGlutealVolume) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4588,6 +4590,7 @@ fun InteractiveVulva3DCanvas(
                         (if (betaRealismJointVolumePreservation) 1 else 0) +
                         (if (betaRealismPerinealProportion) 1 else 0) +
                         (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
+                        (if (betaRealismDistributedGlutealVolume) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -5034,12 +5037,25 @@ fun InteractiveVulva3DCanvas(
                                         }
                                     )
                                     AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
-                                        BetaStrengthSliderRow(
-                                            label = "Volume refinement intensity",
-                                            value = betaRealismInferomedialGlutealVolumeStrength,
-                                            tag = "slider_beta_realism_inferomedial_gluteal_volume_strength",
-                                            onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
-                                        )
+                                        Column {
+                                            BetaStrengthSliderRow(
+                                                label = "Volume refinement intensity",
+                                                value = betaRealismInferomedialGlutealVolumeStrength,
+                                                tag = "slider_beta_realism_inferomedial_gluteal_volume_strength",
+                                                onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
+                                            )
+                                            VulvaBetaToggleRow(
+                                                title = "Distributed gluteal volume refinement",
+                                                subtitle = "Replaces localized ridge with broad curved C2 cheek-to-thigh volume & extended-leg contour (off = v65)",
+                                                checked = betaRealismDistributedGlutealVolume,
+                                                tag = "toggle_beta_realism_distributed_gluteal_volume",
+                                                compact = true,
+                                                onToggle = {
+                                                    betaRealismDistributedGlutealVolume = !betaRealismDistributedGlutealVolume
+                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                }
+                                            )
+                                        }
                                     }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -6063,12 +6079,25 @@ fun InteractiveVulva3DCanvas(
                                         }
                                     )
                                     AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
-                                        BetaStrengthSliderRow(
-                                            label = "Volume refinement intensity",
-                                            value = betaRealismInferomedialGlutealVolumeStrength,
-                                            tag = "slider_beta_realism_inferomedial_gluteal_volume_strength_full",
-                                            onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
-                                        )
+                                        Column {
+                                            BetaStrengthSliderRow(
+                                                label = "Volume refinement intensity",
+                                                value = betaRealismInferomedialGlutealVolumeStrength,
+                                                tag = "slider_beta_realism_inferomedial_gluteal_volume_strength_full",
+                                                onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
+                                            )
+                                            VulvaBetaToggleRow(
+                                                title = "Distributed gluteal volume refinement",
+                                                subtitle = "Replaces localized ridge with broad curved C2 cheek-to-thigh volume & extended-leg contour (off = v65)",
+                                                checked = betaRealismDistributedGlutealVolume,
+                                                tag = "toggle_beta_realism_distributed_gluteal_volume_full",
+                                                compact = true,
+                                                onToggle = {
+                                                    betaRealismDistributedGlutealVolume = !betaRealismDistributedGlutealVolume
+                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                }
+                                            )
+                                        }
                                     }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -7845,6 +7874,7 @@ private fun BlossomGlViewportSync(
         betaRealismPerinealProportion = sessionState.betaRealismPerinealProportion,
         betaRealismInferomedialGlutealVolume = sessionState.betaRealismInferomedialGlutealVolume,
         betaRealismInferomedialGlutealVolumeStrength = sessionState.betaRealismInferomedialGlutealVolumeStrength,
+        betaRealismDistributedGlutealVolume = sessionState.betaRealismDistributedGlutealVolume,
         betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
         betaDiagThighWeightMode = sessionState.betaDiagThighWeightMode,
         betaDiagWireframe = sessionState.betaDiagWireframe,

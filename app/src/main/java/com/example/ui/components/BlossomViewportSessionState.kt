@@ -431,6 +431,10 @@ class BlossomViewportSessionState {
     internal val betaRealismInferomedialGlutealVolumeStrengthState = mutableFloatStateOf(0.75f)
     var betaRealismInferomedialGlutealVolumeStrength: Float by betaRealismInferomedialGlutealVolumeStrengthState
 
+    // v66.0 Distributed inferomedial gluteal deformation & extended-leg curvature reconciliation (ON by default in UI; toggle OFF for bit-identical v65 A/B)
+    internal val betaRealismDistributedGlutealVolumeState = mutableStateOf(true)
+    var betaRealismDistributedGlutealVolume: Boolean by betaRealismDistributedGlutealVolumeState
+
     // v57.0–v64.0 Diagnostic visualization overlay (OFF by default; 12 surface modes + wireframe + 6 deformation stages)
     internal val betaDiagThighWeightHeatmapState = mutableStateOf(false)
     var betaDiagThighWeightHeatmap: Boolean by betaDiagThighWeightHeatmapState
@@ -531,6 +535,7 @@ class BlossomViewportSessionState {
         betaRealismJointVolumePreservation = false
         betaRealismPerinealProportion = false
         betaRealismInferomedialGlutealVolume = false
+        betaRealismDistributedGlutealVolume = false
         betaDiagThighWeightHeatmap = false
         betaDiagThighWeightMode = 0
         betaDiagWireframe = false

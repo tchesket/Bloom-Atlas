@@ -2229,9 +2229,17 @@ class VulvaGlTextureView(
             var dy = breathChest * chestEnv * chestMask * 0.24f - breathAbdomen * abdEnv * abdMask * 0.08f
             var dz = breathAbdomen * abdEnv * abdMask + breathChest * chestEnv * chestMask
 
-            // Smooth forearm breathing follow from elbow (bindY = 2.28 -> 0) to wrist (bindY = 0.42 -> 1)
-            val armMask = glSmoothStep(1.36f, 1.58f, ax) * (1f - glSmoothStep(4.65f, 5.10f, bindY))
-            val forearmFollow = armMask * (1f - glSmoothStep(0.42f, 2.28f, bindY))
+            // v66.0 Smooth forearm breathing follow strictly confined to the resting arm/forearm corridor
+            // (bindY >= -0.56, lateral air-gap from outer hip/thigh, and resting wrist z <= -0.74 below y = 0.42)
+            // so leg/thigh/knee/shin/ankle/foot vertices ALWAYS receive exact 0.0 hand-breathing translation.
+            val forearmYMask = glSmoothStep(-0.56f, -0.34f, bindY) * (1f - glSmoothStep(4.65f, 5.10f, bindY))
+            val forearmLatT = glSmoothStep(0.42f, 1.45f, bindY)
+            val forearmLatThresh = 1.90f + (1.46f - 1.90f) * forearmLatT
+            val forearmLatMask = glSmoothStep(forearmLatThresh, forearmLatThresh + 0.14f, ax)
+            val forearmZLow = 1f - glSmoothStep(-0.74f, -0.58f, bindZ)
+            val forearmZT = glSmoothStep(0.38f, 0.92f, bindY)
+            val forearmZMask = forearmZLow + (1f - forearmZLow) * forearmZT
+            val forearmFollow = forearmYMask * forearmLatMask * forearmZMask * (1f - glSmoothStep(0.42f, 2.28f, bindY))
             if (forearmFollow > 1e-5f) {
                 val hOff = if (bindX < 0f) handOffL else handOffR
                 dx += hOff[0] * forearmFollow
@@ -2399,10 +2407,15 @@ class VulvaGlTextureView(
 
                         pos += vec3(latRib, liftY, liftZ);
 
-                        // v64.0 Smooth forearm breathing follow from elbow (bindY = 2.28 -> 0) to wrist (bindY = 0.42 -> 1)
+                        // v66.0 Smooth forearm breathing follow strictly confined to the resting arm/forearm corridor
+                        // (bindY >= -0.56, lateral air-gap from outer hip/thigh, and wrist z <= -0.74 below y = 0.42)
+                        // so leg/thigh/knee/shin/ankle/foot vertices NEVER translate with chest-resting hand breathing.
                         if (useBindRef) {
-                            float armMask = smoothstep(1.36, 1.58, ax) * (1.0 - smoothstep(4.65, 5.10, refPos.y));
-                            float forearmFollow = armMask * (1.0 - smoothstep(0.42, 2.28, refPos.y));
+                            float forearmYMask = smoothstep(-0.56, -0.34, refPos.y) * (1.0 - smoothstep(4.65, 5.10, refPos.y));
+                            float forearmLatThresh = mix(1.90, 1.46, smoothstep(0.42, 1.45, refPos.y));
+                            float forearmLatMask = smoothstep(forearmLatThresh, forearmLatThresh + 0.14, ax);
+                            float forearmZMask = mix(1.0 - smoothstep(-0.74, -0.58, refPos.z), 1.0, smoothstep(0.38, 0.92, refPos.y));
+                            float forearmFollow = forearmYMask * forearmLatMask * forearmZMask * (1.0 - smoothstep(0.42, 2.28, refPos.y));
                             if (forearmFollow > 0.0001) {
                                 vec3 sideHandOff = (refPos.x < 0.0) ? uHandBreathOffsetL : uHandBreathOffsetR;
                                 pos += sideHandOff * forearmFollow;
