@@ -1192,6 +1192,10 @@ fun InteractiveVulva3DCanvas(
     var betaRealismInferomedialGlutealCoupling by sessionState.betaRealismInferomedialGlutealCouplingState
     var betaRealismPelvicSeamContinuity by sessionState.betaRealismPelvicSeamContinuityState
     var betaRealismInferiorGlutealReconcile by sessionState.betaRealismInferiorGlutealReconcileState
+    var betaRealismCoreMaskSmoothAndGluteCurve by sessionState.betaRealismCoreMaskSmoothAndGluteCurveState
+    var betaRealismKneeDeformationCorrection by sessionState.betaRealismKneeDeformationCorrectionState
+    var betaRealismJointVolumePreservation by sessionState.betaRealismJointVolumePreservationState
+    var betaRealismPerinealProportion by sessionState.betaRealismPerinealProportionState
     var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
     var betaDiagThighWeightMode by sessionState.betaDiagThighWeightModeState
     var betaDiagWireframe by sessionState.betaDiagWireframeState
@@ -4428,6 +4432,10 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
                     (if (betaRealismPelvicSeamContinuity) 1 else 0) +
                     (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
+                    (if (betaRealismCoreMaskSmoothAndGluteCurve) 1 else 0) +
+                    (if (betaRealismKneeDeformationCorrection) 1 else 0) +
+                    (if (betaRealismJointVolumePreservation) 1 else 0) +
+                    (if (betaRealismPerinealProportion) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4455,6 +4463,10 @@ fun InteractiveVulva3DCanvas(
                         (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
                         (if (betaRealismPelvicSeamContinuity) 1 else 0) +
                         (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
+                        (if (betaRealismCoreMaskSmoothAndGluteCurve) 1 else 0) +
+                        (if (betaRealismKneeDeformationCorrection) 1 else 0) +
+                        (if (betaRealismJointVolumePreservation) 1 else 0) +
+                        (if (betaRealismPerinealProportion) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -4830,8 +4842,68 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
+                                        title = "Core mask smoothing & gluteal curve",
+                                        subtitle = "C2-smoothed pelvic core mask boundary & refined lower inner buttock-to-thigh curvature (off = v63)",
+                                        checked = betaRealismCoreMaskSmoothAndGluteCurve,
+                                        tag = "toggle_beta_realism_core_mask_smooth_glute_curve",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismCoreMaskSmoothAndGluteCurve = !betaRealismCoreMaskSmoothAndGluteCurve
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Knee extension deformation repair",
+                                        subtitle = "Smooth anti-compression knee transition, patellar glide & extended knee normal continuity",
+                                        checked = betaRealismKneeDeformationCorrection,
+                                        tag = "toggle_beta_realism_knee_deformation_correction",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismKneeDeformationCorrection = !betaRealismKneeDeformationCorrection
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Joint volume preservation",
+                                        subtitle = "Localized pose-driven anti-collapse support across hip, knee, shoulder & elbow joints",
+                                        checked = betaRealismJointVolumePreservation,
+                                        tag = "toggle_beta_realism_joint_volume_preservation",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismJointVolumePreservation = !betaRealismJointVolumePreservation
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Perineal proportion refinement",
+                                        subtitle = "Modestly shifts anal landmark anteriorly for more natural introitus-to-anus spacing",
+                                        checked = betaRealismPerinealProportion,
+                                        tag = "toggle_beta_realism_perineal_proportion",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismPerinealProportion = !betaRealismPerinealProportion
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
                                         title = "Mesh & skinning diagnostics",
-                                        subtitle = "9-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
+                                        subtitle = "12-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
                                         checked = betaDiagThighWeightHeatmap,
                                         tag = "toggle_beta_diag_thigh_weight_heatmap",
                                         compact = true,
@@ -5776,8 +5848,68 @@ fun InteractiveVulva3DCanvas(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
                                     VulvaBetaToggleRow(
+                                        title = "Core mask smoothing & gluteal curve",
+                                        subtitle = "C2-smoothed pelvic core mask boundary & refined lower inner buttock-to-thigh curvature (off = v63)",
+                                        checked = betaRealismCoreMaskSmoothAndGluteCurve,
+                                        tag = "toggle_beta_realism_core_mask_smooth_glute_curve_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismCoreMaskSmoothAndGluteCurve = !betaRealismCoreMaskSmoothAndGluteCurve
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Knee extension deformation repair",
+                                        subtitle = "Smooth anti-compression knee transition, patellar glide & extended knee normal continuity",
+                                        checked = betaRealismKneeDeformationCorrection,
+                                        tag = "toggle_beta_realism_knee_deformation_correction_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismKneeDeformationCorrection = !betaRealismKneeDeformationCorrection
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Joint volume preservation",
+                                        subtitle = "Localized pose-driven anti-collapse support across hip, knee, shoulder & elbow joints",
+                                        checked = betaRealismJointVolumePreservation,
+                                        tag = "toggle_beta_realism_joint_volume_preservation_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismJointVolumePreservation = !betaRealismJointVolumePreservation
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Perineal proportion refinement",
+                                        subtitle = "Modestly shifts anal landmark anteriorly for more natural introitus-to-anus spacing",
+                                        checked = betaRealismPerinealProportion,
+                                        tag = "toggle_beta_realism_perineal_proportion_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismPerinealProportion = !betaRealismPerinealProportion
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
                                         title = "Mesh & skinning diagnostics",
-                                        subtitle = "9-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
+                                        subtitle = "12-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
                                         checked = betaDiagThighWeightHeatmap,
                                         tag = "toggle_beta_diag_thigh_weight_heatmap_full",
                                         compact = true,
@@ -7079,7 +7211,10 @@ private fun BetaDiagHeatmapModeSelector(
         BlossomLegIkRig.DIAG_MODE_EDGE_STRAIN to "Edge Strain",
         BlossomLegIkRig.DIAG_MODE_TRI_VALIDITY to "Tri Valid",
         BlossomLegIkRig.DIAG_MODE_GLUTE_OWNERSHIP to "Glute Own",
-        BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES to "Boundary"
+        BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES to "Boundary",
+        BlossomLegIkRig.DIAG_MODE_AREA_STRAIN to "Area Str",
+        BlossomLegIkRig.DIAG_MODE_NORMAL_DEVIATION to "Norm Dev",
+        BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS to "Joints"
     )
     val stageOptions = listOf(
         BlossomLegIkRig.DEFORM_STAGE_FINAL to "Final",
@@ -7537,6 +7672,10 @@ private fun BlossomGlViewportSync(
         betaRealismInferomedialGlutealCoupling = sessionState.betaRealismInferomedialGlutealCoupling,
         betaRealismPelvicSeamContinuity = sessionState.betaRealismPelvicSeamContinuity,
         betaRealismInferiorGlutealReconcile = sessionState.betaRealismInferiorGlutealReconcile,
+        betaRealismCoreMaskSmoothAndGluteCurve = sessionState.betaRealismCoreMaskSmoothAndGluteCurve,
+        betaRealismKneeDeformationCorrection = sessionState.betaRealismKneeDeformationCorrection,
+        betaRealismJointVolumePreservation = sessionState.betaRealismJointVolumePreservation,
+        betaRealismPerinealProportion = sessionState.betaRealismPerinealProportion,
         betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
         betaDiagThighWeightMode = sessionState.betaDiagThighWeightMode,
         betaDiagWireframe = sessionState.betaDiagWireframe,

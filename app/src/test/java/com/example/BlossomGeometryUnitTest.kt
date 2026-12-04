@@ -4107,7 +4107,14 @@ class BlossomGeometryUnitTest {
         val armCache = scene.blossomArmSkinCache
 
         val isLegVertex = BooleanArray(body.vertexCount)
-        for (idx in legCache.bodyVertIndices) isLegVertex[idx] = true
+        for (k in legCache.bodyVertIndices.indices) {
+            if (legCache.bodyWeights[k] > 0.001f ||
+                legCache.bodyHipSwingWeights[k] > 0.001f ||
+                legCache.bodyIkHipW[k] > 0.001f
+            ) {
+                isLegVertex[legCache.bodyVertIndices[k]] = true
+            }
+        }
         val isArmVertex = BooleanArray(body.vertexCount)
         for (idx in armCache.bodyVertIndices) isArmVertex[idx] = true
 

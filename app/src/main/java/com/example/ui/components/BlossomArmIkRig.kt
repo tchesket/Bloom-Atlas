@@ -198,7 +198,14 @@ internal object BlossomArmIkRig {
         val wForearm: FloatArray,
         val wHand: FloatArray,
         val hForearm: FloatArray
-    )
+    ) {
+        // v64.0 Live solved wrist & palm center coordinates so GPU breathing translates hands rigidly
+        // and distributes breathing smoothly along the forearm without torso-wall slicing or x=0 sign flips.
+        @Volatile var lastLeftWristPos: Vec3 = Vec3(-WRIST_AX, WRIST_Y, WRIST_Z)
+        @Volatile var lastRightWristPos: Vec3 = Vec3(WRIST_AX, WRIST_Y, WRIST_Z)
+        @Volatile var lastLeftPalmPos: Vec3 = Vec3(-PALM_TIP_AX, (WRIST_Y + PALM_TIP_Y) * 0.5f, PALM_TIP_Z)
+        @Volatile var lastRightPalmPos: Vec3 = Vec3(PALM_TIP_AX, (WRIST_Y + PALM_TIP_Y) * 0.5f, PALM_TIP_Z)
+    }
 
     /**
      * Precomputes smooth shoulder/elbow/wrist skinning weights over Blossom's unified SDF body mesh.
@@ -1543,7 +1550,8 @@ internal object BlossomArmIkRig {
         commitBody: Boolean = true,
         commitNails: Boolean = true,
         leftContactTarget: Vec3? = null,
-        rightContactTarget: Vec3? = null
+        rightContactTarget: Vec3? = null,
+        useJointVolumePreservation: Boolean = false
     ) {
         val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
         val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
@@ -1557,7 +1565,8 @@ internal object BlossomArmIkRig {
             rightSol = rightSol,
             relaxedHands = relaxedHands,
             commitBody = commitBody,
-            commitNails = commitNails
+            commitNails = commitNails,
+            useJointVolumePreservation = useJointVolumePreservation
         )
     }
 
@@ -1583,7 +1592,8 @@ internal object BlossomArmIkRig {
         rightFingerMicroCurl: Float = 0f,
         relaxedHands: Boolean = false,
         commitBody: Boolean = true,
-        commitNails: Boolean = true
+        commitNails: Boolean = true,
+        useJointVolumePreservation: Boolean = false
     ) {
         val dualMouthBlend = if (leftPose == BlossomArmPose.HAND_OVER_MOUTH && rightPose == BlossomArmPose.HAND_OVER_MOUTH) {
             smoothStep(0.15f, 0.50f, min(leftProgress, rightProgress))
@@ -1617,7 +1627,8 @@ internal object BlossomArmIkRig {
             rightSol = rightSol,
             relaxedHands = relaxedHands,
             commitBody = commitBody,
-            commitNails = commitNails
+            commitNails = commitNails,
+            useJointVolumePreservation = useJointVolumePreservation
         )
     }
 
@@ -1631,8 +1642,14 @@ internal object BlossomArmIkRig {
         rightSol: SideArmIkSolution,
         relaxedHands: Boolean,
         commitBody: Boolean,
-        commitNails: Boolean
+        commitNails: Boolean,
+        useJointVolumePreservation: Boolean = false
     ) {
+
+        cache.lastLeftWristPos = leftSol.wrist
+        cache.lastRightWristPos = rightSol.wrist
+        cache.lastLeftPalmPos = leftSol.poseHand.localToWorldPoint(0f, 0.34f, 0f)
+        cache.lastRightPalmPos = rightSol.poseHand.localToWorldPoint(0f, 0.34f, 0f)
 
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -1654,6 +1671,23 @@ internal object BlossomArmIkRig {
         val rUp1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val rHd0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val rHd1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        // v64.0 Precomputed elbow-flexion & shoulder-abduction volume-preservation scalars per side
+        val lElbowFlex = if (useJointVolumePreservation && leftSol.isActivePose) {
+            val restDot = leftSol.restUpper.axisY.dot(leftSol.restForearm.axisY).coerceIn(-1f, 1f)
+            val poseDot = leftSol.poseUpper.axisY.dot(leftSol.poseForearm.axisY).coerceIn(-1f, 1f)
+            (acos(poseDot) - acos(restDot)).coerceIn(0f, 2.2f)
+        } else 0f
+        val rElbowFlex = if (useJointVolumePreservation && rightSol.isActivePose) {
+            val restDot = rightSol.restUpper.axisY.dot(rightSol.restForearm.axisY).coerceIn(-1f, 1f)
+            val poseDot = rightSol.poseUpper.axisY.dot(rightSol.poseForearm.axisY).coerceIn(-1f, 1f)
+            (acos(poseDot) - acos(restDot)).coerceIn(0f, 2.2f)
+        } else 0f
+        val lShoulderDelta = if (useJointVolumePreservation && leftSol.isActivePose) {
+            acos(leftSol.restUpper.axisY.dot(leftSol.poseUpper.axisY).coerceIn(-1f, 1f)).coerceIn(0f, 1.8f)
+        } else 0f
+        val rShoulderDelta = if (useJointVolumePreservation && rightSol.isActivePose) {
+            acos(rightSol.restUpper.axisY.dot(rightSol.poseUpper.axisY).coerceIn(-1f, 1f)).coerceIn(0f, 1.8f)
+        } else 0f
         val tmp6 = FloatArray(6)
 
         for (k in bIdx.indices) {
@@ -1803,7 +1837,7 @@ internal object BlossomArmIkRig {
             }
 
             val wArm = 1f - wt
-            val outPx: Float; val outPy: Float; val outPz: Float
+            var outPx: Float; var outPy: Float; var outPz: Float
             val outNx: Float; val outNy: Float; val outNz: Float
             if (wt > 0.0001f) {
                 outPx = px * wt + armPx * wArm
@@ -1815,6 +1849,34 @@ internal object BlossomArmIkRig {
             } else {
                 outPx = armPx; outPy = armPy; outPz = armPz
                 outNx = armNx; outNy = armNy; outNz = armNz
+            }
+
+            if (useJointVolumePreservation) {
+                // v64.0 Localized elbow & shoulder joint volume preservation strictly inside joint blend bands
+                val elbowFlex = if (isLeft) lElbowFlex else rElbowFlex
+                val elbowBand = 4f * wu * wf
+                if (elbowFlex > 0.04f && elbowBand > 0.01f) {
+                    val rx = outPx - sol.elbow.x
+                    val ry = outPy - sol.elbow.y
+                    val rz = outPz - sol.elbow.z
+                    val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-4f)
+                    val swell = 0.024f * (elbowFlex / 1.8f).coerceIn(0f, 1f) * elbowBand
+                    outPx += (rx / rLen) * swell
+                    outPy += (ry / rLen) * swell
+                    outPz += (rz / rLen) * swell
+                }
+                val shDelta = if (isLeft) lShoulderDelta else rShoulderDelta
+                val shBand = 4f * wt * wu
+                if (shDelta > 0.04f && shBand > 0.01f) {
+                    val rx = outPx - sol.shoulder.x
+                    val ry = outPy - sol.shoulder.y
+                    val rz = outPz - sol.shoulder.z
+                    val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-4f)
+                    val swell = 0.028f * (shDelta / 1.4f).coerceIn(0f, 1f) * shBand
+                    outPx += (rx / rLen) * swell
+                    outPy += (ry / rLen) * swell
+                    outPz += (rz / rLen) * swell
+                }
             }
 
             val nLen = sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
@@ -2051,5 +2113,34 @@ internal object BlossomArmIkRig {
     private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * v64.0 Resolves the live world-space center of Blossom's left (`side < 0`) or right (`side > 0`)
+     * palm/hand for direct long-press hand touch interaction.
+     */
+    internal fun resolvePosedHandWorldPoint(
+        side: Float,
+        deform: VulvaDeformationState
+    ): FloatArray {
+        val s = if (side < 0f) -1f else 1f
+        val pose = if (s < 0f) deform.leftArmPose else deform.rightArmPose
+        val progress = if (s < 0f) deform.leftArmProgress else deform.rightArmProgress
+        val ctx = ArmPoseContext(
+            liveOuterSpread = if (s < 0f) deform.leftOuter else deform.rightOuter,
+            breastSize = deform.breastSize,
+            breastBoost = deform.betaBreastSizeBoost,
+            breastShiftX = if (s < 0f) deform.leftBreastX else deform.rightBreastX,
+            breastShiftY = if (s < 0f) deform.leftBreastY else deform.rightBreastY,
+            headTurn = deform.headTurn,
+            headPitch = deform.headPitch
+        )
+        val sol = if (pose == BlossomArmPose.REST || pose == BlossomArmPose.SPREAD_LABIA_2H) {
+            solveSideArmIk(s, progress, ctx.liveOuterSpread)
+        } else {
+            solveSideArmPose(s, pose, progress, ctx)
+        }
+        val palmCenter = sol.poseHand.origin + sol.poseHand.axisY * 0.48f
+        return floatArrayOf(palmCenter.x, palmCenter.y, palmCenter.z)
     }
 }

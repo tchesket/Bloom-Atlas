@@ -210,6 +210,10 @@ class VulvaGlTextureView(
     private var uBreathAbdomenLoc = -1
     private var uAllowBreathingLoc = -1
     private var uHandBreathWeightLoc = -1
+    private var uHandBreathOffsetLLoc = -1
+    private var uHandBreathOffsetRLoc = -1
+    private var uLeftWristPosLoc = -1
+    private var uRightWristPosLoc = -1
     private var uBetaSmoothNeckSeamLoc = -1
     private var uBetaSoftHairLoc = -1
     private var uBetaSmoothBodyHoleLoc = -1
@@ -401,8 +405,8 @@ class VulvaGlTextureView(
 
     private fun startRenderThread(surface: SurfaceTexture) {
         requestSessionTeardown(surfaceToRelease = null)
-        // Run below UI/HWUI RenderThread priority so Compose window compositing & fence waits are never starved
-        val thread = HandlerThread("VulvaGlRenderThread", Process.THREAD_PRIORITY_BACKGROUND)
+        // v64.0 Use default priority so big.LITTLE schedulers don't throttle GL pan/zoom onto E-cores
+        val thread = HandlerThread("VulvaGlRenderThread", Process.THREAD_PRIORITY_DEFAULT)
         thread.start()
         val handler = Handler(thread.looper)
         val session = synchronized(sessionLock) {
@@ -584,6 +588,10 @@ class VulvaGlTextureView(
         uBreathAbdomenLoc = GLES20.glGetUniformLocation(program, "uBreathAbdomen")
         uAllowBreathingLoc = GLES20.glGetUniformLocation(program, "uAllowBreathing")
         uHandBreathWeightLoc = GLES20.glGetUniformLocation(program, "uHandBreathWeight")
+        uHandBreathOffsetLLoc = GLES20.glGetUniformLocation(program, "uHandBreathOffsetL")
+        uHandBreathOffsetRLoc = GLES20.glGetUniformLocation(program, "uHandBreathOffsetR")
+        uLeftWristPosLoc = GLES20.glGetUniformLocation(program, "uLeftWristPos")
+        uRightWristPosLoc = GLES20.glGetUniformLocation(program, "uRightWristPos")
         uBetaSmoothNeckSeamLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothNeckSeam")
         uBetaSoftHairLoc = GLES20.glGetUniformLocation(program, "uBetaSoftHair")
         uBetaSmoothBodyHoleLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothBodyHole")
@@ -676,13 +684,15 @@ class VulvaGlTextureView(
         GLES20.glUniform1f(uLightModeLoc, if (dramaticSideLight) 1.0f else 0.0f)
         GLES20.glUniform1f(uBetaSmoothNeckSeamLoc, if (currentDeform.betaSmoothNeckSeam) 1.0f else 0.0f)
         GLES20.glUniform1f(uBetaSoftHairLoc, if (currentDeform.betaSoftHair) 1.0f else 0.0f)
+        val useV63OrV64Seam = currentDeform.betaRealismInferiorGlutealReconcile ||
+            currentDeform.betaRealismCoreMaskSmoothAndGluteCurve
         GLES20.glUniform1f(
             uSmoothBodyHoleOvalRLoc,
-            if (currentDeform.betaRealismInferiorGlutealReconcile) 0.962f else SEAM_D_HOLE_OVAL_R
+            if (useV63OrV64Seam) 0.962f else SEAM_D_HOLE_OVAL_R
         )
         GLES20.glUniform1f(
             uInferiorGlutealReconcileLoc,
-            if (currentDeform.betaRealismInferiorGlutealReconcile) 1.0f else 0.0f
+            if (useV63OrV64Seam) 1.0f else 0.0f
         )
 
         // Advance natural periodic chest & abdominal breathing phase (true physiological speed regardless of idle frame pacing)
@@ -854,6 +864,29 @@ class VulvaGlTextureView(
         val handBreathR = evaluateHandBreathWeight(legsMode, currentDeform.rightArmPose, currentDeform.rightArmProgress)
         if (uHandBreathWeightLoc >= 0) {
             GLES20.glUniform2f(uHandBreathWeightLoc, handBreathL, handBreathR)
+        }
+        val armCache = mesh.blossomArmSkinCache
+        val leftWrist = armCache.lastLeftWristPos
+        val rightWrist = armCache.lastRightWristPos
+        val leftPalm = armCache.lastLeftPalmPos
+        val rightPalm = armCache.lastRightPalmPos
+        val handOffL = evaluateRigidHandBreathingOffset(
+            leftPalm.x, leftPalm.y, leftPalm.z, breathDispOut[0], breathDispOut[1], handBreathL
+        )
+        val handOffR = evaluateRigidHandBreathingOffset(
+            rightPalm.x, rightPalm.y, rightPalm.z, breathDispOut[0], breathDispOut[1], handBreathR
+        )
+        if (uHandBreathOffsetLLoc >= 0) {
+            GLES20.glUniform3f(uHandBreathOffsetLLoc, handOffL[0], handOffL[1], handOffL[2])
+        }
+        if (uHandBreathOffsetRLoc >= 0) {
+            GLES20.glUniform3f(uHandBreathOffsetRLoc, handOffR[0], handOffR[1], handOffR[2])
+        }
+        if (uLeftWristPosLoc >= 0) {
+            GLES20.glUniform3f(uLeftWristPosLoc, leftWrist.x, leftWrist.y, leftWrist.z)
+        }
+        if (uRightWristPosLoc >= 0) {
+            GLES20.glUniform3f(uRightWristPosLoc, rightWrist.x, rightWrist.y, rightWrist.z)
         }
         GLES20.glUniform1f(uShoulderRelaxLLoc, if (legsMode) currentDeform.shoulderRelaxL else 0f)
         GLES20.glUniform1f(uShoulderRelaxRLoc, if (legsMode) currentDeform.shoulderRelaxR else 0f)
@@ -1179,7 +1212,8 @@ class VulvaGlTextureView(
                         (materialType > 3.5f && materialType < 4.5f && glMesh === mesh.blossomNailsMesh)
                     )
                 val allowBreathMode = when {
-                    legsMode && materialType < 0.5f && (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomBreastsMesh) -> 1.0f
+                    legsMode && materialType < 0.5f && glMesh === mesh.blossomBodyMesh -> 1.25f
+                    legsMode && materialType < 0.5f && glMesh === mesh.blossomBreastsMesh -> 1.0f
                     isHandBreathMesh && (handBreathL > 0.0001f || handBreathR > 0.0001f) -> 2.0f
                     else -> 0.0f
                 }
@@ -1194,12 +1228,15 @@ class VulvaGlTextureView(
                         glMesh === mesh.labiaHoodArchMesh ||
                         glMesh === mesh.glansMesh)
                 GLES20.glUniform1f(uBetaV2NaturalPelvicFinishLoc, if (useNaturalPelvicFinish) 1.0f else 0.0f)
-                val diagModeNow = currentDeform.betaDiagThighWeightMode.coerceIn(0, BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES)
+                val diagModeNow = currentDeform.betaDiagThighWeightMode.coerceIn(0, BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS)
                 val isMeshPartsDiag = diagModeNow == BlossomLegIkRig.DIAG_MODE_MESH_PARTS
                 val isNoContourDiag = isMeshPartsDiag ||
                     diagModeNow == BlossomLegIkRig.DIAG_MODE_EDGE_STRAIN ||
                     diagModeNow == BlossomLegIkRig.DIAG_MODE_TRI_VALIDITY ||
-                    diagModeNow == BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES ||
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_AREA_STRAIN ||
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_NORMAL_DEVIATION ||
+                    diagModeNow == BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS
                 val useDiagHeatmapMesh = legsMode &&
                     materialType < 0.5f &&
                     currentDeform.betaDiagThighWeightHeatmap &&
@@ -1394,7 +1431,8 @@ class VulvaGlTextureView(
         }
 
         if (legsMode) {
-            drawMeshList(mesh.blossomDrapeMeshes, materialType = 1.0f)
+            // v64.0 Front-to-back opaque ordering: render opaque body/skin/nails/eyes/hair BEFORE
+            // background cushion drape so hardware Early-Z skips occluded mattress fragments!
             drawMeshList(mesh.blossomSkinMeshes, materialType = 0.0f)
             // Pull 3D keratin nail plates cleanly forward in 16-bit depth buffer to prevent any finger-skin Z-fighting
             GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
@@ -1402,6 +1440,8 @@ class VulvaGlTextureView(
             drawMeshList(mesh.blossomNailMeshes, materialType = 4.0f)
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
             drawMeshList(mesh.blossomEyeMeshes, materialType = 2.0f)
+            drawMeshList(mesh.blossomHairMeshes, materialType = 3.0f)
+            drawMeshList(mesh.blossomDrapeMeshes, materialType = 1.0f)
             if (currentDeform.betaRealismEyesAndLashes) {
                 // Pass G: Alpha-feathered 3D upper & lower eyelash fans (depth-tested, no depth write)
                 GLES20.glEnable(GLES20.GL_BLEND)
@@ -1411,7 +1451,6 @@ class VulvaGlTextureView(
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
-            drawMeshList(mesh.blossomHairMeshes, materialType = 3.0f)
             if (currentDeform.betaRealismLayeredHair) {
                 // Pass F: Alpha-feathered layered hair wisps, baby hairs & backlit flyaways
                 GLES20.glEnable(GLES20.GL_BLEND)
@@ -1590,7 +1629,14 @@ class VulvaGlTextureView(
             if (!betaSmoothBodyHoleCutoff) return false
             val ox = posedX / BlossomSdfBodyBuilder.PATCH_RX
             val oy = (posedY - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY
-            val holeOvalR = kotlin.math.sqrt(ox * ox + oy * oy)
+            val rawR = kotlin.math.sqrt(ox * ox + oy * oy)
+            val effEy = if (oy < 0f) {
+                val ry = BlossomSdfBodyBuilder.inferiorPatchRyAt(kotlin.math.abs(ox), rawR)
+                oy * (BlossomSdfBodyBuilder.PATCH_RY / ry)
+            } else {
+                oy
+            }
+            val holeOvalR = kotlin.math.sqrt(ox * ox + effEy * effEy)
             return posedZ > -0.92f && normalZ > 0.04f && holeOvalR < holeOvalRThreshold
         }
 
@@ -2088,6 +2134,119 @@ class VulvaGlTextureView(
         }
 
         /**
+         * v64.0 Rigid per-hand breathing translation evaluated once at the live solved palm center
+         * (`leftSol.poseHand` / `rightSol.poseHand`). Eliminates `x = 0` sign flips, palm flattening,
+         * and `chestLatMask` stepping when hands/arms cross the chest or neck during deep breathing.
+         */
+        internal fun evaluateRigidHandBreathingOffset(
+            palmX: Float,
+            palmY: Float,
+            palmZ: Float,
+            breathChest: Float,
+            breathAbdomen: Float,
+            handBreathWeight: Float
+        ): FloatArray {
+            if (handBreathWeight <= 1e-4f ||
+                (kotlin.math.abs(breathChest) <= 1e-5f && kotlin.math.abs(breathAbdomen) <= 1e-5f)
+            ) {
+                return floatArrayOf(0f, 0f, 0f)
+            }
+            fun glSmoothStep(e0: Float, e1: Float, v: Float): Float {
+                val t = ((v - e0) / (e1 - e0)).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
+            }
+            val ax = kotlin.math.abs(palmX)
+            val sgnX = when {
+                palmX > 0f -> 1f
+                palmX < 0f -> -1f
+                else -> 0f
+            }
+            val zAboveMat = palmZ - BlossomBodyBuilder.mattressSurfaceZ(palmY)
+
+            val abdLatMask = 1f - glSmoothStep(0.96f, 1.48f, ax)
+            val abdFrontMask = glSmoothStep(0.68f, 1.18f, zAboveMat)
+            val abdMask = abdLatMask * abdFrontMask
+            val abdEnv = glSmoothStep(0.86f, 1.58f, palmY) * (1f - glSmoothStep(2.42f, 3.02f, palmY))
+
+            val chestLatMask = 1f - glSmoothStep(1.26f, 1.52f, ax)
+            val chestDepthMask = glSmoothStep(0.18f, 0.96f, zAboveMat)
+            val chestMask = chestLatMask * chestDepthMask
+            val chestEnv = glSmoothStep(2.15f, 3.05f, palmY) * (1f - glSmoothStep(4.32f, 4.92f, palmY))
+            val ribLatMask = glSmoothStep(0.22f, 0.98f, ax) * (1f - glSmoothStep(1.30f, 1.52f, ax)) *
+                glSmoothStep(0.20f, 0.72f, zAboveMat)
+
+            val liftZ = (breathAbdomen * abdEnv * abdMask + breathChest * chestEnv * chestMask) * handBreathWeight
+            val liftY = (breathChest * chestEnv * chestMask * 0.24f - breathAbdomen * abdEnv * abdMask * 0.08f) * handBreathWeight
+            val latRib = (breathChest * chestEnv * ribLatMask * 0.36f +
+                breathAbdomen * abdEnv * abdMask * glSmoothStep(0.14f, 0.78f, ax) * 0.18f) * sgnX * handBreathWeight
+            return floatArrayOf(latRib, liftY, liftZ)
+        }
+
+        /**
+         * v64.0 Exact CPU mirror of VERTEX_SHADER `uAllowBreathing == 1.25` (`blossomBodyMesh`):
+         * evaluates thoracic/abdominal breathing & shoulder relaxation strictly in unposed bind-pose
+         * coordinates (`bindX, bindY, bindZ, bindNz`) so raised arms NEVER get sliced by the chest wall
+         * mask, and smoothly distributes `handOffL`/`handOffR` from elbow (`bindY = 2.28`) to wrist (`bindY = 0.42`).
+         */
+        internal fun evaluateBodyVertexBreathingOffset(
+            bindX: Float,
+            bindY: Float,
+            bindZ: Float,
+            bindNz: Float,
+            breathChest: Float,
+            breathAbdomen: Float,
+            handOffL: FloatArray,
+            handOffR: FloatArray,
+            shoulderRelaxL: Float = 0f,
+            shoulderRelaxR: Float = 0f
+        ): FloatArray {
+            fun glSmoothStep(e0: Float, e1: Float, v: Float): Float {
+                val t = ((v - e0) / (e1 - e0)).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
+            }
+            val ax = kotlin.math.abs(bindX)
+            val sgnX = when {
+                bindX > 0f -> 1f
+                bindX < 0f -> -1f
+                else -> 0f
+            }
+            val zAboveMat = bindZ - BlossomBodyBuilder.mattressSurfaceZ(bindY)
+
+            val abdLatMask = 1f - glSmoothStep(0.96f, 1.48f, ax)
+            val abdFrontMask = glSmoothStep(-0.10f, 0.34f, bindNz) * glSmoothStep(0.68f, 1.18f, zAboveMat)
+            val abdMask = abdLatMask * abdFrontMask
+            val abdEnv = glSmoothStep(0.86f, 1.58f, bindY) * (1f - glSmoothStep(2.42f, 3.02f, bindY))
+
+            val chestLatMask = 1f - glSmoothStep(1.26f, 1.52f, ax)
+            val chestDepthMask = glSmoothStep(0.18f, 0.96f, zAboveMat)
+            val chestMask = chestLatMask * chestDepthMask
+            val chestEnv = glSmoothStep(2.15f, 3.05f, bindY) * (1f - glSmoothStep(4.32f, 4.92f, bindY))
+            val ribLatMask = glSmoothStep(0.22f, 0.98f, ax) * (1f - glSmoothStep(1.30f, 1.52f, ax)) *
+                glSmoothStep(0.20f, 0.72f, zAboveMat)
+
+            var dx = (breathChest * chestEnv * ribLatMask * 0.36f +
+                breathAbdomen * abdEnv * abdMask * glSmoothStep(0.14f, 0.78f, ax) * 0.18f) * sgnX
+            var dy = breathChest * chestEnv * chestMask * 0.24f - breathAbdomen * abdEnv * abdMask * 0.08f
+            var dz = breathAbdomen * abdEnv * abdMask + breathChest * chestEnv * chestMask
+
+            // Smooth forearm breathing follow from elbow (bindY = 2.28 -> 0) to wrist (bindY = 0.42 -> 1)
+            val armMask = glSmoothStep(1.36f, 1.58f, ax) * (1f - glSmoothStep(4.65f, 5.10f, bindY))
+            val forearmFollow = armMask * (1f - glSmoothStep(0.42f, 2.28f, bindY))
+            if (forearmFollow > 1e-5f) {
+                val hOff = if (bindX < 0f) handOffL else handOffR
+                dx += hOff[0] * forearmFollow
+                dy += hOff[1] * forearmFollow
+                dz += hOff[2] * forearmFollow
+            }
+
+            if (kotlin.math.abs(shoulderRelaxL) > 1e-4f || kotlin.math.abs(shoulderRelaxR) > 1e-4f) {
+                val shOff = evaluateVertexShoulderRelaxOffset(bindX, bindY, bindZ, shoulderRelaxL, shoulderRelaxR)
+                dx += shOff[0]; dy += shOff[1]; dz += shOff[2]
+            }
+            return floatArrayOf(dx, dy, dz)
+        }
+
+        /**
          * Exact CPU mirror of the VERTEX_SHADER Lifelike Beta subtle shoulder relaxation offset.
          * Strictly localized to the trapezius ridge (y > 4.56, ax > 0.62) and deltoid/upper-arm
          * shoulder cap (ax > 1.40, y in 3.45..5.18) so breasts, neck, head, forearms & vulva are
@@ -2171,6 +2330,10 @@ class VulvaGlTextureView(
             uniform float uBreathAbdomen;
             uniform float uAllowBreathing;
             uniform vec2 uHandBreathWeight;
+            uniform vec3 uHandBreathOffsetL;
+            uniform vec3 uHandBreathOffsetR;
+            uniform vec3 uLeftWristPos;
+            uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform float uShoulderRelaxR;
 
@@ -2196,39 +2359,56 @@ class VulvaGlTextureView(
                 vec3 nrm = normalize(aNormal);
 
                 if (uAllowBreathing > 0.5) {
-                    // Mode 1.0: torso, ribcage, breasts & abdomen (back pinned to exam cushion)
-                    // Mode 2.0: chest-coupled hands/palms/nails riding in 1:1 lockstep with breasts & wrist core
-                    float isHandMode = step(1.5, uAllowBreathing);
-                    float sideMix = smoothstep(-0.08, 0.08, pos.x);
-                    float breathScale = mix(1.0, mix(uHandBreathWeight.x, uHandBreathWeight.y, sideMix), isHandMode);
-                    float ax = abs(pos.x);
-                    float zAboveMat = pos.z - mattressZ(pos.y);
+                    if (uAllowBreathing > 1.5) {
+                        // Mode 2.0 (v64.0): rigid per-hand breathing translation selected by nearest solved wrist
+                        // so hands crossing x=0 or chest edges NEVER warp, flatten, or split from the wrist!
+                        float dL = length(aPos - uLeftWristPos);
+                        float dR = length(aPos - uRightWristPos);
+                        pos += (dL <= dR) ? uHandBreathOffsetL : uHandBreathOffsetR;
+                    } else {
+                        // Mode 1.25 (v64.0): blossomBodyMesh evaluates torso breathing & shoulder relaxation strictly
+                        // in unposed bind-pose coordinates so raised arms crossing the chest/neck NEVER suffer step
+                        // discontinuities from chestLatMask or x=0 sign flips, while forearms smoothly follow their wrist.
+                        // Mode 1.0: blossomBreastsMesh evaluates thoracic breathing in posed aPos (unchanged).
+                        bool useBindRef = (uAllowBreathing > 1.1);
+                        vec3 refPos = useBindRef
+                            ? vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z)
+                            : aPos;
+                        float refNz = useBindRef ? aBodyBindHole.w : nrm.z;
+                        float ax = abs(refPos.x);
+                        float zAboveMat = refPos.z - mattressZ(refPos.y);
 
-                    // 1. Soft diaphragmatic abdominal rise (y ~ 0.9..3.0, handing off cleanly to ribcage below breasts)
-                    float abdLatMask = 1.0 - smoothstep(0.96, 1.48, ax);
-                    float abdNrmMask = mix(smoothstep(-0.10, 0.34, nrm.z), 1.0, isHandMode);
-                    float abdFrontMask = abdNrmMask * smoothstep(0.68, 1.18, zAboveMat);
-                    float abdMask = abdLatMask * abdFrontMask;
-                    float abdEnv = smoothstep(0.86, 1.58, pos.y) * (1.0 - smoothstep(2.42, 3.02, pos.y));
+                        // 1. Soft diaphragmatic abdominal rise (y ~ 0.9..3.0, handing off cleanly to ribcage below breasts)
+                        float abdLatMask = 1.0 - smoothstep(0.96, 1.48, ax);
+                        float abdFrontMask = smoothstep(-0.10, 0.34, refNz) * smoothstep(0.68, 1.18, zAboveMat);
+                        float abdMask = abdLatMask * abdFrontMask;
+                        float abdEnv = smoothstep(0.86, 1.58, refPos.y) * (1.0 - smoothstep(2.42, 3.02, refPos.y));
 
-                    // 2. True thoracic ribcage expansion (y ~ 2.2..4.9): depth mask saturates cleanly to 1.0
-                    //    AT the anterior chest wall beneath the breasts (zAboveMat >= 0.96, independent of nrm.z!)
-                    //    so the entire ribcage expands anteriorly (+Z), superiorly (+Y pump-handle) & laterally
-                    //    (±X bucket-handle) while breasts and breast-resting hands ride rigidly with ZERO clipping!
-                    float chestLatMask = 1.0 - smoothstep(1.26, 1.52, ax);
-                    float chestDepthMask = smoothstep(0.18, 0.96, zAboveMat);
-                    float chestMask = chestLatMask * chestDepthMask;
-                    float chestEnv = smoothstep(2.15, 3.05, pos.y) * (1.0 - smoothstep(4.32, 4.92, pos.y));
-                    float ribLatMask = smoothstep(0.22, 0.98, ax) * (1.0 - smoothstep(1.30, 1.52, ax)) *
-                                       smoothstep(0.20, 0.72, zAboveMat);
+                        // 2. True thoracic ribcage expansion (y ~ 2.2..4.9)
+                        float chestLatMask = 1.0 - smoothstep(1.26, 1.52, ax);
+                        float chestDepthMask = smoothstep(0.18, 0.96, zAboveMat);
+                        float chestMask = chestLatMask * chestDepthMask;
+                        float chestEnv = smoothstep(2.15, 3.05, refPos.y) * (1.0 - smoothstep(4.32, 4.92, refPos.y));
+                        float ribLatMask = smoothstep(0.22, 0.98, ax) * (1.0 - smoothstep(1.30, 1.52, ax)) *
+                                           smoothstep(0.20, 0.72, zAboveMat);
 
-                    float liftZ = (uBreathAbdomen * abdEnv * abdMask + uBreathChest * chestEnv * chestMask) * breathScale;
-                    float liftY = (uBreathChest * chestEnv * chestMask * 0.24 - uBreathAbdomen * abdEnv * abdMask * 0.08) * breathScale;
-                    float latRib = (uBreathChest * chestEnv * ribLatMask * 0.36 +
-                                    uBreathAbdomen * abdEnv * abdMask * smoothstep(0.14, 0.78, ax) * 0.18) * sign(pos.x) * breathScale;
+                        float liftZ = uBreathAbdomen * abdEnv * abdMask + uBreathChest * chestEnv * chestMask;
+                        float liftY = uBreathChest * chestEnv * chestMask * 0.24 - uBreathAbdomen * abdEnv * abdMask * 0.08;
+                        float latRib = (uBreathChest * chestEnv * ribLatMask * 0.36 +
+                                        uBreathAbdomen * abdEnv * abdMask * smoothstep(0.14, 0.78, ax) * 0.18) * sign(refPos.x);
 
-                    pos += vec3(latRib, liftY, liftZ);
-                    if (isHandMode < 0.5) {
+                        pos += vec3(latRib, liftY, liftZ);
+
+                        // v64.0 Smooth forearm breathing follow from elbow (bindY = 2.28 -> 0) to wrist (bindY = 0.42 -> 1)
+                        if (useBindRef) {
+                            float armMask = smoothstep(1.36, 1.58, ax) * (1.0 - smoothstep(4.65, 5.10, refPos.y));
+                            float forearmFollow = armMask * (1.0 - smoothstep(0.42, 2.28, refPos.y));
+                            if (forearmFollow > 0.0001) {
+                                vec3 sideHandOff = (refPos.x < 0.0) ? uHandBreathOffsetL : uHandBreathOffsetR;
+                                pos += sideHandOff * forearmFollow;
+                            }
+                        }
+
                         // Subtle matching normal breath on abdomen & ribcage without warping breast specular shape
                         nrm = normalize(nrm + vec3(
                             latRib * 0.48,
@@ -2239,14 +2419,14 @@ class VulvaGlTextureView(
                         // Lifelike Beta: Subtle asymmetric shoulder / trapezius / deltoid relaxation (0.0 when disabled)
                         if (abs(uShoulderRelaxL) > 0.0001 || abs(uShoulderRelaxR) > 0.0001) {
                             float trapMask = smoothstep(0.62, 1.08, ax) * (1.0 - smoothstep(1.86, 2.30, ax)) *
-                                             smoothstep(4.56, 4.82, aPos.y) * (1.0 - smoothstep(4.98, 5.22, aPos.y));
+                                             smoothstep(4.56, 4.82, refPos.y) * (1.0 - smoothstep(4.98, 5.22, refPos.y));
                             float deltoidMask = smoothstep(1.40, 1.66, ax) * (1.0 - smoothstep(2.16, 2.52, ax)) *
-                                                smoothstep(3.45, 4.08, aPos.y) * (1.0 - smoothstep(4.86, 5.18, aPos.y));
+                                                smoothstep(3.45, 4.08, refPos.y) * (1.0 - smoothstep(4.86, 5.18, refPos.y));
                             float shZMask = smoothstep(0.14, 0.56, zAboveMat);
                             float shMask = clamp(trapMask * 0.76 + deltoidMask, 0.0, 1.0) * shZMask;
-                            float sideRelax = (aPos.x < 0.0) ? uShoulderRelaxL : uShoulderRelaxR;
+                            float sideRelax = (refPos.x < 0.0) ? uShoulderRelaxL : uShoulderRelaxR;
                             pos += vec3(
-                                sideRelax * 0.014 * shMask * sign(aPos.x),
+                                sideRelax * 0.014 * shMask * sign(refPos.x),
                                 -sideRelax * 0.068 * shMask,
                                 -sideRelax * 0.036 * shMask
                             );
@@ -2376,27 +2556,32 @@ class VulvaGlTextureView(
                 return mix(nxy0, nxy1, f.z);
             }
 
-            // Procedural multi-scale skin, velvety mucosal & fine labial crease micro-heightfield in true 3D object space
-            float skinDetailHeight(vec3 p, float mucosa, float pigment, float stretch) {
-                float pores = vnoise3(p * 78.0) * 0.46 + vnoise3(p * 165.0) * 0.30;
-                float fineWeave = vnoise3(p * vec3(195.0, 145.0, 195.0)) * 0.12 + vnoise3(p * 300.0) * 0.12;
-                float creaseWave = sin(p.y * 58.0 + vnoise3(p * 15.0) * 4.2 + p.x * 22.0);
-                float fineLabialStriae = sin(p.y * 132.0 + vnoise3(p * 28.0) * 3.4 - abs(p.x) * 46.0);
+            // Procedural multi-scale skin, velvety mucosal & fine labial crease micro-heightfield in true 3D object space.
+            // v64.0: Hoisted low-frequency crease warps (w15, w28) + clean mucosa branch skip 14-22 vnoise3 calls/pixel!
+            float skinDetailHeightFast(vec3 p, float mucosa, float pigment, float stretch, float w15, float w28) {
+                float creaseWave = sin(p.y * 58.0 + w15 + p.x * 22.0);
+                float fineLabialStriae = sin(p.y * 132.0 + w28 - abs(p.x) * 46.0);
                 float creaseRidges = ((0.5 + 0.5 * creaseWave) * 0.72 + (0.5 + 0.5 * fineLabialStriae) * 0.28) *
                                      (0.24 + 0.76 * pigment) * (1.0 - stretch * 0.38);
+                if (mucosa < 0.01) {
+                    float pores = vnoise3(p * 78.0) * 0.46 + vnoise3(p * 165.0) * 0.30;
+                    float fineWeave = vnoise3(p * vec3(195.0, 145.0, 195.0)) * 0.12 + vnoise3(p * 300.0) * 0.12;
+                    return pores + fineWeave + creaseRidges * 0.44;
+                }
+                if (mucosa > 0.99) {
+                    float mucosaRipple = vnoise3(p * 38.0) * 0.30 + vnoise3(p * 96.0) * 0.14;
+                    return mucosaRipple + creaseRidges * 0.26;
+                }
+                float pores = vnoise3(p * 78.0) * 0.46 + vnoise3(p * 165.0) * 0.30;
+                float fineWeave = vnoise3(p * vec3(195.0, 145.0, 195.0)) * 0.12 + vnoise3(p * 300.0) * 0.12;
                 float mucosaRipple = vnoise3(p * 38.0) * 0.30 + vnoise3(p * 96.0) * 0.14;
                 return mix(pores + fineWeave + creaseRidges * 0.44, mucosaRipple + creaseRidges * 0.26, mucosa);
             }
 
-            // Beta v3 Option 6: multi-scale domain-warped tangled folds & delicate plicae for inner labia minora
-            // Uses asymmetric signed coordinates so left and right inner labia form unique organic fold networks.
-            float labiaTangleHeight(vec3 p) {
+            // Beta v3 Option 6: multi-scale domain-warped tangled folds & delicate plicae for inner labia minora.
+            // v64.0: Low-frequency warp1 (freq 11.5) is hoisted once per fragment across all 4 finite-difference taps.
+            float labiaTangleHeightWarped(vec3 p, vec3 warp1) {
                 vec3 asymP = vec3(p.x * 1.14 + 0.37, p.y * 1.06 - 0.19, p.z * 1.10);
-                vec3 warp1 = vec3(
-                    vnoise3(asymP * 11.5 + vec3(1.3, -2.1, 0.7)) - 0.5,
-                    vnoise3(asymP * 11.5 + vec3(-2.7, 1.9, -1.1)) - 0.5,
-                    vnoise3(asymP * 11.5 + vec3(0.6, 2.4, 2.8)) - 0.5
-                );
                 vec3 q = asymP + warp1 * 0.135;
                 float ridgeA = 1.0 - abs(sin(q.y * 30.0 + q.x * 42.0 + warp1.z * 3.8));
                 float ridgeB = 1.0 - abs(sin(q.y * 23.0 - q.x * 52.0 + warp1.x * 4.4 + 1.25));
@@ -2936,8 +3121,11 @@ class VulvaGlTextureView(
                         effHoleEy = effHoleEy * (1.02 / holeRy);
                     }
                     float holeOvalR = length(vec2(vBodyBindHole.x, effHoleEy));
+                    // v64.0 Seal posterior coccyx/lower-back Seam D hole: keep minHoleZ = -0.65 so only
+                    // anterior/inferior sub-anal overhang covered by blossomVulvaPatchMesh is discarded,
+                    // never posterior coccyx vertices at z <= -0.69 behind the patch!
                     float minHoleNz = (uInferiorGlutealReconcile > 0.5 && vBodyBindHole.y < -0.50) ? -0.35 : 0.04;
-                    float minHoleZ = (uInferiorGlutealReconcile > 0.5 && vBodyBindHole.y < -0.50) ? -0.76 : -0.92;
+                    float minHoleZ = (uInferiorGlutealReconcile > 0.5 && vBodyBindHole.y < -0.50) ? -0.65 : -0.92;
                     if (vBodyBindHole.z > minHoleZ && vBodyBindHole.w > minHoleNz && holeOvalR < uSmoothBodyHoleOvalR) {
                         discard;
                     }
@@ -2972,10 +3160,12 @@ class VulvaGlTextureView(
 
                 // True 3D tangent-projected micro-normal bump (consistent velvety grain across front, 3/4 & profile views!)
                 float eps = 0.0034;
-                float hC = skinDetailHeight(vRestPos, mucosa, pigment, uStretch);
-                float hX = skinDetailHeight(vRestPos + vec3(eps, 0.0, 0.0), mucosa, pigment, uStretch);
-                float hY = skinDetailHeight(vRestPos + vec3(0.0, eps, 0.0), mucosa, pigment, uStretch);
-                float hZ = skinDetailHeight(vRestPos + vec3(0.0, 0.0, eps), mucosa, pigment, uStretch);
+                float w15 = vnoise3(vRestPos * 15.0) * 4.2;
+                float w28 = vnoise3(vRestPos * 28.0) * 3.4;
+                float hC = skinDetailHeightFast(vRestPos, mucosa, pigment, uStretch, w15, w28);
+                float hX = skinDetailHeightFast(vRestPos + vec3(eps, 0.0, 0.0), mucosa, pigment, uStretch, w15, w28);
+                float hY = skinDetailHeightFast(vRestPos + vec3(0.0, eps, 0.0), mucosa, pigment, uStretch, w15, w28);
+                float hZ = skinDetailHeightFast(vRestPos + vec3(0.0, 0.0, eps), mucosa, pigment, uStretch, w15, w28);
 
                 // Finer, velvety portrait skin micro-normal on face & chest (prevents coarse orange-peel pores!)
                 float isHeadRegion = smoothstep(5.40, 5.62, vRestPos.y);
@@ -3033,17 +3223,18 @@ class VulvaGlTextureView(
                     float closeFadeP = 1.0 - smoothstep(3.4, 4.6, camDist);
                     float dEps = 0.0026;
                     vec3 pA = vRestPos;
+                    float pWarp = vnoise3(pA * 34.0) * 4.5;
                     float dC = vnoise3(pA * 142.0) * 0.52 + vnoise3(pA * vec3(105.0, 215.0, 140.0)) * 0.30 +
-                               (0.5 + 0.5 * sin(pA.x * 165.0 + vnoise3(pA * 34.0) * 4.5 + pA.y * 52.0)) * 0.18;
+                               (0.5 + 0.5 * sin(pA.x * 165.0 + pWarp + pA.y * 52.0)) * 0.18;
                     vec3 pAx = pA + vec3(dEps, 0.0, 0.0);
                     float dX = vnoise3(pAx * 142.0) * 0.52 + vnoise3(pAx * vec3(105.0, 215.0, 140.0)) * 0.30 +
-                               (0.5 + 0.5 * sin(pAx.x * 165.0 + vnoise3(pAx * 34.0) * 4.5 + pAx.y * 52.0)) * 0.18;
+                               (0.5 + 0.5 * sin(pAx.x * 165.0 + pWarp + pAx.y * 52.0)) * 0.18;
                     vec3 pAy = pA + vec3(0.0, dEps, 0.0);
                     float dY = vnoise3(pAy * 142.0) * 0.52 + vnoise3(pAy * vec3(105.0, 215.0, 140.0)) * 0.30 +
-                               (0.5 + 0.5 * sin(pAy.x * 165.0 + vnoise3(pAy * 34.0) * 4.5 + pAy.y * 52.0)) * 0.18;
+                               (0.5 + 0.5 * sin(pAy.x * 165.0 + pWarp + pAy.y * 52.0)) * 0.18;
                     vec3 pAz = pA + vec3(0.0, 0.0, dEps);
                     float dZ = vnoise3(pAz * 142.0) * 0.52 + vnoise3(pAz * vec3(105.0, 215.0, 140.0)) * 0.30 +
-                               (0.5 + 0.5 * sin(pAz.x * 165.0 + vnoise3(pAz * 34.0) * 4.5 + pAz.y * 52.0)) * 0.18;
+                               (0.5 + 0.5 * sin(pAz.x * 165.0 + pWarp + pAz.y * 52.0)) * 0.18;
                     vec3 dRaw = vec3(dC - dX, dC - dY, dC - dZ);
                     vec3 dTan = dRaw - N * dot(dRaw, N);
                     microGrad += dTan * (pelvicSkinZone * 0.24 * closeFadeP);
@@ -3088,10 +3279,16 @@ class VulvaGlTextureView(
                     tangleActive = clamp(innerLabiaFoldsMask + borderReliefMask, 0.0, 1.0) * v3FoldStr;
                     if (tangleActive > 0.004) {
                         float fEps = 0.0032;
-                        tangleHeightC = labiaTangleHeight(vRestPos);
-                        float fX = labiaTangleHeight(vRestPos + vec3(fEps, 0.0, 0.0));
-                        float fY = labiaTangleHeight(vRestPos + vec3(0.0, fEps, 0.0));
-                        float fZ = labiaTangleHeight(vRestPos + vec3(0.0, 0.0, fEps));
+                        vec3 asymC = vec3(vRestPos.x * 1.14 + 0.37, vRestPos.y * 1.06 - 0.19, vRestPos.z * 1.10);
+                        vec3 warp1C = vec3(
+                            vnoise3(asymC * 11.5 + vec3(1.3, -2.1, 0.7)) - 0.5,
+                            vnoise3(asymC * 11.5 + vec3(-2.7, 1.9, -1.1)) - 0.5,
+                            vnoise3(asymC * 11.5 + vec3(0.6, 2.4, 2.8)) - 0.5
+                        );
+                        tangleHeightC = labiaTangleHeightWarped(vRestPos, warp1C);
+                        float fX = labiaTangleHeightWarped(vRestPos + vec3(fEps, 0.0, 0.0), warp1C);
+                        float fY = labiaTangleHeightWarped(vRestPos + vec3(0.0, fEps, 0.0), warp1C);
+                        float fZ = labiaTangleHeightWarped(vRestPos + vec3(0.0, 0.0, fEps), warp1C);
                         vec3 fRaw = vec3(tangleHeightC - fX, tangleHeightC - fY, tangleHeightC - fZ);
                         vec3 fTan = fRaw - N * dot(fRaw, N);
                         microGrad += fTan * (tangleActive * (0.29 / fEps * 0.0052));

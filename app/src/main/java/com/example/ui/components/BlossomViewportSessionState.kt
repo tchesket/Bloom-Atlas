@@ -412,7 +412,20 @@ class BlossomViewportSessionState {
     internal val betaRealismInferiorGlutealReconcileState = mutableStateOf(true)
     var betaRealismInferiorGlutealReconcile: Boolean by betaRealismInferiorGlutealReconcileState
 
-    // v57.0–v60.0 Diagnostic visualization overlay (OFF by default; 9 surface modes + wireframe + 6 deformation stages)
+    // v64.0 Targeted anatomical, deformation & perineal proportion refinements (ON by default in UI; toggle OFF for bit-identical v63 A/B)
+    internal val betaRealismCoreMaskSmoothAndGluteCurveState = mutableStateOf(true)
+    var betaRealismCoreMaskSmoothAndGluteCurve: Boolean by betaRealismCoreMaskSmoothAndGluteCurveState
+
+    internal val betaRealismKneeDeformationCorrectionState = mutableStateOf(true)
+    var betaRealismKneeDeformationCorrection: Boolean by betaRealismKneeDeformationCorrectionState
+
+    internal val betaRealismJointVolumePreservationState = mutableStateOf(true)
+    var betaRealismJointVolumePreservation: Boolean by betaRealismJointVolumePreservationState
+
+    internal val betaRealismPerinealProportionState = mutableStateOf(true)
+    var betaRealismPerinealProportion: Boolean by betaRealismPerinealProportionState
+
+    // v57.0–v64.0 Diagnostic visualization overlay (OFF by default; 12 surface modes + wireframe + 6 deformation stages)
     internal val betaDiagThighWeightHeatmapState = mutableStateOf(false)
     var betaDiagThighWeightHeatmap: Boolean by betaDiagThighWeightHeatmapState
     internal val betaDiagThighWeightModeState = mutableIntStateOf(0)
@@ -507,6 +520,10 @@ class BlossomViewportSessionState {
         betaRealismInferomedialGlutealCoupling = false
         betaRealismPelvicSeamContinuity = false
         betaRealismInferiorGlutealReconcile = false
+        betaRealismCoreMaskSmoothAndGluteCurve = false
+        betaRealismKneeDeformationCorrection = false
+        betaRealismJointVolumePreservation = false
+        betaRealismPerinealProportion = false
         betaDiagThighWeightHeatmap = false
         betaDiagThighWeightMode = 0
         betaDiagWireframe = false
