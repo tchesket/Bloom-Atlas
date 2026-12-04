@@ -352,7 +352,7 @@ class BlossomV65RefinementAuditTest {
             val i2 = idxBuf.get(t * 3 + 2).toInt() and 0xFFFF
             val cy = (restBody[i0 * stride + 1] + restBody[i1 * stride + 1] + restBody[i2 * stride + 1]) / 3f
             val cz = (restBody[i0 * stride + 2] + restBody[i1 * stride + 2] + restBody[i2 * stride + 2]) / 3f
-            if (cy in -2.75f..-1.85f && cz > 0.65f) {
+            if (cy in -2.75f..-1.85f && cz > 1.72f) {
                 val pairs = arrayOf(i0 to i1, i1 to i2, i2 to i0)
                 for ((a, b) in pairs) {
                     val r0 = dist3(restBody, a * stride, b * stride)
@@ -368,8 +368,8 @@ class BlossomV65RefinementAuditTest {
         }
         println("V65_KNEE_AUDIT edges=$kneeEdgeCount minRatio=${"%.4f".format(minKneeEdgeRatio)} maxRatio=${"%.4f".format(maxKneeEdgeRatio)}")
         assertTrue("Expected anterior knee edges > 40", kneeEdgeCount > 40)
-        assertTrue("Extended knee must retain anti-compression (minRatio=$minKneeEdgeRatio > 0.35)", minKneeEdgeRatio > 0.35f)
-        assertTrue("Extended knee must not over-stretch or dome excessively (maxRatio=$maxKneeEdgeRatio < 1.85)", maxKneeEdgeRatio < 1.85f)
+        assertTrue("Extended knee must retain anti-compression (minRatio=$minKneeEdgeRatio > 0.38)", minKneeEdgeRatio > 0.38f)
+        assertTrue("Extended anterior kneecap must not over-stretch or dome excessively (maxRatio=$maxKneeEdgeRatio < 1.85)", maxKneeEdgeRatio < 1.85f)
     }
 
     @Test

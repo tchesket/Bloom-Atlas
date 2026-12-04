@@ -4085,25 +4085,25 @@ internal object BlossomSdfBodyBuilder {
         if (sCore <= 0f) return
 
         val perShift = if (betaPerinealProportion) V64_PERINEAL_EXTRA_SHIFT_Y else 0f
-        val coreFade = quinticStep(0.0f, 0.24f, sCore)
-        val matClear = smoothStep(mattressSurfaceZ(y) + 0.015f, mattressSurfaceZ(y) + 0.14f, z)
+        val coreFade = quinticStep(0.0f, 0.34f, sCore)
+        val matClear = smoothStep(mattressSurfaceZ(y) + 0.015f, mattressSurfaceZ(y) + 0.16f, z)
         if (coreFade <= 1e-4f || matClear <= 1e-4f) return
 
         // Primary inferomedial gluteal cushion lobe: lower-inner cheek & cleft wall lateral/posterolateral to anus
-        val yPrimary = smoothStep(-0.38f + perShift, -0.72f + perShift, y) *
-            (1f - smoothStep(-1.14f, -1.58f, y))
-        val axPrimary = smoothStep(0.055f, 0.21f, ax) * (1f - smoothStep(0.84f, 1.40f, ax))
-        val zPrimary = smoothStep(0.18f, -0.14f, z) * matClear
+        val yPrimary = smoothStep(-0.36f + perShift, -0.78f + perShift, y) *
+            (1f - smoothStep(-1.12f, -1.62f, y))
+        val axPrimary = smoothStep(0.075f, 0.28f, ax) * (1f - smoothStep(0.86f, 1.44f, ax))
+        val zPrimary = smoothStep(0.22f, -0.22f, z) * matClear
         val wPrimary = coreFade * yPrimary * axPrimary * zPrimary
 
         // Inferior gluteal-to-proximal-posteromedial-thigh flow lobe: broad continuous transition into upper hamstring/adductor
-        val yFlow = smoothStep(-0.74f + perShift * 0.5f, -1.04f, y) *
-            (1f - smoothStep(-1.32f, -1.74f, y))
-        val axFlow = smoothStep(0.12f, 0.34f, ax) * (1f - smoothStep(0.92f, 1.48f, ax))
-        val zFlow = smoothStep(0.20f, -0.10f, z) * matClear
+        val yFlow = smoothStep(-0.72f + perShift * 0.5f, -1.08f, y) *
+            (1f - smoothStep(-1.32f, -1.76f, y))
+        val axFlow = smoothStep(0.14f, 0.38f, ax) * (1f - smoothStep(0.94f, 1.50f, ax))
+        val zFlow = smoothStep(0.22f, -0.18f, z) * matClear
         val wFlow = coreFade * yFlow * axFlow * zFlow
 
-        val wVol = (1f - (1f - wPrimary) * (1f - 0.75f * wFlow)).coerceIn(0f, 1f)
+        val wVol = (1f - (1f - wPrimary) * (1f - 0.72f * wFlow)).coerceIn(0f, 1f)
         if (wVol <= 1e-4f) return
 
         val side = if (x >= 0f) 1f else -1f
@@ -4112,37 +4112,37 @@ internal object BlossomSdfBodyBuilder {
         val uny = ny / nLen
         val unz = nz / nLen
 
-        // 1. Outward local surface-normal convex inflation (damps downward -Z mattress push while rounding anterior-inferior curve)
-        val normalAmp = 0.155f * wPrimary + 0.095f * wFlow
-        val unzSafe = if (unz < 0f) unz * 0.32f else unz
+        // 1. Outward local surface-normal convex inflation (bounded single-envelope amplitude prevents gradient folding)
+        val normalAmp = 0.112f * wVol
+        val unzSafe = if (unz < 0f) unz * 0.25f else unz
         var dx = unx * normalAmp
         var dy = uny * normalAmp
         var dz = unzSafe * normalAmp
 
         // 2. Anterior-inferior inferomedial cheek-wall projection framing the intergluteal cleft
-        val wallLat = 1f - smoothStep(0.62f, 1.14f, ax)
-        val wallDepth = smoothStep(-0.78f, -0.24f, z) * smoothStep(0.16f, -0.10f, z)
+        val wallLat = 1f - smoothStep(0.64f, 1.20f, ax)
+        val wallDepth = smoothStep(-0.96f, -0.26f, z) * smoothStep(0.20f, -0.20f, z)
         val wallMask = wPrimary * wallLat * wallDepth
-        dz += 0.205f * wallMask
-        dy -= 0.052f * wallMask * smoothStep(-0.68f + perShift, -1.02f, y)
+        dz += 0.155f * wallMask
+        dy -= 0.042f * wallMask * smoothStep(-0.68f + perShift, -1.06f, y)
 
         // 3. Medial sagittal-plane fullness extending gluteal tissue gently toward the cleft (strictly non-crossing!)
-        val medialMask = wPrimary * smoothStep(0.10f, 0.28f, ax) * (1f - smoothStep(0.58f, 1.04f, ax))
-        val thighMedTail = wFlow * smoothStep(0.18f, 0.42f, ax) * (1f - smoothStep(0.76f, 1.20f, ax))
-        val desiredMedPull = 0.088f * medialMask + 0.036f * thighMedTail
+        val medialMask = wPrimary * smoothStep(0.12f, 0.32f, ax) * (1f - smoothStep(0.60f, 1.10f, ax))
+        val thighMedTail = wFlow * smoothStep(0.20f, 0.44f, ax) * (1f - smoothStep(0.78f, 1.24f, ax))
+        val desiredMedPull = 0.054f * medialMask + 0.022f * thighMedTail
         dx -= side * desiredMedPull
 
         // 4. Smooth posteromedial thigh continuity bridge so the fuller lower cheek flows into upper hamstring
-        val tailOnly = wFlow * (1f - 0.40f * wPrimary)
-        dz += 0.072f * tailOnly * smoothStep(-0.74f, -0.22f, z)
+        val tailOnly = wFlow * (1f - 0.50f * wPrimary)
+        dz += 0.056f * tailOnly * smoothStep(-0.88f, -0.24f, z)
 
-        // Hard mathematical midline safety clamp: never push a vertex past max(0.042, ax * 0.58) toward x = 0
+        // Hard mathematical midline safety clamp: never push a vertex past max(0.045, ax * 0.64) toward x = 0
         val newSignedAx = (x + dx) * side
-        val minSafeAx = max(0.042f, ax * 0.58f)
+        val minSafeAx = max(0.045f, ax * 0.64f)
         if (newSignedAx < minSafeAx && ax >= minSafeAx) {
             dx = side * minSafeAx - x
-        } else if (newSignedAx < ax * 0.72f && ax < minSafeAx) {
-            dx = side * (ax * 0.72f) - x
+        } else if (newSignedAx < ax * 0.76f && ax < minSafeAx) {
+            dx = side * (ax * 0.76f) - x
         }
 
         // Mattress floor safety clamp
@@ -4868,16 +4868,16 @@ internal object BlossomSdfBodyBuilder {
 
                 // v34.0 Two-bone IK knee & foot transition weights centered on shared bind joints:
                 // - wIkShin: smooth knee transition centered on authored knee plane
-                // - wIkShinV64: v64.0/v65.0 sculpted asymmetric anti-compression knee transition (0.70 anterior patellar
-                //   half-span keeps full extension strictly positive-Jacobian without over-rounding the kneecap!)
+                // - wIkShinV64: v64.0 asymmetric anti-compression knee transition (wide 0.84 anterior patellar
+                //   half-span lowers peak dw/ds from 2.08 -> 0.76 so full extension stays strictly positive-Jacobian!)
                 // - wIkFoot: smooth malleoli/heel-to-instep transition (captures posterior heel at y=-4.06!)
                 val kneePlaneProj = (ax - KNEE_BIND_AX) * sepDirX + (y - KNEE_BIND_Y) * sepDirY + (z - KNEE_BIND_Z) * sepDirZ
                 val wIkShin = smoothStep(-0.36f, 0.36f, kneePlaneProj)
                 val patProj = (ax - KNEE_BIND_AX) * patDirX + (y - KNEE_BIND_Y) * patDirY + (z - KNEE_BIND_Z) * patDirZ
                 val kneeFrontness = smoothStep(-0.18f, 0.24f, patProj)
-                val kneeHalfSpan = 0.48f + 0.22f * kneeFrontness
+                val kneeHalfSpan = 0.56f + 0.28f * kneeFrontness
                 val tKnee = ((kneePlaneProj + kneeHalfSpan) / (2f * kneeHalfSpan)).coerceIn(0f, 1f)
-                val wIkShinV64 = (0.38f * tKnee + 0.62f * (tKnee * tKnee * (3f - 2f * tKnee))).coerceIn(0f, 1f)
+                val wIkShinV64 = (0.44f * tKnee + 0.56f * (tKnee * tKnee * (3f - 2f * tKnee))).coerceIn(0f, 1f)
                 val hTib = ((ax - KNEE_BIND_AX) * tdx + (y - KNEE_BIND_Y) * tdy + (z - KNEE_BIND_Z) * tdz) / tLen2
                 val wIkFoot = max(smoothStep(0.87f, 1.02f, hTib), smoothStep(-4.18f, -4.34f, y))
 
