@@ -948,6 +948,9 @@ private data class Pointer3DTrack(
     val zone: TouchTargetZone = TouchTargetZone.NONE,
     val vulvaFrame: ProjectedVulvaFrame? = null,
     val isLowerMouthChin: Boolean = false,
+    val isLowerLegFoot: Boolean = false,
+    val legExtendScreenDir: Offset = Offset(0f, 1f),
+    var lastSnappedArmPose: BlossomArmPose? = null,
     var headModeLocked: Boolean = false,
     var mouthHoldActive: Boolean = false,
     var mouthHoldJob: Job? = null
@@ -1196,6 +1199,8 @@ fun InteractiveVulva3DCanvas(
     var betaRealismKneeDeformationCorrection by sessionState.betaRealismKneeDeformationCorrectionState
     var betaRealismJointVolumePreservation by sessionState.betaRealismJointVolumePreservationState
     var betaRealismPerinealProportion by sessionState.betaRealismPerinealProportionState
+    var betaRealismInferomedialGlutealVolume by sessionState.betaRealismInferomedialGlutealVolumeState
+    var betaRealismInferomedialGlutealVolumeStrength by sessionState.betaRealismInferomedialGlutealVolumeStrengthState
     var betaDiagThighWeightHeatmap by sessionState.betaDiagThighWeightHeatmapState
     var betaDiagThighWeightMode by sessionState.betaDiagThighWeightModeState
     var betaDiagWireframe by sessionState.betaDiagWireframeState
@@ -3821,6 +3826,8 @@ fun InteractiveVulva3DCanvas(
                                         var dRightBreastY = 0f
                                         var dLeftLeg = 0f
                                         var dRightLeg = 0f
+                                        var dLeftLegExtend = 0f
+                                        var dRightLegExtend = 0f
                                         var dHeadTurn = 0f
                                         var dHeadPitch = 0f
                                         var dManualMouth = 0f
@@ -3830,6 +3837,7 @@ fun InteractiveVulva3DCanvas(
                                         var dRightGluteY = 0f
 
                                         val holdSlopPx = 14.dp.toPx()
+                                        val handDragSlopPx = 20.dp.toPx()
                                         val zoomScale = camZoom.value.coerceIn(0.10f, 1.90f)
                                         val liveCam = VulvaCamera3D(
                                             yawDeg = camYaw.value,
@@ -3853,9 +3861,20 @@ fun InteractiveVulva3DCanvas(
                                             betaBreastSizeBoost = latestBetaBreastSizeBoost,
                                             leftLegSpread = leftLegSpread.value,
                                             rightLegSpread = rightLegSpread.value,
+                                            leftKneeShift = peakKneeShiftL.value,
+                                            rightKneeShift = peakKneeShiftR.value,
                                             leftLegExtend = leftLegExtend.value,
                                             rightLegExtend = rightLegExtend.value,
+                                            leftFootPlanted = sessionState.leftFootPlanted,
+                                            rightFootPlanted = sessionState.rightFootPlanted,
+                                            betaRealismHipThighSwing = sessionState.betaRealismHipThighSwing,
+                                            betaRealismUpperThighPivot = sessionState.betaRealismUpperThighPivot,
+                                            betaRealismFullFrontThigh = sessionState.betaRealismFullFrontThigh,
                                             selfSpreadPose = selfSpreadPose.value,
+                                            leftArmPose = if (leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,
+                                            leftArmProgress = leftArmProgress.value,
+                                            rightArmPose = if (rightArmProgress.value > 0.0001f) sessionState.rightArmActivePose else BlossomArmPose.REST,
+                                            rightArmProgress = rightArmProgress.value,
                                             headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
                                             headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
                                             headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
@@ -3892,6 +3911,13 @@ fun InteractiveVulva3DCanvas(
                                                     zone = zone,
                                                     vulvaFrame = hitResult.vulvaFrame,
                                                     isLowerMouthChin = hitResult.isLowerMouthChin,
+                                                    isLowerLegFoot = hitResult.isLowerLegFoot,
+                                                    legExtendScreenDir = hitResult.legExtendScreenDir,
+                                                    lastSnappedArmPose = when (zone) {
+                                                        TouchTargetZone.LEFT_HAND -> sessionState.leftArmPose
+                                                        TouchTargetZone.RIGHT_HAND -> sessionState.rightArmPose
+                                                        else -> null
+                                                    },
                                                     headModeLocked = !hitResult.isLowerMouthChin
                                                 )
                                                 if (zone == TouchTargetZone.HEAD && hitResult.isLowerMouthChin) {
@@ -3916,6 +3942,8 @@ fun InteractiveVulva3DCanvas(
                                                 }
                                                 if (zone == TouchTargetZone.LEFT_LEG ||
                                                     zone == TouchTargetZone.RIGHT_LEG ||
+                                                    zone == TouchTargetZone.LEFT_HAND ||
+                                                    zone == TouchTargetZone.RIGHT_HAND ||
                                                     zone == TouchTargetZone.HEAD
                                                 ) {
                                                     touchedSettleableZone = true
@@ -3925,7 +3953,7 @@ fun InteractiveVulva3DCanvas(
                                                     TouchTargetZone.NONE,
                                                     TouchTargetZone.LEFT_GLUTE,
                                                     TouchTargetZone.RIGHT_GLUTE -> {
-                                                        // Cleanly ignore touches on arms, hands, torso, buttocks, or background
+                                                        // Cleanly ignore touches on upper arms, forearms, torso, buttocks, or background
                                                     }
                                                     TouchTargetZone.LEFT_BREAST,
                                                     TouchTargetZone.RIGHT_BREAST -> {
@@ -3941,17 +3969,24 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_LEG,
                                                     TouchTargetZone.RIGHT_LEG,
+                                                    TouchTargetZone.LEFT_HAND,
+                                                    TouchTargetZone.RIGHT_HAND,
                                                     TouchTargetZone.HEAD -> {
                                                         sessionState.recordTouchTelemetry(
                                                             regionLabel = when (zone) {
-                                                                TouchTargetZone.LEFT_LEG -> "left thigh and leg"
-                                                                TouchTargetZone.RIGHT_LEG -> "right thigh and leg"
+                                                                TouchTargetZone.LEFT_LEG -> if (hitResult.isLowerLegFoot) "left lower leg and foot" else "left thigh and leg"
+                                                                TouchTargetZone.RIGHT_LEG -> if (hitResult.isLowerLegFoot) "right lower leg and foot" else "right thigh and leg"
+                                                                TouchTargetZone.LEFT_HAND -> "left hand"
+                                                                TouchTargetZone.RIGHT_HAND -> "right hand"
                                                                 else -> if (hitResult.isLowerMouthChin) "lips and chin" else "face and head"
                                                             },
                                                             actionType = "tap",
                                                             isOngoing = true
                                                         )
-                                                        registerPhysiologicalStimulus(0.18f, isDragMotion = false)
+                                                        registerPhysiologicalStimulus(
+                                                            if (zone == TouchTargetZone.LEFT_HAND || zone == TouchTargetZone.RIGHT_HAND) 0.14f else 0.18f,
+                                                            isDragMotion = false
+                                                        )
                                                         if (latestHapticsEnabled) {
                                                             hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                                         }
@@ -4017,12 +4052,24 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_LEG -> {
                                                         val legGain = (1.55f / zoomScale.coerceAtLeast(0.16f)).coerceIn(2.4f, 8.0f)
-                                                        dLeftLeg += (-rawDx) * legGain
-                                                        if (abs(rawDx) > 0.003f) {
+                                                        if (existing.isLowerLegFoot) {
+                                                            val dir = existing.legExtendScreenDir
+                                                            val projExt = rawDx * dir.x + rawDy * dir.y
+                                                            val extGain = (1.85f / zoomScale.coerceAtLeast(0.14f)).coerceIn(2.6f, 6.2f)
+                                                            dLeftLegExtend += projExt * extGain
+                                                            val perpX = rawDx - projExt * dir.x
+                                                            if (abs(perpX) > abs(projExt) * 0.45f) {
+                                                                dLeftLeg += (-perpX) * (legGain * 0.40f)
+                                                            }
+                                                        } else {
+                                                            dLeftLeg += (-rawDx) * legGain
+                                                        }
+                                                        val dragMag = hypot(rawDx, rawDy)
+                                                        if (dragMag > 0.003f) {
                                                             registerPhysiologicalStimulus(0.20f, isDragMotion = true)
                                                         }
                                                         val nowMs = System.currentTimeMillis()
-                                                        if (abs(rawDx) > 0.005f && nowMs - lastDragFeedbackMs >= 120L) {
+                                                        if (dragMag > 0.005f && nowMs - lastDragFeedbackMs >= 120L) {
                                                             lastDragFeedbackMs = nowMs
                                                             if (latestHapticsEnabled) {
                                                                 hapticsEngine.triggerDragPulse(SensitivityTier.MODERATE)
@@ -4031,15 +4078,62 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.RIGHT_LEG -> {
                                                         val legGain = (1.55f / zoomScale.coerceAtLeast(0.16f)).coerceIn(2.4f, 8.0f)
-                                                        dRightLeg += rawDx * legGain
-                                                        if (abs(rawDx) > 0.003f) {
+                                                        if (existing.isLowerLegFoot) {
+                                                            val dir = existing.legExtendScreenDir
+                                                            val projExt = rawDx * dir.x + rawDy * dir.y
+                                                            val extGain = (1.85f / zoomScale.coerceAtLeast(0.14f)).coerceIn(2.6f, 6.2f)
+                                                            dRightLegExtend += projExt * extGain
+                                                            val perpX = rawDx - projExt * dir.x
+                                                            if (abs(perpX) > abs(projExt) * 0.45f) {
+                                                                dRightLeg += perpX * (legGain * 0.40f)
+                                                            }
+                                                        } else {
+                                                            dRightLeg += rawDx * legGain
+                                                        }
+                                                        val dragMag = hypot(rawDx, rawDy)
+                                                        if (dragMag > 0.003f) {
                                                             registerPhysiologicalStimulus(0.20f, isDragMotion = true)
                                                         }
                                                         val nowMs = System.currentTimeMillis()
-                                                        if (abs(rawDx) > 0.005f && nowMs - lastDragFeedbackMs >= 120L) {
+                                                        if (dragMag > 0.005f && nowMs - lastDragFeedbackMs >= 120L) {
                                                             lastDragFeedbackMs = nowMs
                                                             if (latestHapticsEnabled) {
                                                                 hapticsEngine.triggerDragPulse(SensitivityTier.MODERATE)
+                                                            }
+                                                        }
+                                                    }
+                                                    TouchTargetZone.LEFT_HAND,
+                                                    TouchTargetZone.RIGHT_HAND -> {
+                                                        if (!latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                                            val movedPx = hypot(pos.x - existing.startPos.x, pos.y - existing.startPos.y)
+                                                            if (movedPx >= handDragSlopPx) {
+                                                                val isLeftHand = existing.zone == TouchTargetZone.LEFT_HAND
+                                                                val currentSidePose = if (isLeftHand) sessionState.leftArmPose else sessionState.rightArmPose
+                                                                val targetPose = BlossomTouchHitResolver.resolveNearestArmPoseForScreenTarget(
+                                                                    screenNorm = rawScreen,
+                                                                    cam = liveCam,
+                                                                    aspect = aspectLive,
+                                                                    side = if (isLeftHand) -1f else +1f,
+                                                                    deform = liveDeform,
+                                                                    currentPose = currentSidePose
+                                                                )
+                                                                val effectiveCurrent = if (currentSidePose == BlossomArmPose.SPREAD_LABIA_2H) {
+                                                                    BlossomArmPose.SPREAD_LABIA_1H_V
+                                                                } else {
+                                                                    currentSidePose
+                                                                }
+                                                                if (targetPose != existing.lastSnappedArmPose && targetPose != effectiveCurrent) {
+                                                                    existing.lastSnappedArmPose = targetPose
+                                                                    setSideArmPose(isLeft = isLeftHand, targetPose = targetPose)
+                                                                    sessionState.recordTouchTelemetry(
+                                                                        regionLabel = if (isLeftHand) "left hand" else "right hand",
+                                                                        actionType = "drag_pose_${targetPose.wireLabel}",
+                                                                        isOngoing = true
+                                                                    )
+                                                                    if (latestHapticsEnabled) {
+                                                                        hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -4186,6 +4280,31 @@ fun InteractiveVulva3DCanvas(
                                             coroutineScope.launch {
                                                 leftLegSpread.snapTo(nextLL)
                                                 rightLegSpread.snapTo(nextRL)
+                                            }
+                                        }
+
+                                        if ((dLeftLegExtend != 0f || dRightLegExtend != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                            val nextLE = (leftLegExtend.value + dLeftLegExtend).coerceIn(0f, 1f)
+                                            val nextRE = (rightLegExtend.value + dRightLegExtend).coerceIn(0f, 1f)
+                                            if (dLeftLegExtend != 0f && nextLE > 0.25f) {
+                                                sessionLeftFootPlanted = false
+                                            }
+                                            if (dRightLegExtend != 0f && nextRE > 0.25f) {
+                                                sessionRightFootPlanted = false
+                                            }
+                                            coroutineScope.launch {
+                                                if (dLeftLegExtend != 0f) {
+                                                    leftLegExtend.snapTo(nextLE)
+                                                    if (nextLE > 0.25f && peakKneeShiftL.value != 0f) {
+                                                        peakKneeShiftL.snapTo(0f)
+                                                    }
+                                                }
+                                                if (dRightLegExtend != 0f) {
+                                                    rightLegExtend.snapTo(nextRE)
+                                                    if (nextRE > 0.25f && peakKneeShiftR.value != 0f) {
+                                                        peakKneeShiftR.snapTo(0f)
+                                                    }
+                                                }
                                             }
                                         }
 
@@ -4436,6 +4555,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismKneeDeformationCorrection) 1 else 0) +
                     (if (betaRealismJointVolumePreservation) 1 else 0) +
                     (if (betaRealismPerinealProportion) 1 else 0) +
+                    (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
                     (if (betaRealismSoftRestingEyes) 1 else 0)
@@ -4467,6 +4587,7 @@ fun InteractiveVulva3DCanvas(
                         (if (betaRealismKneeDeformationCorrection) 1 else 0) +
                         (if (betaRealismJointVolumePreservation) 1 else 0) +
                         (if (betaRealismPerinealProportion) 1 else 0) +
+                        (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
                         (if (betaRealismDynamicCreases) 1 else 0) +
                         (if (betaEventGesturesEnabled) 1 else 0)
                 }
@@ -4897,6 +5018,29 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Inferomedial gluteal volume refinement",
+                                        subtitle = "Restores natural lower-inner buttock projection, cleft walls & dynamic leg-closure continuity (off/0% = v64)",
+                                        checked = betaRealismInferomedialGlutealVolume,
+                                        tag = "toggle_beta_realism_inferomedial_gluteal_volume",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismInferomedialGlutealVolume = !betaRealismInferomedialGlutealVolume
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
+                                        BetaStrengthSliderRow(
+                                            label = "Volume refinement intensity",
+                                            value = betaRealismInferomedialGlutealVolumeStrength,
+                                            tag = "slider_beta_realism_inferomedial_gluteal_volume_strength",
+                                            onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
+                                        )
+                                    }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -5903,6 +6047,29 @@ fun InteractiveVulva3DCanvas(
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Inferomedial gluteal volume refinement",
+                                        subtitle = "Restores natural lower-inner buttock projection, cleft walls & dynamic leg-closure continuity (off/0% = v64)",
+                                        checked = betaRealismInferomedialGlutealVolume,
+                                        tag = "toggle_beta_realism_inferomedial_gluteal_volume_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismInferomedialGlutealVolume = !betaRealismInferomedialGlutealVolume
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
+                                        BetaStrengthSliderRow(
+                                            label = "Volume refinement intensity",
+                                            value = betaRealismInferomedialGlutealVolumeStrength,
+                                            tag = "slider_beta_realism_inferomedial_gluteal_volume_strength_full",
+                                            onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
+                                        )
+                                    }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -7676,6 +7843,8 @@ private fun BlossomGlViewportSync(
         betaRealismKneeDeformationCorrection = sessionState.betaRealismKneeDeformationCorrection,
         betaRealismJointVolumePreservation = sessionState.betaRealismJointVolumePreservation,
         betaRealismPerinealProportion = sessionState.betaRealismPerinealProportion,
+        betaRealismInferomedialGlutealVolume = sessionState.betaRealismInferomedialGlutealVolume,
+        betaRealismInferomedialGlutealVolumeStrength = sessionState.betaRealismInferomedialGlutealVolumeStrength,
         betaDiagThighWeightHeatmap = sessionState.betaDiagThighWeightHeatmap,
         betaDiagThighWeightMode = sessionState.betaDiagThighWeightMode,
         betaDiagWireframe = sessionState.betaDiagWireframe,

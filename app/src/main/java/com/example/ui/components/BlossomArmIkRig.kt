@@ -2116,31 +2116,89 @@ internal object BlossomArmIkRig {
     }
 
     /**
-     * v64.0 Resolves the live world-space center of Blossom's left (`side < 0`) or right (`side > 0`)
-     * palm/hand for direct long-press hand touch interaction.
+     * v64.0–v65.0 Resolves the live world-space center of Blossom's left (`side < 0`) or right (`side > 0`)
+     * palm/hand for direct hand touch & drag interaction.
      */
     internal fun resolvePosedHandWorldPoint(
         side: Float,
         deform: VulvaDeformationState
     ): FloatArray {
-        val s = if (side < 0f) -1f else 1f
-        val pose = if (s < 0f) deform.leftArmPose else deform.rightArmPose
-        val progress = if (s < 0f) deform.leftArmProgress else deform.rightArmProgress
-        val ctx = ArmPoseContext(
-            liveOuterSpread = if (s < 0f) deform.leftOuter else deform.rightOuter,
-            breastSize = deform.breastSize,
-            breastBoost = deform.betaBreastSizeBoost,
-            breastShiftX = if (s < 0f) deform.leftBreastX else deform.rightBreastX,
-            breastShiftY = if (s < 0f) deform.leftBreastY else deform.rightBreastY,
-            headTurn = deform.headTurn,
-            headPitch = deform.headPitch
+        val sol = resolveLiveSideArmIkSolution(side, deform)
+        val palmCenter = sol.poseHand.origin + sol.poseHand.axisY * 0.48f
+        return floatArrayOf(palmCenter.x, palmCenter.y, palmCenter.z)
+    }
+
+    /**
+     * v65.0 Resolves the live world-space `(palmBase, fingerTip)` segment for Blossom's left (`side < 0`)
+     * or right (`side > 0`) hand, accounting for independent arm poses as well as legacy `selfSpreadPose`.
+     */
+    internal fun resolvePosedHandSegment(
+        side: Float,
+        deform: VulvaDeformationState
+    ): Pair<FloatArray, FloatArray> {
+        val sol = resolveLiveSideArmIkSolution(side, deform)
+        val palmBase = sol.poseHand.origin + sol.poseHand.axisY * 0.08f
+        val palmTip = sol.poseHand.origin + sol.poseHand.axisY * 0.90f
+        return Pair(
+            floatArrayOf(palmBase.x, palmBase.y, palmBase.z),
+            floatArrayOf(palmTip.x, palmTip.y, palmTip.z)
         )
-        val sol = if (pose == BlossomArmPose.REST || pose == BlossomArmPose.SPREAD_LABIA_2H) {
-            solveSideArmIk(s, progress, ctx.liveOuterSpread)
-        } else {
-            solveSideArmPose(s, pose, progress, ctx)
+    }
+
+    /**
+     * v65.0 Resolves the world-space palm center target of any predefined [BlossomArmPose] for
+     * left (`side < 0`) or right (`side > 0`), used to smoothly snap manual hand drags into Blossom's
+     * predefined anatomical arm positions.
+     */
+    internal fun resolveArmPoseTargetWorldPoint(
+        side: Float,
+        targetPose: BlossomArmPose,
+        deform: VulvaDeformationState
+    ): FloatArray {
+        val s = if (side < 0f) -1f else 1f
+        val ctx = buildArmPoseContext(s, deform)
+        val sol = when (targetPose) {
+            BlossomArmPose.REST -> solveSideArmIk(s, 0f, ctx.liveOuterSpread)
+            BlossomArmPose.SPREAD_LABIA_2H -> solveSideArmIk(s, 1f, ctx.liveOuterSpread)
+            else -> solveSideArmPose(s, targetPose, 1f, ctx)
         }
         val palmCenter = sol.poseHand.origin + sol.poseHand.axisY * 0.48f
         return floatArrayOf(palmCenter.x, palmCenter.y, palmCenter.z)
     }
+
+    private fun resolveLiveSideArmIkSolution(
+        side: Float,
+        deform: VulvaDeformationState
+    ): SideArmIkSolution {
+        val s = if (side < 0f) -1f else 1f
+        val useIndependent = deform.leftArmPose != BlossomArmPose.REST ||
+            deform.rightArmPose != BlossomArmPose.REST ||
+            deform.leftArmProgress > 0.0001f ||
+            deform.rightArmProgress > 0.0001f
+        val ctx = buildArmPoseContext(s, deform)
+        if (!useIndependent) {
+            return solveSideArmIk(s, deform.selfSpreadPose.coerceIn(0f, 1f), ctx.liveOuterSpread)
+        }
+        val pose = if (s < 0f) deform.leftArmPose else deform.rightArmPose
+        val progress = (if (s < 0f) deform.leftArmProgress else deform.rightArmProgress).coerceIn(0f, 1f)
+        return if (pose == BlossomArmPose.REST || pose == BlossomArmPose.SPREAD_LABIA_2H) {
+            solveSideArmIk(s, progress, ctx.liveOuterSpread)
+        } else {
+            solveSideArmPose(s, pose, progress, ctx)
+        }
+    }
+
+    private fun buildArmPoseContext(
+        s: Float,
+        deform: VulvaDeformationState
+    ): ArmPoseContext = ArmPoseContext(
+        liveOuterSpread = if (s < 0f) deform.leftOuter else deform.rightOuter,
+        breastSize = deform.breastSize,
+        breastBoost = deform.betaBreastSizeBoost,
+        breastShiftX = if (s < 0f) deform.leftBreastX else deform.rightBreastX,
+        breastShiftY = if (s < 0f) deform.leftBreastY else deform.rightBreastY,
+        headTurn = deform.headTurn,
+        headPitch = deform.headPitch,
+        headRollOffset = deform.headRollOffset
+    )
 }

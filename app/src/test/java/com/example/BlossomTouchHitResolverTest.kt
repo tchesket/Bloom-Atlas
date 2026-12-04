@@ -46,7 +46,7 @@ class BlossomTouchHitResolverTest {
         assertEquals("Touching left upper arm must be ignored", TouchTargetZone.NONE, resolve(leftUpperArm, fullBodyCam))
         assertEquals("Touching right forearm must be ignored", TouchTargetZone.NONE, resolve(rightForearm, fullBodyCam))
         assertEquals("Touching left wrist must be ignored", TouchTargetZone.NONE, resolve(leftWrist, fullBodyCam))
-        assertEquals("Touching right hand must be ignored", TouchTargetZone.NONE, resolve(rightHand, fullBodyCam))
+        assertEquals("Touching right hand must resolve to RIGHT_HAND for hand dragging", TouchTargetZone.RIGHT_HAND, resolve(rightHand, fullBodyCam))
         assertEquals("Touching abdomen/navel must be ignored", TouchTargetZone.NONE, resolve(navel, fullBodyCam))
         assertEquals("Touching face must resolve to HEAD for side-to-side turning", TouchTargetZone.HEAD, resolve(face, fullBodyCam))
         assertEquals("Touching dark background must be ignored", TouchTargetZone.NONE, resolve(backgroundCorner, fullBodyCam))

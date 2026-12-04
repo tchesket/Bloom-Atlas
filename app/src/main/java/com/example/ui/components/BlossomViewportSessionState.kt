@@ -425,6 +425,12 @@ class BlossomViewportSessionState {
     internal val betaRealismPerinealProportionState = mutableStateOf(true)
     var betaRealismPerinealProportion: Boolean by betaRealismPerinealProportionState
 
+    // v65.0 Inferomedial gluteal volume & dynamic soft-tissue continuity refinement (ON by default at 75% in UI; toggle OFF or 0% for bit-identical v64 A/B)
+    internal val betaRealismInferomedialGlutealVolumeState = mutableStateOf(true)
+    var betaRealismInferomedialGlutealVolume: Boolean by betaRealismInferomedialGlutealVolumeState
+    internal val betaRealismInferomedialGlutealVolumeStrengthState = mutableFloatStateOf(0.75f)
+    var betaRealismInferomedialGlutealVolumeStrength: Float by betaRealismInferomedialGlutealVolumeStrengthState
+
     // v57.0–v64.0 Diagnostic visualization overlay (OFF by default; 12 surface modes + wireframe + 6 deformation stages)
     internal val betaDiagThighWeightHeatmapState = mutableStateOf(false)
     var betaDiagThighWeightHeatmap: Boolean by betaDiagThighWeightHeatmapState
@@ -524,6 +530,7 @@ class BlossomViewportSessionState {
         betaRealismKneeDeformationCorrection = false
         betaRealismJointVolumePreservation = false
         betaRealismPerinealProportion = false
+        betaRealismInferomedialGlutealVolume = false
         betaDiagThighWeightHeatmap = false
         betaDiagThighWeightMode = 0
         betaDiagWireframe = false
