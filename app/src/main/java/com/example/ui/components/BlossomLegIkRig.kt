@@ -1982,16 +1982,17 @@ internal object BlossomLegIkRig {
 
         val extPos = kneeExtDelta.coerceAtLeast(0f)
         if (extPos > 1e-4f) {
-            // Sleek anatomical patellar facet (flatter across anterior apex so kneecap stays sculpted, not bulbous)
-            val patellaProfile = kneeFrontness * (1f - 0.36f * kneeFrontness)
-            val antDomeLift = 0.014f * extPos * jointBand * patellaProfile
+            // v67.0 Sleek shield-facet patellar contour during leg extension (keeps anterior apex sculpted while
+            // maintaining anterior anti-compression expansion across straightening kneecap edges)
+            val patellaProfile = kneeFrontness * (1f - 0.30f * kneeFrontness)
+            val antDomeLift = 0.017f * extPos * jointBand * patellaProfile
             val postBackSupport = if (includeVolumePreservation) 0.016f * extPos * jointBand * (1f - kneeFrontness) else 0f
             val netP = antDomeLift - postBackSupport
             inOut6[0] += px * netP; inOut6[1] += py * netP; inOut6[2] += pz * netP
             if (includeVolumePreservation) {
                 val rx = inOut6[0] - sol.knee.x; val ry = inOut6[1] - sol.knee.y; val rz = inOut6[2] - sol.knee.z
                 val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-4f)
-                val radComp = 0.009f * extPos * jointBand * (1f - 0.58f * kneeFrontness)
+                val radComp = 0.011f * extPos * jointBand * (1f - 0.50f * kneeFrontness)
                 inOut6[0] += (rx / rLen) * radComp; inOut6[1] += (ry / rLen) * radComp; inOut6[2] += (rz / rLen) * radComp
             }
         } else if (includeVolumePreservation) {
@@ -2097,60 +2098,59 @@ internal object BlossomLegIkRig {
 
         if (adductDrive > 1e-4f && baseW > 1e-4f) {
             val subAnalDrop = (-0.74f - restY).coerceAtLeast(0f)
-            val subAnalArchEase = 1f - 0.72f * extDrive * smoothStep(0.0f, 0.52f, subAnalDrop)
-            val cleftWallMask = baseW * smoothStep(0.08f, 0.30f, ax) * (1f - smoothStep(0.84f, 1.48f, ax))
-            val extEase = (1f - 0.66f * extDrive * smoothStep(0.12f, 0.85f, adductDrive)) * subAnalArchEase
-            val medClose = 0.112f * adductDrive * cleftWallMask * nonRigidShare * extEase
+            val subAnalArchEase = 1f - 0.84f * extDrive * smoothStep(0.0f, 0.54f, subAnalDrop)
+            val cleftWallMask = baseW * smoothStep(0.08f, 0.30f, ax) * (1f - smoothStep(0.86f, 1.52f, ax))
+            val extEase = (1f - 0.88f * extDrive * smoothStep(0.10f, 0.78f, adductDrive)) * subAnalArchEase
+            val medClose = 0.104f * adductDrive * cleftWallMask * nonRigidShare * extEase
             val curSignedX = inOut6[0] * side
             val minCloseX = max(
-                0.036f + 0.062f * extDrive * smoothStep(0.0f, 0.52f, subAnalDrop),
-                ax * (0.46f + 0.18f * extDrive)
+                0.040f + 0.068f * extDrive * smoothStep(0.0f, 0.54f, subAnalDrop),
+                ax * (0.46f + 0.22f * extDrive)
             )
             val clampedMedClose = if (curSignedX > minCloseX) {
                 min(medClose, (curSignedX - minCloseX).coerceAtLeast(0f))
             } else 0f
             inOut6[0] -= side * clampedMedClose
 
-            // Distributed volume-preserving anterior cheek cushion during flexed adduction (eased on extension)
-            val cushionMask = baseW * (1f - smoothStep(0.72f, 1.38f, ax)) *
-                smoothStep(-0.88f, -0.26f, restZ) * (1f - 0.80f * extDrive)
-            inOut6[2] += 0.048f * adductDrive * cushionMask
+            // Distributed volume-preserving anterior cheek cushion during flexed/closed adduction (eased on extension)
+            val cushionMask = baseW * (1f - smoothStep(0.74f, 1.44f, ax)) *
+                smoothStep(-0.90f, -0.24f, restZ) * (1f - 0.94f * extDrive)
+            inOut6[2] += 0.052f * adductDrive * cushionMask
         }
 
         if (abductDrive > 1e-4f && baseW > 1e-4f) {
-            val abMask = baseW * smoothStep(0.08f, 0.30f, ax) * (1f - smoothStep(0.92f, 1.56f, ax))
-            inOut6[0] += side * (0.082f * abductDrive * abMask * nonRigidShare)
+            val abMask = baseW * smoothStep(0.08f, 0.30f, ax) * (1f - smoothStep(0.94f, 1.60f, ax))
+            inOut6[0] += side * (0.080f * abductDrive * abMask * nonRigidShare)
             val matZ = BlossomBodyBuilder.mattressSurfaceZ(inOut6[1])
-            inOut6[2] -= 0.028f * abductDrive * abMask * smoothStep(matZ + 0.04f, matZ + 0.34f, inOut6[2])
+            inOut6[2] -= 0.026f * abductDrive * abMask * smoothStep(matZ + 0.04f, matZ + 0.34f, inOut6[2])
         }
 
-        if (extDrive > 1e-4f && restY in -1.95f..-0.42f && restZ < 0.12f && ax < 1.72f) {
-            // 1. Oblique arch-tapered posterior-inferior streamlining: smoothly merges lagging lower-inner
-            //    buttock volume into the extended proximal posterior/medial thighs (eliminates hanging
-            //    central structure & horizontal inferior cutoff shelf!).
-            val obliqueInfY = -0.94f - 0.54f * smoothStep(0.10f, 1.24f, ax)
-            val yArchBand = smoothStep(-0.44f, -0.82f, restY) *
-                (1f - smoothStep(obliqueInfY - 0.14f, obliqueInfY - 0.64f, restY))
+        if (extDrive > 1e-4f && restY in -2.02f..-0.38f && restZ < 0.14f && ax < 1.76f) {
+            // 1. Broad, smooth oblique arch-tapered posterior-inferior streamlining: cleanly merges lower-inner
+            //    buttock mass into the extended proximal posterior/medial thighs with 0 self-inversions and reduced strain!
+            val obliqueInfY = -0.95f - 0.56f * smoothStep(0.10f, 1.28f, ax)
+            val yArchBand = smoothStep(-0.42f, -0.86f, restY) *
+                (1f - smoothStep(obliqueInfY - 0.15f, obliqueInfY - 0.68f, restY))
             val matZ = BlossomBodyBuilder.mattressSurfaceZ(inOut6[1])
             val zAboveMat = smoothStep(matZ + 0.04f, matZ + 0.38f, inOut6[2])
-            val zPostBand = smoothStep(0.10f, -0.28f, restZ)
-            val latDome = 1f - smoothStep(0.98f, 1.68f, ax)
+            val zPostBand = smoothStep(0.11f, -0.30f, restZ)
+            val latDome = 1f - smoothStep(1.02f, 1.72f, ax)
             val streamMask = volStrength * coreFree * yArchBand * zPostBand * latDome * nonRigidShare
             if (streamMask > 1e-4f) {
-                val postDrop = 0.106f * extDrive * streamMask * zAboveMat
-                val infElong = 0.072f * extDrive * streamMask * smoothStep(-0.60f, -1.04f, restY)
+                val postDrop = (0.112f + 0.032f * adductDrive) * extDrive * streamMask * zAboveMat
+                val infElong = (0.070f + 0.016f * adductDrive) * extDrive * streamMask * smoothStep(-0.58f, -1.06f, restY)
                 inOut6[2] -= postDrop
                 inOut6[1] -= infElong
             }
 
-            // 2. Curved sub-anal arch opening: softens the parallel-sided intergluteal notch below the
-            //    anus into a broad rounded arch merging smoothly into the extended medial thighs.
+            // 2. Broad curved sub-anal arch opening: softens the sub-anal notch smoothly into the extended
+            //    inner-thigh cheek wrap without steep Seam D edge gradients (yields cleanly under closed thighs).
             val notchMask = volStrength * coreFree *
-                smoothStep(-0.76f, -1.06f, restY) * (1f - smoothStep(-1.16f, -1.56f, restY)) *
-                smoothStep(0.03f, 0.22f, ax) * (1f - smoothStep(0.44f, 0.92f, ax)) *
-                smoothStep(0.04f, -0.30f, restZ) * nonRigidShare
+                smoothStep(-0.74f, -1.10f, restY) * (1f - smoothStep(-1.18f, -1.62f, restY)) *
+                smoothStep(0.03f, 0.24f, ax) * (1f - smoothStep(0.46f, 0.98f, ax)) *
+                smoothStep(0.05f, -0.31f, restZ) * nonRigidShare
             if (notchMask > 1e-4f) {
-                val archOpenX = 0.068f * extDrive * notchMask * (1f - 0.40f * adductDrive)
+                val archOpenX = 0.056f * extDrive * notchMask * (1f - 0.80f * adductDrive)
                 inOut6[0] += side * archOpenX
             }
         }
@@ -2317,6 +2317,17 @@ internal object BlossomLegIkRig {
      * midline blending zone (`|restX| < 0.26`) on BOTH `blossomBodyMesh` and `blossomVulvaPatchMesh`
      * so left/right hip influences cross `x = 0` with C1 continuity and zero left-right seam or tear.
      */
+    private fun effectiveDistributedRestVolStrength(
+        infGluteVolStr: Float,
+        useDistributedGlutealVolume: Boolean,
+        proxCtx: ProximalMedialSideContext?
+    ): Float {
+        if (!useDistributedGlutealVolume || infGluteVolStr <= 1e-4f || proxCtx == null) return infGluteVolStr
+        if (proxCtx.hipExtension <= 1e-4f) return infGluteVolStr
+        val adductBoost = 0.82f + 0.18f * smoothStep(0.04f, 0.50f, proxCtx.adductCurve)
+        return infGluteVolStr * (1f - 0.26f * proxCtx.hipExtension * adductBoost)
+    }
+
     private fun evaluateInfGluteBilateralSide(
         restX: Float,
         restY: Float,
@@ -2344,9 +2355,10 @@ internal object BlossomLegIkRig {
         infGluteVolStr: Float = 0f,
         useDistributedGlutealVolume: Boolean = false
     ) {
-        val x0 = restX + v65Dx * infGluteVolStr
-        val y0 = restY + v65Dy * infGluteVolStr
-        val z0 = restZ + v65Dz * infGluteVolStr
+        val restVolStr = effectiveDistributedRestVolStrength(infGluteVolStr, useDistributedGlutealVolume, proxCtx)
+        val x0 = restX + v65Dx * restVolStr
+        val y0 = restY + v65Dy * restVolStr
+        val z0 = restZ + v65Dz * restVolStr
         if (sol.isRestPose) {
             out6[0] = x0; out6[1] = y0; out6[2] = z0
             out6[3] = nx; out6[4] = ny; out6[5] = nz
@@ -2637,9 +2649,10 @@ internal object BlossomLegIkRig {
                 wHip
             }
 
-            var x = restX + v65Dx * infGluteVolStr
-            var y = restY + v65Dy * infGluteVolStr
-            var z = restZ + v65Dz * infGluteVolStr
+            val restVolStr = effectiveDistributedRestVolStrength(infGluteVolStr, effectiveDistGluteVol, proxCtx)
+            var x = restX + v65Dx * restVolStr
+            var y = restY + v65Dy * restVolStr
+            var z = restZ + v65Dz * restVolStr
             var proxCommonMask = 0f
             var postRestDx = 0f; var postRestDy = 0f; var postRestDz = 0f
             val sideProxMedStr = if ((effectiveGluteCont || effectiveInferoGlute || effectiveSeamCont || effectiveBilateralGlute) && proxCtx != null && proxCtx.hipExtension > 1e-4f && proxCtx.adductCurve > 0.35f) {
@@ -3680,9 +3693,10 @@ internal object BlossomLegIkRig {
                 wHip
             }
 
-            var x = restX + v65Dx * infGluteVolStr
-            var y = restY + v65Dy * infGluteVolStr
-            var z = restZ + v65Dz * infGluteVolStr
+            val restVolStr = effectiveDistributedRestVolStrength(infGluteVolStr, useDistributedGlutealVolume, proxCtx)
+            var x = restX + v65Dx * restVolStr
+            var y = restY + v65Dy * restVolStr
+            var z = restZ + v65Dz * restVolStr
             var proxCommonMask = 0f
             var postRestDx = 0f; var postRestDy = 0f; var postRestDz = 0f
             val sideProxMedStr = if ((useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute) && proxCtx != null && proxCtx.hipExtension > 1e-4f && proxCtx.adductCurve > 0.35f) {

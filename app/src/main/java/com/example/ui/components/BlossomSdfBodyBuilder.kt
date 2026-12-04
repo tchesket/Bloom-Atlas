@@ -627,23 +627,26 @@ internal object BlossomSdfBodyBuilder {
             0.50f, 0.43f
         )
 
-        // 3C. Crisp anatomical knee anchored directly to shared KNEE_BIND_* coordinates
+        // 3C. v67.0 Anatomically sculpted knee: shield-shaped patella (slightly wider superiorly, gently tapered
+        // inferiorly with a softly flattened anterior facet — NOT a spherical balloon cap!) + patellar tendon taper
+        val patYRel = y - (ky - 0.03f)
+        val patShieldTaper = 1f + 0.13f * smoothStep(-0.16f, 0.14f, patYRel)
         val dPatella = sdEllipsoid(
-            px = ax - kx,
-            py = y - (ky - 0.04f),
-            pz = z - (kz + 0.17f),
-            rx = 0.24f,
-            ry = 0.26f,
-            rz = 0.22f
+            px = (ax - kx) / patShieldTaper,
+            py = patYRel,
+            pz = z - (kz + 0.160f),
+            rx = 0.222f,
+            ry = 0.252f,
+            rz = 0.195f
         )
         val tdx = axJ - kx; val tdy = ayJ - ky; val tdz = azJ - kz
         val tLen2 = tdx * tdx + tdy * tdy + tdz * tdz
         val tLen = sqrt(tLen2).coerceAtLeast(1e-5f)
         val dPatellarTendon = sdCapsule(
             ax, y, z,
-            kx, ky - 0.12f, kz + 0.10f,
-            kx + (tdx / tLen) * 0.50f, ky + (tdy / tLen) * 0.50f - 0.04f, kz + (tdz / tLen) * 0.50f + 0.12f,
-            0.155f, 0.135f
+            kx, ky - 0.13f, kz + 0.105f,
+            kx + (tdx / tLen) * 0.52f, ky + (tdy / tLen) * 0.52f - 0.04f, kz + (tdz / tLen) * 0.52f + 0.115f,
+            0.142f, 0.124f
         )
 
         // 3D. Tibia + sleek bone-aligned gastrocnemius calf contour tapering smoothly to slender ankle
@@ -677,13 +680,18 @@ internal object BlossomSdfBodyBuilder {
 
         val dUpperLeg = smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.28f)
         var dLeg = smin(dUpperLeg, dTibia, 0.16f)
-        dLeg = smin(dLeg, dPatella, 0.12f)
-        dLeg = smin(dLeg, dPatellarTendon, 0.13f)
-        // Subtle parapatellar soft depressions flanking the kneecap (aligned to shared KNEE_BIND_*)
-        if (y in (ky - 0.49f)..(ky + 0.31f) && z > kz - 0.19f) {
-            val paraMed = exp(-(((ax - (kx - 0.24f)) / 0.14f).let { it * it } + ((y - (ky - 0.08f)) / 0.18f).let { it * it }))
-            val paraLat = exp(-(((ax - (kx + 0.24f)) / 0.14f).let { it * it } + ((y - (ky - 0.08f)) / 0.18f).let { it * it }))
-            dLeg += 0.017f * (paraMed + paraLat) * smoothStep(kz - 0.16f, kz + 0.14f, z)
+        dLeg = smin(dLeg, dPatella, 0.125f)
+        dLeg = smin(dLeg, dPatellarTendon, 0.130f)
+        // v67.0 Natural knee planes: subtle medial VMO teardrop fullness, gentle suprapatellar quad-tendon
+        // transition, and refined asymmetric parapatellar soft depressions flanking the shield-shaped patella
+        if (y in (ky - 0.52f)..(ky + 0.56f) && z > kz - 0.20f) {
+            val antMask = smoothStep(kz - 0.16f, kz + 0.14f, z)
+            val paraMed = exp(-(((ax - (kx - 0.23f)) / 0.140f).let { it * it } + ((y - (ky - 0.09f)) / 0.185f).let { it * it }))
+            val paraLat = exp(-(((ax - (kx + 0.24f)) / 0.145f).let { it * it } + ((y - (ky - 0.07f)) / 0.190f).let { it * it }))
+            val supraRecess = exp(-(((ax - kx) / 0.22f).let { it * it } + ((y - (ky + 0.26f)) / 0.18f).let { it * it }))
+            val vmoTeardrop = exp(-(((ax - (kx - 0.17f)) / 0.17f).let { it * it } + ((y - (ky + 0.34f)) / 0.21f).let { it * it }))
+            val medCondyle = exp(-(((ax - (kx - 0.24f)) / 0.16f).let { it * it } + ((y - (ky + 0.04f)) / 0.16f).let { it * it }))
+            dLeg += (0.020f * paraMed + 0.024f * paraLat + 0.007f * supraRecess - 0.016f * vmoTeardrop - 0.011f * medCondyle) * antMask
         }
 
         // ---------------------------------------------------------------------
@@ -902,12 +910,23 @@ internal object BlossomSdfBodyBuilder {
             0f, 5.78f, zNeckTop,
             0.355f, 0.335f
         ) - neckWaist
-        // Calibrated subtle sternocleidomastoid (SCM) V-contour framing the anterior throat gently (resolved cleanly at STEP=0.082)
-        if (y in 4.78f..5.68f && ax < 0.54f) {
-            val scmTargetX = 0.11f + 0.21f * neckTClamp
-            val scmRidge = -0.020f * exp(-((ax - scmTargetX) / 0.085f).let { it * it }) *
-                smoothBell(y, 4.88f, 5.56f, 0.12f) * smoothStep(-0.08f, 0.22f, z - (zNeckBase + (zNeckTop - zNeckBase) * neckTClamp))
-            dNeck += scmRidge
+        // v67.0 Calibrated feminine sternocleidomastoid (SCM) V-contour + soft suprasternal (jugular) hollow
+        // framing the anterior throat and clavicle junction cleanly (resolved at STEP=0.082 without sinewy sharpness)
+        if (y in 4.74f..5.72f && ax < 0.95f) {
+            val neckZRef = zNeckBase + (zNeckTop - zNeckBase) * neckTClamp
+            val antThroatMask = smoothStep(-0.08f, 0.20f, z - neckZRef)
+            if (ax < 0.56f) {
+                val scmTargetX = 0.095f + 0.225f * neckTClamp
+                val scmRidge = -0.024f * exp(-((ax - scmTargetX) / 0.084f).let { it * it }) *
+                    smoothBell(y, 4.86f, 5.58f, 0.12f) * antThroatMask
+                val jugularHollow = 0.020f * exp(-((ax / 0.14f).let { it * it } + ((y - 4.88f) / 0.11f).let { it * it })) *
+                    smoothStep(0.06f, 0.28f, z - neckZRef)
+                dNeck += scmRidge + jugularHollow
+            }
+            // Delicate supraclavicular hollow directly above the lateral collarbone sweeping into the trapezius slope
+            val supraClav = 0.015f * exp(-(((ax - 0.62f) / 0.22f).let { it * it } + ((y - 4.92f) / 0.11f).let { it * it })) *
+                smoothStep(-0.04f, 0.24f, z - zNeckBase)
+            dNeck += supraClav
         }
 
         // ---------------------------------------------------------------------
@@ -4247,49 +4266,50 @@ internal object BlossomSdfBodyBuilder {
 
         val perShift = if (betaPerinealProportion) V64_PERINEAL_EXTRA_SHIFT_Y else 0f
         // Broad C2 quintic release away from anterior vulva & anal verge (prevents steep perianal wall ridge)
-        val coreFade = quinticStep(0.0f, 0.52f, sCore)
+        val coreFade = quinticStep(0.0f, 0.56f, sCore)
         val matZ = mattressSurfaceZ(y)
         val matClear = quinticStep(matZ + 0.015f, matZ + 0.22f, z)
-        // Smooth anterior decay so displacement stays strictly posterior/inferomedial (never touches anterior groin)
-        val zFrontTaper = quinticStep(0.30f, -0.22f, z)
+        // Strict anterior decay so displacement stays strictly posterior/inferomedial (0.000000 anterior vulva drift
+        // and zero leakage onto anterior-medial upper thigh at y ~ -1.5, z ~ 0)
+        val zFrontTaper = quinticStep(0.10f, -0.28f, z) * (1f - quinticStep(-0.42f, -0.30f, y))
         if (coreFade <= 1e-4f || matClear <= 1e-4f || zFrontTaper <= 1e-4f) return
 
-        // Curved medial intergluteal arch: frames the anus softly at y ~ -0.74, then diverges
-        // organically outward below the anus so the cleft forms a smooth rounded arch, NEVER a parallel slot!
+        // Curved medial intergluteal arch (v67.0): softly frames the perianal cleft wall while wrapping
+        // smoothly outward as a broad C-shaped lower buttock cheek rather than receding behind the leg line!
         val subAnalDrop = ((-0.74f + perShift) - y).coerceAtLeast(0f)
-        val cleftArchAx = 0.11f + 0.36f * quinticStep(0.0f, 0.74f, subAnalDrop)
-        val medialArchGate = quinticStep(cleftArchAx - 0.06f, cleftArchAx + 0.38f, ax)
+        val cleftArchAx = 0.105f + 0.32f * quinticStep(0.0f, 0.80f, subAnalDrop)
+        val medialArchGate = quinticStep(cleftArchAx - 0.07f, cleftArchAx + 0.40f, ax)
 
-        // Oblique curved inferior contour: higher near midline (-0.98), descending smoothly along the
-        // upper posterior/medial thigh laterally (-1.58 at ax ~ 1.30) — ZERO horizontal cutoff shelf!
-        val obliqueInfCenterY = -0.96f - 0.58f * quinticStep(0.12f, 1.32f, ax) + perShift * 0.30f
-        val obliqueInfTaper = 1f - quinticStep(obliqueInfCenterY - 0.18f, obliqueInfCenterY - 0.68f, y)
+        // Oblique curved inferior contour: higher near midline (-0.98), sweeping broadly down and outward
+        // across the lower cheek into the upper inner thigh (-1.62 at ax ~ 1.36) — ZERO horizontal cutoff shelf!
+        val obliqueInfCenterY = -0.98f - 0.62f * quinticStep(0.10f, 1.36f, ax) + perShift * 0.28f
+        val obliqueInfTaper = 1f - quinticStep(obliqueInfCenterY - 0.20f, obliqueInfCenterY - 0.72f, y)
 
-        // Lobe A: Broad lower-inner gluteal dome spanning across the main lower cheek (ax ~ 0.18..1.65)
-        val dxA = (ax - 0.70f) / 0.86f
-        val dyA = (y - (-0.78f + perShift * 0.45f)) / 0.58f
-        val dzA = (z - (-0.50f)) / 0.64f
+        // Lobe A: Broad C-shaped lower-inner gluteal cheek dome spanning across the main lower cheek (ax ~ 0.16..1.72)
+        val dxA = (ax - 0.70f) / 0.94f
+        val dyA = (y - (-0.80f + perShift * 0.44f)) / 0.64f
+        val dzA = (z - (-0.48f)) / 0.68f
         val rA = sqrt(dxA * dxA + dyA * dyA + dzA * dzA)
-        val wDome = coreFade * quinticStep(1.28f, 0.0f, rA) * medialArchGate * obliqueInfTaper * zFrontTaper * matClear
+        val wDome = coreFade * quinticStep(1.30f, 0.0f, rA) * medialArchGate * obliqueInfTaper * zFrontTaper * matClear
 
-        // Lobe B: Broad oblique gluteal-to-proximal-posteromedial-thigh volume bridge (upper hamstring & adductor)
-        val dxB = (ax - 0.96f) / 0.90f
-        val dyB = (y - (-1.24f + perShift * 0.20f)) / 0.78f
-        val dzB = (z - (-0.24f)) / 0.72f
+        // Lobe B: Broad oblique gluteal-to-proximal-posteromedial-thigh volume bridge (smoothly blends lower cheek into upper inner thigh)
+        val dxB = (ax - 0.96f) / 0.94f
+        val dyB = (y - (-1.20f + perShift * 0.18f)) / 0.76f
+        val dzB = (z - (-0.40f)) / 0.66f
         val rB = sqrt(dxB * dxB + dyB * dyB + dzB * dzB)
         val wThighBridge = coreFade * quinticStep(1.28f, 0.0f, rB) *
-            quinticStep(cleftArchAx + 0.02f, cleftArchAx + 0.46f, ax) * zFrontTaper * matClear
+            quinticStep(cleftArchAx + 0.01f, cleftArchAx + 0.48f, ax) * zFrontTaper * matClear
 
-        // Lobe C: Gentle paragluteal cushion rounding the soft transition from lateral cleft into Lobe A
-        val dxC = (ax - 0.38f) / 0.52f
-        val dyC = (y - (-0.76f + perShift * 0.65f)) / 0.44f
-        val dzC = (z - (-0.42f)) / 0.54f
+        // Lobe C: Broad soft inner-cheek C-cushion wrapping smoothly from the cleft wall into Lobe A (zero narrow ridge or flap)
+        val dxC = (ax - 0.40f) / 0.58f
+        val dyC = (y - (-0.80f + perShift * 0.60f)) / 0.52f
+        val dzC = (z - (-0.40f)) / 0.58f
         val rC = sqrt(dxC * dxC + dyC * dyC + dzC * dzC)
-        val wCleftCushion = coreFade * quinticStep(1.22f, 0.0f, rC) *
-            quinticStep(cleftArchAx - 0.05f, cleftArchAx + 0.28f, ax) * obliqueInfTaper * zFrontTaper * matClear
+        val wCleftCushion = coreFade * quinticStep(1.24f, 0.0f, rC) *
+            quinticStep(cleftArchAx - 0.06f, cleftArchAx + 0.30f, ax) * obliqueInfTaper * zFrontTaper * matClear
 
         // Smooth C2 probabilistic union across all three overlapping volumetric fields
-        val wVol = (1f - (1f - wDome) * (1f - 0.80f * wThighBridge) * (1f - 0.42f * wCleftCushion)).coerceIn(0f, 1f)
+        val wVol = (1f - (1f - wDome) * (1f - 0.82f * wThighBridge) * (1f - 0.45f * wCleftCushion)).coerceIn(0f, 1f)
         if (wVol <= 1e-4f) return
 
         val side = if (x >= 0f) 1f else -1f
@@ -4299,45 +4319,59 @@ internal object BlossomSdfBodyBuilder {
         val unz = nz / nLen
 
         // C∞-smooth mattress-side attenuation of negative Z normals (NO C1 kink at unz = 0!)
-        val unzSmooth = unz * (0.48f + 0.52f * quinticStep(-0.78f, 0.32f, unz))
+        val unzSmooth = unz * (0.49f + 0.51f * quinticStep(-0.78f, 0.31f, unz))
 
         // Pelvis-local anatomical radial direction outward from the deep inner ischial/gluteal core anchor
-        val radX = side * (ax - 0.46f)
-        val radY = y - (-0.40f + perShift * 0.40f)
-        val radZ = z - (-0.86f)
+        val radX = side * (ax - 0.44f)
+        val radY = y - (-0.41f + perShift * 0.38f)
+        val radZ = z - (-0.87f)
         val radLen = sqrt(radX * radX + radY * radY + radZ * radZ).coerceAtLeast(1e-4f)
         val urx = radX / radLen
         val ury = radY / radLen
         val urz = (radZ / radLen).coerceAtLeast(0f)
 
-        // Blend local surface normal (60%) + pelvis-local anatomical radial vector (40%) for coherent 3D dome inflation
-        val bdx = 0.60f * unx + 0.40f * urx
-        val bdy = 0.60f * uny + 0.40f * ury
-        val bdz = 0.60f * unzSmooth + 0.40f * urz
+        // Blend local surface normal (58%) + pelvis-local anatomical radial vector (42%) for coherent 3D cheek inflation
+        val bdx = 0.58f * unx + 0.42f * urx
+        val bdy = 0.58f * uny + 0.42f * ury
+        val bdz = 0.58f * unzSmooth + 0.42f * urz
         val bdLen = sqrt(bdx * bdx + bdy * bdy + bdz * bdz).coerceAtLeast(1e-4f)
         val dirX = bdx / bdLen
         val dirY = bdy / bdLen
         val dirZ = bdz / bdLen
 
-        // Distributed smooth volumetric magnitude (broad dome peaking ~0.148 +Z at 100%, ~0.111 at 75% across wide support)
-        val domeAmp = (0.174f * wDome +
-            0.105f * wThighBridge * (1f - 0.48f * wDome) +
-            0.052f * wCleftCushion * (1f - 0.58f * wDome))
+        // Distributed smooth volumetric magnitude across broad C-shaped cheek support (calibrated for 0 folding in extension!)
+        val domeAmp = (0.178f * wDome +
+            0.098f * wThighBridge * (1f - 0.48f * wDome) +
+            0.056f * wCleftCushion * (1f - 0.56f * wDome))
         var dx = dirX * domeAmp
         var dy = dirY * domeAmp
         var dz = dirZ * domeAmp
 
-        // Broad, gentle anterior-inferior gluteal fullness bias (smoothly spans dome + cleft cushion; NO narrow ridge!)
-        val fullnessMask = (0.73f * wDome + 0.37f * wCleftCushion * (1f - 0.55f * wDome) + 0.33f * wThighBridge * (1f - 0.65f * wDome)) *
-            quinticStep(-0.98f, -0.34f, z)
-        dz += 0.086f * fullnessMask
-        dy -= 0.020f * fullnessMask * quinticStep(-0.56f + perShift, -1.04f, y)
+        // Broad anterior-inferior C-cheek fullness bias so the lower-inner buttock cheek reads plush and three-dimensional
+        val fullnessMask = (0.74f * wDome + 0.39f * wCleftCushion * (1f - 0.54f * wDome) + 0.35f * wThighBridge * (1f - 0.64f * wDome)) *
+            quinticStep(-0.98f, -0.32f, z)
+        dz += 0.092f * fullnessMask
+        dy -= 0.022f * fullnessMask * quinticStep(-0.56f + perShift, -1.06f, y)
+
+        // v67.0 Broad C-shaped lateral-anterior cheek wrap: sweeps the lower-inner buttock cheek mass outward & forward
+        // toward the adjacent proximal inner thigh so close frontal/perineal views show soft buttock mass
+        // slightly overlapping/obscuring the exposed inner-leg outline bilaterally, while tapering cleanly before
+        // the distal medial-thigh mattress fold (y ~ -1.48, z ~ 0)!
+        val cheekWrapY = quinticStep(-0.50f + perShift, -0.82f, y) * (1f - quinticStep(-1.08f, -1.38f, y))
+        val cheekWrapLat = quinticStep(0.20f, 0.50f, ax) * (1f - quinticStep(0.88f, 1.44f, ax))
+        val cheekWrapZ = quinticStep(-0.96f, -0.36f, z) * quinticStep(0.02f, -0.30f, z) * zFrontTaper
+        val cheekWrap = coreFade * matClear * cheekWrapY * cheekWrapLat * cheekWrapZ
+        if (cheekWrap > 1e-4f) {
+            dx += side * (0.044f * cheekWrap * quinticStep(0.22f, 0.64f, ax))
+            dz += 0.032f * cheekWrap
+            dy -= 0.008f * cheekWrap * quinticStep(-0.74f + perShift, -1.14f, y)
+        }
 
         // Subtle curved medial cheek fullness near upper cleft ONLY (fades smoothly to 0 along the lower open arch!)
         val upperCleftMedMask = wCleftCushion *
             quinticStep(0.14f, 0.34f, ax) * (1f - quinticStep(0.56f, 1.02f, ax)) *
-            (1f - quinticStep(-0.88f + perShift, -1.24f, y))
-        dx -= side * (0.022f * upperCleftMedMask)
+            (1f - quinticStep(-0.88f + perShift, -1.26f, y))
+        dx -= side * (0.020f * upperCleftMedMask)
 
         // C∞-smooth exponential midline safety cushion (never creates a hard vertical rail or crosses x = 0!)
         val newSignedAx = (x + dx) * side

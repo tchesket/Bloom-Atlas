@@ -197,7 +197,9 @@ internal object BlossomArmIkRig {
         val wUpper: FloatArray,
         val wForearm: FloatArray,
         val wHand: FloatArray,
-        val hForearm: FloatArray
+        val hForearm: FloatArray,
+        val wClavicle: FloatArray = FloatArray(bodyVertIndices.size),
+        val wAxilla: FloatArray = FloatArray(bodyVertIndices.size)
     ) {
         // v64.0 Live solved wrist & palm center coordinates so GPU breathing translates hands rigidly
         // and distributes breathing smoothly along the forearm without torso-wall slicing or x=0 sign flips.
@@ -224,6 +226,8 @@ internal object BlossomArmIkRig {
         val wForearmBuf = FloatArray(nVerts)
         val wHandBuf = FloatArray(nVerts)
         val hForBuf = FloatArray(nVerts)
+        val wClavBuf = FloatArray(nVerts)
+        val wAxillaBuf = FloatArray(nVerts)
         var count = 0
 
         for (i in 0 until nVerts) {
@@ -233,14 +237,40 @@ internal object BlossomArmIkRig {
             val z = bData[base + 2]
 
             val ax = abs(x)
-            // Quick bounding box rejection (well inside the smooth SDF zero-weight zone)
-            if (ax < 0.96f || y < -0.85f || y > 5.04f) continue
+            // Quick bounding box rejection (includes clavicle/trapezius/axilla girdle while staying
+            // 100% disjoint from HeadRigCache/HeadNeckHairBetaCache neck vertices & LegSkinCache!)
+            if (ax < 0.30f || y < -0.85f || y > 5.04f) continue
             // Guarantee 100% disjoint membership from LegSkinCache via the shared resting-hand corridor
             if (y <= 0.44f && !BlossomSdfBodyBuilder.isRestingHandOrDistalForearm(ax, y, z)) continue
+            // Guarantee 100% disjoint membership from HeadRigCache & HeadNeckHairBetaCache neck vertices
+            val inNeckExclusion = (ax < 0.64f && y >= 4.64f)
 
             // Continuous SDF ownership weight (ZERO hard spatial cutoffs -> ZERO arm-to-table skin spikes!)
-            val armEnable = BlossomSdfBodyBuilder.evaluateArmVsTorsoWeight(x, y, z)
-            if (armEnable <= 0.001f) continue
+            val armEnable = if (ax >= 0.96f) BlossomSdfBodyBuilder.evaluateArmVsTorsoWeight(x, y, z) else 0f
+
+            // v67.0 Smooth anatomical clavicle / shoulder-girdle participation weight (sternoclavicular root -> acromion)
+            // Strictly excludes neck, breasts (y < 4.18 medially), and posterior mattress-resting back
+            val wClav = if (!inNeckExclusion && y in 4.02f..5.04f && ax in 0.30f..1.85f) {
+                val matZ = BlossomBodyBuilder.mattressSurfaceZ(y)
+                val zAboveMat = smoothStep(matZ + 0.08f, matZ + 0.56f, z)
+                val clavY = smoothStep(4.06f, 4.46f, y) * (1f - smoothStep(4.88f, 5.04f, y))
+                val clavLat = smoothStep(0.32f, 0.72f, ax) * (1f - smoothStep(1.42f, 1.82f, ax))
+                // Keep medial breast upper-slope below y=4.34 clear when ax < 1.05
+                val breastClear = smoothStep(4.12f, 4.42f, y) + (1f - smoothStep(4.12f, 4.42f, y)) * smoothStep(0.96f, 1.24f, ax)
+                // Taper smoothly inside neck exclusion edge so zero discontinuity near ax = 0.64, y = 4.64
+                val neckBorderEase = if (y >= 4.58f) smoothStep(0.64f, 0.86f, ax) else 1f
+                (clavY * clavLat * zAboveMat * breastClear.coerceIn(0f, 1f) * neckBorderEase).coerceIn(0f, 1f)
+            } else 0f
+
+            // v67.0 Smooth anterior axillary fold / underarm soft-tissue volume-preservation weight
+            val wAxilla = if (!inNeckExclusion && y in 3.74f..4.66f && ax in 0.96f..1.66f) {
+                val axY = smoothStep(3.76f, 4.10f, y) * (1f - smoothStep(4.36f, 4.64f, y))
+                val axLat = smoothStep(0.98f, 1.24f, ax) * (1f - smoothStep(1.42f, 1.66f, ax))
+                val axAnt = smoothStep(SHOULDER_Z - 0.24f, SHOULDER_Z + 0.20f, z)
+                (axY * axLat * axAnt).coerceIn(0f, 1f)
+            } else 0f
+
+            if (armEnable <= 0.001f && wClav <= 0.004f && wAxilla <= 0.004f) continue
 
             // Normalized parameter along forearm (E -> W) for progressive anatomical pronation twist
             val (hFa, _) = closestSegmentParamAndDist(
@@ -272,6 +302,8 @@ internal object BlossomArmIkRig {
             wForearmBuf[count] = wF / sumW
             wHandBuf[count] = wH / sumW
             hForBuf[count] = if (toHand > 0.99f) 1f else hFa
+            wClavBuf[count] = wClav
+            wAxillaBuf[count] = wAxilla
             count++
         }
 
@@ -296,7 +328,9 @@ internal object BlossomArmIkRig {
             wUpper = wUpperBuf.copyOf(count),
             wForearm = wForearmBuf.copyOf(count),
             wHand = wHandBuf.copyOf(count),
-            hForearm = hForBuf.copyOf(count)
+            hForearm = hForBuf.copyOf(count),
+            wClavicle = wClavBuf.copyOf(count),
+            wAxilla = wAxillaBuf.copyOf(count)
         )
     }
 
@@ -656,10 +690,11 @@ internal object BlossomArmIkRig {
 
             BlossomArmPose.GRAB_BREAST -> {
                 val reachT = smoothStep(0.05f, 0.72f, p)
+                // v67.0 Natural clavicle-coupled shoulder protraction (gentle forward/slightly inward sweep)
                 shoulder = Vec3(
-                    s0.x + side * (0.085f * reachT + 0.010f * microArm * microFade),
-                    s0.y - 0.06f * reachT + 0.018f * abs(microArm) * microFade,
-                    s0.z + 0.32f * reachT + 0.018f * abs(microArm) * microFade
+                    s0.x + side * (0.042f * reachT + 0.010f * microArm * microFade),
+                    s0.y - 0.025f * reachT + 0.018f * abs(microArm) * microFade,
+                    s0.z + 0.30f * reachT + 0.018f * abs(microArm) * microFade
                 )
                 val uArc = smoothStep(0.0f, 0.78f, p)
                 val arcSin = sin(uArc * PI.toFloat())
@@ -687,7 +722,7 @@ internal object BlossomArmIkRig {
                     breastTarget.apexZ + 0.05f + 0.30f * arcSin
                 )
                 // Elbow flares cleanly outward & anteriorly (+Z) so upper arm & forearm never clip torso/ribs!
-                polePose = Vec3(side * 0.90f, -0.34f, 0.28f).normalized()
+                polePose = Vec3(side * 0.88f, -0.28f, 0.36f).normalized()
             }
 
             BlossomArmPose.HAND_OVER_MOUTH -> {
@@ -704,10 +739,11 @@ internal object BlossomArmIkRig {
                     mouthFwd * (0.34f * dual) + mouthRight * (0.14f * dual) + mouthUp * (0.04f * dual)
                 }
                 val reachT = smoothStep(0.05f, 0.75f, p)
+                // v67.0 Natural shoulder-girdle elevation & gentle anterior protraction while raising hand to mouth
                 shoulder = Vec3(
-                    s0.x + side * (0.060f * reachT + 0.010f * microArm * microFade),
-                    s0.y + 0.08f * reachT + 0.016f * abs(microArm) * microFade,
-                    s0.z + 0.34f * reachT + 0.016f * abs(microArm) * microFade
+                    s0.x + side * (0.022f * reachT + 0.010f * microArm * microFade),
+                    s0.y + 0.105f * reachT + 0.016f * abs(microArm) * microFade,
+                    s0.z + 0.33f * reachT + 0.016f * abs(microArm) * microFade
                 )
                 val uArc = smoothStep(0.0f, 0.82f, p)
                 val arcSin = sin(uArc * PI.toFloat())
@@ -735,10 +771,12 @@ internal object BlossomArmIkRig {
             BlossomArmPose.UPPER_CHEST_REST -> {
                 val dual = ctx.dualUpperChestBlend.coerceIn(0f, 1f)
                 val reachT = smoothStep(0.05f, 0.74f, p)
+                // v67.0 Coherent upper-chest resting shoulder girdle: gentle elevation & inward/anterior protraction
+                // so the clavicle, deltoid, upper arm, elbow, and forearm form one natural relaxed arc across the chest!
                 shoulder = Vec3(
-                    s0.x + side * (0.055f * reachT + 0.010f * microArm * microFade),
-                    s0.y + 0.02f * reachT + 0.016f * abs(microArm) * microFade,
-                    s0.z + 0.28f * reachT + 0.016f * abs(microArm) * microFade
+                    s0.x + side * (-0.018f * reachT + 0.010f * microArm * microFade),
+                    s0.y + 0.068f * reachT + 0.016f * abs(microArm) * microFade,
+                    s0.z + 0.27f * reachT + 0.016f * abs(microArm) * microFade
                 )
                 val uArc = smoothStep(0.0f, 0.80f, p)
                 val arcSin = sin(uArc * PI.toFloat())
@@ -768,7 +806,8 @@ internal object BlossomArmIkRig {
                     4.48f,
                     chestSurfZ + 0.10f + 0.26f * arcSin
                 )
-                polePose = Vec3(side * 0.88f, -0.34f, 0.32f).normalized()
+                // Raised anterior-lateral elbow pole aligns upper arm & forearm cleanly onto upper chest during deep breathing
+                polePose = Vec3(side * 0.82f, -0.24f, 0.48f).normalized()
                 checkBreastClearance = true
             }
 
@@ -1688,6 +1727,25 @@ internal object BlossomArmIkRig {
         val rShoulderDelta = if (useJointVolumePreservation && rightSol.isActivePose) {
             acos(rightSol.restUpper.axisY.dot(rightSol.poseUpper.axisY).coerceIn(-1f, 1f)).coerceIn(0f, 1.8f)
         } else 0f
+
+        // v67.0 Precomputed clavicle/shoulder-girdle protraction, elevation & axillary fold coupling per side
+        val wClavArr = cache.wClavicle
+        val wAxArr = cache.wAxilla
+        val hasClavWeights = wClavArr.size == bIdx.size && wAxArr.size == bIdx.size
+        val lShDx = if (leftSol.isActivePose) leftSol.shoulder.x - leftSol.restUpper.origin.x else 0f
+        val lShDy = if (leftSol.isActivePose) leftSol.shoulder.y - leftSol.restUpper.origin.y else 0f
+        val lShDz = if (leftSol.isActivePose) leftSol.shoulder.z - leftSol.restUpper.origin.z else 0f
+        val rShDx = if (rightSol.isActivePose) rightSol.shoulder.x - rightSol.restUpper.origin.x else 0f
+        val rShDy = if (rightSol.isActivePose) rightSol.shoulder.y - rightSol.restUpper.origin.y else 0f
+        val rShDz = if (rightSol.isActivePose) rightSol.shoulder.z - rightSol.restUpper.origin.z else 0f
+        val lArmRaise = if (leftSol.isActivePose) {
+            ((leftSol.poseUpper.axisY.z - leftSol.restUpper.axisY.z).coerceAtLeast(0f) * 0.72f +
+                (leftSol.poseUpper.axisY.y - leftSol.restUpper.axisY.y).coerceAtLeast(0f) * 0.55f).coerceIn(0f, 1f)
+        } else 0f
+        val rArmRaise = if (rightSol.isActivePose) {
+            ((rightSol.poseUpper.axisY.z - rightSol.restUpper.axisY.z).coerceAtLeast(0f) * 0.72f +
+                (rightSol.poseUpper.axisY.y - rightSol.restUpper.axisY.y).coerceAtLeast(0f) * 0.55f).coerceIn(0f, 1f)
+        } else 0f
         val tmp6 = FloatArray(6)
 
         for (k in bIdx.indices) {
@@ -1709,6 +1767,33 @@ internal object BlossomArmIkRig {
             val wf = wF[k]
             val wh = wH[k]
 
+            // v67.0 Clavicle & shoulder-girdle displacement on torso/acromial root vertices:
+            // Pivots smoothly from the sternoclavicular joint (ax ~ 0.30) toward the live shoulder joint
+            // so the collarbone, upper trapezius & upper-chest pectoral transition move WITH the arm!
+            var torsoPx = px; var torsoPy = py; var torsoPz = pz
+            var torsoNx = nx; var torsoNy = ny; var torsoNz = nz
+            if (hasClavWeights && wt > 0.0001f) {
+                val wc = wClavArr[k]
+                if (wc > 0.001f) {
+                    val ax = abs(px)
+                    val lever = smoothStep(0.30f, 1.32f, ax)
+                    val shDx = if (isLeft) lShDx else rShDx
+                    val shDy = if (isLeft) lShDy else rShDy
+                    val shDz = if (isLeft) lShDz else rShDz
+                    val armRaise = if (isLeft) lArmRaise else rArmRaise
+                    val cw = wc * lever
+                    val clavLiftY = shDy * 0.56f + 0.036f * armRaise
+                    val clavProtZ = shDz * 0.48f + 0.024f * armRaise
+                    val clavSlideX = shDx * 0.42f
+                    torsoPx += clavSlideX * cw
+                    torsoPy += clavLiftY * cw
+                    torsoPz += clavProtZ * cw
+                    // Subtle matching normal tilt along the elevating clavicle ridge
+                    torsoNy += (-clavProtZ * 0.32f) * cw
+                    torsoNz += (clavLiftY * 0.28f) * cw
+                }
+            }
+
             val armPx: Float
             val armPy: Float
             val armPz: Float
@@ -1716,7 +1801,10 @@ internal object BlossomArmIkRig {
             val armNy: Float
             val armNz: Float
 
-            if (wf > 0.0001f && wh > 0.0001f) {
+            if (wt >= 0.9999f) {
+                armPx = torsoPx; armPy = torsoPy; armPz = torsoPz
+                armNx = torsoNx; armNy = torsoNy; armNz = torsoNz
+            } else if (wf > 0.0001f && wh > 0.0001f) {
                 // Volume-preserving orthonormal wrist joint blend around w0 -> wrist (ZERO wrist pinch or kink!)
                 val rf = sol.restForearm
                 val pf = sol.poseForearm
@@ -1840,15 +1928,26 @@ internal object BlossomArmIkRig {
             var outPx: Float; var outPy: Float; var outPz: Float
             val outNx: Float; val outNy: Float; val outNz: Float
             if (wt > 0.0001f) {
-                outPx = px * wt + armPx * wArm
-                outPy = py * wt + armPy * wArm
-                outPz = pz * wt + armPz * wArm
-                outNx = nx * wt + armNx * wArm
-                outNy = ny * wt + armNy * wArm
-                outNz = nz * wt + armNz * wArm
+                outPx = torsoPx * wt + armPx * wArm
+                outPy = torsoPy * wt + armPy * wArm
+                outPz = torsoPz * wt + armPz * wArm
+                outNx = torsoNx * wt + armNx * wArm
+                outNy = torsoNy * wt + armNy * wArm
+                outNz = torsoNz * wt + armNz * wArm
             } else {
                 outPx = armPx; outPy = armPy; outPz = armPz
                 outNx = armNx; outNy = armNy; outNz = armNz
+            }
+
+            // v67.0 Anterior axillary fold (underarm) soft-tissue cushion during forward/across-chest arm poses
+            if (hasClavWeights) {
+                val wa = wAxArr[k]
+                val armRaise = if (isLeft) lArmRaise else rArmRaise
+                if (wa > 0.002f && armRaise > 0.02f) {
+                    val axLift = 0.044f * armRaise * wa
+                    outPz += axLift
+                    outPy += 0.022f * armRaise * wa
+                }
             }
 
             if (useJointVolumePreservation) {

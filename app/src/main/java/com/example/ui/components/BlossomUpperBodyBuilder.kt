@@ -322,20 +322,20 @@ internal object BlossomUpperBodyBuilder {
         } else {
             (1f + 0.16f * (1f - smoothStep(0f, 0.22f, s))) * rootCapTuck
         }
-        val distalTaper = 1f - (if (isThumb) 0.13f else 0.17f) * smoothStep(0.14f, 0.86f, s)
+        val distalTaper = 1f - (if (isThumb) 0.145f else 0.195f) * smoothStep(0.14f, 0.87f, s)
         val jointProfile = if (isThumb) {
-            // Single sculpted thumb IP knuckle at s=0.58 + gentle proximal waist + fleshy distal thumbpad
-            val proxWaist = 1f - 0.026f * exp(-((s - 0.36f) / 0.095f).let { it * it })
-            val ipJoint = 1f + 0.080f * exp(-((s - 0.58f) / 0.068f).let { it * it })
-            val padFull = 1f + 0.064f * exp(-((s - 0.82f) / 0.11f).let { it * it })
+            // Single sculpted thumb IP knuckle at s=0.58 + gentle proximal waist + plump opposable thumbpad
+            val proxWaist = 1f - 0.032f * exp(-((s - 0.36f) / 0.092f).let { it * it })
+            val ipJoint = 1f + 0.088f * exp(-((s - 0.58f) / 0.064f).let { it * it })
+            val padFull = 1f + 0.068f * exp(-((s - 0.82f) / 0.11f).let { it * it })
             proxWaist * ipJoint * padFull
         } else {
-            // Subtle anatomical phalanx waisting between knuckles + sculpted PIP (s=0.48) & DIP (s=0.75) joints + plump fingertip pad
-            val proxWaist = 1f - 0.032f * exp(-((s - 0.30f) / 0.085f).let { it * it })
-            val midWaist = 1f - 0.024f * exp(-((s - 0.62f) / 0.068f).let { it * it })
-            val pipJoint = 1f + 0.088f * exp(-((s - 0.48f) / 0.056f).let { it * it })
-            val dipJoint = 1f + 0.058f * exp(-((s - 0.75f) / 0.050f).let { it * it })
-            val padFull = 1f + 0.062f * exp(-((s - 0.86f) / 0.09f).let { it * it })
+            // Graceful feminine phalanx waisting between knuckles + crisp PIP (s=0.48) & DIP (s=0.75) joints + plump fingertip pad
+            val proxWaist = 1f - 0.040f * exp(-((s - 0.30f) / 0.082f).let { it * it })
+            val midWaist = 1f - 0.032f * exp(-((s - 0.62f) / 0.066f).let { it * it })
+            val pipJoint = 1f + 0.096f * exp(-((s - 0.48f) / 0.052f).let { it * it })
+            val dipJoint = 1f + 0.066f * exp(-((s - 0.75f) / 0.048f).let { it * it })
+            val padFull = 1f + 0.064f * exp(-((s - 0.86f) / 0.09f).let { it * it })
             proxWaist * midWaist * pipJoint * dipJoint * padFull
         }
         return Pair(rootFlare * distalTaper * jointProfile * tipScale, tipAngle)
@@ -426,54 +426,58 @@ internal object BlossomUpperBodyBuilder {
                         localZ += 0.008f * (1f - cosPhi * cosPhi) * smoothStep(0.50f, 0.88f, s) * (1f - capT)
                     }
 
-                    // 2. Sculpted fleshy Thenar Eminence + smooth 1st interosseous (thumb-to-index) web bridge
-                    val thenarS = exp(-((s - 0.36f) / 0.19f).let { it * it })
-                    val thenarRad = smoothStep(-0.08f, -0.82f, cosPhi)
-                    val thenarPalmar = smoothStep(0.10f, -0.78f, sinPhi)
+                    // 2. v67.0 Refined fleshy Thenar Eminence + smooth 1st interosseous (thumb-to-index) web bridge & subtle carpal heel
+                    val thenarS = exp(-((s - 0.35f) / 0.20f).let { it * it })
+                    val thenarRad = smoothStep(-0.06f, -0.84f, cosPhi)
+                    val thenarPalmar = smoothStep(0.12f, -0.78f, sinPhi)
                     val thumbWebS = exp(-((s - 0.62f) / 0.17f).let { it * it })
-                    val thumbWebRad = smoothStep(-0.32f, -0.92f, cosPhi)
+                    val thumbWebRad = smoothStep(-0.30f, -0.92f, cosPhi)
                     val thumbWebBridge = thumbWebS * thumbWebRad * palmEnv
-                    localLat -= (0.032f * thenarS * thenarRad + 0.020f * thumbWebS * thumbWebRad) * palmEnv
-                    localZ -= 0.026f * thenarS * thenarRad * thenarPalmar * palmEnv
-                    // Gentle dorsal hollow over the 1st dorsal interosseous web between thumb and index metacarpals
-                    localZ -= 0.0042f * thumbWebBridge * smoothStep(0.12f, 0.85f, sinPhi)
+                    localLat -= (0.036f * thenarS * thenarRad + 0.022f * thumbWebS * thumbWebRad) * palmEnv
+                    localZ -= 0.030f * thenarS * thenarRad * thenarPalmar * palmEnv
+                    // Gentle dorsal hollow over the 1st dorsal interosseous web + subtle dorsal ulnar styloid accent at wrist
+                    localZ -= 0.0052f * thumbWebBridge * smoothStep(0.12f, 0.85f, sinPhi)
+                    val ulnarStyloid = exp(-((s - 0.09f) / 0.065f).let { it * it }) *
+                        smoothStep(0.45f, 0.92f, cosPhi) * smoothStep(0.05f, 0.78f, sinPhi)
+                    localZ += 0.0055f * ulnarStyloid
+                    localLat += 0.0045f * ulnarStyloid
 
                     // 3. Sculpted Hypothenar heel pad (ulnar-palmar border) & distal metacarpal ball
                     val hypoS = exp(-((s - 0.40f) / 0.22f).let { it * it })
-                    val hypoUlnar = smoothStep(0.18f, 0.84f, cosPhi) * smoothStep(0.05f, -0.75f, sinPhi)
+                    val hypoUlnar = smoothStep(0.16f, 0.84f, cosPhi) * smoothStep(0.05f, -0.75f, sinPhi)
                     val distalBall = exp(-((s - 0.78f) / 0.11f).let { it * it }) * smoothStep(-0.10f, -0.82f, sinPhi) *
                         (1f - smoothStep(0.75f, 1.0f, abs(cosPhi)))
-                    localZ -= (0.016f * hypoS * hypoUlnar + 0.015f * distalBall) * palmEnv
+                    localZ -= (0.019f * hypoS * hypoUlnar + 0.017f * distalBall) * palmEnv
 
-                    // 4. Subtle concave palmar hollow framed between thenar, hypothenar, and metacarpal ball
-                    val palmCup = exp(-((s - 0.56f) / 0.18f).let { it * it }) *
-                        exp(-(cosPhi / 0.46f).let { it * it }) *
-                        smoothStep(-0.25f, -0.88f, sinPhi)
-                    localZ += 0.009f * palmCup * palmEnv
+                    // 4. Refined concave palmar hollow framed between thenar, hypothenar, and metacarpal ball
+                    val palmCup = exp(-((s - 0.55f) / 0.18f).let { it * it }) *
+                        exp(-(cosPhi / 0.44f).let { it * it }) *
+                        smoothStep(-0.22f, -0.88f, sinPhi)
+                    localZ += 0.012f * palmCup * palmEnv
 
                     // 5. Sleek smooth back of hand (dorsum) with 4 delicate MCP knuckle hills, scalloped interdigital valleys & subtle extensor tendons
                     val dorsMask = smoothStep(0.22f, 0.88f, sinPhi) * palmEnv
                     var interdigitalValley = 0f
                     if (dorsMask > 0.001f) {
-                        localZ -= 0.007f * dorsMask * smoothStep(0.22f, 0.72f, s)
+                        localZ -= 0.0075f * dorsMask * smoothStep(0.22f, 0.72f, s)
                         val kCenters = floatArrayOf(-0.62f, -0.18f, 0.24f, 0.64f)
                         val vCenters = floatArrayOf(-0.40f, 0.03f, 0.44f)
-                        val kRowEnv = exp(-((s - 0.78f) / 0.088f).let { it * it })
+                        val kRowEnv = exp(-((s - 0.78f) / 0.086f).let { it * it })
                         val valleyEnv = exp(-((s - 0.82f) / 0.095f).let { it * it })
-                        val tendonSpan = smoothBell(s, 0.26f, 0.78f, 0.10f)
+                        val tendonSpan = smoothBell(s, 0.24f, 0.78f, 0.10f)
                         var knuckleLift = 0f
                         var tendonLift = 0f
                         for (kc in kCenters) {
-                            val d = (cosPhi - kc) / 0.165f
+                            val d = (cosPhi - kc) / 0.158f
                             val g = exp(-(d * d))
                             knuckleLift += g * kRowEnv
-                            tendonLift += exp(-((cosPhi - kc) / 0.080f).let { it * it }) * tendonSpan
+                            tendonLift += exp(-((cosPhi - kc) / 0.075f).let { it * it }) * tendonSpan
                         }
                         for (vc in vCenters) {
                             val dv = (cosPhi - vc) / 0.115f
                             interdigitalValley += exp(-(dv * dv)) * valleyEnv
                         }
-                        localZ += (0.0095f * knuckleLift + 0.0030f * tendonLift - 0.0036f * interdigitalValley) * dorsMask
+                        localZ += (0.0115f * knuckleLift + 0.0038f * tendonLift - 0.0044f * interdigitalValley) * dorsMask
                     }
 
                     val px = side * (cxAx + localLat)
@@ -4046,22 +4050,48 @@ internal object BlossomUpperBodyBuilder {
             }
         }
 
-        // Smooth cervical twist & nod across upper neck vertices in blossomBodyMesh
+        // Smooth cervical twist, nod, and dynamic contralateral SCM tendon coupling across neck vertices
         if (needNeck) {
             val bData = bodyMesh.vertexData
             val nRest = neckWork
+            val yawAbs = abs(fullYaw)
+            val extHead = (-fullPitch).coerceAtLeast(0f) // head tilting back slightly elongates anterior throat & SCM
             for (k in cache.neckBodyIndices.indices) {
                 val s = k * 6
                 val d = cache.neckBodyIndices[k] * stride
                 val w = cache.neckWeights[k]
+                val rx = nRest[s]
+                val ry = nRest[s + 1]
+                val rz = nRest[s + 2]
                 val pRad = fullPitch * w * 0.55f
                 val yRad = fullYaw * w * 0.72f
                 val rRad = fullRoll * w * 0.65f
                 rotatePointAndNormalTrig(
-                    nRest[s], nRest[s + 1], nRest[s + 2],
+                    rx, ry, rz,
                     nRest[s + 3], nRest[s + 4], nRest[s + 5],
                     cos(pRad), sin(pRad), cos(yRad), sin(yRad), cos(rRad), sin(rRad), tmp
                 )
+                // v67.0 Dynamic contralateral SCM contour & smooth submental throat stretch (strictly zero at rest!)
+                if ((yawAbs > 0.01f || extHead > 0.01f) && ry in 4.92f..5.74f) {
+                    val neckT = ((ry - 4.86f) / 0.90f).coerceIn(0f, 1f)
+                    val ax = abs(rx)
+                    val scmX = 0.095f + 0.225f * neckT
+                    val scmBand = exp(-((ax - scmX) / 0.088f).let { it * it }) *
+                        smoothBell(ry, 4.94f, 5.62f, 0.11f) * smoothStep(0.05f, 0.65f, tmp[5])
+                    // Turning head right (fullYaw > 0) engages LEFT SCM (rx < 0) and vice versa
+                    val isContralateral = (fullYaw > 0f && rx < 0f) || (fullYaw < 0f && rx > 0f)
+                    val scmDrive = (if (isContralateral) (yawAbs / 0.55f).coerceIn(0f, 1f) * 0.015f else 0f) +
+                        (extHead / 0.45f).coerceIn(0f, 1f) * 0.008f
+                    if (scmDrive > 1e-4f && scmBand > 1e-3f) {
+                        val lift = scmDrive * scmBand * smoothStep(0.02f, 0.30f, w)
+                        tmp[2] += lift
+                        // Subtle normal inflection along the tensed SCM tendon without any crease
+                        val nShiftX = (if (rx >= 0f) 1f else -1f) * (ax - scmX) * (-1.4f) * lift
+                        val nx = tmp[3] + nShiftX; val ny = tmp[4]; val nz = tmp[5]
+                        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+                        tmp[3] = nx / nLen; tmp[4] = ny / nLen; tmp[5] = nz / nLen
+                    }
+                }
                 bData[d] = tmp[0]; bData[d + 1] = tmp[1]; bData[d + 2] = tmp[2]
                 bData[d + 3] = tmp[3]; bData[d + 4] = tmp[4]; bData[d + 5] = tmp[5]
             }

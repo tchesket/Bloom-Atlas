@@ -2224,22 +2224,33 @@ class VulvaGlTextureView(
             val ribLatMask = glSmoothStep(0.22f, 0.98f, ax) * (1f - glSmoothStep(1.30f, 1.52f, ax)) *
                 glSmoothStep(0.20f, 0.72f, zAboveMat)
 
-            var dx = (breathChest * chestEnv * ribLatMask * 0.36f +
-                breathAbdomen * abdEnv * abdMask * glSmoothStep(0.14f, 0.78f, ax) * 0.18f) * sgnX
-            var dy = breathChest * chestEnv * chestMask * 0.24f - breathAbdomen * abdEnv * abdMask * 0.08f
-            var dz = breathAbdomen * abdEnv * abdMask + breathChest * chestEnv * chestMask
+            // v67.0 Smooth upper-chest -> clavicle & anterior-shoulder thoracic breathing propagation
+            val clavBreathEnv = glSmoothStep(4.06f, 4.66f, bindY) * (1f - glSmoothStep(4.92f, 5.26f, bindY)) *
+                glSmoothStep(0.18f, 0.88f, zAboveMat) * (1f - glSmoothStep(1.36f, 1.88f, ax))
 
-            // v66.0 Smooth forearm breathing follow strictly confined to the resting arm/forearm corridor
-            // (bindY >= -0.56, lateral air-gap from outer hip/thigh, and resting wrist z <= -0.74 below y = 0.42)
-            // so leg/thigh/knee/shin/ankle/foot vertices ALWAYS receive exact 0.0 hand-breathing translation.
-            val forearmYMask = glSmoothStep(-0.56f, -0.34f, bindY) * (1f - glSmoothStep(4.65f, 5.10f, bindY))
+            var dx = (breathChest * chestEnv * ribLatMask * 0.36f +
+                breathChest * clavBreathEnv * 0.08f * glSmoothStep(0.24f, 1.10f, ax) +
+                breathAbdomen * abdEnv * abdMask * glSmoothStep(0.14f, 0.78f, ax) * 0.18f) * sgnX
+            var dy = breathChest * (chestEnv * chestMask * 0.24f + clavBreathEnv * 0.14f) -
+                breathAbdomen * abdEnv * abdMask * 0.08f
+            var dz = breathAbdomen * abdEnv * abdMask + breathChest * (chestEnv * chestMask + clavBreathEnv * 0.36f)
+
+            // v67.0 Coherent full-arm breathing follow strictly confined to the resting arm corridor
+            // (exact 0.0 on all leg/foot vertices; exact 1.0 at resting wrist; smoothly flows through
+            // elbow ~0.52 and upper arm to 0.0 at posterior shoulder so raised chest-resting arms
+            // breathe as one connected shoulder-upperarm-elbow-forearm-hand unit!)
+            val forearmYMask = glSmoothStep(-0.56f, -0.34f, bindY) * (1f - glSmoothStep(4.56f, 5.04f, bindY))
             val forearmLatT = glSmoothStep(0.42f, 1.45f, bindY)
             val forearmLatThresh = 1.90f + (1.46f - 1.90f) * forearmLatT
             val forearmLatMask = glSmoothStep(forearmLatThresh, forearmLatThresh + 0.14f, ax)
             val forearmZLow = 1f - glSmoothStep(-0.74f, -0.58f, bindZ)
             val forearmZT = glSmoothStep(0.38f, 0.92f, bindY)
             val forearmZMask = forearmZLow + (1f - forearmZLow) * forearmZT
-            val forearmFollow = forearmYMask * forearmLatMask * forearmZMask * (1f - glSmoothStep(0.42f, 2.28f, bindY))
+            val wristToElbow = 1f - glSmoothStep(0.42f, 2.28f, bindY)
+            val shGroundMix = glSmoothStep(2.85f, 4.10f, bindY)
+            val shGroundZ = 1f + (glSmoothStep(0.04f, 0.46f, zAboveMat) - 1f) * shGroundMix
+            val elbowToShoulder = (1f - glSmoothStep(2.28f, 4.48f, bindY)) * shGroundZ
+            val forearmFollow = forearmYMask * forearmLatMask * forearmZMask * (0.48f * wristToElbow + 0.52f * elbowToShoulder)
             if (forearmFollow > 1e-5f) {
                 val hOff = if (bindX < 0f) handOffL else handOffR
                 dx += hOff[0] * forearmFollow
@@ -2392,30 +2403,36 @@ class VulvaGlTextureView(
                         float abdMask = abdLatMask * abdFrontMask;
                         float abdEnv = smoothstep(0.86, 1.58, refPos.y) * (1.0 - smoothstep(2.42, 3.02, refPos.y));
 
-                        // 2. True thoracic ribcage expansion (y ~ 2.2..4.9)
+                        // 2. True thoracic ribcage expansion (y ~ 2.2..4.9) + v67.0 clavicle & anterior-shoulder breath coupling
                         float chestLatMask = 1.0 - smoothstep(1.26, 1.52, ax);
                         float chestDepthMask = smoothstep(0.18, 0.96, zAboveMat);
                         float chestMask = chestLatMask * chestDepthMask;
                         float chestEnv = smoothstep(2.15, 3.05, refPos.y) * (1.0 - smoothstep(4.32, 4.92, refPos.y));
                         float ribLatMask = smoothstep(0.22, 0.98, ax) * (1.0 - smoothstep(1.30, 1.52, ax)) *
                                            smoothstep(0.20, 0.72, zAboveMat);
+                        float clavBreathEnv = smoothstep(4.06, 4.66, refPos.y) * (1.0 - smoothstep(4.92, 5.26, refPos.y)) *
+                                              smoothstep(0.18, 0.88, zAboveMat) * (1.0 - smoothstep(1.36, 1.88, ax));
 
-                        float liftZ = uBreathAbdomen * abdEnv * abdMask + uBreathChest * chestEnv * chestMask;
-                        float liftY = uBreathChest * chestEnv * chestMask * 0.24 - uBreathAbdomen * abdEnv * abdMask * 0.08;
+                        float liftZ = uBreathAbdomen * abdEnv * abdMask + uBreathChest * (chestEnv * chestMask + clavBreathEnv * 0.36);
+                        float liftY = uBreathChest * (chestEnv * chestMask * 0.24 + clavBreathEnv * 0.14) - uBreathAbdomen * abdEnv * abdMask * 0.08;
                         float latRib = (uBreathChest * chestEnv * ribLatMask * 0.36 +
+                                        uBreathChest * clavBreathEnv * 0.08 * smoothstep(0.24, 1.10, ax) +
                                         uBreathAbdomen * abdEnv * abdMask * smoothstep(0.14, 0.78, ax) * 0.18) * sign(refPos.x);
 
                         pos += vec3(latRib, liftY, liftZ);
 
-                        // v66.0 Smooth forearm breathing follow strictly confined to the resting arm/forearm corridor
-                        // (bindY >= -0.56, lateral air-gap from outer hip/thigh, and wrist z <= -0.74 below y = 0.42)
-                        // so leg/thigh/knee/shin/ankle/foot vertices NEVER translate with chest-resting hand breathing.
+                        // v67.0 Coherent full-arm breathing follow strictly confined to the resting arm corridor
+                        // (exact 0.0 on all leg/foot vertices; exact 1.0 at resting wrist; smoothly flows through
+                        // elbow ~0.52 and upper arm to 0.0 at posterior shoulder for connected deep-breathing motion!)
                         if (useBindRef) {
-                            float forearmYMask = smoothstep(-0.56, -0.34, refPos.y) * (1.0 - smoothstep(4.65, 5.10, refPos.y));
+                            float forearmYMask = smoothstep(-0.56, -0.34, refPos.y) * (1.0 - smoothstep(4.56, 5.04, refPos.y));
                             float forearmLatThresh = mix(1.90, 1.46, smoothstep(0.42, 1.45, refPos.y));
                             float forearmLatMask = smoothstep(forearmLatThresh, forearmLatThresh + 0.14, ax);
                             float forearmZMask = mix(1.0 - smoothstep(-0.74, -0.58, refPos.z), 1.0, smoothstep(0.38, 0.92, refPos.y));
-                            float forearmFollow = forearmYMask * forearmLatMask * forearmZMask * (1.0 - smoothstep(0.42, 2.28, refPos.y));
+                            float wristToElbow = 1.0 - smoothstep(0.42, 2.28, refPos.y);
+                            float shGroundZ = mix(1.0, smoothstep(0.04, 0.46, zAboveMat), smoothstep(2.85, 4.10, refPos.y));
+                            float elbowToShoulder = (1.0 - smoothstep(2.28, 4.48, refPos.y)) * shGroundZ;
+                            float forearmFollow = forearmYMask * forearmLatMask * forearmZMask * (0.48 * wristToElbow + 0.52 * elbowToShoulder);
                             if (forearmFollow > 0.0001) {
                                 vec3 sideHandOff = (refPos.x < 0.0) ? uHandBreathOffsetL : uHandBreathOffsetR;
                                 pos += sideHandOff * forearmFollow;
@@ -3836,27 +3853,44 @@ class VulvaGlTextureView(
                 float NdotH1 = max(dot(N, H1), 0.0);
                 float NdotH2 = max(dot(N, H2), 0.0);
 
-                // Gentle anatomical sheen zones: shoulders/collarbones, cheekbones/nose bridge, and limbs catch slightly softer natural sheen
-                float shoulderClavZone = smoothstep(4.25, 4.65, vRestPos.y) * (1.0 - smoothstep(4.85, 5.20, vRestPos.y));
-                float cheekNoseZone = isHeadRegion * smoothstep(0.35, 0.85, N.z) * (1.0 - smoothstep(0.50, 0.72, ax));
-                float limbZone = clamp(smoothstep(1.35, 1.95, ax) + smoothstep(-0.35, -1.65, vRestPos.y), 0.0, 1.0);
-                float naturalSheen = clamp(shoulderClavZone * 0.75 + cheekNoseZone * 0.50 + limbZone * 0.55, 0.0, 1.0) * (1.0 - mucosa);
+                // v67.0 Physically grounded regional skin roughness & sheen zones (reduces synthetic uniformity):
+                // - Shoulders/clavicles & cheekbones/nose bridge catch subtle satin luminance
+                // - Knees & elbows are slightly drier/higher-roughness matte with soft micro-grain
+                // - Hands/dorsum carry finer dry-satin micro texture
+                // - Inner thighs/torso/glutes carry velvety low-sheen variation
+                float shoulderClavZone = smoothstep(4.22, 4.66, vRestPos.y) * (1.0 - smoothstep(4.86, 5.20, vRestPos.y)) *
+                    smoothstep(0.18, 0.72, N.z);
+                float faceTZone = isHeadRegion * smoothstep(0.45, 0.88, N.z) * (1.0 - smoothstep(0.24, 0.56, ax));
+                float cheekBoneZone = isHeadRegion * smoothstep(0.30, 0.82, N.z) *
+                    smoothstep(0.18, 0.42, ax) * (1.0 - smoothstep(0.52, 0.72, ax));
+                float kneeRoughZone = smoothstep(-3.28, -2.86, vRestPos.y) * (1.0 - smoothstep(-2.46, -2.02, vRestPos.y)) *
+                    smoothstep(0.85, 1.25, ax) * (1.0 - smoothstep(1.92, 2.28, ax)) * (1.0 - mucosa);
+                float elbowRoughZone = smoothstep(1.92, 2.18, vRestPos.y) * (1.0 - smoothstep(2.42, 2.68, vRestPos.y)) *
+                    smoothstep(1.88, 2.18, ax) * (1.0 - mucosa);
+                float jointDryZone = clamp(kneeRoughZone + elbowRoughZone, 0.0, 1.0);
+                float handDorsumZone = smoothstep(2.00, 2.28, ax) * (1.0 - smoothstep(0.45, 0.88, vRestPos.y)) *
+                    smoothstep(-0.85, -0.45, vRestPos.y) * (1.0 - mucosa);
+                float limbZone = clamp(smoothstep(1.35, 1.95, ax) + smoothstep(-0.35, -1.65, vRestPos.y), 0.0, 1.0) *
+                    (1.0 - jointDryZone * 0.70);
+                float naturalSheen = clamp(shoulderClavZone * 0.78 + faceTZone * 0.54 + cheekBoneZone * 0.40 +
+                    limbZone * 0.46 + handDorsumZone * 0.28, 0.0, 1.0) * (1.0 - mucosa);
 
                 float hairSpecDamp = 1.0 - hairCoverage * 0.65;
-                float jointSpecSoften = 1.0 - jointSss * 0.22;
+                float jointSpecSoften = (1.0 - jointSss * 0.22) * (1.0 - jointDryZone * 0.20);
                 // Natural matte-velvet finish on face, outer pelvic skin (majora/mons/perineum), and dry pigmented areolae
                 float faceMatteBlend = mix(
                     smoothstep(5.45, 5.95, vRestPos.y),
                     smoothstep(4.62, 5.95, vRestPos.y) * (1.0 - submentalDown * 0.65),
                     uBetaSmoothNeckSeam
                 );
-                float faceMatteDamp = 1.0 - faceMatteBlend * 0.36;
+                float faceMatteDamp = 1.0 - faceMatteBlend * (0.38 - faceTZone * 0.12);
                 float pelvicMatteDamp = 1.0 - pelvicSkinZone * 0.42;
                 float areolaMatteDamp = 1.0 - dryPigmentMask * 0.56;
                 float oilBreakupBase = hairSpecDamp * jointSpecSoften * faceMatteDamp * pelvicMatteDamp * areolaMatteDamp;
-                float oilBreakup = mix(0.79, 1.19, nMicro * 0.65 + nMelanin * 0.35) * oilBreakupBase;
+                // Enhanced fine micro-grain specular breakup on dry skin (eliminates uniform plastic sheen at close zoom)
+                float oilBreakup = mix(0.74, 1.24, nMicro * 0.62 + nMid * 0.18 + nMelanin * 0.20) * oilBreakupBase;
                 float labiaOilBreakup = mix(oilBreakup, 0.92 * oilBreakupBase, 0.65 * labiaInnerMask);
-                float microRough = mix(-3.0, 3.2, nMid * 0.55 + nMicro * 0.45);
+                float microRough = mix(-4.2, 4.4, nMid * 0.52 + nMicro * 0.48) - 4.0 * jointDryZone + 2.2 * handDorsumZone;
                 // Beta v3 Toggle 4 (Regional Material Differentiation, scaled 3x: 0..3.0): separate dry matte-satin outer skin,
                 // pliable transitional sulcus/hood satin, hydrated inner mucosa, and luminous pearl glans!
                 float v3MatBounded = min(uBetaV3RegionalMaterial, 3.0);
@@ -4116,7 +4150,32 @@ class VulvaGlTextureView(
                     float nearMattress = (1.0 - smoothstep(0.02, 0.28, matClearance)) * smoothstep(0.38, -0.35, N.z);
                     skinContactAo = 1.0 - nearMattress * 0.34 * (1.0 - mucosa);
                 }
-                float fullAo = clamp(featheredAo * microAo * tangleCreaseAo * dynamicLandmarkAo * skinContactAo * facialLipCreaseAo, 0.06, 1.0);
+                // v67.0 Soft warm anatomical crevice & near-contact occlusion (inherits hemoglobin coloredAo bounce):
+                // grounds intergluteal cleft, gluteal-thigh fold, underarm axilla, clavicular/jugular hollow,
+                // inframammary crease, and closely approaching inner thighs without muddy gray shadows.
+                float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.46, vRestPos.y)) *
+                    (1.0 - smoothstep(0.08, 0.52, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *
+                    smoothstep(0.28, -0.28, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
+                float gluteThighFoldAo = smoothstep(-1.72, -1.32, vRestPos.y) * (1.0 - smoothstep(-1.02, -0.68, vRestPos.y)) *
+                    smoothstep(0.22, 0.58, ax) * (1.0 - smoothstep(1.12, 1.48, ax)) *
+                    smoothstep(0.10, -0.34, vRestPos.z) * smoothstep(0.20, -0.45, N.y) * (1.0 - mucosa);
+                float axillaCreaseAo = smoothstep(3.74, 4.08, vRestPos.y) * (1.0 - smoothstep(4.32, 4.58, vRestPos.y)) *
+                    smoothstep(1.04, 1.28, ax) * (1.0 - smoothstep(1.46, 1.72, ax)) *
+                    smoothstep(0.35, -0.32, N.y) * (1.0 - mucosa);
+                float jugularHollowAo = smoothstep(4.70, 4.86, vRestPos.y) * (1.0 - smoothstep(4.96, 5.14, vRestPos.y)) *
+                    (1.0 - smoothstep(0.10, 0.34, ax)) * smoothstep(0.20, 0.72, N.z) * (1.0 - mucosa);
+                float infraMammaryAo = smoothstep(2.60, 2.88, vRestPos.y) * (1.0 - smoothstep(3.04, 3.28, vRestPos.y)) *
+                    smoothstep(0.22, 0.48, ax) * (1.0 - smoothstep(1.08, 1.38, ax)) *
+                    smoothstep(-0.10, -0.62, N.y) * (1.0 - mucosa);
+                float innerThighNearAo = smoothstep(-2.60, -1.60, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.42, vRestPos.y)) *
+                    smoothstep(0.34, 0.68, ax) * (1.0 - smoothstep(0.06, 0.44, abs(vWorldPos.x))) *
+                    smoothstep(-0.14, -0.62, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
+                float anatomicalContactAo = 1.0 - clamp(
+                    gluteCleftAo * 0.16 + gluteThighFoldAo * 0.14 + axillaCreaseAo * 0.15 +
+                    jugularHollowAo * 0.10 + infraMammaryAo * 0.14 + innerThighNearAo * 0.18,
+                    0.0, 0.32
+                );
+                float fullAo = clamp(featheredAo * microAo * tangleCreaseAo * dynamicLandmarkAo * skinContactAo * anatomicalContactAo * facialLipCreaseAo, 0.06, 1.0);
                 vec3 aoExponents = mix(vec3(0.76, 1.00, 1.18), vec3(0.68, 0.90, 1.06), jointSss * 0.65);
                 aoExponents = mix(aoExponents, vec3(0.68, 0.96, 1.22), archWarmMask * 0.60);
                 vec3 coloredAo = pow(vec3(fullAo), aoExponents);
