@@ -2,6 +2,7 @@ package com.example
 
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomArmPose
+import com.example.ui.components.BlossomEyeColors
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.DynamicGlMesh
@@ -1758,6 +1759,93 @@ class BlossomArmIkRigTest {
             VulvaGlTextureView.evaluateHandBreathWeight(legsMode = true, pose = BlossomArmPose.UPPER_CHEST_REST, progress = 0.0f),
             1e-4f
         )
+    }
+
+    @Test
+    fun v73DirectArmPoseTransitionsPreserveBoneLengthsAndClearBody() {
+        val activePoses = listOf(
+            BlossomArmPose.SPREAD_LABIA_1H_V,
+            BlossomArmPose.GRAB_BREAST,
+            BlossomArmPose.UPPER_CHEST_REST,
+            BlossomArmPose.HAND_OVER_MOUTH
+        )
+        val scene = VulvaAnatomySceneMesh()
+        val ctx = BlossomArmIkRig.ArmPoseContext(breastSize = 0.50f)
+
+        // 1. Every ordered pair of distinct active poses on both Left & Right arms preserves exact bone lengths,
+        //    right-handed hand frames, and non-detouring smooth mid-arc clearance without returning to REST.
+        for (side in listOf(-1f, 1f)) {
+            val restSol = BlossomArmIkRig.solveSideArmPose(side, BlossomArmPose.REST, 0f, ctx)
+            for (fromPose in activePoses) {
+                for (toPose in activePoses) {
+                    if (fromPose == toPose) continue
+                    val solStart = BlossomArmIkRig.solveSideArmPose(side, fromPose, 1f, ctx)
+                    val solEnd = BlossomArmIkRig.solveSideArmPose(side, toPose, 1f, ctx)
+                    var prevWrist = solStart.wrist
+                    for (t in floatArrayOf(0.0f, 0.25f, 0.50f, 0.75f, 1.0f)) {
+                        val sol = BlossomArmIkRig.solveBlendedSideArmTransition(side, fromPose, toPose, t, ctx)
+                        val upperLen = (sol.elbow - sol.shoulder).len()
+                        val forearmLen = (sol.wrist - sol.elbow).len()
+                        assertTrue(
+                            "Direct $fromPose->$toPose upper arm exact (side=$side, t=$t, len=$upperLen)",
+                            abs(upperLen - BlossomArmIkRig.UPPER_ARM_LEN) < 0.004f
+                        )
+                        assertTrue(
+                            "Direct $fromPose->$toPose forearm exact (side=$side, t=$t, len=$forearmLen)",
+                            abs(forearmLen - BlossomArmIkRig.FOREARM_LEN) < 0.004f
+                        )
+                        val det = sol.poseHand.axisX.cross(sol.poseHand.axisY).dot(sol.poseHand.axisZ)
+                        assertTrue("Direct $fromPose->$toPose hand frame right-handed (det=$det)", det in 0.99f..1.01f)
+                        if (t == 0.50f) {
+                            val distToRest = (sol.wrist - restSol.wrist).len()
+                            assertTrue(
+                                "Direct $fromPose->$toPose midpoint must not detour to REST (distToRest=$distToRest > 0.45)",
+                                distToRest > 0.45f
+                            )
+                        }
+                        prevWrist = sol.wrist
+                    }
+                    assertTrue(
+                        "Direct $fromPose->$toPose endpoint matches target wrist",
+                        (prevWrist - solEnd.wrist).len() < 0.002f
+                    )
+                }
+            }
+        }
+
+        // 2. Scene update with an active mid-flight direct transition produces 100% finite vertices & normals
+        scene.update(
+            VulvaDeformationState(
+                leftArmPose = BlossomArmPose.HAND_OVER_MOUTH,
+                leftArmProgress = 1f,
+                leftArmFromPose = BlossomArmPose.GRAB_BREAST,
+                leftArmTransition = 0.5f,
+                rightArmPose = BlossomArmPose.UPPER_CHEST_REST,
+                rightArmProgress = 1f,
+                rightArmFromPose = BlossomArmPose.SPREAD_LABIA_1H_V,
+                rightArmTransition = 0.5f
+            ),
+            includeLithotomyBody = true
+        )
+        for (mesh in listOf(scene.blossomBodyMesh, scene.blossomPalmsMesh, scene.blossomHandsMesh, scene.blossomNailsMesh)) {
+            for (v in mesh.vertexData) {
+                assertTrue("Direct arm transition mesh values must all be finite", v.isFinite())
+            }
+        }
+
+        // 3. Hand breathing weight smoothly blends during lower-to-upper direct transition
+        val midBreath = VulvaGlTextureView.evaluateHandBreathWeight(
+            legsMode = true,
+            pose = BlossomArmPose.GRAB_BREAST,
+            progress = 1.0f,
+            fromPose = BlossomArmPose.SPREAD_LABIA_1H_V,
+            transition = 0.5f
+        )
+        assertEquals("Mid-transition breath weight between lower and upper pose is 0.5", 0.5f, midBreath, 1e-4f)
+
+        // 4. Eye color defaults to Ocean Blue and provides multiple presets
+        assertTrue("Eye color presets should offer >= 6 natural shades", BlossomEyeColors.size >= 6)
+        assertEquals("Default eye color preserves Blossom's signature Ocean Blue", "Ocean Blue", BlossomEyeColors[0].name)
     }
 }
 

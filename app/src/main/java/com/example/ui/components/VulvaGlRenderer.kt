@@ -19,13 +19,16 @@ import androidx.compose.ui.graphics.Color
 import java.util.IdentityHashMap
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.tan
 
 data class VulvaCamera3D(
     val yawDeg: Float = 0f,
     val pitchDeg: Float = 5f,
     val zoom: Float = 1.0f,
     val targetY: Float = 0.02f,
-    val targetZ: Float = 0.08f
+    val targetZ: Float = 0.08f,
+    val targetX: Float = 0f,
+    val fovDeg: Float = VulvaGlTextureView.DEFAULT_FOV_DEG
 )
 
 data class VulvaTouchGlow(
@@ -81,6 +84,52 @@ val BlossomHairStyles = listOf(
     )
 )
 
+data class BlossomEyeColor(
+    val name: String,
+    val irisBase: Color,
+    val irisInner: Color,
+    val limbalRing: Color
+)
+
+val BlossomEyeColors = listOf(
+    BlossomEyeColor(
+        name = "Ocean Blue",
+        irisBase = Color(0xFF2D6FA3),
+        irisInner = Color(0xFF7FA39E),
+        limbalRing = Color(0xFF0A1B30)
+    ),
+    BlossomEyeColor(
+        name = "Emerald Green",
+        irisBase = Color(0xFF2B7A50),
+        irisInner = Color(0xFFB89640),
+        limbalRing = Color(0xFF0C2618)
+    ),
+    BlossomEyeColor(
+        name = "Warm Hazel",
+        irisBase = Color(0xFF6B7034),
+        irisInner = Color(0xFFC48638),
+        limbalRing = Color(0xFF222110)
+    ),
+    BlossomEyeColor(
+        name = "Honey Amber",
+        irisBase = Color(0xFFB47428),
+        irisInner = Color(0xFFE4AC4C),
+        limbalRing = Color(0xFF331D0A)
+    ),
+    BlossomEyeColor(
+        name = "Chestnut Brown",
+        irisBase = Color(0xFF7A4422),
+        irisInner = Color(0xFFB8743E),
+        limbalRing = Color(0xFF261208)
+    ),
+    BlossomEyeColor(
+        name = "Soft Violet-Gray",
+        irisBase = Color(0xFF646C92),
+        irisInner = Color(0xFFA8AEC4),
+        limbalRing = Color(0xFF1C2034)
+    )
+)
+
 /**
  * TextureView-backed OpenGL ES 2.0 renderer using EGL14.
  * Features multi-octave procedural dermal pore & labial crease normal mapping,
@@ -103,6 +152,9 @@ class VulvaGlTextureView(
 
     @Volatile
     var hairStyle: BlossomHairStyle = BlossomHairStyles[2]
+
+    @Volatile
+    var eyeColor: BlossomEyeColor = BlossomEyeColors[0]
 
     @Volatile
     var pubicHairAmount: Float = 0.45f
@@ -204,6 +256,9 @@ class VulvaGlTextureView(
     private var uHairBaseLoc = -1
     private var uHairHighlightLoc = -1
     private var uHairSheenLoc = -1
+    private var uEyeBaseLoc = -1
+    private var uEyeInnerLoc = -1
+    private var uEyeLimbalLoc = -1
     private var uPubicHairLoc = -1
     private var uAllowPubicHairLoc = -1
     private var uBreathChestLoc = -1
@@ -239,6 +294,13 @@ class VulvaGlTextureView(
     private var uInvHeadMatrixLoc = -1
     private var uIsGlansMeshLoc = -1
     private var uBetaV3SheenWetnessLoc = -1
+    private var uBetaV3MucosalPinknessLoc = -1
+    private var uBetaV4FaceHairLoc = -1
+    private var uBetaV5FlagsLoc = -1
+    private var uBetaClassicFacePolishLoc = -1
+    private var uBetaV81FlagsLoc = -1
+    private var uBetaV82FlagsLoc = -1
+    private var uMeshSurfaceFlagsLoc = -1
     private var uLeftHeelShadowLoc = -1
     private var uRightHeelShadowLoc = -1
     private var uLeftCalfShadowLoc = -1
@@ -582,6 +644,9 @@ class VulvaGlTextureView(
         uHairBaseLoc = GLES20.glGetUniformLocation(program, "uHairBase")
         uHairHighlightLoc = GLES20.glGetUniformLocation(program, "uHairHighlight")
         uHairSheenLoc = GLES20.glGetUniformLocation(program, "uHairSheen")
+        uEyeBaseLoc = GLES20.glGetUniformLocation(program, "uEyeBase")
+        uEyeInnerLoc = GLES20.glGetUniformLocation(program, "uEyeInner")
+        uEyeLimbalLoc = GLES20.glGetUniformLocation(program, "uEyeLimbal")
         uPubicHairLoc = GLES20.glGetUniformLocation(program, "uPubicHair")
         uAllowPubicHairLoc = GLES20.glGetUniformLocation(program, "uAllowPubicHair")
         uBreathChestLoc = GLES20.glGetUniformLocation(program, "uBreathChest")
@@ -617,6 +682,13 @@ class VulvaGlTextureView(
         uInvHeadMatrixLoc = GLES20.glGetUniformLocation(program, "uInvHeadMatrix")
         uIsGlansMeshLoc = GLES20.glGetUniformLocation(program, "uIsGlansMesh")
         uBetaV3SheenWetnessLoc = GLES20.glGetUniformLocation(program, "uBetaV3SheenWetness")
+        uBetaV3MucosalPinknessLoc = GLES20.glGetUniformLocation(program, "uBetaV3MucosalPinkness")
+        uBetaV4FaceHairLoc = GLES20.glGetUniformLocation(program, "uBetaV4FaceHair")
+        uBetaV5FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV5Flags")
+        uBetaClassicFacePolishLoc = GLES20.glGetUniformLocation(program, "uBetaClassicFacePolish")
+        uBetaV81FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV81Flags")
+        uBetaV82FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV82Flags")
+        uMeshSurfaceFlagsLoc = GLES20.glGetUniformLocation(program, "uMeshSurfaceFlags")
         uLeftHeelShadowLoc = GLES20.glGetUniformLocation(program, "uLeftHeelShadow")
         uRightHeelShadowLoc = GLES20.glGetUniformLocation(program, "uRightHeelShadow")
         uLeftCalfShadowLoc = GLES20.glGetUniformLocation(program, "uLeftCalfShadow")
@@ -670,6 +742,10 @@ class VulvaGlTextureView(
         GLES20.glUniform3f(uHairBaseLoc, hair.baseColor.red, hair.baseColor.green, hair.baseColor.blue)
         GLES20.glUniform3f(uHairHighlightLoc, hair.highlightColor.red, hair.highlightColor.green, hair.highlightColor.blue)
         GLES20.glUniform3f(uHairSheenLoc, hair.sheenColor.red, hair.sheenColor.green, hair.sheenColor.blue)
+        val eye = eyeColor
+        GLES20.glUniform3f(uEyeBaseLoc, eye.irisBase.red, eye.irisBase.green, eye.irisBase.blue)
+        GLES20.glUniform3f(uEyeInnerLoc, eye.irisInner.red, eye.irisInner.green, eye.irisInner.blue)
+        GLES20.glUniform3f(uEyeLimbalLoc, eye.limbalRing.red, eye.limbalRing.green, eye.limbalRing.blue)
         GLES20.glUniform1f(uPubicHairLoc, pubicHairAmount.coerceIn(0f, 1f))
 
         val touchWorldX = (glow.normX - 0.5f) * 1.60f
@@ -860,8 +936,20 @@ class VulvaGlTextureView(
         }
         GLES20.glUniform1f(uBreathChestLoc, breathDispOut[0])
         GLES20.glUniform1f(uBreathAbdomenLoc, breathDispOut[1])
-        val handBreathL = evaluateHandBreathWeight(legsMode, currentDeform.leftArmPose, currentDeform.leftArmProgress)
-        val handBreathR = evaluateHandBreathWeight(legsMode, currentDeform.rightArmPose, currentDeform.rightArmProgress)
+        val handBreathL = evaluateHandBreathWeight(
+            legsMode,
+            currentDeform.leftArmPose,
+            currentDeform.leftArmProgress,
+            currentDeform.leftArmFromPose,
+            currentDeform.leftArmTransition
+        )
+        val handBreathR = evaluateHandBreathWeight(
+            legsMode,
+            currentDeform.rightArmPose,
+            currentDeform.rightArmProgress,
+            currentDeform.rightArmFromPose,
+            currentDeform.rightArmTransition
+        )
         if (uHandBreathWeightLoc >= 0) {
             GLES20.glUniform2f(uHandBreathWeightLoc, handBreathL, handBreathR)
         }
@@ -971,6 +1059,59 @@ class VulvaGlTextureView(
             arousalTricklePhase,
             peakWetIntensity
         )
+        if (uBetaV3MucosalPinknessLoc >= 0) {
+            GLES20.glUniform1f(
+                uBetaV3MucosalPinknessLoc,
+                currentDeform.betaV3MucosalPinkness.coerceIn(0f, 1f)
+            )
+        }
+        if (uBetaV4FaceHairLoc >= 0) {
+            GLES20.glUniform4f(
+                uBetaV4FaceHairLoc,
+                if (legsMode && currentDeform.betaV4SculptedHair) 1.0f else 0.0f,
+                if (legsMode && currentDeform.betaV4FacialStructure) 1.0f else 0.0f,
+                if (legsMode && currentDeform.betaV4EyesAndEyelids) 1.0f else 0.0f,
+                if (legsMode && currentDeform.betaV4ProceduralSkin) 1.0f else 0.0f
+            )
+        }
+        if (uBetaV5FlagsLoc >= 0) {
+            GLES20.glUniform4f(
+                uBetaV5FlagsLoc,
+                if (legsMode && currentDeform.betaV5NaturalHair) 1.0f else 0.0f,
+                if (legsMode && currentDeform.betaV5PortraitFace) 1.0f else 0.0f,
+                BlossomUpperBodyBuilder.HEAD_CENTER_Z,
+                currentDeform.mouthOpen.coerceIn(0f, 1f)
+            )
+        }
+        if (uBetaClassicFacePolishLoc >= 0) {
+            GLES20.glUniform1f(
+                uBetaClassicFacePolishLoc,
+                if (legsMode && currentDeform.betaClassicFacePolish && !currentDeform.betaV5PortraitFace) 1.0f else 0.0f
+            )
+        }
+        if (uBetaV81FlagsLoc >= 0) {
+            val allowV81 = legsMode && !currentDeform.betaV5PortraitFace
+            GLES20.glUniform4f(
+                uBetaV81FlagsLoc,
+                if (allowV81 && currentDeform.betaV81EyelidAndEyeRealism) 1.0f else 0.0f,
+                if (allowV81 && currentDeform.betaV81NoseAndLipMouth) 1.0f else 0.0f,
+                if (allowV81 && currentDeform.betaV81FacialContourAndSkin) 1.0f else 0.0f,
+                0.0f
+            )
+        }
+        if (uBetaV82FlagsLoc >= 0) {
+            val allowV82 = legsMode && !currentDeform.betaV5PortraitFace
+            GLES20.glUniform4f(
+                uBetaV82FlagsLoc,
+                if (allowV82 && currentDeform.betaV82FacialSculptAndNose) 1.0f else 0.0f,
+                if (allowV82 && currentDeform.betaV82EyelidEyeIntegration) 1.0f else 0.0f,
+                if (allowV82 && currentDeform.betaV82OpenMouthAndSkin) 1.0f else 0.0f,
+                if (allowV82 && currentDeform.betaV83AnatomicalFaceSculpt) 1.0f else 0.0f
+            )
+        }
+        if (uMeshSurfaceFlagsLoc >= 0) {
+            GLES20.glUniform4f(uMeshSurfaceFlagsLoc, 0.0f, 0.0f, 0.0f, 0.0f)
+        }
         // v50.0 Solved-joint foot/heel & lower-leg/calf contact shadows driven directly by BlossomLegIkRig
         val legSh = mesh.legShadowContact
         if (uLeftHeelShadowLoc >= 0) {
@@ -1262,7 +1403,9 @@ class VulvaGlTextureView(
                         glMesh === mesh.blossomHairMesh ||
                         glMesh === mesh.blossomHairWispsMesh ||
                         glMesh === mesh.blossomEyesMesh ||
-                        glMesh === mesh.blossomEyelashesMesh
+                        glMesh === mesh.blossomEyelashesMesh ||
+                        glMesh === mesh.blossomEyelidRimsMesh ||
+                        glMesh === mesh.blossomMouthInteriorMesh
                     )
                 if (uInvHeadMatrixLoc >= 0) {
                     GLES20.glUniformMatrix4fv(
@@ -1275,6 +1418,27 @@ class VulvaGlTextureView(
                 }
                 if (uIsGlansMeshLoc >= 0) {
                     GLES20.glUniform1f(uIsGlansMeshLoc, if (glMesh === mesh.glansMesh) 1.0f else 0.0f)
+                }
+                if (uMeshSurfaceFlagsLoc >= 0) {
+                    val surfFlags = resolveMeshSurfaceFlags(
+                        isSkinPass = materialType < 0.5f,
+                        isHeadMesh = legsMode && glMesh === mesh.blossomHeadMesh,
+                        isEyelidRimMesh = legsMode && glMesh === mesh.blossomEyelidRimsMesh,
+                        isBodyMesh = legsMode && glMesh === mesh.blossomBodyMesh,
+                        isBreastsMesh = legsMode && glMesh === mesh.blossomBreastsMesh,
+                        isPelvicVulvaMesh = (glMesh === mesh.blossomBodyMesh ||
+                            glMesh === mesh.blossomVulvaPatchMesh ||
+                            glMesh === mesh.pelvisMesh ||
+                            glMesh === mesh.labiaHoodArchMesh ||
+                            glMesh === mesh.glansMesh)
+                    )
+                    GLES20.glUniform4f(
+                        uMeshSurfaceFlagsLoc,
+                        surfFlags[0],
+                        surfFlags[1],
+                        surfFlags[2],
+                        surfFlags[3]
+                    )
                 }
 
                 val isArchMesh = materialType < 0.5f && glMesh === mesh.labiaHoodArchMesh
@@ -1337,6 +1501,8 @@ class VulvaGlTextureView(
                         GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
                         GLES20.glPolygonOffset(SEAM_A_PATCH_POLY_OFFSET_FACTOR, SEAM_A_PATCH_POLY_OFFSET_UNITS)
                     }
+                    val useV4HairTwoPass = legsMode && materialType > 4.5f && materialType < 5.5f &&
+                        (currentDeform.betaV4SculptedHair || currentDeform.betaV5NaturalHair)
                     if (useArchSoftEdge) {
                         // Pass 1: Opaque interior core (writes depth for clean self-occlusion)
                         GLES20.glUniform1f(uArchAlphaPassLoc, 1.0f)
@@ -1364,6 +1530,25 @@ class VulvaGlTextureView(
                             GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.iboId)
                             GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
                         }
+                        GLES20.glDepthMask(true)
+                        GLES20.glDisable(GLES20.GL_BLEND)
+                        GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
+                    } else if (useV4HairTwoPass) {
+                        // v75.0 2-Pass AAA Sculpted Volumetric Hair Clumps:
+                        // Pass 1 writes opaque depth on clump cores so outer layers genuinely occlude deeper layers!
+                        GLES20.glDisable(GLES20.GL_BLEND)
+                        GLES20.glDepthMask(true)
+                        GLES20.glUniform1f(uArchAlphaPassLoc, 1.0f)
+                        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.iboId)
+                        GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+
+                        // Pass 2 alpha-blends soft feathered edges & finely tapered wispy tips cleanly over skin & hair
+                        GLES20.glEnable(GLES20.GL_BLEND)
+                        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                        GLES20.glDepthMask(false)
+                        GLES20.glUniform1f(uArchAlphaPassLoc, 2.0f)
+                        GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+
                         GLES20.glDepthMask(true)
                         GLES20.glDisable(GLES20.GL_BLEND)
                         GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
@@ -1434,15 +1619,23 @@ class VulvaGlTextureView(
             // v64.0 Front-to-back opaque ordering: render opaque body/skin/nails/eyes/hair BEFORE
             // background cushion drape so hardware Early-Z skips occluded mattress fragments!
             drawMeshList(mesh.blossomSkinMeshes, materialType = 0.0f)
+            if ((currentDeform.betaV4MouthAndJaw || currentDeform.betaV5PortraitFace || currentDeform.betaV81NoseAndLipMouth || currentDeform.betaV82OpenMouthAndSkin || currentDeform.betaV83AnatomicalFaceSculpt) && currentDeform.mouthOpen > 0.01f) {
+                // Pass H (v75.0 / v76.0 / v81.0 / v82.0 / v83.0): 3D recessed oral vault, sculpted upper & lower teeth/gumlines, and moist 3D tongue
+                drawMeshList(mesh.blossomMouthInteriorMeshes, materialType = 7.0f)
+            }
             // Pull 3D keratin nail plates cleanly forward in 16-bit depth buffer to prevent any finger-skin Z-fighting
             GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
             GLES20.glPolygonOffset(-2.0f, -2.0f)
             drawMeshList(mesh.blossomNailMeshes, materialType = 4.0f)
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
             drawMeshList(mesh.blossomEyeMeshes, materialType = 2.0f)
+            if (currentDeform.betaV4EyesAndEyelids || currentDeform.betaV5PortraitFace || currentDeform.betaV81EyelidAndEyeRealism || currentDeform.betaV82EyelidEyeIntegration || currentDeform.betaV83AnatomicalFaceSculpt) {
+                // Smooth parametric 3D upper & lower eyelid rim collars with flush waterline & inner caruncle
+                drawMeshList(mesh.blossomEyelidRimMeshes, materialType = 0.0f)
+            }
             drawMeshList(mesh.blossomHairMeshes, materialType = 3.0f)
             drawMeshList(mesh.blossomDrapeMeshes, materialType = 1.0f)
-            if (currentDeform.betaRealismEyesAndLashes) {
+            if (currentDeform.betaRealismEyesAndLashes || currentDeform.betaV4EyesAndEyelids || currentDeform.betaV5PortraitFace || currentDeform.betaV81EyelidAndEyeRealism || currentDeform.betaV82EyelidEyeIntegration || currentDeform.betaV83AnatomicalFaceSculpt) {
                 // Pass G: Alpha-feathered 3D upper & lower eyelash fans (depth-tested, no depth write)
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -1451,8 +1644,11 @@ class VulvaGlTextureView(
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
-            if (currentDeform.betaRealismLayeredHair) {
-                // Pass F: Alpha-feathered layered hair wisps, baby hairs & backlit flyaways
+            if (currentDeform.betaV5NaturalHair || currentDeform.betaV4SculptedHair) {
+                // Pass F (v75.0 / v76.0): 2-pass AAA depth-writing continuous layered hair locks + soft feathered wispy ends
+                drawMeshList(mesh.blossomHairWispMeshes, materialType = 5.0f)
+            } else if (currentDeform.betaRealismLayeredHair) {
+                // Pass F: Legacy alpha-feathered layered hair wisps, baby hairs & backlit flyaways
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
@@ -1664,6 +1860,50 @@ class VulvaGlTextureView(
             return bindZ > -0.92f && bindNz > 0.04f && holeOvalR < holeOvalRThreshold
         }
 
+        const val DEFAULT_FOV_DEG = 40f
+        const val MIN_FOV_DEG = 22f
+        const val MAX_FOV_DEG = 68f
+
+        /**
+         * Distance compensation factor that maintains constant projected framing size
+         * at the look-at target plane while changing camera perspective (FOV).
+         * Returns exactly 1.0f at [DEFAULT_FOV_DEG] (40 deg).
+         */
+        fun fovDistanceCompensation(fovDeg: Float): Float {
+            val clamped = fovDeg.coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
+            val baseTan = tan(Math.toRadians(DEFAULT_FOV_DEG * 0.5))
+            val curTan = tan(Math.toRadians(clamped * 0.5))
+            return (baseTan / curTan).toFloat()
+        }
+
+        /**
+         * Explicit per-mesh anatomical surface identification flags (`uMeshSurfaceFlags`):
+         * - `x` (headSurface): head skin & eyelid rims (eligible for facial skin velvet/pores/lash-rim)
+         * - `y` (torsoChestSurface): torso & breasts (eligible for chest flush, areola, clavicle sheen, neck blend)
+         * - `z` (pelvicVulvaSurface): pelvic/vulva meshes (eligible for pelvic skin, mucosa pinkness, wetness)
+         * - `w` (headLandmarks): strictly `blossomHeadMesh` (per-pixel lips, eyebrows, nostrils, freckles, hairline)
+         *
+         * Hands (`blossomHandsMesh`), palms (`blossomPalmsMesh`), and toes (`blossomToesMesh`) strictly
+         * receive `(0, 0, 0, 0)` so moving hands in front of the face, chest, or pelvis can NEVER
+         * receive facial lips/nostrils/brows, chest pigmentation, or pelvic shading artifacts.
+         */
+        internal fun resolveMeshSurfaceFlags(
+            isSkinPass: Boolean,
+            isHeadMesh: Boolean,
+            isEyelidRimMesh: Boolean,
+            isBodyMesh: Boolean,
+            isBreastsMesh: Boolean,
+            isPelvicVulvaMesh: Boolean
+        ): FloatArray {
+            if (!isSkinPass) return floatArrayOf(0f, 0f, 0f, 0f)
+            return floatArrayOf(
+                if (isHeadMesh || isEyelidRimMesh) 1f else 0f,
+                if (isBodyMesh || isBreastsMesh) 1f else 0f,
+                if (isPelvicVulvaMesh) 1f else 0f,
+                if (isHeadMesh) 1f else 0f
+            )
+        }
+
         fun computeMatricesInto(
             cam: VulvaCamera3D,
             aspect: Float,
@@ -1675,17 +1915,20 @@ class VulvaGlTextureView(
             outCamPos: FloatArray
         ) {
             Matrix.setIdentityM(model, 0)
+            val clampedFov = cam.fovDeg.coerceIn(MIN_FOV_DEG, MAX_FOV_DEG)
             // Expanded zoom range (0.10 = Blossom 1:1 Head-to-Toe Full Body + Exam Table, 1.95 = Macro Close-Up)
-            val radius = (2.82f / cam.zoom.coerceIn(0.10f, 1.95f))
+            // Compensated by tan(40°/2) / tan(fov/2) so framing stays locked as FOV adjusts perspective!
+            val radius = (2.82f / cam.zoom.coerceIn(0.10f, 1.95f)) * fovDistanceCompensation(clampedFov)
             val yawRad = Math.toRadians(cam.yawDeg.toDouble()).toFloat()
             val pitchRad = Math.toRadians(cam.pitchDeg.toDouble()).toFloat()
 
-            val eyeX = radius * cos(pitchRad) * sin(yawRad)
+            val eyeX = cam.targetX + radius * cos(pitchRad) * sin(yawRad)
             val eyeY = cam.targetY + radius * sin(pitchRad)
             val eyeZ = cam.targetZ + radius * cos(pitchRad) * cos(yawRad)
 
-            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, 0f, cam.targetY, cam.targetZ, 0f, 1f, 0f)
-            Matrix.perspectiveM(proj, 0, 40f, aspect, 0.18f, 85f)
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, 0f, 1f, 0f)
+            // Extended far plane (115f) guarantees zero clipping even at telephoto 22° full-body distance compensation
+            Matrix.perspectiveM(proj, 0, clampedFov, aspect, 0.18f, 115f)
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
             Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
             outCamPos[0] = eyeX
@@ -2072,13 +2315,23 @@ class VulvaGlTextureView(
         internal fun evaluateHandBreathWeight(
             legsMode: Boolean,
             pose: BlossomArmPose,
-            progress: Float
+            progress: Float,
+            fromPose: BlossomArmPose = BlossomArmPose.REST,
+            transition: Float = 1f
         ): Float {
             if (!legsMode) return 0f
-            if (pose != BlossomArmPose.GRAB_BREAST &&
-                pose != BlossomArmPose.HAND_OVER_MOUTH &&
-                pose != BlossomArmPose.UPPER_CHEST_REST
-            ) return 0f
+            fun isUpperBodyPose(p: BlossomArmPose): Boolean =
+                p == BlossomArmPose.GRAB_BREAST ||
+                    p == BlossomArmPose.HAND_OVER_MOUTH ||
+                    p == BlossomArmPose.UPPER_CHEST_REST
+            if (fromPose != BlossomArmPose.REST && fromPose != pose && transition < 0.999f) {
+                val wA = if (isUpperBodyPose(fromPose)) 1f else 0f
+                val wB = if (isUpperBodyPose(pose)) 1f else 0f
+                val u = transition.coerceIn(0f, 1f)
+                val su = u * u * (3f - 2f * u)
+                return wA + (wB - wA) * su
+            }
+            if (!isUpperBodyPose(pose)) return 0f
             val t = ((progress - 0.05f) / 0.20f).coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
         }
@@ -2485,14 +2738,22 @@ class VulvaGlTextureView(
          *  - Dedicated matte charcoal-plum woven clinical linen pass for Blossom's exam cushion
          */
         internal val FRAGMENT_SHADER: String by lazy {
-            buildString(FRAGMENT_SHADER_PART_1.length + FRAGMENT_SHADER_PART_2.length + FRAGMENT_SHADER_PART_3.length) {
-                append(FRAGMENT_SHADER_PART_1)
+            buildString(
+                FRAGMENT_SHADER_PART_1A.length +
+                    FRAGMENT_SHADER_PART_1B.length +
+                    FRAGMENT_SHADER_PART_2.length +
+                    FRAGMENT_SHADER_PART_3A.length +
+                    FRAGMENT_SHADER_PART_3B.length
+            ) {
+                append(FRAGMENT_SHADER_PART_1A)
+                append(FRAGMENT_SHADER_PART_1B)
                 append(FRAGMENT_SHADER_PART_2)
-                append(FRAGMENT_SHADER_PART_3)
+                append(FRAGMENT_SHADER_PART_3A)
+                append(FRAGMENT_SHADER_PART_3B)
             }
         }
 
-        private const val FRAGMENT_SHADER_PART_1 = """
+        private const val FRAGMENT_SHADER_PART_1A = """
             precision highp float;
 
             varying vec3 vWorldPos;
@@ -2516,6 +2777,9 @@ class VulvaGlTextureView(
             uniform vec3 uHairBase;
             uniform vec3 uHairHighlight;
             uniform vec3 uHairSheen;
+            uniform vec3 uEyeBase;
+            uniform vec3 uEyeInner;
+            uniform vec3 uEyeLimbal;
             uniform float uPubicHair;
             uniform float uAllowPubicHair;
             uniform float uBetaSmoothNeckSeam;
@@ -2540,6 +2804,13 @@ class VulvaGlTextureView(
             uniform vec4 uBetaRealismPose;   // x=selfSpreadPose, y=leftKneeShift, z=rightKneeShift, w=eyeBlink
             uniform vec4 uBetaRealismFlags3; // x=hoodMonsBlend, y=facialMicro, z=hoodRetract, w=surfaceMicro
             uniform vec4 uBetaV3SheenWetness; // x=innerTissueSheen (0..1), y=effectiveArousalWet (0..1), z=tricklePhaseSec, w=peakWetIntensity (0..1)
+            uniform float uBetaV3MucosalPinkness; // v74.0 vulvar mucosal soft rosy-pink refinement (0=exact baseline, 1=max healthy rosy pink)
+            uniform vec4 uBetaV4FaceHair;     // v75.0 x=sculptedHair, y=facialStructure, z=eyesAndEyelids, w=proceduralSkin
+            uniform vec4 uBetaV5Flags;        // v76.0 x=naturalLayeredBobHair, y=portraitFaceAndOvalMouth
+            uniform float uBetaClassicFacePolish; // v80.0 Classic Blossom HD face polish (1=ON, 0=OFF)
+            uniform vec4 uBetaV81Flags;       // v81.0 x=eyelidAndEyeRealism, y=noseAndLipMouth, z=facialContourAndSkin
+            uniform vec4 uBetaV82Flags;       // v82.0 x=facialSculptAndNose, y=eyelidEyeIntegration, z=openMouthAndSkin
+            uniform vec4 uMeshSurfaceFlags;   // v81.0 anatomical surface isolation: x=head/eyelid, y=torso/breast, z=pelvic/vulva, w=headLandmarks
             uniform vec4 uLeftHeelShadow;     // x=heelX, y=heelY, z=heelClearance, w=calfDirX
             uniform vec4 uRightHeelShadow;    // x=heelX, y=heelY, z=heelClearance, w=calfDirX
             uniform vec4 uLeftCalfShadow;     // x=calfX, y=calfY, z=calfClearance, w=calfDirY
@@ -2594,18 +2865,24 @@ class VulvaGlTextureView(
                 float creaseRidges = ((0.5 + 0.5 * creaseWave) * 0.72 + (0.5 + 0.5 * fineLabialStriae) * 0.28) *
                                      (0.24 + 0.76 * pigment) * (1.0 - stretch * 0.38);
                 if (mucosa < 0.01) {
-                    float pores = vnoise3(p * 78.0) * 0.46 + vnoise3(p * 165.0) * 0.30;
-                    float fineWeave = vnoise3(p * vec3(195.0, 145.0, 195.0)) * 0.12 + vnoise3(p * 300.0) * 0.12;
-                    return pores + fineWeave + creaseRidges * 0.44;
+                    float pores = vnoise3(p * 84.0) * 0.42 + vnoise3(p * 178.0) * 0.30;
+                    float fineWeave = vnoise3(p * vec3(215.0, 160.0, 215.0)) * 0.14 + vnoise3(p * 330.0) * 0.14;
+                    float langerA = 0.5 + 0.5 * sin((p.x * 138.0 + p.y * 86.0) + w28 * 0.85);
+                    float langerB = 0.5 + 0.5 * sin((p.x * 116.0 - p.y * 102.0) + w15 * 0.65);
+                    float langerGrain = (langerA * 0.55 + langerB * 0.45) * 0.12;
+                    return pores + fineWeave + langerGrain + creaseRidges * 0.42;
                 }
                 if (mucosa > 0.99) {
                     float mucosaRipple = vnoise3(p * 38.0) * 0.30 + vnoise3(p * 96.0) * 0.14;
                     return mucosaRipple + creaseRidges * 0.26;
                 }
-                float pores = vnoise3(p * 78.0) * 0.46 + vnoise3(p * 165.0) * 0.30;
-                float fineWeave = vnoise3(p * vec3(195.0, 145.0, 195.0)) * 0.12 + vnoise3(p * 300.0) * 0.12;
+                float pores = vnoise3(p * 84.0) * 0.42 + vnoise3(p * 178.0) * 0.30;
+                float fineWeave = vnoise3(p * vec3(215.0, 160.0, 215.0)) * 0.14 + vnoise3(p * 330.0) * 0.14;
+                float langerA = 0.5 + 0.5 * sin((p.x * 138.0 + p.y * 86.0) + w28 * 0.85);
+                float langerB = 0.5 + 0.5 * sin((p.x * 116.0 - p.y * 102.0) + w15 * 0.65);
+                float langerGrain = (langerA * 0.55 + langerB * 0.45) * 0.12;
                 float mucosaRipple = vnoise3(p * 38.0) * 0.30 + vnoise3(p * 96.0) * 0.14;
-                return mix(pores + fineWeave + creaseRidges * 0.44, mucosaRipple + creaseRidges * 0.26, mucosa);
+                return mix(pores + fineWeave + langerGrain + creaseRidges * 0.42, mucosaRipple + creaseRidges * 0.26, mucosa);
             }
 
             // Beta v3 Option 6: multi-scale domain-warped tangled folds & delicate plicae for inner labia minora.
@@ -2638,41 +2915,135 @@ class VulvaGlTextureView(
                 vec3 Lrim = normalize(vec3(0.42, 0.28, -0.84));
 
                 // -----------------------------------------------------------------
-                // PASS G (v27.0): ALPHA-FEATHERED 3D UPPER & LOWER EYELASH FANS
+                // -----------------------------------------------------------------
+                // PASS H (v75.0): 3D INTERNAL MOUTH — DARK ORAL VAULT, SCULPTED
+                //                 UPPER/LOWER TEETH & GUMLINES, AND MOIST 3D TONGUE
+                // -----------------------------------------------------------------
+                if (uMaterialType > 6.5) {
+                    float mU = clamp(vMat.x, 0.0, 1.0);
+                    float mV = clamp(vMat.y, 0.0, 1.0);
+                    float mAo = clamp(vMat.z, 0.08, 1.0);
+                    float mPart = vMat.w; // 0=oral vault, 1=teeth & gums, 2=moist tongue
+
+                    vec3 HkeyM = normalize(Lkey + V);
+                    vec3 HfillM = normalize(Lfill + V);
+                    float dKeyM = clamp((dot(N, Lkey) + 0.28) / 1.28, 0.0, 1.0);
+                    float dFillM = clamp((dot(N, Lfill) + 0.28) / 1.28, 0.0, 1.0);
+
+                    if (mPart < 0.5) {
+                        // Deep recessed warm dark burgundy oral vault (v83 eliminates harsh #000000 pitch-black cutout!)
+                        float v83V = uBetaV82Flags.w;
+                        vec3 vaultCol = mix(vec3(0.145, 0.036, 0.044) * mix(0.60, 1.08, mAo), vec3(0.20, 0.056, 0.064), v83V);
+                        float vaultWet = pow(max(dot(N, HkeyM), 0.0), 42.0) * 0.045 * mAo;
+                        float vaultAoLit = mix(mAo, mix(0.52, 0.94, mAo), v83V);
+                        vec3 vaultLit = vaultCol * (0.34 + dKeyM * 0.52 + dFillM * 0.16) * vaultAoLit + vec3(0.95, 0.85, 0.85) * vaultWet;
+                        vec3 vaultMap = pow(clamp((vaultLit / (vaultLit + vec3(0.76))) * 1.32, 0.0, 1.0), vec3(1.01));
+                        gl_FragColor = vec4(vaultMap, 1.0);
+                        return;
+                    } else if (mPart < 1.5) {
+                        // Sculpted upper & lower dental arches (mU = 0 gumline -> 1 incisal edge, mV = interdental groove)
+                        float v82M = max(uBetaV82Flags.z, uBetaV82Flags.w);
+                        float v83D = uBetaV82Flags.w;
+                        float toothMask = smoothstep(0.18, 0.34, mU);
+                        float gumEdgeCrease = exp(-sq((mU - 0.26) / 0.055)) * 0.22;
+                        float enamelGrain = vnoise3(vRestPos * vec3(185.0, 62.0, 120.0));
+                        vec3 gumColor = vec3(0.76, 0.35, 0.39) * mix(0.88, 1.06, enamelGrain);
+                        vec3 enamelNeck = mix(mix(vec3(0.92, 0.87, 0.79), vec3(0.88, 0.84, 0.79), v82M), vec3(0.91, 0.88, 0.835), v83D);
+                        vec3 enamelBody = mix(mix(vec3(0.96, 0.93, 0.875), vec3(0.92, 0.89, 0.85), v82M), vec3(0.95, 0.925, 0.89), v83D);
+                        vec3 enamelTip = mix(mix(vec3(0.90, 0.90, 0.885), vec3(0.89, 0.88, 0.86), v82M), vec3(0.92, 0.91, 0.895), v83D); // subtle translucent incisal edge
+                        vec3 toothCol = mix(enamelNeck, enamelBody, smoothstep(0.24, 0.62, mU));
+                        toothCol = mix(toothCol, enamelTip, smoothstep(0.78, 1.0, mU) * 0.45);
+                        // Interdental vertical separation shadows + v82/v83 soft upper-lip overhang shadow near gum root
+                        // v83 keeps interdental shading subtle (0.82) so teeth read porcelain-smooth & feminine rather than dark-ribbed!
+                        float interdentalAo = mix(1.0, mix(0.56, mix(0.62, 0.82, v83D), v82M), mV * toothMask);
+                        float lipOverhangShade = mix(1.0, mix(mix(0.74, 0.84, v83D), 1.0, smoothstep(0.0, mix(0.52, 0.42, v83D), mU)), v82M);
+                        vec3 dentalAlbedo = mix(gumColor, toothCol, toothMask) * (1.0 - gumEdgeCrease) * interdentalAo * lipOverhangShade;
+                        float wetSpec1 = pow(max(dot(N, HkeyM), 0.0), mix(64.0, 156.0, toothMask)) * mix(0.22, mix(0.52, 0.44, v82M), toothMask);
+                        float wetSpec2 = pow(max(dot(N, HfillM), 0.0), 72.0) * 0.14;
+                        vec3 dentalLit = dentalAlbedo * (0.28 + dKeyM * 0.72 + dFillM * 0.22) * mAo +
+                                         vec3(1.0, 0.98, 0.96) * (wetSpec1 + wetSpec2) * mAo;
+                        vec3 dentalMap = pow(clamp((dentalLit / (dentalLit + vec3(0.74))) * 1.30, 0.0, 1.0), vec3(1.01));
+                        gl_FragColor = vec4(dentalMap, 1.0);
+                        return;
+                    } else {
+                        // Sculpted moist 3D convex pink tongue with delicate lingual papillae grain & warm wet sheen
+                        float v82M = max(uBetaV82Flags.z, uBetaV82Flags.w);
+                        float v83T = uBetaV82Flags.w;
+                        float pap = vnoise3(vRestPos * 145.0) * 0.62 + vnoise3(vRestPos * 260.0) * 0.38;
+                        float sulcusCenter = 1.0 - smoothstep(0.0, 0.22, abs(mU - 0.5) * 2.0);
+                        vec3 tDark = mix(mix(vec3(0.74, 0.31, 0.36), vec3(0.79, 0.41, 0.45), v82M), vec3(0.74, 0.34, 0.38), v83T);
+                        vec3 tLight = mix(mix(vec3(0.84, 0.44, 0.47), vec3(0.88, 0.52, 0.54), v82M), vec3(0.84, 0.46, 0.49), v83T);
+                        vec3 tongueCol = mix(tDark, tLight, smoothstep(0.18, 0.84, mV) * mix(0.42, 0.54, v82M));
+                        tongueCol *= mix(0.90, 1.08, pap) * (1.0 - sulcusCenter * mix(0.18, 0.15, v82M));
+                        float tSpec1 = pow(max(dot(N, HkeyM), 0.0), mix(86.0, 74.0, v82M)) * mix(0.36, 0.26, v82M);
+                        float tSpec2 = pow(max(dot(N, HfillM), 0.0), 42.0) * 0.11;
+                        float tFres = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.4) * 0.12;
+                        vec3 tongueLit = tongueCol * (0.28 + dKeyM * 0.74 + dFillM * 0.26) * mAo +
+                                         vec3(0.92, 0.44, 0.47) * mix(0.14, mix(0.18, 0.13, v83T), v82M) * mAo +
+                                         vec3(1.0, 0.94, 0.93) * (tSpec1 + tSpec2 + tFres) * mAo;
+                        vec3 tongueMap = pow(clamp((tongueLit / (tongueLit + vec3(0.76))) * 1.32, 0.0, 1.0), vec3(1.01));
+                        gl_FragColor = vec4(tongueMap, 1.0);
+                        return;
+                    }
+                }
+
+                // -----------------------------------------------------------------
+                // PASS G (v73.0): COHERENT ZERO-FRAGMENT 3D UPPER & LOWER EYELASHES
+                //                 Strictly monotonic root-to-tip fibers (zero detached specks!)
                 // -----------------------------------------------------------------
                 if (uMaterialType > 5.5) {
-                    float lashT = clamp(vMat.x, 0.0, 1.0); // 0=lid root -> 1=curled needle tip
+                    float lashT = clamp(vMat.x, 0.0, 1.0); // 0=lid root -> 1=tapered lash tip
                     float lashU = clamp(vMat.y, 0.0, 1.0); // 0=inner canthus -> 1=outer canthus
                     float lashAo = clamp(vMat.z, 0.55, 1.0);
                     float isUpper = vMat.w;
 
-                    // Procedural tapered individual lash clusters with natural density variation
-                    float freqA = mix(22.0, 32.0, isUpper);
-                    float freqB = mix(37.0, 53.0, isUpper);
-                    float jitter = vnoise3(vRestPos * 140.0) * 0.45;
-                    float clA = 0.5 + 0.5 * sin(lashU * freqA * 6.2831853 + jitter * 4.0 + lashT * 1.15);
-                    float clB = 0.5 + 0.5 * sin(lashU * freqB * 6.2831853 - jitter * 3.0 - lashT * 0.85);
-                    float lashWave = clA * 0.64 + clB * 0.36;
+                    // Purely lashU-based coherent strand profile (NO lashT oscillation -> zero detached tip fragments!)
+                    float v83Lash = uBetaV82Flags.w;
+                    float lashRefine = max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.x), max(uBetaV82Flags.y, v83Lash));
+                    float v82Lash = max(uBetaV82Flags.y, v83Lash);
+                    float gentleCurveU = lashU + (lashU - 0.5) * lashT * mix(mix(0.032, 0.046, v82Lash), 0.064, v83Lash);
+                    float freqPrimary = mix(
+                        mix(mix(34.0, 29.0, isUpper), mix(mix(40.0, 36.0, isUpper), mix(46.0, 44.0, isUpper), v82Lash), lashRefine),
+                        mix(46.0, 50.0, isUpper),
+                        v83Lash
+                    );
+                    float freqCluster = mix(mix(17.0, mix(14.5, 19.5, v82Lash), isUpper), mix(19.0, 21.0, isUpper), v83Lash);
+                    float freqFine = mix(mix(62.0, mix(54.0, 74.0, v82Lash), isUpper), mix(84.0, 92.0, isUpper), v83Lash);
+                    float clGroup = 0.5 + 0.5 * sin(gentleCurveU * freqCluster * 6.2831853 + 0.7);
+                    float clMain = 0.5 + 0.5 * sin(gentleCurveU * freqPrimary * 6.2831853 + clGroup * mix(1.15, 0.85, v82Lash));
+                    float clSub = 0.5 + 0.5 * cos(gentleCurveU * freqFine * 6.2831853 - clGroup * 0.85);
+                    float hairStrength = clMain * mix(0.54, 0.46, v82Lash) + clGroup * mix(0.28, 0.22, v82Lash) + clSub * mix(0.18, 0.32, v82Lash);
+                    float hairReach = mix(mix(0.48, 0.88, hairStrength), mix(0.58, 0.99, hairStrength), isUpper);
+                    float taperStart = mix(
+                        mix(mix(0.24, 0.14, isUpper), mix(0.26, mix(0.12, 0.18, v82Lash), isUpper), lashRefine),
+                        mix(0.24, 0.16, isUpper),
+                        v83Lash
+                    );
+                    float taperWidth = mix(taperStart, mix(0.84, mix(0.76, mix(0.82, 0.80, v83Lash), v82Lash), isUpper), pow(max(lashT, 0.0001), mix(0.95, mix(1.18, 1.08, v83Lash), isUpper)));
+                    float strandMask = smoothstep(taperWidth - 0.13, taperWidth + 0.13, hairStrength) *
+                                       (1.0 - smoothstep(hairReach - 0.26, hairReach, lashT));
 
-                    // Thick cohesive root band separating cleanly into fine tapered needle tips
-                    float tipThresh = mix(0.20, 0.72, pow(max(lashT, 0.0001), 1.18));
-                    float strandMask = smoothstep(tipThresh - 0.16, tipThresh + 0.14, lashWave);
-                    float rootBand = (1.0 - smoothstep(0.0, 0.24, lashT)) * mix(0.32, 0.78, isUpper);
-                    float tipFade = 1.0 - smoothstep(0.70, 1.0, lashT);
-                    float endFade = smoothstep(0.0, 0.12, lashU) * (1.0 - smoothstep(0.88, 1.0, lashU));
-                    float densityGain = mix(0.50, 0.90, isUpper);
-                    float lashAlpha = clamp(max(strandMask, rootBand) * tipFade * endFade * densityGain, 0.0, 0.92);
-                    if (lashAlpha < 0.025) {
+                    // Crisp dark lash-line root bed anchoring seamlessly onto eyelid margin
+                    float rootBand = (1.0 - smoothstep(0.0, mix(0.16, mix(0.32, mix(0.34, mix(0.28, 0.30, v83Lash), v82Lash), lashRefine), isUpper), lashT)) *
+                                     mix(mix(0.10, 0.14, v82Lash), mix(0.88, mix(0.92, 0.90, v83Lash), lashRefine), isUpper);
+                    float endFade = smoothstep(0.0, mix(0.20, 0.11, isUpper), lashU) * (1.0 - smoothstep(mix(0.80, 0.93, isUpper), 1.0, lashU));
+                    float densityGain = mix(mix(0.13, mix(0.24, mix(0.28, 0.26, v83Lash), v82Lash), lashRefine), mix(0.92, mix(0.96, 0.94, v83Lash), lashRefine), isUpper);
+                    float lashAlpha = clamp(max(strandMask * mix(0.72, 1.0, isUpper), rootBand) * endFade * densityGain, 0.0, mix(0.96, 0.94, v83Lash));
+                    if (lashAlpha < 0.026) {
                         discard;
                     }
 
-                    // Hair-harmonized deep espresso-charcoal lash fibers with a crisp studio catchlight
-                    vec3 lashBase = mix(uHairBase * 0.22, vec3(0.032, 0.024, 0.024), 0.64);
-                    vec3 lashTip = mix(uHairBase * 0.36, vec3(0.075, 0.058, 0.054), 0.50);
-                    vec3 lashAlbedo = mix(lashBase, lashTip, lashT * 0.65);
+                    // Rich deep espresso-chestnut lashes matching reference portrait (lush & feathery, never harsh black spikes)
+                    vec3 lashBaseLegacy = mix(uHairBase * mix(0.46, 0.14, isUpper), vec3(0.026, 0.018, 0.016), mix(0.38, 0.78, isUpper));
+                    vec3 lashBaseV83 = mix(uHairBase * mix(0.48, 0.18, isUpper), vec3(0.042, 0.028, 0.022), mix(0.40, 0.72, isUpper));
+                    vec3 lashBase = mix(lashBaseLegacy, lashBaseV83, v83Lash);
+                    vec3 lashTipLegacy = mix(uHairBase * mix(0.58, 0.30, isUpper), vec3(0.072, 0.050, 0.042), 0.52);
+                    vec3 lashTipV83 = mix(uHairBase * mix(0.58, 0.32, isUpper), vec3(0.082, 0.056, 0.044), 0.50);
+                    vec3 lashTip = mix(lashTipLegacy, lashTipV83, v83Lash);
+                    vec3 lashAlbedo = mix(lashBase, lashTip, lashT * 0.62);
                     float dKeyL = clamp((dot(N, Lkey) + 0.35) / 1.35, 0.0, 1.0);
                     vec3 HkeyL = normalize(Lkey + V);
-                    float lashSpec = pow(max(dot(N, HkeyL), 0.0), 58.0) * 0.14 * (0.4 + 0.6 * lashT);
+                    float lashSpec = pow(max(dot(N, HkeyL), 0.0), 68.0) * 0.15 * (0.4 + 0.6 * lashT) * isUpper;
                     vec3 lashLit = lashAlbedo * (0.34 + dKeyL * 0.66) * lashAo +
                                    mix(uHairSheen, vec3(0.95, 0.90, 0.86), 0.45) * lashSpec;
                     vec3 lashMapped = lashLit / (lashLit + vec3(0.72));
@@ -2682,76 +3053,252 @@ class VulvaGlTextureView(
                 }
 
                 // -----------------------------------------------------------------
-                // PASS F (v28.0): SPECTACULAR MULTI-TIER VOLUMETRIC HAIR LOCK CARDS & FLYAWAYS
-                //                 Kajiya-Kay Dual-Lobe Anisotropic Specular + Jagged Needle Tips
+                // PASS F (v74.0 / v75.0): VOLUMETRIC LAYERED HAIR CLUMPS & FLYAWAYS
+                //                         2-Pass Depth-Writing Core + Feathered Tapered Tips
                 // -----------------------------------------------------------------
                 if (uMaterialType > 4.5) {
                     float tLen = clamp(vMat.x, 0.0, 1.0);   // 0=root -> 1=tip
                     float uCross = clamp(vMat.y, 0.0, 1.0); // 0..1 across lock width
-                    float wispAo = clamp(vMat.z, 0.45, 1.0);
+                    float wispAo = clamp(vMat.z, 0.32, 1.0);
                     float isVolLock = step(0.99, vMat.w);   // 1.0 = dense sculpted lock card, 0.0 = airy flyaway wisp
                     float seed = fract(vMat.w);
-
-                    // 3-scale silky hair fiber hierarchy across the ribbon with staggered jagged needle tips
                     float uCentered = abs(uCross - 0.5) * 2.0;
-                    float waveShift = (vnoise3(vRestPos * vec3(14.0, 8.0, 14.0) + vec3(seed * 9.3, 0.0, 0.0)) - 0.5) * 0.16;
-                    float uWarp = uCross + waveShift;
-                    float bundleF = 0.5 + 0.5 * sin(uWarp * (3.5 + seed * 2.5) * 6.2831853 + tLen * 2.0 + seed * 11.0);
-                    float strandA = 0.5 + 0.5 * sin(uWarp * (8.0 + seed * 5.0) * 6.2831853 + tLen * 3.4 + seed * 7.3);
-                    float strandB = 0.5 + 0.5 * cos(uWarp * (19.0 + seed * 8.0) * 6.2831853 - tLen * 2.6 + seed * 5.1);
-                    float fineFiber = strandA * 0.56 + strandB * 0.44;
+
+                    if (uBetaV5Flags.x > 0.5) {
+                        // v78.0 Ultra-Fine Silky Chestnut-Walnut Bob & Full Brow-Grazing Bangs:
+                        // Eliminates chunky striped straw & ragged broom tips! High-frequency silky strands,
+                        // cohesive salon-feathered hem, rich deep chestnut tone, and broad studio crown sheen.
+                        float warp5 = (vnoise3(vec3(uCross * 3.0 + seed * 11.3, tLen * 1.8, seed * 7.1)) - 0.5) * 0.06;
+                        float uFib5 = uCross + warp5;
+                        float subClump5 = vnoise3(vec3(uFib5 * 10.5 + seed * 17.1, tLen * 1.2 + seed * 5.3, seed * 13.7));
+                        float strandM5 = vnoise3(vec3(uFib5 * 46.0 + seed * 29.4, tLen * 2.2 - seed * 3.7, seed * 19.3));
+                        float strandF5 = vnoise3(vec3(uFib5 * 108.0 - seed * 13.9, tLen * 3.2 + seed * 8.1, seed * 23.1));
+                        float fineSilk5 = strandM5 * 0.56 + strandF5 * 0.44;
+                        float strandComp5 = subClump5 * 0.22 + fineSilk5 * 0.78;
+
+                        // Cohesive dense salon-cut body with delicate soft feathered tips (ZERO shredded straw!)
+                        float tipReach5 = mix(0.84, 0.996, subClump5 * 0.28 + strandM5 * 0.44 + strandF5 * 0.28);
+                        float tipTaper5 = 1.0 - smoothstep(tipReach5 - 0.15, tipReach5, tLen);
+                        float rootEase5 = smoothstep(0.0, mix(0.045, 0.012, isVolLock), tLen);
+                        float edgeFade5 = 1.0 - smoothstep(mix(0.46, 0.72, isVolLock), 0.99, uCentered);
+                        float tipThresh5 = mix(mix(0.14, 0.04, isVolLock), mix(0.56, 0.40, isVolLock), smoothstep(0.62, 0.98, tLen));
+                        float strandMask5 = smoothstep(tipThresh5 - 0.14, tipThresh5 + 0.14, strandComp5);
+                        float coreSolid5 = mix(0.32, 0.92, isVolLock) * (1.0 - smoothstep(0.76, 0.96, tLen)) * (1.0 - smoothstep(0.58, 0.92, uCentered));
+                        float wispAlpha5 = clamp(edgeFade5 * rootEase5 * tipTaper5 * max(strandMask5, coreSolid5) * mix(0.84, 0.99, isVolLock), 0.0, 0.99);
+
+                        if (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) {
+                            if (wispAlpha5 < 0.48) {
+                                discard;
+                            }
+                        } else if (uArchAlphaPass > 1.5) {
+                            if (wispAlpha5 >= 0.48 || wispAlpha5 < 0.022) {
+                                discard;
+                            }
+                        } else if (wispAlpha5 < 0.022) {
+                            discard;
+                        }
+
+                        // Coherent crown apex-to-tip tangent flow for smooth horizontal studio crown halo
+                        float crownFlow5 = smoothstep(6.48, 6.96, vRestPos.y);
+                        vec3 partOut5 = normalize(vec3(vRestPos.x - 0.018, -0.34, vRestPos.z - 0.02) + vec3(0.001));
+                        vec3 baseFlow5 = normalize(mix(vec3(0.0, -1.0, 0.0), partOut5, crownFlow5 * 0.84));
+                        vec3 flowRef5 = abs(dot(N, baseFlow5)) < 0.94 ? baseFlow5 : vec3(1.0, 0.0, 0.0);
+                        vec3 Tw5 = normalize(flowRef5 - N * dot(flowRef5, N));
+                        vec3 Bw5 = normalize(cross(N, Tw5));
+                        float groove5 = (subClump5 - 0.5) * 0.06 + (strandM5 - 0.5) * 0.09 + (strandF5 - 0.5) * 0.06;
+                        vec3 Nw5 = normalize(N + Bw5 * groove5);
+
+                        float jit5 = (fineSilk5 - 0.5) * 0.09 + (seed - 0.5) * 0.04;
+                        vec3 T1w5 = normalize(Tw5 + Nw5 * (-0.075 + jit5));
+                        vec3 T2w5 = normalize(Tw5 + Nw5 * (0.135 + (subClump5 - 0.5) * 0.05));
+                        vec3 Hkey5 = normalize(Lkey + V);
+                        vec3 Hfill5 = normalize(Lfill + V);
+                        float sinTH1_5 = sqrt(max(1.0 - sq(dot(T1w5, Hkey5)), 0.0001));
+                        float sinTH2_5 = sqrt(max(1.0 - sq(dot(T2w5, Hkey5)), 0.0001));
+                        float sinTH2f_5 = sqrt(max(1.0 - sq(dot(T2w5, Hfill5)), 0.0001));
+
+                        // Rich deep silky medium-chestnut walnut (restrained subtle strand shimmer, ZERO yellow-tan zebra stripes!)
+                        float lockVar5 = 0.88 + seed * 0.16;
+                        float mel5 = clamp(subClump5 * 0.24 + fineSilk5 * 0.58 + seed * 0.18, 0.0, 1.0);
+                        vec3 rootDeep5 = uHairBase * vec3(0.54, 0.50, 0.47);
+                        vec3 midChestnut5 = uHairBase * vec3(0.86, 0.80, 0.75) * lockVar5;
+                        vec3 softSun5 = mix(uHairBase * 0.96, uHairHighlight * 0.82, 0.42);
+                        vec3 alb5 = mix(rootDeep5, midChestnut5, smoothstep(0.08, 0.56, mel5));
+                        alb5 = mix(alb5, softSun5, smoothstep(0.48, 0.92, mel5) * (0.28 + 0.24 * tLen));
+                        float rootGrad5 = mix(0.68, 1.04, smoothstep(0.0, 0.36, tLen));
+
+                        float edgeAo5 = mix(1.0, 0.86, smoothstep(0.52, 0.96, uCentered));
+                        float fibAo5 = clamp(wispAo * edgeAo5 * mix(0.84, 1.05, fineSilk5), 0.36, 1.0);
+
+                        float dKey5 = clamp((dot(Nw5, Lkey) + 0.34) / 1.34, 0.0, 1.0);
+                        float dFill5 = clamp((dot(Nw5, Lfill) + 0.34) / 1.34, 0.0, 1.0);
+                        float keyVis5 = smoothstep(-0.24, 0.34, dot(Nw5, Lkey));
+                        float specR5 = pow(sinTH1_5, 58.0) * (0.09 + 0.16 * smoothstep(0.28, 0.86, fineSilk5)) * keyVis5;
+                        float specTRT5 = (pow(sinTH2_5, 16.0) * 0.20 * keyVis5 + pow(sinTH2f_5, 16.0) * 0.10) * (0.68 + 0.32 * fineSilk5);
+                        float halo5 = pow(clamp(1.0 - max(dot(Nw5, V), 0.0), 0.0, 1.0), 2.5) *
+                                      (0.10 + 0.13 * clamp(dot(Nw5, Lrim) * 0.5 + 0.5, 0.22, 1.0));
+
+                        vec3 lit5 = alb5 * rootGrad5 * (0.24 + dKey5 * 0.76 + dFill5 * 0.26) * fibAo5 +
+                                    mix(uHairHighlight, uHairSheen, 0.44) * specR5 * fibAo5 +
+                                    uHairHighlight * specTRT5 * 0.92 * fibAo5 +
+                                    mix(uHairHighlight, uHairSheen, 0.34) * halo5 * (0.45 + 0.55 * (1.0 - isVolLock));
+                        vec3 map5 = lit5 / (lit5 + vec3(0.72));
+                        map5 = pow(clamp(map5 * 1.24, 0.0, 1.0), vec3(1.01));
+                        float outAlpha5 = (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) ? 1.0 : wispAlpha5;
+                        gl_FragColor = vec4(map5, outAlpha5);
+                        return;
+                    }
+
+                    if (uBetaV4FaceHair.x > 0.5) {
+                        // v75.0 Sculpted Volumetric 3D Hair Clumps: coherent directional fibers along clump spline,
+                        // crisp 3D depth separation between overlapping layers, and razor-fine staggered wispy tips!
+                        float waveGentle = sin(tLen * 6.5 + seed * 12.0) * 0.025;
+                        float uFib = uCross + waveGentle;
+                        float subClump = 0.5 + 0.5 * sin(uFib * (3.2 + seed * 1.8) * 6.2831853 + seed * 9.3);
+                        float strand1 = 0.5 + 0.5 * sin(uFib * (11.0 + seed * 4.5) * 6.2831853 + tLen * 1.2 + seed * 7.1);
+                        float strand2 = 0.5 + 0.5 * cos(uFib * (24.0 + seed * 8.0) * 6.2831853 - tLen * 1.4 + seed * 4.7);
+                        float strand3 = 0.5 + 0.5 * sin(uFib * (46.0 + seed * 12.0) * 6.2831853 + tLen * 1.8 - seed * 2.9);
+                        float fineSilk = strand1 * 0.44 + strand2 * 0.34 + strand3 * 0.22;
+                        float strandComposite = subClump * 0.34 + fineSilk * 0.66;
+
+                        // Tapered needle-point wispy tips per individual fiber strand (eliminates blunt flat cutoffs!)
+                        float tipReach = mix(0.62, 0.995, subClump * 0.42 + strand1 * 0.36 + strand2 * 0.22);
+                        float tipTaper = 1.0 - smoothstep(tipReach - 0.26, tipReach, tLen);
+                        float rootEase = smoothstep(0.0, mix(0.075, 0.028, isVolLock), tLen);
+                        // Soft feathered lateral edges on D-section clump skirt
+                        float edgeWidthFade = 1.0 - smoothstep(mix(0.38, 0.64, isVolLock), 0.985, uCentered);
+                        float tipThreshold = mix(mix(0.16, 0.06, isVolLock), mix(0.72, 0.58, isVolLock), smoothstep(0.36, 0.96, tLen));
+                        float strandMaskV4 = smoothstep(tipThreshold - 0.14, tipThreshold + 0.14, strandComposite);
+                        float coreSolid = mix(0.24, 0.78, isVolLock) * (1.0 - smoothstep(0.56, 0.92, tLen)) * (1.0 - smoothstep(0.44, 0.86, uCentered));
+                        float wispAlpha = clamp(edgeWidthFade * rootEase * tipTaper * max(strandMaskV4, coreSolid) * mix(0.78, 0.98, isVolLock), 0.0, 0.98);
+
+                        // 2-Pass AAA Hair Card depth separation: Pass 1 opaque core writes Z, Pass 2 blends soft feathered tips
+                        if (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) {
+                            if (wispAlpha < 0.56) {
+                                discard;
+                            }
+                        } else if (uArchAlphaPass > 1.5) {
+                            if (wispAlpha >= 0.56 || wispAlpha < 0.024) {
+                                discard;
+                            }
+                        } else if (wispAlpha < 0.024) {
+                            discard;
+                        }
+
+                        // Coherent radial part-to-tip tangent for lustrous curved Marschner highlights
+                        float crownFlowW = smoothstep(6.50, 6.96, vRestPos.y);
+                        vec3 partOutW = normalize(vec3(vRestPos.x - 0.135, -0.36, vRestPos.z - 0.05) + vec3(0.001));
+                        vec3 baseFlowW = normalize(mix(vec3(0.0, -1.0, 0.0), partOutW, crownFlowW * 0.82));
+                        vec3 flowRefW = abs(dot(N, baseFlowW)) < 0.94 ? baseFlowW : vec3(1.0, 0.0, 0.0);
+                        vec3 Twisp = normalize(flowRefW - N * dot(flowRefW, N));
+                        vec3 Bwisp = normalize(cross(N, Twisp));
+                        // Sculpted cylindrical micro-grooves across clump width so each hair lock catches 3D form light
+                        float grooveSlope = (subClump - 0.5) * 0.22 + (strand1 - 0.5) * 0.18 + (strand2 - 0.5) * 0.10;
+                        vec3 Nw = normalize(N + Bwisp * grooveSlope);
+
+                        float strandJitter = (fineSilk - 0.5) * 0.11 + (seed - 0.5) * 0.05;
+                        vec3 T1w = normalize(Twisp + Nw * (-0.092 + strandJitter));
+                        vec3 T2w = normalize(Twisp + Nw * (0.148 + (subClump - 0.5) * 0.08));
+                        vec3 HkeyW = normalize(Lkey + V);
+                        vec3 HfillW = normalize(Lfill + V);
+                        float sinTH1w = sqrt(max(1.0 - sq(dot(T1w, HkeyW)), 0.0001));
+                        float sinTH2w = sqrt(max(1.0 - sq(dot(T2w, HkeyW)), 0.0001));
+                        float sinTH2f = sqrt(max(1.0 - sq(dot(T2w, HfillW)), 0.0001));
+
+                        // Rich natural lock-to-lock tonal depth (deep shadowed under-layers -> lustrous mid-shaft -> sun-kissed tips)
+                        float clumpHueTone = 0.84 + seed * 0.30;
+                        float melaninDepth = clamp(subClump * 0.40 + fineSilk * 0.42 + seed * 0.18, 0.0, 1.0);
+                        vec3 deepLow = uHairBase * 0.38;
+                        vec3 warmHigh = mix(uHairHighlight, uHairSheen, 0.26);
+                        vec3 wispAlbedo = mix(deepLow, uHairBase * clumpHueTone, smoothstep(0.08, 0.50, melaninDepth));
+                        wispAlbedo = mix(wispAlbedo, warmHigh, smoothstep(0.46, 0.90, melaninDepth) * (0.50 + 0.38 * tLen));
+                        float rootShadowW = mix(0.58, 1.10, smoothstep(0.0, 0.40, tLen));
+
+                        // Deeper edge-valley ambient occlusion along clump borders so layered locks never merge into flat sheets!
+                        float edgeValleyAo = mix(1.0, 0.72, smoothstep(0.45, 0.96, uCentered));
+                        float fiberAo = clamp(wispAo * edgeValleyAo * mix(0.56, 1.08, subClump * 0.64 + fineSilk * 0.36), 0.24, 1.0);
+
+                        float dKeyW = clamp((dot(Nw, Lkey) + 0.28) / 1.28, 0.0, 1.0);
+                        float dFillW = clamp((dot(Nw, Lfill) + 0.28) / 1.28, 0.0, 1.0);
+                        float keyVisW = smoothstep(-0.20, 0.34, dot(Nw, Lkey));
+                        float specRw = pow(sinTH1w, 84.0) * (0.14 + 0.30 * smoothstep(0.22, 0.86, fineSilk)) * keyVisW;
+                        float specTRTw = (pow(sinTH2w, 22.0) * 0.20 * keyVisW + pow(sinTH2f, 20.0) * 0.10) * (0.50 + 0.50 * subClump);
+                        float haloRim = pow(clamp(1.0 - max(dot(Nw, V), 0.0), 0.0, 1.0), 2.5) *
+                                        (0.15 + 0.17 * clamp(dot(Nw, Lrim) * 0.5 + 0.5, 0.18, 1.0));
+
+                        vec3 wispLit = wispAlbedo * rootShadowW * (0.19 + dKeyW * 0.80 + dFillW * 0.23) * fiberAo +
+                                       mix(uHairHighlight, uHairSheen, 0.60) * specRw * fiberAo +
+                                       uHairHighlight * specTRTw * 1.22 * fiberAo +
+                                       mix(uHairHighlight, uHairSheen, 0.44) * haloRim * (0.52 + 0.48 * (1.0 - isVolLock));
+                        vec3 wispMapped = wispLit / (wispLit + vec3(0.72));
+                        wispMapped = pow(clamp(wispMapped * 1.24, 0.0, 1.0), vec3(1.01));
+                        float outAlphaW = (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) ? 1.0 : wispAlpha;
+                        gl_FragColor = vec4(wispMapped, outAlphaW);
+                        return;
+                    }
+
+                    // Legacy Pass F (preserved when betaV4SculptedHair == false)
+                    float waveCoarse = (vnoise3(vRestPos * vec3(9.5, 5.2, 9.5) + vec3(seed * 13.7, -seed * 4.1, 0.0)) - 0.5) * 0.16;
+                    float waveFine = (vnoise3(vRestPos * vec3(22.0, 11.5, 22.0) + vec3(-seed * 7.3, seed * 8.9, 0.0)) - 0.5) * 0.09;
+                    float uWarp = uCross + waveCoarse + waveFine;
+                    float bundleF = 0.5 + 0.5 * sin(uWarp * (3.6 + seed * 2.8) * 6.2831853 + tLen * 1.9 + seed * 11.0);
+                    float strandA = 0.5 + 0.5 * sin(uWarp * (9.5 + seed * 5.6) * 6.2831853 + tLen * 3.2 + seed * 7.3);
+                    float strandB = 0.5 + 0.5 * cos(uWarp * (21.0 + seed * 9.5) * 6.2831853 - tLen * 2.6 + seed * 5.1);
+                    float strandC = 0.5 + 0.5 * sin(uWarp * (40.0 + seed * 14.0) * 6.2831853 + tLen * 4.0 - seed * 3.7);
+                    float fineFiber = strandA * 0.44 + strandB * 0.34 + strandC * 0.22;
                     float strandPattern = bundleF * 0.30 + fineFiber * 0.70;
 
-                    // Individual-strand staggered tip lengths so lock ends split into natural feathered points!
-                    float tipReach = mix(0.60, 0.98, bundleF * 0.55 + strandA * 0.45);
-                    float widthFade = 1.0 - smoothstep(mix(0.30, 0.48, isVolLock), 0.96, uCentered);
-                    float rootFade = smoothstep(0.0, mix(0.14, 0.09, isVolLock), tLen);
-                    float tipFade = 1.0 - smoothstep(tipReach - 0.22, tipReach, tLen);
-                    float splitTipThresh = mix(mix(0.24, 0.14, isVolLock), mix(0.66, 0.54, isVolLock), smoothstep(0.32, 0.96, tLen));
-                    float strandMask = smoothstep(splitTipThresh - 0.17, splitTipThresh + 0.17, strandPattern);
-                    float coreFill = mix(0.22, 0.54, isVolLock) * (1.0 - smoothstep(0.45, 0.92, tLen));
-                    float maxAlpha = mix(0.56, 0.84, isVolLock);
-                    float wispAlpha = clamp(widthFade * rootFade * tipFade * max(strandMask, coreFill) * maxAlpha, 0.0, 0.88);
-                    if (wispAlpha < 0.025) {
+                    float tipReach = mix(0.56, 0.99, bundleF * 0.44 + strandA * 0.34 + strandB * 0.22);
+                    float widthFade = 1.0 - smoothstep(mix(0.30, 0.54, isVolLock), 0.97, uCentered);
+                    float rootFade = smoothstep(0.0, mix(0.11, 0.045, isVolLock), tLen);
+                    float tipFade = 1.0 - smoothstep(tipReach - 0.27, tipReach, tLen);
+                    float splitTipThresh = mix(mix(0.20, 0.10, isVolLock), mix(0.68, 0.54, isVolLock), smoothstep(0.32, 0.96, tLen));
+                    float strandMask = smoothstep(splitTipThresh - 0.15, splitTipThresh + 0.15, strandPattern);
+                    float coreFill = mix(0.22, 0.60, isVolLock) * (1.0 - smoothstep(0.48, 0.90, tLen));
+                    float maxAlpha = mix(0.72, 0.96, isVolLock);
+                    float wispAlpha = clamp(widthFade * rootFade * tipFade * max(strandMask, coreFill) * maxAlpha, 0.0, 0.96);
+                    if (wispAlpha < 0.022) {
                         discard;
                     }
 
-                    // Hair-fiber cross-normal perturbation + natural soft Kajiya-Kay dual-lobe sheen (non-metallic!)
-                    vec3 flowRefW = abs(N.y) < 0.94 ? vec3(0.0, -1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                    float crownFlowW = smoothstep(6.56, 6.94, vRestPos.y);
+                    vec3 partOutW = normalize(vec3(vRestPos.x - 0.145, -0.34, vRestPos.z - 0.04) + vec3(0.001));
+                    vec3 baseFlowW = normalize(mix(vec3(0.0, -1.0, 0.0), partOutW, crownFlowW * 0.78));
+                    vec3 flowRefW = abs(dot(N, baseFlowW)) < 0.94 ? baseFlowW : vec3(1.0, 0.0, 0.0);
                     vec3 Twisp = normalize(flowRefW - N * dot(flowRefW, N));
                     vec3 Bwisp = normalize(cross(N, Twisp));
-                    vec3 Nw = normalize(N + Bwisp * ((strandA - 0.5) * 0.20 + (strandB - 0.5) * 0.12));
+                    vec3 Nw = normalize(N + Bwisp * ((bundleF - 0.5) * 0.16 + (strandA - 0.5) * 0.20 + (strandB - 0.5) * 0.12 + (strandC - 0.5) * 0.07));
 
-                    float strandJitter = (fineFiber - 0.5) * 0.12 + (seed - 0.5) * 0.05;
-                    vec3 T1w = normalize(Twisp + Nw * (-0.10 + strandJitter));
-                    vec3 T2w = normalize(Twisp + Nw * (0.14 + (bundleF - 0.5) * 0.08));
+                    float strandJitter = (fineFiber - 0.5) * 0.12 + (seed - 0.5) * 0.055;
+                    vec3 T1w = normalize(Twisp + Nw * (-0.095 + strandJitter));
+                    vec3 T2w = normalize(Twisp + Nw * (0.145 + (bundleF - 0.5) * 0.09));
                     vec3 HkeyW = normalize(Lkey + V);
                     vec3 HfillW = normalize(Lfill + V);
                     float sinTH1w = sqrt(max(1.0 - sq(dot(T1w, HkeyW)), 0.0001));
                     float sinTH2w = sqrt(max(1.0 - sq(dot(T2w, HkeyW)), 0.0001));
                     float sinTH2f = sqrt(max(1.0 - sq(dot(T2w, HfillW)), 0.0001));
 
-                    // Rich natural melanin lowlights & subtle warm highlight variation per fiber
-                    float melaninVar = clamp(bundleF * 0.40 + fineFiber * 0.45 + seed * 0.15, 0.0, 1.0);
-                    vec3 deepLow = uHairBase * 0.62;
-                    vec3 warmHigh = mix(uHairHighlight, uHairSheen, 0.14);
-                    vec3 wispAlbedo = mix(deepLow, uHairBase, smoothstep(0.10, 0.52, melaninVar));
-                    wispAlbedo = mix(wispAlbedo, warmHigh, smoothstep(0.50, 0.94, melaninVar) * (0.45 + 0.30 * tLen));
-                    float rootShadowW = mix(0.80, 1.05, smoothstep(0.0, 0.38, tLen));
+                    float cardTone = 0.86 + seed * 0.28;
+                    float melaninVar = clamp(bundleF * 0.38 + fineFiber * 0.44 + seed * 0.18, 0.0, 1.0);
+                    vec3 deepLow = uHairBase * 0.42;
+                    vec3 warmHigh = mix(uHairHighlight, uHairSheen, 0.24);
+                    vec3 wispAlbedo = mix(deepLow, uHairBase * cardTone, smoothstep(0.08, 0.52, melaninVar));
+                    wispAlbedo = mix(wispAlbedo, warmHigh, smoothstep(0.46, 0.90, melaninVar) * (0.52 + 0.34 * tLen));
+                    float rootShadowW = mix(0.62, 1.09, smoothstep(0.0, 0.44, tLen));
 
-                    float dKeyW = clamp((dot(Nw, Lkey) + 0.34) / 1.34, 0.0, 1.0);
-                    float dFillW = clamp((dot(Nw, Lfill) + 0.34) / 1.34, 0.0, 1.0);
-                    float keyVisW = smoothstep(-0.20, 0.38, dot(Nw, Lkey));
-                    float specRw = pow(sinTH1w, 86.0) * (0.07 + 0.13 * fineFiber) * keyVisW;
-                    float specTRTw = (pow(sinTH2w, 24.0) * 0.09 * keyVisW + pow(sinTH2f, 22.0) * 0.05) * (0.55 + 0.45 * bundleF);
-                    float haloRim = pow(clamp(1.0 - max(dot(Nw, V), 0.0), 0.0, 1.0), 2.8) *
-                                    (0.08 + 0.09 * clamp(dot(Nw, Lrim) * 0.5 + 0.5, 0.15, 1.0));
-                    float fiberAo = clamp(wispAo * mix(0.78, 1.05, bundleF * 0.65 + fineFiber * 0.35), 0.40, 1.0);
+                    float dKeyW = clamp((dot(Nw, Lkey) + 0.30) / 1.30, 0.0, 1.0);
+                    float dFillW = clamp((dot(Nw, Lfill) + 0.30) / 1.30, 0.0, 1.0);
+                    float keyVisW = smoothstep(-0.22, 0.34, dot(Nw, Lkey));
+                    float specRw = pow(sinTH1w, 76.0) * (0.13 + 0.28 * smoothstep(0.20, 0.86, fineFiber)) * keyVisW;
+                    float specTRTw = (pow(sinTH2w, 20.0) * 0.18 * keyVisW + pow(sinTH2f, 18.0) * 0.09) * (0.52 + 0.48 * bundleF);
+                    float haloRim = pow(clamp(1.0 - max(dot(Nw, V), 0.0), 0.0, 1.0), 2.5) *
+                                    (0.14 + 0.16 * clamp(dot(Nw, Lrim) * 0.5 + 0.5, 0.18, 1.0));
+                    float fiberAo = clamp(wispAo * mix(0.58, 1.09, bundleF * 0.66 + fineFiber * 0.34), 0.28, 1.0);
 
-                    vec3 wispLit = wispAlbedo * rootShadowW * (0.26 + dKeyW * 0.72 + dFillW * 0.25) * fiberAo +
-                                   mix(uHairHighlight, uHairSheen, 0.42) * specRw * fiberAo +
-                                   uHairHighlight * specTRTw * 1.02 * fiberAo +
-                                   mix(uHairHighlight, uHairSheen, 0.35) * haloRim * (0.50 + 0.50 * (1.0 - isVolLock));
+                    vec3 wispLit = wispAlbedo * rootShadowW * (0.20 + dKeyW * 0.78 + dFillW * 0.24) * fiberAo +
+                                   mix(uHairHighlight, uHairSheen, 0.56) * specRw * fiberAo +
+                                   uHairHighlight * specTRTw * 1.18 * fiberAo +
+                                   mix(uHairHighlight, uHairSheen, 0.42) * haloRim * (0.54 + 0.46 * (1.0 - isVolLock));
                     vec3 wispMapped = wispLit / (wispLit + vec3(0.72));
                     wispMapped = pow(clamp(wispMapped * 1.24, 0.0, 1.0), vec3(1.01));
                     gl_FragColor = vec4(wispMapped, wispAlpha);
@@ -2759,34 +3306,50 @@ class VulvaGlTextureView(
                 }
 
                 // -----------------------------------------------------------------
-                // PASS E: NATURAL WARM TRANSLUCENT PINK KERATIN 3D FINGERNAILS & TOENAILS
+                // PASS E (v71.0): NATURAL WARM TRANSLUCENT KERATIN 3D FINGERNAILS & TOENAILS
                 // -----------------------------------------------------------------
                 if (uMaterialType > 3.5) {
                     float nailV = clamp(vMat.x, 0.0, 1.0); // 0=cuticle -> 1=free tip
                     float nailU = clamp(vMat.y, 0.0, 1.0); // 0=left fold -> 1=right fold
-                    float nailAo = clamp(vMat.z, 0.74, 1.0);
+                    float nailAo = clamp(vMat.z, 0.70, 1.0);
                     float isToe = vMat.w;
 
                     float uMid = abs(nailU - 0.5) * 2.0;
-                    // Luminous warm rosy-pink translucent keratin over living capillary nailbed (harmonized with skin SSS — ZERO gray/silver!)
-                    vec3 warmPinkTint = vec3(0.99, 0.56, 0.52);
-                    vec3 nailBed = mix(uSkinBase * vec3(1.08, 0.80, 0.74), warmPinkTint, 0.44);
-                    // Delicate warm peach-cream lunula near cuticle & sheer warm cream free tip (never cool/white/silver!)
-                    float lunulaCurve = 0.22 * (1.0 - 0.68 * uMid * uMid) * (1.0 - 0.30 * isToe);
-                    float lunulaMask = (1.0 - smoothstep(lunulaCurve - 0.05, lunulaCurve + 0.05, nailV)) * smoothstep(0.0, 0.07, nailV);
-                    float tipCurve = 0.83 - 0.05 * uMid * uMid + 0.04 * isToe;
-                    float freeEdge = smoothstep(tipCurve - 0.05, tipCurve + 0.06, nailV);
-                    vec3 warmCream = vec3(1.00, 0.90, 0.83);
+                    // Luminous warm rosy-pink translucent keratin over living capillary nailbed
+                    vec3 warmPinkTint = vec3(0.99, 0.57, 0.53);
+                    vec3 nailBed = mix(uSkinBase * vec3(1.08, 0.80, 0.75), warmPinkTint, 0.46);
+                    // Subtle warm capillary blush deeper under center nailbed & delicate proximal cuticle seam
+                    float bedCenterBlush = (1.0 - smoothstep(0.18, 0.86, uMid)) * smoothstep(0.18, 0.46, nailV) * (1.0 - smoothstep(0.68, 0.86, nailV));
+                    nailBed = mix(nailBed, nailBed * vec3(1.04, 0.90, 0.90), bedCenterBlush * 0.24);
+                    // Clearer delicate warm peach-ivory lunula half-moon near cuticle & crisp sheer ivory free edge
+                    float lunulaCurve = 0.23 * (1.0 - 0.72 * uMid * uMid) * (1.0 - 0.34 * isToe);
+                    float lunulaMask = (1.0 - smoothstep(lunulaCurve - 0.045, lunulaCurve + 0.045, nailV)) * smoothstep(0.01, 0.075, nailV);
+                    float tipCurve = 0.82 - 0.055 * uMid * uMid + 0.045 * isToe;
+                    float freeEdge = smoothstep(tipCurve - 0.042, tipCurve + 0.052, nailV);
+                    float onychodermalBand = exp(-sq((nailV - (tipCurve - 0.045)) / 0.036)) * (1.0 - 0.35 * isToe);
+                    vec3 warmIvory = vec3(1.00, 0.93, 0.87);
 
-                    vec3 nailAlbedo = mix(nailBed, mix(nailBed, warmCream, 0.26), lunulaMask);
-                    nailAlbedo = mix(nailAlbedo, warmCream, freeEdge * 0.28);
-                    // Gentle warm lateral cuticle framing (very soft so nail perimeter never reads dark or muddy)
-                    float edgeShadow = smoothstep(0.76, 1.0, uMid) * 0.05 + (1.0 - smoothstep(0.0, 0.10, nailV)) * 0.04;
-                    nailAlbedo *= (1.0 - edgeShadow);
+                    vec3 nailAlbedo = mix(nailBed, mix(nailBed, warmIvory, 0.38), lunulaMask);
+                    nailAlbedo = mix(nailAlbedo, nailBed * vec3(0.95, 0.84, 0.83), onychodermalBand * 0.28);
+                    nailAlbedo = mix(nailAlbedo, warmIvory, freeEdge * mix(0.46, 0.34, isToe));
+                    // Delicate warm proximal cuticle fold & lateral nail-wall crevice shadow
+                    float cuticleCrease = (1.0 - smoothstep(0.0, 0.095, nailV)) * 0.09;
+                    float lateralFold = smoothstep(0.74, 1.0, uMid) * 0.08;
+                    nailAlbedo *= (1.0 - cuticleCrease - lateralFold);
 
-                    // Living RGB subsurface-scattered nailbed lighting matching Pass A finger skin warmth & brightness
-                    float nDotKey = dot(N, Lkey);
-                    float nDotFill = dot(N, Lfill);
+                    // Fine longitudinal keratin micro-ridges with gentle normal shimmer
+                    float nailMicroRidge = sin(nailU * 62.0 + vnoise3(vRestPos * 95.0) * 2.0) * 0.5 + 0.5;
+                    float ridgeSlope = cos(nailU * 62.0 + vnoise3(vRestPos * 95.0) * 2.0);
+                    vec3 nailSideAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.018 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
+                    if (uBetaRealismFlags3.w > 0.5) {
+                        nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.46), lunulaMask * 0.45);
+                        nailAlbedo *= mix(0.978, 1.022, nailMicroRidge);
+                    }
+
+                    // Living RGB subsurface-scattered nailbed lighting matching Pass A finger/toe skin warmth
+                    float nDotKey = dot(Nnail, Lkey);
+                    float nDotFill = dot(Nnail, Lfill);
                     vec3 sssNailKey = vec3(0.62, 0.32, 0.16);
                     vec3 sssNailFill = vec3(0.46, 0.24, 0.13);
                     vec3 diffKeyNail = pow(max(clamp((vec3(nDotKey) + sssNailKey) / (vec3(1.0) + sssNailKey), 0.0, 1.0), vec3(0.0001)), vec3(0.90, 1.04, 1.18));
@@ -2797,31 +3360,27 @@ class VulvaGlTextureView(
 
                     vec3 HkeyN = normalize(Lkey + V);
                     vec3 HfillN = normalize(Lfill + V);
-                    // Tight, natural healthy keratin gloss (warm cream tint, zero broad metallic/silver Fresnel!)
-                    // v28.0 Surface Micro-Detail: crisp longitudinal keratin micro-ridges, soft lunula clarity & hydrated nail crown sheen
-                    float nailMicroRidge = 0.0;
-                    if (uBetaRealismFlags3.w > 0.5) {
-                        nailMicroRidge = sin(nailU * 58.0 + vnoise3(vRestPos * 90.0) * 2.2) * 0.5 + 0.5;
-                        nailAlbedo = mix(nailAlbedo, mix(nailBed, warmCream, 0.40), lunulaMask * 0.55);
-                        nailAlbedo *= mix(0.975, 1.022, nailMicroRidge);
-                    }
-                    float spec1 = pow(max(dot(N, HkeyN), 0.0), mix(108.0, 148.0, uBetaRealismFlags3.w)) *
-                                  (0.22 + uBetaRealismFlags3.w * (0.14 + 0.05 * nailMicroRidge));
-                    float spec2 = pow(max(dot(N, HfillN), 0.0), 52.0) * (0.08 + uBetaRealismFlags3.w * 0.05);
-                    float nailFresnel = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 4.0) * (0.035 + uBetaRealismFlags3.w * 0.03);
+                    // Crisp natural polished keratin clearcoat: tight studio catchlight + soft curved crown sheen
+                    float specTight = pow(max(dot(Nnail, HkeyN), 0.0), mix(132.0, 176.0, uBetaRealismFlags3.w)) *
+                                      (0.30 + uBetaRealismFlags3.w * (0.18 + 0.05 * nailMicroRidge));
+                    float specBroad = pow(max(dot(Nnail, HkeyN), 0.0), 34.0) * 0.08 +
+                                      pow(max(dot(Nnail, HfillN), 0.0), 56.0) * (0.10 + uBetaRealismFlags3.w * 0.06);
+                    float nailFresnel = pow(clamp(1.0 - max(dot(Nnail, V), 0.0), 0.0, 1.0), 3.8) * (0.055 + uBetaRealismFlags3.w * 0.04);
 
-                    vec3 nailLit = nailAlbedo * (0.28 + 0.06 * (N.y * 0.5 + 0.5)) * nailColorAo +
+                    vec3 nailLit = nailAlbedo * (0.28 + 0.06 * (Nnail.y * 0.5 + 0.5)) * nailColorAo +
                                    nailAlbedo * (diffKeyNail * 0.80 * vec3(1.03, 0.96, 0.92) + diffFillNail * 0.24 * vec3(0.98, 0.93, 0.90)) * (vec3(0.32) + 0.68 * nailColorAo) +
                                    nailSssGlow * nailTerminator * nailColorAo +
-                                   vec3(1.0, 0.93, 0.89) * (spec1 + spec2 + nailFresnel);
+                                   vec3(1.0, 0.95, 0.92) * (specTight + specBroad + nailFresnel);
                     vec3 nailMapped = nailLit / (nailLit + vec3(0.76));
                     nailMapped = pow(clamp(nailMapped * 1.32, 0.0, 1.0), vec3(1.01));
                     float nailLuma = dot(nailMapped, vec3(0.299, 0.587, 0.114));
-                    nailMapped = clamp(mix(vec3(nailLuma), nailMapped, 1.05), 0.0, 1.0);
+                    nailMapped = clamp(mix(vec3(nailLuma), nailMapped, 1.06), 0.0, 1.0);
                     gl_FragColor = vec4(nailMapped, 1.0);
                     return;
                 }
+        """
 
+        private const val FRAGMENT_SHADER_PART_1B = """
                 // -----------------------------------------------------------------
                 // PASS D: CUSTOMIZABLE SILKY LAYERED BOB HAIR (ANISOTROPIC SILK)
                 // -----------------------------------------------------------------
@@ -2830,6 +3389,107 @@ class VulvaGlTextureView(
                     float strandRib = vMat.y;
                     float hairAo = clamp(vMat.z, 0.35, 1.0);
                     float lockBias = vMat.w;
+
+                    if (uBetaV5Flags.x > 0.5) {
+                        // v78.0 Seamless Silky Chestnut Crown Dome matching Pass F rich walnut-chestnut tone
+                        vec3 hp5 = vRestPos;
+                        float uRad5 = strandRib + (vnoise3(vec3(strandRib * 12.0, strandFlow * 2.5, 1.7)) - 0.5) * 0.02;
+                        float strandC5 = vnoise3(vec3(uRad5 * 52.0, strandFlow * 3.0, 2.3)) * 0.55 +
+                                         vnoise3(vec3(uRad5 * 114.0, strandFlow * 4.5, 5.1)) * 0.45;
+                        float crownFlowC5 = smoothstep(6.48, 6.96, hp5.y);
+                        vec3 partOutC5 = normalize(vec3(hp5.x - 0.018, -0.34, hp5.z - 0.02) + vec3(0.001));
+                        vec3 baseFlowC5 = normalize(mix(vec3(0.0, -1.0, 0.0), partOutC5, crownFlowC5 * 0.84));
+                        vec3 flowRefC5 = abs(dot(N, baseFlowC5)) < 0.94 ? baseFlowC5 : vec3(1.0, 0.0, 0.0);
+                        vec3 Tc5 = normalize(flowRefC5 - N * dot(flowRefC5, N));
+                        vec3 Bc5 = normalize(cross(N, Tc5));
+                        vec3 Nc5 = normalize(N + Bc5 * ((strandC5 - 0.5) * 0.11));
+
+                        vec3 albC5 = mix(uHairBase * vec3(0.58, 0.54, 0.50), uHairBase * vec3(0.86, 0.80, 0.75), smoothstep(0.10, 0.58, strandC5));
+                        albC5 = mix(albC5, mix(uHairBase * 0.96, uHairHighlight * 0.82, 0.42), smoothstep(0.48, 0.92, strandC5) * 0.28);
+                        float capAo5 = clamp(hairAo * mix(0.86, 1.04, strandC5), 0.52, 1.0);
+
+                        vec3 Tk1c5 = normalize(Tc5 + Nc5 * (-0.075 + (strandC5 - 0.5) * 0.06));
+                        vec3 Tk2c5 = normalize(Tc5 + Nc5 * 0.135);
+                        vec3 HkeyC5 = normalize(Lkey + V);
+                        vec3 HfillC5 = normalize(Lfill + V);
+                        float sinTH1c5 = sqrt(max(1.0 - sq(dot(Tk1c5, HkeyC5)), 0.0001));
+                        float sinTH2c5 = sqrt(max(1.0 - sq(dot(Tk2c5, HkeyC5)), 0.0001));
+                        float sinTH2fc5 = sqrt(max(1.0 - sq(dot(Tk2c5, HfillC5)), 0.0001));
+                        float dKeyC5 = clamp((dot(Nc5, Lkey) + 0.34) / 1.34, 0.0, 1.0);
+                        float dFillC5 = clamp((dot(Nc5, Lfill) + 0.34) / 1.34, 0.0, 1.0);
+                        float keyVisC5 = smoothstep(-0.24, 0.34, dot(Nc5, Lkey));
+                        float specRc5 = pow(sinTH1c5, 58.0) * (0.08 + 0.14 * strandC5) * keyVisC5;
+                        float specTRTc5 = (pow(sinTH2c5, 16.0) * 0.18 * keyVisC5 + pow(sinTH2fc5, 16.0) * 0.09);
+
+                        vec3 capLit5 = albC5 * (0.24 + dKeyC5 * 0.76 + dFillC5 * 0.24) * capAo5 +
+                                       mix(uHairHighlight, uHairSheen, 0.44) * specRc5 * capAo5 +
+                                       uHairHighlight * specTRTc5 * 0.88 * capAo5;
+                        vec3 capMap5 = capLit5 / (capLit5 + vec3(0.72));
+                        capMap5 = pow(clamp(capMap5 * 1.24, 0.0, 1.0), vec3(1.01));
+                        gl_FragColor = vec4(capMap5, 1.0);
+                        return;
+                    }
+
+                    if (uBetaV4FaceHair.x > 0.5) {
+                        // v75.0 Coherent Radial Part-to-Tip Hair Cap: ZERO isotropic crown mottling/blotches!
+                        // strandRib carries smooth radial part-angle u01 (0..1) radiating away from the side part.
+                        vec3 hp = vRestPos;
+                        float radialAngle = strandRib * 6.2831853;
+                        float gentleFlowWave = sin(strandFlow * 7.5 + radialAngle * 3.0) * 0.04;
+                        float uRad = strandRib + gentleFlowWave;
+                        float clumpWave = 0.5 + 0.5 * sin(uRad * 26.0 * 6.2831853 + strandFlow * 1.6);
+                        float fineWave1 = 0.5 + 0.5 * sin(uRad * 78.0 * 6.2831853 - strandFlow * 2.2);
+                        float fineWave2 = 0.5 + 0.5 * cos(uRad * 148.0 * 6.2831853 + strandFlow * 2.8);
+                        float fineSilkCap = fineWave1 * 0.58 + fineWave2 * 0.42;
+
+                        // Coherent curved part-to-tip tangent & cross-strand normal ripples
+                        float crownFlowV4 = smoothstep(6.48, 6.96, hp.y);
+                        vec3 partOutV4 = normalize(vec3(hp.x - 0.135, -0.34, hp.z - 0.05) + vec3(0.001));
+                        vec3 baseFlowV4 = normalize(mix(vec3(0.0, -1.0, 0.0), partOutV4, crownFlowV4 * 0.84));
+                        vec3 flowRefV4 = abs(dot(N, baseFlowV4)) < 0.94 ? baseFlowV4 : vec3(1.0, 0.0, 0.0);
+                        vec3 Tv4 = normalize(flowRefV4 - N * dot(flowRefV4, N));
+                        vec3 Bv4 = normalize(cross(N, Tv4));
+                        vec3 Ncap = normalize(N + Bv4 * ((clumpWave - 0.5) * 0.18 + (fineWave1 - 0.5) * 0.14 + (fineWave2 - 0.5) * 0.07));
+
+                        // Clean subtle side-part scalp line on upper crown (smooth & organic, zero mottled blotches)
+                        float partCurveX = 0.135 + (hp.y - 6.86) * 0.065;
+                        float partDist = abs(hp.x - partCurveX);
+                        float partZone = smoothstep(6.72, 6.95, hp.y) * smoothstep(-0.24, 0.22, hp.z) *
+                                         smoothstep(0.28, 0.80, N.y + N.z * 0.50);
+                        float partSliver = exp(-sq(partDist / 0.015)) * partZone;
+                        float partRootShade = exp(-sq((partDist - 0.032) / 0.036)) * partZone;
+
+                        float strandRichV4 = clamp(clumpWave * 0.36 + fineSilkCap * 0.46 + lockBias * 0.30, 0.0, 1.0);
+                        vec3 capAlbedo = mix(uHairBase * 0.48, uHairBase, smoothstep(0.10, 0.52, strandRichV4));
+                        capAlbedo = mix(capAlbedo, mix(uHairHighlight, uHairSheen, 0.22), smoothstep(0.48, 0.90, strandRichV4) * 0.46);
+                        capAlbedo = mix(capAlbedo, uSkinBase * vec3(0.88, 0.80, 0.76), partSliver * 0.44);
+                        float rootDarkV4 = mix(0.66, 1.07, smoothstep(0.0, 0.40, strandFlow));
+                        float capAo = clamp(hairAo * mix(0.72, 1.06, clumpWave * 0.62 + fineSilkCap * 0.38) * (1.0 - partRootShade * 0.30), 0.26, 1.0);
+
+                        vec3 Tk1v4 = normalize(Tv4 + Ncap * (-0.092 + (fineSilkCap - 0.5) * 0.10));
+                        vec3 Tk2v4 = normalize(Tv4 + Ncap * (0.142 + (clumpWave - 0.5) * 0.08));
+                        vec3 HkeyV4 = normalize(Lkey + V);
+                        vec3 HfillV4 = normalize(Lfill + V);
+                        float sinTH1v4 = sqrt(max(1.0 - sq(dot(Tk1v4, HkeyV4)), 0.0001));
+                        float sinTH2v4 = sqrt(max(1.0 - sq(dot(Tk2v4, HkeyV4)), 0.0001));
+                        float sinTH2fv4 = sqrt(max(1.0 - sq(dot(Tk2v4, HfillV4)), 0.0001));
+                        float dKeyV4 = clamp((dot(Ncap, Lkey) + 0.28) / 1.28, 0.0, 1.0);
+                        float dFillV4 = clamp((dot(Ncap, Lfill) + 0.28) / 1.28, 0.0, 1.0);
+                        float keyVisV4 = smoothstep(-0.20, 0.34, dot(Ncap, Lkey));
+
+                        float specRv4 = pow(sinTH1v4, 80.0) * (0.12 + 0.24 * fineSilkCap) * keyVisV4 * (1.0 - partSliver * 0.85);
+                        float specTRTv4 = (pow(sinTH2v4, 22.0) * 0.17 * keyVisV4 + pow(sinTH2fv4, 20.0) * 0.08) * (0.56 + 0.44 * clumpWave) * (1.0 - partSliver * 0.70);
+                        float rimV4 = pow(clamp(1.0 - max(dot(Ncap, V), 0.0), 0.0, 1.0), 2.70) * 0.13 * clamp(dot(Ncap, Lrim) * 0.5 + 0.5, 0.18, 1.0);
+
+                        vec3 capLit = capAlbedo * rootDarkV4 * (0.20 + dKeyV4 * 0.78 + dFillV4 * 0.23) * capAo +
+                                      mix(uHairHighlight, uHairSheen, 0.58) * specRv4 * capAo +
+                                      uHairHighlight * specTRTv4 * 1.18 * capAo +
+                                      mix(uHairHighlight, uHairSheen, 0.42) * rimV4 * (0.48 + 0.52 * capAo);
+                        vec3 capMap = capLit / (capLit + vec3(0.72));
+                        capMap = pow(clamp(capMap * 1.24, 0.0, 1.0), vec3(1.01));
+                        gl_FragColor = vec4(capMap, 1.0);
+                        return;
+                    }
 
                     if (uBetaSoftHair > 0.5) {
                         // Beta 6: Exact baseline hair silhouette + fine strand-direction normal detail,
@@ -2845,11 +3505,23 @@ class VulvaGlTextureView(
                                    vnoise3((hp + vec3(0.0, hEps, 0.0)) * strandFreq2) * 0.38;
                         float sZ = vnoise3((hp + vec3(0.0, 0.0, hEps)) * strandFreq1) * 0.62 +
                                    vnoise3((hp + vec3(0.0, 0.0, hEps)) * strandFreq2) * 0.38;
+                        // v80.0 Classic Polish: seam-free radial crown strand coordinates eliminate mottled top-of-head spots!
+                        float crownPatchW = smoothstep(6.48, 6.84, hp.y) * smoothstep(0.16, 0.66, N.y) * uBetaClassicFacePolish;
+                        vec2 crownRel = vec2(hp.x - 0.145, hp.z - (uBetaV5Flags.z + 0.02));
+                        float crownRad = length(crownRel);
+                        vec2 crownDir = crownRel / max(crownRad, 0.045);
                         vec3 sRawGrad = vec3(sC - sX, sC - sY, sC - sZ);
                         vec3 sTanGrad = sRawGrad - N * dot(sRawGrad, N);
-                        vec3 Nhair = normalize(N + sTanGrad * 0.58);
+                        vec3 Nhair = normalize(N + sTanGrad * mix(0.58, 0.24, crownPatchW));
 
                         float lockToneVar = vnoise3(hp * vec3(38.0, 8.5, 38.0));
+                        if (crownPatchW > 0.01) {
+                            float sRad = vnoise3(vec3(crownDir.x * 56.0, crownRad * 6.0 + hp.y * 5.0, crownDir.y * 56.0)) * 0.60 +
+                                         vnoise3(vec3(crownDir.x * 114.0, crownRad * 10.0 + hp.y * 8.5, crownDir.y * 114.0)) * 0.40;
+                            float lockRad = vnoise3(vec3(crownDir.x * 15.0, crownRad * 2.8 + hp.y * 2.4, crownDir.y * 15.0));
+                            sC = mix(sC, sRad, crownPatchW);
+                            lockToneVar = mix(lockToneVar, lockRad, crownPatchW);
+                        }
                         float fineStrandTone = sC;
                         float lowlightMask = smoothstep(0.56, 0.22, lockToneVar * 0.58 + fineStrandTone * 0.42);
                         float highlightMask = smoothstep(0.52, 0.88, lockToneVar * 0.45 + fineStrandTone * 0.55);
@@ -2862,7 +3534,11 @@ class VulvaGlTextureView(
                         hairAlbedo *= mix(0.83, 1.07, smoothstep(0.0, 0.34, strandFlow) * (0.76 + 0.24 * silkyBandB));
                         hairAlbedo = mix(hairAlbedo, hairAlbedo * 1.04, tipSoft * 0.35);
 
-                        vec3 flowRef = abs(Nhair.y) < 0.94 ? vec3(0.0, -1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                        // v74.0 Curved crown-part-to-tip flow tangent for natural anisotropic ribbon sheen
+                        float crownFlowH = smoothstep(6.58, 6.94, hp.y);
+                        vec3 partOutH = normalize(vec3(hp.x - 0.145, -0.34, hp.z - 0.04) + vec3(0.001));
+                        vec3 baseFlowH = normalize(mix(vec3(0.0, -1.0, 0.0), partOutH, crownFlowH * 0.78));
+                        vec3 flowRef = abs(dot(Nhair, baseFlowH)) < 0.94 ? baseFlowH : vec3(1.0, 0.0, 0.0);
                         vec3 Tstrand = normalize(flowRef - Nhair * dot(flowRef, Nhair));
                         float dKeyH = clamp((dot(Nhair, Lkey) + 0.28) / 1.28, 0.0, 1.0);
                         float dFillH = clamp((dot(Nhair, Lfill) + 0.30) / 1.30, 0.0, 1.0);
@@ -2876,53 +3552,59 @@ class VulvaGlTextureView(
                         float secondarySheen = (pow(max(dot(Nsheen2, HkeyH), 0.0), 20.0) * 0.09 +
                                                 pow(max(dot(Nsheen2, HfillH), 0.0), 20.0) * 0.06) * (0.72 + 0.28 * lockToneVar);
                         float rimSheen = pow(clamp(1.0 - max(dot(Nhair, V), 0.0), 0.0, 1.0), 3.0) * 0.10 * clamp(dot(Nhair, Lrim) * 0.5 + 0.5, 0.2, 1.0);
-                        float strandAo = clamp(hairAo * mix(0.88, 1.06, fineStrandTone), 0.32, 1.0);
+                        float strandAo = clamp(hairAo * mix(0.84, 1.07, fineStrandTone), 0.30, 1.0);
 
-                        vec3 hairLit = hairAlbedo * (0.27 + dKeyH * 0.72 + dFillH * 0.25) * strandAo +
+                        vec3 hairLit = hairAlbedo * (0.26 + dKeyH * 0.72 + dFillH * 0.25) * strandAo +
                                        mix(uHairHighlight, uHairSheen, 0.55) * primarySheen * strandAo +
                                        uHairHighlight * secondarySheen * 1.05 * strandAo +
                                        mix(uHairHighlight, uHairSheen, 0.45) * 0.45 * rimSheen * strandAo;
                         if (uBetaRealismFlags1.x > 0.5) {
-                            // v29.0 Refined Layered Hair: Natural Scalp Part Line, Macro Lock Clump Valleys,
-                            // 3-Scale Melanin Strand Richness & Restrained Warm Kajiya-Kay Sheen (zero silvery glare!)
-                            float macroClump = vnoise3(hp * vec3(28.0, 6.2, 28.0));
-                            float ultraFineStrand = vnoise3(hp * vec3(290.0, 48.0, 290.0));
-                            float clumpGroove = smoothstep(0.18, 0.78, macroClump);
-                            float deepClumpAo = mix(0.72, 1.06, clumpGroove) * mix(0.88, 1.05, ultraFineStrand);
+                            // v74.0 Volumetric Layered Hair: Natural Scalp Part Line, Deeper Macro Lock Clump Valleys,
+                            // Anti-Repetitive 3-Scale Melanin Depth & Curved-Tangent Luminous Kajiya-Kay Silk Sheen
+                            float macroClump = vnoise3(hp * vec3(24.0, 5.6, 24.0) + vec3(lockToneVar * 1.8, 0.0, 0.0));
+                            float ultraFineStrand = vnoise3(hp * vec3(295.0, 48.0, 295.0));
+                            if (crownPatchW > 0.01) {
+                                float macroRad = vnoise3(vec3(crownDir.x * 10.5, crownRad * 2.2 + hp.y * 2.0, crownDir.y * 10.5) + vec3(lockToneVar * 1.2, 0.0, 0.0));
+                                float ultraRad = vnoise3(vec3(crownDir.x * 145.0, crownRad * 13.0 + hp.y * 11.0, crownDir.y * 145.0));
+                                macroClump = mix(macroClump, macroRad, crownPatchW);
+                                ultraFineStrand = mix(ultraFineStrand, ultraRad, crownPatchW);
+                            }
+                            float clumpGroove = smoothstep(0.16, 0.80, macroClump);
+                            float deepClumpAo = mix(0.58, 1.08, clumpGroove) * mix(0.84, 1.06, ultraFineStrand);
 
                             // Natural right-of-center scalp part line on the upper crown (subtle warm scalp peek + dark root crease)
-                            float partCurveX = 0.145 + (hp.y - 6.85) * 0.08 + (macroClump - 0.5) * 0.025;
+                            float partCurveX = 0.145 + (hp.y - 6.85) * 0.08 + (macroClump - 0.5) * 0.024;
                             float partDist = abs(hp.x - partCurveX);
                             float partZone = smoothstep(6.72, 6.94, hp.y) * smoothstep(-0.22, 0.18, hp.z) *
                                              smoothstep(0.25, 0.78, N.y + N.z * 0.55);
-                            float partSliver = exp(-sq(partDist / 0.020)) * partZone;
-                            float partRootShadow = exp(-sq((partDist - 0.036) / 0.032)) * partZone;
+                            float partSliver = exp(-sq(partDist / 0.018)) * partZone;
+                            float partRootShadow = exp(-sq((partDist - 0.036) / 0.034)) * partZone;
 
-                            // Rich natural strand-by-strand melanin color depth (deep lowlights + subtle warm highlights)
-                            float strandRich = clamp(macroClump * 0.34 + fineStrandTone * 0.40 + ultraFineStrand * 0.26, 0.0, 1.0);
-                            vec3 v28Albedo = mix(uHairBase * 0.64, hairAlbedo, smoothstep(0.12, 0.56, strandRich));
-                            v28Albedo = mix(v28Albedo, mix(uHairHighlight, uHairSheen, 0.16) * 1.04, smoothstep(0.56, 0.94, strandRich) * 0.42);
-                            v28Albedo = mix(v28Albedo, uSkinBase * vec3(0.92, 0.84, 0.80), partSliver * 0.58);
-                            float rootToTip = mix(0.80, 1.06, smoothstep(0.0, 0.44, strandFlow));
-                            float v28Ao = clamp(strandAo * deepClumpAo * (1.0 - partRootShadow * 0.26), 0.28, 1.0);
+                            // Rich natural strand-by-strand melanin color depth (deep lowlights + luminous warm highlights)
+                            float strandRich = clamp(macroClump * 0.36 + fineStrandTone * 0.38 + ultraFineStrand * 0.26, 0.0, 1.0);
+                            vec3 v28Albedo = mix(uHairBase * 0.46, hairAlbedo, smoothstep(0.12, 0.56, strandRich));
+                            v28Albedo = mix(v28Albedo, mix(uHairHighlight, uHairSheen, 0.22) * 1.10, smoothstep(0.50, 0.90, strandRich) * 0.48);
+                            v28Albedo = mix(v28Albedo, uSkinBase * vec3(0.90, 0.82, 0.78), partSliver * 0.54);
+                            float rootToTip = mix(0.68, 1.09, smoothstep(0.0, 0.44, strandFlow));
+                            float v28Ao = clamp(strandAo * deepClumpAo * (1.0 - partRootShadow * 0.34), 0.22, 1.0);
 
-                            // Restrained Kajiya-Kay Anisotropic Specular: warm silk highlights without frosty/metallic glare
+                            // Luminous Silky Kajiya-Kay Anisotropic Specular: glossy brushed-silk crown ribbon!
                             float fiberShift = (fineStrandTone - 0.5) * 0.12 + (ultraFineStrand - 0.5) * 0.08;
-                            vec3 Tk1 = normalize(Tstrand + Nhair * (-0.11 + fiberShift));
-                            vec3 Tk2 = normalize(Tstrand + Nhair * (0.14 + (macroClump - 0.5) * 0.09));
+                            vec3 Tk1 = normalize(Tstrand + Nhair * (-0.095 + fiberShift));
+                            vec3 Tk2 = normalize(Tstrand + Nhair * (0.135 + (macroClump - 0.5) * 0.09));
                             float sinTH1 = sqrt(max(1.0 - sq(dot(Tk1, HkeyH)), 0.0001));
                             float sinTH2k = sqrt(max(1.0 - sq(dot(Tk2, HkeyH)), 0.0001));
                             float sinTH2f = sqrt(max(1.0 - sq(dot(Tk2, HfillH)), 0.0001));
-                            float keyVisH = smoothstep(-0.20, 0.36, dot(Nhair, Lkey));
-                            float specR = pow(sinTH1, 88.0) * (0.08 + 0.16 * smoothstep(0.24, 0.88, ultraFineStrand * 0.55 + fineStrandTone * 0.45)) * keyVisH * (1.0 - partSliver * 0.85);
-                            float specTRT = (pow(sinTH2k, 25.0) * 0.11 * keyVisH + pow(sinTH2f, 22.0) * 0.06) * (0.58 + 0.42 * clumpGroove) * (1.0 - partSliver * 0.70);
-                            float backHaloH = pow(clamp(1.0 - max(dot(Nhair, V), 0.0), 0.0, 1.0), 2.85) *
-                                              (0.08 + 0.09 * clamp(dot(Nhair, Lrim) * 0.5 + 0.5, 0.15, 1.0));
+                            float keyVisH = smoothstep(-0.22, 0.34, dot(Nhair, Lkey));
+                            float specR = pow(sinTH1, 74.0) * (0.13 + 0.27 * smoothstep(0.20, 0.86, ultraFineStrand * 0.55 + fineStrandTone * 0.45)) * keyVisH * (1.0 - partSliver * 0.85);
+                            float specTRT = (pow(sinTH2k, 20.0) * 0.18 * keyVisH + pow(sinTH2f, 18.0) * 0.09) * (0.54 + 0.46 * clumpGroove) * (1.0 - partSliver * 0.70);
+                            float backHaloH = pow(clamp(1.0 - max(dot(Nhair, V), 0.0), 0.0, 1.0), 2.60) *
+                                              (0.12 + 0.14 * clamp(dot(Nhair, Lrim) * 0.5 + 0.5, 0.15, 1.0));
 
-                            hairLit = v28Albedo * rootToTip * (0.24 + dKeyH * 0.74 + dFillH * 0.25) * v28Ao +
-                                      mix(uHairHighlight, uHairSheen, 0.45) * specR * v28Ao +
-                                      uHairHighlight * specTRT * 1.04 * v28Ao +
-                                      mix(uHairHighlight, uHairSheen, 0.35) * backHaloH * (0.45 + 0.55 * v28Ao);
+                            hairLit = v28Albedo * rootToTip * (0.20 + dKeyH * 0.78 + dFillH * 0.24) * v28Ao +
+                                      mix(uHairHighlight, uHairSheen, 0.54) * specR * v28Ao +
+                                      uHairHighlight * specTRT * 1.18 * v28Ao +
+                                      mix(uHairHighlight, uHairSheen, 0.42) * backHaloH * (0.45 + 0.55 * v28Ao);
                         }
                         vec3 hairMapped = hairLit / (hairLit + vec3(0.72));
                         hairMapped = pow(clamp(hairMapped * 1.24, 0.0, 1.0), vec3(1.01));
@@ -2930,28 +3612,52 @@ class VulvaGlTextureView(
                         return;
                     }
 
-                    // Fine silky longitudinal micro-strands (head-locked in vRestPos so strands never swim when head turns)
-                    float fineStrands = vnoise3(vRestPos * vec3(56.0, 18.0, 56.0)) * 0.58 +
-                                        vnoise3(vRestPos * vec3(128.0, 34.0, 128.0)) * 0.42;
-                    float silkyBand = 0.5 + 0.5 * sin(strandFlow * 16.0 + fineStrands * 4.5);
-                    vec3 hairAlbedo = mix(uHairBase, uHairHighlight, clamp(strandRib * 0.28 + fineStrands * 0.44 + lockBias * 0.42, 0.0, 1.0));
-                    // Subtle darker root warmth & lighter sun-kissed mid-shaft depth
-                    hairAlbedo *= mix(0.84, 1.06, smoothstep(0.0, 0.35, strandFlow) * (0.78 + 0.22 * silkyBand));
+                    // v74.0 Upgraded default opaque hair path: curved crown-part-to-tip Kajiya-Kay dual-lobe strand shading
+                    vec3 hpDef = vRestPos;
+                    float fineStrands = vnoise3(hpDef * vec3(72.0, 18.0, 72.0)) * 0.54 +
+                                        vnoise3(hpDef * vec3(165.0, 34.0, 165.0)) * 0.46;
+                    float macroDef = vnoise3(hpDef * vec3(24.0, 6.2, 24.0));
+                    if (uBetaClassicFacePolish > 0.5) {
+                        float crownDefW = smoothstep(6.48, 6.84, hpDef.y) * smoothstep(0.16, 0.66, N.y);
+                        if (crownDefW > 0.01) {
+                            vec2 cRelD = vec2(hpDef.x - 0.145, hpDef.z - (uBetaV5Flags.z + 0.02));
+                            float cRadD = length(cRelD);
+                            vec2 cDirD = cRelD / max(cRadD, 0.045);
+                            fineStrands = mix(fineStrands, vnoise3(vec3(cDirD.x * 64.0, cRadD * 6.5 + hpDef.y * 5.0, cDirD.y * 64.0)), crownDefW);
+                            macroDef = mix(macroDef, vnoise3(vec3(cDirD.x * 11.0, cRadD * 2.4 + hpDef.y * 2.0, cDirD.y * 11.0)), crownDefW);
+                        }
+                    }
+                    float silkyBand = 0.5 + 0.5 * sin(strandFlow * 17.0 + fineStrands * 4.8);
+                    vec3 hairAlbedo = mix(uHairBase * 0.58, uHairBase, smoothstep(0.12, 0.54, macroDef * 0.46 + fineStrands * 0.54));
+                    hairAlbedo = mix(hairAlbedo, uHairHighlight, clamp(strandRib * 0.24 + fineStrands * 0.44 + lockBias * 0.42, 0.0, 1.0) * 0.74);
+                    // Darker root warmth & lustrous sun-kissed mid-shaft depth
+                    hairAlbedo *= mix(0.76, 1.08, smoothstep(0.0, 0.38, strandFlow) * (0.78 + 0.22 * silkyBand));
 
+                    float crownFlowD = smoothstep(6.58, 6.94, hpDef.y);
+                    vec3 partOutD = normalize(vec3(hpDef.x - 0.145, -0.34, hpDef.z - 0.04) + vec3(0.001));
+                    vec3 baseFlowD = normalize(mix(vec3(0.0, -1.0, 0.0), partOutD, crownFlowD * 0.78));
+                    vec3 flowRefDef = abs(dot(N, baseFlowD)) < 0.94 ? baseFlowD : vec3(1.0, 0.0, 0.0);
+                    vec3 Tdef = normalize(flowRefDef - N * dot(flowRefDef, N));
+                    vec3 Tk1d = normalize(Tdef + N * (-0.10 + (fineStrands - 0.5) * 0.12));
+                    vec3 Tk2d = normalize(Tdef + N * (0.14 + (macroDef - 0.5) * 0.08));
                     float dKeyH = clamp((dot(N, Lkey) + 0.28) / 1.28, 0.0, 1.0);
                     float dFillH = clamp((dot(N, Lfill) + 0.30) / 1.30, 0.0, 1.0);
                     vec3 HkeyH = normalize(Lkey + V);
                     vec3 HfillH = normalize(Lfill + V);
+                    float sinTH1d = sqrt(max(1.0 - sq(dot(Tk1d, HkeyH)), 0.0001));
+                    float sinTH2d = sqrt(max(1.0 - sq(dot(Tk2d, HkeyH)), 0.0001));
+                    float sinTH2fd = sqrt(max(1.0 - sq(dot(Tk2d, HfillH)), 0.0001));
+                    float keyVisD = smoothstep(-0.20, 0.36, dot(N, Lkey));
+                    float defClumpAo = clamp(hairAo * mix(0.68, 1.08, macroDef * 0.64 + fineStrands * 0.36), 0.26, 1.0);
 
-                    // Soft dual-lobe studio hair sheen (natural warm silk, restrained reflectivity)
-                    float primarySheen = pow(max(dot(N, HkeyH), 0.0), 42.0) * (0.12 + 0.14 * fineStrands);
-                    float secondarySheen = pow(max(dot(N, HfillH), 0.0), 18.0) * 0.07;
-                    float rimSheen = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.9) * 0.10 * clamp(dot(N, Lrim) * 0.5 + 0.5, 0.2, 1.0);
+                    float primarySheen = pow(sinTH1d, 82.0) * (0.10 + 0.18 * fineStrands) * keyVisD;
+                    float secondarySheen = (pow(sinTH2d, 22.0) * 0.12 * keyVisD + pow(sinTH2fd, 20.0) * 0.07) * (0.58 + 0.42 * macroDef);
+                    float rimSheen = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.80) * 0.11 * clamp(dot(N, Lrim) * 0.5 + 0.5, 0.2, 1.0);
 
-                    vec3 hairLit = hairAlbedo * (0.27 + dKeyH * 0.72 + dFillH * 0.25) * hairAo +
-                                   mix(uHairHighlight, uHairSheen, 0.55) * primarySheen * hairAo +
-                                   uHairHighlight * secondarySheen * 1.04 * hairAo +
-                                   mix(uHairHighlight, uHairSheen, 0.45) * 0.45 * rimSheen * hairAo;
+                    vec3 hairLit = hairAlbedo * (0.24 + dKeyH * 0.74 + dFillH * 0.25) * defClumpAo +
+                                   mix(uHairHighlight, uHairSheen, 0.50) * primarySheen * defClumpAo +
+                                   uHairHighlight * secondarySheen * 1.08 * defClumpAo +
+                                   mix(uHairHighlight, uHairSheen, 0.40) * 0.48 * rimSheen * defClumpAo;
                     vec3 hairMapped = hairLit / (hairLit + vec3(0.72));
                     hairMapped = pow(clamp(hairMapped * 1.24, 0.0, 1.0), vec3(1.01));
                     gl_FragColor = vec4(hairMapped, 1.0);
@@ -2959,93 +3665,167 @@ class VulvaGlTextureView(
                 }
 
                 // -----------------------------------------------------------------
-                // PASS C: NATURAL SLATE-BLUE ANATOMICAL EYES (VISIBLE SCLERA + REALISTIC IRIS)
+                // PASS C (v74.0): CRYSTAL-CLEAR LIFELIKE EYES (ZERO CLOUDY/BLUISH HAZE)
+                //                 Clean Warm Soft-White Sclera, True-Color Iris Stroma,
+                //                 Velvet-Black Pupil, Crisp Catchlights & Wet Tear Meniscus
                 // -----------------------------------------------------------------
                 if (uMaterialType > 1.5) {
-                    float irisR = vMat.x;
-                    float irisAngle = vMat.y * 6.2831853;
-                    float lidAo = clamp(vMat.z, 0.40, 1.0);
+                    float rawIrisR = vMat.x;
+                    float rawAngle = vMat.y * 6.2831853;
+                    float lidAo = clamp(vMat.z, 0.56, 1.0);
 
-                    // Natural warm off-white sclera softening gently near medial & lateral corners
-                    float cornerWarm = smoothstep(0.36, 0.88, irisR);
-                    vec3 scleraCol = mix(vec3(0.89, 0.86, 0.83), vec3(0.80, 0.71, 0.68), cornerWarm * 0.42);
+                    // Corneal refraction depth parallax: shifts iris plane subtly inward behind the curved crystal-clear cornea
+                    vec2 irisDiskPos = vec2(cos(rawAngle), sin(rawAngle)) * rawIrisR;
+                    float insideCornea = 1.0 - smoothstep(0.32, 0.42, rawIrisR);
+                    vec3 tangentView = V - N * dot(V, N);
+                    vec2 refractShift = -tangentView.xy * (0.034 * insideCornea * smoothstep(0.08, 0.36, 1.0 - rawIrisR));
+                    vec2 refractedPos = irisDiskPos + refractShift;
+                    float irisR = length(refractedPos);
+                    float irisAngle = atan(refractedPos.y, refractedPos.x);
 
-                    // Smaller human-proportioned iris with softer muted slate-blue stroma & delicate radial fibers
-                    float fiber = 0.5 + 0.5 * sin(irisAngle * 24.0 + vnoise3(vRestPos * 85.0) * 5.0);
-                    float fineFiber = 0.5 + 0.5 * cos(irisAngle * 46.0 - irisR * 18.0);
-                    vec3 deepSlate = vec3(0.11, 0.19, 0.28);
-                    vec3 softSlateBlue = vec3(0.26, 0.38, 0.49);
-                    vec3 innerHazelGray = vec3(0.38, 0.40, 0.35);
-                    float irisGrad = smoothstep(0.11, 0.26, irisR);
-                    vec3 irisCol = mix(softSlateBlue, deepSlate, irisGrad * 0.68);
-                    irisCol = mix(irisCol, softSlateBlue * 1.12, fiber * 0.28 + fineFiber * 0.14);
-                    irisCol = mix(irisCol, innerHazelGray, (1.0 - smoothstep(0.10, 0.18, irisR)) * 0.34);
+                    // Clean warm off-white sclera with natural subtle orbital curvature & soft vascular warmth
+                    float eyeV83 = uBetaV82Flags.w;
+                    float eyeV81Or82 = max(uBetaV81Flags.x, max(uBetaV82Flags.y, eyeV83));
+                    float eyeV82 = max(uBetaV82Flags.y, eyeV83);
+                    float cornerWarm = smoothstep(0.42, 0.88, rawIrisR);
+                    vec3 scleraBaseTint = mix(vec3(0.985, 0.968, 0.948), mix(vec3(0.955, 0.935, 0.916), mix(vec3(0.958, 0.942, 0.928), vec3(0.935, 0.918, 0.904), eyeV83), eyeV82), eyeV81Or82);
+                    vec3 scleraCol = mix(scleraBaseTint, vec3(0.86, 0.72, 0.69), cornerWarm * mix(0.44, 0.48, eyeV81Or82));
+                    float medialSideBase = smoothstep(0.06, 0.46, -sign(vRestPos.x) * cos(rawAngle));
+                    float caruncleBase = smoothstep(0.52, 0.86, rawIrisR) * medialSideBase;
+                    scleraCol = mix(scleraCol, vec3(0.87, 0.58, 0.55), caruncleBase * 0.50);
 
-                    // Soft natural slate-navy limbal ring at realistic outer iris border (r ~ 0.29..0.31)
-                    float limbalRing = exp(-pow((irisR - 0.298) / 0.022, 2.0));
-                    irisCol = mix(irisCol, vec3(0.07, 0.12, 0.18), limbalRing * 0.60);
+                    // Crisp dimensional true-color iris stroma: unmistakable color read at both close-up & full-body distance
+                    float nIris = vnoise3(vRestPos * 96.0);
+                    float nIrisFine = vnoise3(vRestPos * 168.0 + vec3(1.7, -2.3, 0.9));
+                    float fiberA = 0.5 + 0.5 * sin(irisAngle * 30.0 + nIris * 5.0);
+                    float fiberB = 0.5 + 0.5 * cos(irisAngle * 58.0 - irisR * 22.0 + nIrisFine * 3.2);
+                    float radialFurrow = 0.5 + 0.5 * sin(irisAngle * 16.0 + nIris * 3.4);
+                    vec3 deepIris = mix(uEyeBase * 0.52, uEyeLimbal, mix(0.38, mix(0.48, 0.54, eyeV82), eyeV81Or82));
+                    vec3 brightIris = min(uEyeBase * mix(1.32, mix(1.10, 1.05, eyeV82), eyeV81Or82), vec3(0.96));
+                    float irisGrad = smoothstep(0.140, 0.335, irisR);
+                    vec3 irisCol = mix(uEyeBase, deepIris, irisGrad * mix(0.56, mix(0.68, 0.72, eyeV82), eyeV81Or82));
+                    irisCol = mix(irisCol, brightIris, (fiberA * 0.36 + fiberB * 0.22) * mix(1.0, mix(0.82, 0.76, eyeV82), eyeV81Or82));
 
-                    float inIris = 1.0 - smoothstep(0.286, 0.314, irisR);
-                    float inPupil = 1.0 - smoothstep(0.112, 0.138, irisR);
+                    // Delicate wavy collarette stroma ring & radial iris crypt shadows
+                    float collaretteR = 0.222 + 0.013 * sin(irisAngle * 11.0 + 1.1) + 0.007 * cos(irisAngle * 19.0);
+                    float collaretteRing = exp(-sq((irisR - collaretteR) / 0.018));
+                    float cryptVal = smoothstep(0.18, 0.82, radialFurrow * 0.62 + fiberA * 0.38);
+                    vec3 collaretteTint = mix(brightIris, uEyeInner, 0.48);
+                    irisCol = mix(irisCol * mix(0.80, 1.16, cryptVal), collaretteTint, collaretteRing * 0.44);
+                    irisCol = mix(irisCol, uEyeInner, (1.0 - smoothstep(0.128, 0.236, irisR)) * 0.56);
 
-                    float causticBoost = 0.0;
-                    float wetTearBoost = 0.0;
-                    float extraCatchlight = 0.0;
-                    if (uBetaRealismFlags1.z > 0.5) {
-                        // v27.0 Eyes & Lashes Realism: collarette stroma ring, radial crypt depth,
-                        // refracted opposite-side iris caustic, warm inner-canthus caruncle & crisp wet tear line
-                        float collaretteR = 0.188 + 0.011 * sin(irisAngle * 11.0 + 1.2) + 0.006 * cos(irisAngle * 19.0);
-                        float collaretteRing = exp(-sq((irisR - collaretteR) / 0.017));
-                        float cryptVal = smoothstep(0.25, 0.78, sin(irisAngle * 16.0 + fiber * 2.4) * 0.5 + 0.5);
-                        vec3 collaretteTint = vec3(0.42, 0.52, 0.56);
-                        irisCol = mix(irisCol * mix(0.84, 1.12, cryptVal), collaretteTint, collaretteRing * 0.32);
-
-                        // Warm delicate inner-canthus (medial tear duct) rose softening on sclera
-                        float medialSide = smoothstep(0.06, 0.42, -sign(vRestPos.x) * cos(irisAngle));
-                        float caruncleMask = smoothstep(0.56, 0.88, irisR) * medialSide * (1.0 - inIris);
-                        scleraCol = mix(scleraCol, vec3(0.79, 0.58, 0.55), caruncleMask * 0.38);
-
-                        // Corneal refraction caustic: light from Lkey focuses softly on the opposite iris crescent
-                        vec2 irisDir = vec2(cos(irisAngle), sin(irisAngle));
-                        vec2 invLightXY = normalize(-Lkey.xy + vec2(0.0001));
-                        float oppCrescent = smoothstep(-0.10, 0.88, dot(irisDir, invLightXY));
-                        float midStroma = smoothstep(0.125, 0.175, irisR) * (1.0 - smoothstep(0.245, 0.295, irisR));
-                        causticBoost = inIris * (1.0 - inPupil) * oppCrescent * midStroma * (0.28 + 0.22 * fiber);
+                    // v75.0 / v76.0 / v80.0 / v81.0 / v82.0 Natural Photographic High-Definition Iris Calibration:
+                    // v82 softens artificial cyan saturation into natural luminous steel-sapphire blue with organic radial crypts & warm inner halo.
+                    float v45Eye = max(max(max(uBetaV4FaceHair.z, uBetaV5Flags.y), uBetaClassicFacePolish), eyeV81Or82);
+                    float crispEye = max(max(uBetaV5Flags.y, uBetaClassicFacePolish), eyeV81Or82);
+                    if (v45Eye > 0.5) {
+                        float irisLuma = dot(irisCol, vec3(0.299, 0.587, 0.114));
+                        float eyeSatKeep = mix(mix(0.70, 0.92, crispEye), mix(0.68, 0.62, eyeV82), eyeV81Or82);
+                        irisCol = mix(vec3(irisLuma), irisCol, eyeSatKeep);
+                        // High-definition 3rd-harmonic micro-stroma fibers & organic radial crypt depth
+                        float fiberC = 0.5 + 0.5 * sin(irisAngle * 94.0 + irisR * 34.0 + nIrisFine * 4.5);
+                        float deepCrypt = smoothstep(0.14, 0.86, radialFurrow * 0.48 + fiberB * 0.34 + fiberC * 0.18);
+                        irisCol *= mix(mix(0.76, 0.68, eyeV81Or82), mix(1.20, mix(1.16, 1.13, eyeV82), eyeV81Or82), deepCrypt);
+                        irisCol = mix(irisCol, brightIris, fiberC * mix(0.14, 0.08, eyeV81Or82) * max(uBetaClassicFacePolish, eyeV81Or82) * (1.0 - smoothstep(0.26, 0.34, irisR)));
+                        vec3 warmCollarette = mix(uEyeInner, vec3(0.66, 0.53, 0.34), mix(mix(0.34, 0.40, crispEye), 0.48, eyeV81Or82));
+                        irisCol = mix(irisCol, warmCollarette, collaretteRing * mix(mix(0.36, 0.44, crispEye), 0.48, eyeV81Or82));
+                        if (eyeV81Or82 > 0.5) {
+                            // Subtle natural radial color depth (cooler slate-navy periphery + gentle warm hazel-gold inner halo)
+                            float innerHalo = exp(-sq((irisR - 0.172) / 0.032)) * (0.62 + 0.38 * nIris);
+                            irisCol = mix(irisCol, vec3(0.46, 0.41, 0.31), innerHalo * mix(0.24, 0.28, eyeV82));
+                            float outerDepth = smoothstep(0.240, 0.348, irisR);
+                            irisCol *= mix(1.0, mix(0.78, 0.72, eyeV82), outerDepth);
+                        }
                     }
 
-                    vec3 eyeAlbedo = mix(scleraCol, irisCol, inIris);
-                    eyeAlbedo = mix(eyeAlbedo, vec3(0.018, 0.019, 0.024), inPupil);
+                    // Crisp dark organic limbal ring framing the outer iris border
+                    float limbalRad = mix(mix(0.354, 0.362, max(uBetaClassicFacePolish, eyeV81Or82)), 0.376, uBetaV5Flags.y);
+                    float limbalRing = exp(-sq((irisR - limbalRad) / mix(0.024, mix(0.028, 0.031, eyeV82), eyeV81Or82)));
+                    irisCol = mix(irisCol, uEyeLimbal, limbalRing * mix(0.86, 0.95, v45Eye));
 
-                    float dKeyE = clamp((dot(N, Lkey) + 0.28) / 1.28, 0.0, 1.0);
-                    float dFillE = clamp((dot(N, Lfill) + 0.24) / 1.24, 0.0, 1.0);
-                    // Gentle natural lower-iris scatter (lifelike without doll-like glow)
-                    float irisGlow = inIris * (1.0 - inPupil) * smoothstep(0.24, 0.86, 1.0 - vMat.w) * 0.18;
+                    float inIris = 1.0 - smoothstep(mix(mix(0.344, 0.352, max(uBetaClassicFacePolish, eyeV81Or82)), 0.366, uBetaV5Flags.y), mix(mix(0.372, 0.380, max(uBetaClassicFacePolish, eyeV81Or82)), 0.394, uBetaV5Flags.y), irisR);
+                    float inPupil = 1.0 - smoothstep(0.118, 0.142, irisR);
+                    // Crisp dark pupil border for unmistakable clarity at medium & far distance
+                    float pupilEdgeShade = exp(-sq((irisR - 0.144) / 0.016)) * mix(0.26, 0.34, max(uBetaClassicFacePolish, eyeV81Or82));
+                    irisCol *= (1.0 - pupilEdgeShade);
+
+                    // Realistic curved upper-eyelid cast shadow (deeper natural overhang in v82/v83 grounding eye in socket)
+                    float upperLidBand = smoothstep(mix(mix(mix(0.50, 0.44, crispEye), 0.38, eyeV82), 0.34, eyeV83), 0.86, vMat.w);
+                    float upperLidShadow = mix(1.0, mix(mix(0.62, 0.54, crispEye), mix(0.48, mix(0.42, 0.38, eyeV83), eyeV82), eyeV81Or82), upperLidBand);
+                    // Gentle lower-lid rim AO + subtle scleral corner curvature shading
+                    float lowerLidRimAo = 1.0 - smoothstep(0.76, 0.96, 1.0 - vMat.w) * mix(0.15, 0.24, eyeV81Or82);
+                    float scleraCornerAo = 1.0 - smoothstep(0.46, 0.90, rawIrisR) * (1.0 - inIris) * mix(0.24, 0.34, eyeV81Or82);
+                    float capillaryHint = smoothstep(0.54, 0.88, rawIrisR) * (1.0 - inIris) *
+                        smoothstep(0.58, 0.86, vnoise3(vRestPos * 52.0 + vec3(2.1, -1.3, 0.7)));
+                    scleraCol = mix(scleraCol, vec3(0.88, 0.68, 0.65), capillaryHint * mix(0.18, 0.24, v45Eye));
+
+                    // Color-faithful corneal refraction caustic crescent (natural restrained glow in v81/v82)
+                    vec2 irisDir = vec2(cos(irisAngle), sin(irisAngle));
+                    vec2 invLightXY = normalize(-Lkey.xy + vec2(0.0001));
+                    float oppCrescent = smoothstep(-0.12, 0.86, dot(irisDir, invLightXY));
+                    float midStroma = smoothstep(0.142, 0.202, irisR) * (1.0 - smoothstep(0.295, 0.358, irisR));
+                    float causticBoost = inIris * (1.0 - inPupil) * oppCrescent * midStroma * (0.48 + 0.28 * fiberA) * (1.0 - upperLidBand * 0.38) * mix(1.0, mix(0.68, 0.62, eyeV82), eyeV81Or82);
+
+                    vec3 eyeAlbedo = mix(scleraCol, irisCol, inIris);
+                    eyeAlbedo = mix(eyeAlbedo, vec3(0.006, 0.006, 0.008), inPupil);
+
+                    float dKeyE = clamp((dot(N, Lkey) + 0.34) / 1.34, 0.0, 1.0);
+                    float dFillE = clamp((dot(N, Lfill) + 0.30) / 1.30, 0.0, 1.0);
+                    float irisGlow = inIris * (1.0 - inPupil) * smoothstep(0.18, 0.88, 1.0 - vMat.w) * mix(0.34, mix(0.17, 0.14, eyeV82), eyeV81Or82);
 
                     vec3 HkeyE = normalize(Lkey + V);
                     vec3 HfillE = normalize(Lfill + V);
-                    // Realistic corneal dome bulge sized to the natural iris for crisp, life-like catchlights
-                    float corneaZone = 1.0 - smoothstep(0.24, 0.36, irisR);
-                    vec3 corneaOffset = vec3(cos(irisAngle), sin(irisAngle), 0.14) * (irisR * 0.20 * corneaZone);
+                    // Crystal-clear optically curved corneal dome: crisp natural corneal reflections, ZERO milky washout!
+                    float corneaZone = 1.0 - smoothstep(0.30, 0.42, rawIrisR);
+                    vec3 corneaOffset = vec3(cos(rawAngle), sin(rawAngle), 0.18) * (rawIrisR * 0.23 * corneaZone);
                     vec3 Ncornea = normalize(N + corneaOffset);
-                    float corneaGlint1 = pow(max(dot(Ncornea, HkeyE), 0.0), 156.0) * 1.15;
-                    float corneaGlint2 = pow(max(dot(Ncornea, HfillE), 0.0), 96.0) * 0.34;
-                    // Delicate lower-lid tear-meniscus moisture sheen along the bottom scleral margin
-                    float tearLine = smoothstep(0.56, 0.78, 1.0 - vMat.w) * (1.0 - inIris) * 0.14 * pow(max(dot(N, HkeyE), 0.0), 48.0);
-                    if (uBetaRealismFlags1.z > 0.5) {
-                        // Crisp continuous wet tear-line meniscus hugging the lower lid rim + secondary studio rim glint
-                        float meniscusBand = exp(-sq(((1.0 - vMat.w) - 0.68) / 0.055));
-                        wetTearBoost = meniscusBand * (0.28 * pow(max(dot(N, HkeyE), 0.0), 64.0) +
-                                                       0.12 * pow(max(dot(N, HfillE), 0.0), 42.0));
-                        vec3 HrimE = normalize(normalize(vec3(0.45, 0.42, 0.78)) + V);
-                        extraCatchlight = pow(max(dot(Ncornea, HrimE), 0.0), 220.0) * 0.55 * corneaZone;
+                    float corneaGlint1 = pow(max(dot(Ncornea, HkeyE), 0.0), mix(380.0, 440.0, eyeV81Or82)) * mix(2.15, 2.35, eyeV81Or82) * (1.0 - upperLidBand * 0.24);
+                    float corneaGlint2 = pow(max(dot(Ncornea, HfillE), 0.0), 240.0) * mix(0.56, 0.48, eyeV81Or82);
+                    vec3 HrimE = normalize(normalize(vec3(0.42, 0.40, 0.80)) + V);
+                    float extraCatchlight = pow(max(dot(Ncornea, HrimE), 0.0), 340.0) * mix(0.58, 0.46, eyeV81Or82) * corneaZone * (1.0 - upperLidBand * 0.32);
+
+                    // v75.0 / v76.0 / v80.0 / v81.0 / v82.0 Studio Softbox Window Corneal Reflection + subtle upper-lash reflection bars
+                    float windowReflection = 0.0;
+                    if (v45Eye > 0.5) {
+                        vec3 Rcornea = reflect(-V, Ncornea);
+                        // Primary upper-left studio window softbox mapped in reflection vector space
+                        vec2 winUV = (Rcornea.xy - vec2(-0.24, 0.26)) / vec2(0.17, 0.13);
+                        float winBox = (1.0 - smoothstep(0.72, 1.04, abs(winUV.x))) *
+                                       (1.0 - smoothstep(0.72, 1.04, abs(winUV.y))) *
+                                       smoothstep(0.35, 0.72, Rcornea.z);
+                        // Delicate upper-eyelash reflection silhouettes crossing the upper edge of the window catchlight
+                        float lashRefBars = 1.0 - smoothstep(0.10, 0.72, winUV.y) *
+                                            smoothstep(0.52, 0.84, 0.5 + 0.5 * sin(winUV.x * 19.0 + winUV.y * 4.5)) * 0.55;
+                        // Secondary warm fill reflection dot on opposite lower-right corneal arc
+                        vec2 fillUV = (Rcornea.xy - vec2(0.28, -0.14)) / vec2(0.08, 0.06);
+                        float fillBox = (1.0 - smoothstep(0.60, 1.0, length(fillUV))) * smoothstep(0.35, 0.72, Rcornea.z);
+                        // Subtle broad wet corneal environment dome sheen (zero cloudiness over dark pupil)
+                        float wetDomeEnv = pow(clamp(1.0 - max(dot(Ncornea, V), 0.0), 0.0, 1.0), 3.6) *
+                                           smoothstep(0.05, 0.55, Rcornea.y) * mix(0.14, 0.16, eyeV81Or82) * (1.0 - inPupil * 0.72);
+                        windowReflection = (winBox * lashRefBars * mix(1.18, 1.24, eyeV81Or82) + fillBox * 0.42 + wetDomeEnv) *
+                                           corneaZone * (1.0 - upperLidBand * 0.55);
                     }
 
-                    vec3 causticTint = vec3(0.44, 0.66, 0.82) * causticBoost;
-                    vec3 eyeLit = eyeAlbedo * (0.28 + dKeyE * 0.66 + dFillE * 0.22 + irisGlow) * lidAo +
-                                  causticTint * (0.45 + 0.55 * lidAo) +
-                                  vec3(1.0, 0.99, 0.98) * (corneaGlint1 + corneaGlint2 + tearLine + wetTearBoost + extraCatchlight);
-                    vec3 eyeMapped = eyeLit / (eyeLit + vec3(0.70));
-                    eyeMapped = pow(clamp(eyeMapped * 1.22, 0.0, 1.0), vec3(1.01));
+                    // Ultra-subtle warm-neutral grazing moisture rim only (zero blue fog, suppressed over dark pupil!)
+                    float cleanGrazingRim = pow(clamp(1.0 - max(dot(Ncornea, V), 0.0), 0.0, 1.0), 5.5) * 0.038 *
+                                            (1.0 - inPupil * 0.94) * (1.0 - upperLidBand * 0.55);
+
+                    // Clean glistening wet tear-line meniscus along the lower eyelid margin
+                    float meniscusBand = exp(-sq(((1.0 - vMat.w) - 0.70) / 0.040));
+                    float wetTearLine = meniscusBand * (
+                        0.46 * pow(max(dot(N, HkeyE), 0.0), 96.0) +
+                        0.18 * pow(max(dot(N, HfillE), 0.0), 64.0)
+                    );
+
+                    float eyeOcc = lidAo * upperLidShadow * lowerLidRimAo * scleraCornerAo;
+                    vec3 causticTint = mix(brightIris * mix(1.34, mix(1.08, 1.24, crispEye), v45Eye), uEyeInner * 1.18, 0.34) * causticBoost;
+                    vec3 cleanWarmAmbient = vec3(0.36, 0.345, 0.33) * (1.0 - inPupil * 0.94);
+                    vec3 eyeLit = eyeAlbedo * (cleanWarmAmbient + vec3(dKeyE * 0.68 + dFillE * 0.22 + irisGlow)) * eyeOcc +
+                                  causticTint * (0.50 + 0.50 * eyeOcc) +
+                                  vec3(1.0, 0.985, 0.965) * cleanGrazingRim +
+                                  vec3(1.0, 0.995, 0.99) * (corneaGlint1 + corneaGlint2 + extraCatchlight + windowReflection + wetTearLine);
+                    vec3 eyeMapped = eyeLit / (eyeLit + vec3(0.68));
+                    eyeMapped = pow(clamp(eyeMapped * 1.24, 0.0, 1.0), vec3(1.01));
                     gl_FragColor = vec4(eyeMapped, 1.0);
                     return;
                 }
@@ -3197,17 +3977,18 @@ class VulvaGlTextureView(
                 float hY = skinDetailHeightFast(vRestPos + vec3(0.0, eps, 0.0), mucosa, pigment, uStretch, w15, w28);
                 float hZ = skinDetailHeightFast(vRestPos + vec3(0.0, 0.0, eps), mucosa, pigment, uStretch, w15, w28);
 
-                // Finer, velvety portrait skin micro-normal on face & chest (prevents coarse orange-peel pores!)
-                float isHeadRegion = smoothstep(5.40, 5.62, vRestPos.y);
-                float submentalDown = (1.0 - smoothstep(5.66, 5.92, vRestPos.y)) * smoothstep(0.06, -0.44, N.y);
+                // Finer, velvety portrait skin micro-normal on face & chest (strictly isolated by anatomical mesh identity!)
+                float allowHeadOrNeck = max(uMeshSurfaceFlags.x, uMeshSurfaceFlags.y);
+                float isHeadRegion = smoothstep(5.40, 5.62, vRestPos.y) * uMeshSurfaceFlags.x;
+                float submentalDown = (1.0 - smoothstep(5.66, 5.92, vRestPos.y)) * smoothstep(0.06, -0.44, N.y) * allowHeadOrNeck;
                 float faceVelvet = mix(
                     smoothstep(5.25, 5.85, vRestPos.y),
                     smoothstep(4.55, 5.92, vRestPos.y) * (1.0 - submentalDown * 0.85),
                     uBetaSmoothNeckSeam
-                );
+                ) * allowHeadOrNeck;
                 float neckSkinBlend = mix(
                     isHeadRegion,
-                    smoothstep(4.48, 5.92, vRestPos.y) * (1.0 - submentalDown),
+                    smoothstep(4.48, 5.92, vRestPos.y) * (1.0 - submentalDown) * allowHeadOrNeck,
                     uBetaSmoothNeckSeam
                 );
                 float submentalFeatherZone = uBetaSmoothNeckSeam * submentalDown *
@@ -3226,15 +4007,43 @@ class VulvaGlTextureView(
                 float pelvicSkinZone = smoothstep(-1.32, -0.92, pelvicCoord.y) *
                                        (1.0 - smoothstep(0.92, 1.32, pelvicCoord.y)) *
                                        (1.0 - smoothstep(0.68, 1.08, abs(pelvicCoord.x))) *
-                                       pelvicBindZGuard * (1.0 - mucosa);
-                float isChestRegion = smoothstep(2.65, 3.10, vRestPos.y) * (1.0 - isHeadRegion);
+                                       pelvicBindZGuard * (1.0 - mucosa) * uMeshSurfaceFlags.z;
+                float isChestRegion = smoothstep(2.65, 3.10, vRestPos.y) * (1.0 - isHeadRegion) * uMeshSurfaceFlags.y;
                 float dryPigmentMask = smoothstep(0.14, 0.48, pigment) * (1.0 - smoothstep(0.036, 0.052, wetness)) * isChestRegion;
                 float nippleTipMask = smoothstep(0.58, 0.88, pigment) * (1.0 - smoothstep(0.036, 0.052, wetness)) * isChestRegion;
-                float bumpGain = (mix(0.128, 0.052, mucosa) + pigment * 0.044 + pelvicSkinZone * 0.042) * (1.0 - faceVelvet * 0.52);
+                float bumpGain = (mix(0.142, 0.052, mucosa) + pigment * 0.044 + pelvicSkinZone * 0.042) * (1.0 - faceVelvet * 0.36);
                 vec3 rawGrad = vec3(hC - hX, hC - hY, hC - hZ);
                 vec3 tanGrad = rawGrad - N * dot(rawGrad, N);
-                vec3 microGrad = tanGrad * (bumpGain / eps * 0.0056);
+                vec3 microGrad = tanGrad * (bumpGain / eps * 0.0058);
                 float camDist = length(uCamPos - vWorldPos);
+                // v71.0 Fine portrait dermal pore & cheek micro-grain relief in close-up facial views
+                // (prevents CGI-smooth forehead/cheeks while keeping pores super delicate & natural!)
+                if (isHeadRegion > 0.01 && mucosa < 0.22 && camDist < 5.0) {
+                    float closeFadeF = (1.0 - smoothstep(3.2, 5.0, camDist)) * isHeadRegion * (1.0 - smoothstep(0.06, 0.22, mucosa));
+                    float fEps = 0.0019;
+                    vec3 fP = vRestPos;
+                    float fTzone = exp(-sq(abs(fP.x) / 0.26) - sq((fP.y - 6.32) / 0.28)) + 0.55;
+                    float fC = vnoise3(fP * 225.0) * 0.54 + vnoise3(fP * 375.0) * 0.46;
+                    float fX = vnoise3((fP + vec3(fEps, 0.0, 0.0)) * 225.0) * 0.54 + vnoise3((fP + vec3(fEps, 0.0, 0.0)) * 375.0) * 0.46;
+                    float fY = vnoise3((fP + vec3(0.0, fEps, 0.0)) * 225.0) * 0.54 + vnoise3((fP + vec3(0.0, fEps, 0.0)) * 375.0) * 0.46;
+                    float fZ = vnoise3((fP + vec3(0.0, 0.0, fEps)) * 225.0) * 0.54 + vnoise3((fP + vec3(0.0, 0.0, fEps)) * 375.0) * 0.46;
+                    vec3 fRaw = vec3(fC - fX, fC - fY, fC - fZ);
+                    vec3 fTan = fRaw - N * dot(fRaw, N);
+                    microGrad += fTan * (0.145 * fTzone * closeFadeF);
+                }
+                // v71.0 Close-up dermal micro-pore & fine skin-grain cross-hatch relief across body, hands & feet
+                if (isHeadRegion < 0.99 && mucosa < 0.16 && pelvicSkinZone < 0.85 && camDist < 5.4) {
+                    float closeFadeB = (1.0 - smoothstep(3.6, 5.4, camDist)) * (1.0 - isHeadRegion) * (1.0 - smoothstep(0.04, 0.16, mucosa));
+                    float bEps = 0.0024;
+                    vec3 bP = isBodyMeshBind ? bindPos : vRestPos;
+                    float bC = vnoise3(bP * 165.0) * 0.55 + vnoise3(bP * 310.0) * 0.45;
+                    float bX = vnoise3((bP + vec3(bEps, 0.0, 0.0)) * 165.0) * 0.55 + vnoise3((bP + vec3(bEps, 0.0, 0.0)) * 310.0) * 0.45;
+                    float bY = vnoise3((bP + vec3(0.0, bEps, 0.0)) * 165.0) * 0.55 + vnoise3((bP + vec3(0.0, bEps, 0.0)) * 310.0) * 0.45;
+                    float bZ = vnoise3((bP + vec3(0.0, 0.0, bEps)) * 165.0) * 0.55 + vnoise3((bP + vec3(0.0, 0.0, bEps)) * 310.0) * 0.45;
+                    vec3 bRaw = vec3(bC - bX, bC - bY, bC - bZ);
+                    vec3 bTan = bRaw - N * dot(bRaw, N);
+                    microGrad += bTan * (0.165 * closeFadeB);
+                }
                 // Subtle natural areolar creping & Montgomery tubercle micro-normal detail in chest close-up views
                 if (dryPigmentMask > 0.01 && camDist < 5.2) {
                     float closeFadeA = 1.0 - smoothstep(3.8, 5.2, camDist);
@@ -3275,7 +4084,7 @@ class VulvaGlTextureView(
                 float pelvicRegionMask = smoothstep(-1.22, -0.84, pelvicCoord.y) *
                                          (1.0 - smoothstep(0.84, 1.22, pelvicCoord.y)) *
                                          (1.0 - smoothstep(0.66, 1.02, abs(pelvicCoord.x))) *
-                                         pelvicBindZGuard;
+                                         pelvicBindZGuard * uMeshSurfaceFlags.z;
                 float v3MatStr = uBetaV3RegionalMaterial * pelvicRegionMask;
                 float v3ZoneOuter = pelvicRegionMask * (1.0 - smoothstep(0.04, 0.24, mucosa));
                 float v3ZoneTrans = pelvicRegionMask * smoothstep(0.04, 0.26, mucosa) * (1.0 - smoothstep(0.42, 0.72, mucosa));
@@ -3331,23 +4140,47 @@ class VulvaGlTextureView(
                 }
                 float bodyRealismMask = (1.0 - mucosa) * (1.0 - pelvicRegionMask * 0.92);
 
-                // v30.0 Refined Facial Lip Micro-Detail: balanced organic non-periodic texture & hydrated lower-lip satin sheen
-                // (head-locked in vRestPos via uInvHeadMatrix; clearly legible up close with zero harsh barcode stripes!)
+                // v73.0 / v75.0 Youthful Fine Facial Pore, Multi-Scale Dermal Grain & Sculpted Lip Micro-Detail
                 float facialLipCreaseAo = 1.0;
-                if (uBetaRealismFlags3.y > 0.5 && isHeadRegion > 0.5 && mucosa > 0.08) {
-                    float lipM = smoothstep(0.10, 0.34, mucosa);
-                    float closeLip = 1.0 - smoothstep(2.0, 4.0, camDist);
-                    float lEps = 0.0022;
-                    vec3 lP = vRestPos * vec3(155.0, 42.0, 110.0);
-                    float lC = vnoise3(lP) * 0.62 + vnoise3(lP * 2.15 + vec3(3.1, -1.7, 0.8)) * 0.38;
-                    float lX = vnoise3(lP + vec3(lEps * 155.0, 0.0, 0.0)) * 0.62 + vnoise3((lP + vec3(lEps * 155.0, 0.0, 0.0)) * 2.15 + vec3(3.1, -1.7, 0.8)) * 0.38;
-                    vec3 lipDir = vec3(1.0, 0.0, 0.0) - N * N.x;
-                    microGrad += lipDir * ((lC - lX) * 0.074 * lipM * closeLip);
-                    facialLipCreaseAo = 1.0 - (1.0 - lC) * 0.062 * lipM;
-                    // Soft hydrated catchlight pillow on the center lower lip (natural satin, never plastic)
-                    float lowerLipPillow = smoothstep(6.02, 6.10, vRestPos.y) * (1.0 - smoothstep(6.14, 6.20, vRestPos.y)) *
-                                           (1.0 - smoothstep(0.08, 0.20, abs(vRestPos.x))) * smoothstep(0.25, 0.72, N.z);
-                    wetness = clamp(wetness + lipM * (0.075 + lowerLipPillow * 0.18), 0.02, 0.90);
+                float v4SkinPoreMod = 0.5;
+                if (isHeadRegion > 0.5) {
+                    float hdSkinDetail = max(max(max(uBetaV4FaceHair.w, uBetaClassicFacePolish), uBetaV81Flags.z), max(uBetaV82Flags.z, uBetaV82Flags.w));
+                    if (mucosa < 0.12 && camDist < mix(3.8, 5.4, hdSkinDetail)) {
+                        // Multi-scale procedural dermal pores (strongest on nose wings/bridge & inner cheeks, fine on forehead/chin)
+                        float closeFacePore = (1.0 - smoothstep(mix(2.4, 3.6, hdSkinDetail), mix(3.8, 5.4, hdSkinDetail), camDist)) *
+                                              (1.0 - smoothstep(0.18, 0.42, pigment));
+                        float fpEps = 0.0018;
+                        vec3 fpP = vRestPos * 195.0;
+                        float fpC = vnoise3(fpP) * 0.58 + vnoise3(fpP * 1.85 + vec3(2.3, -1.5, 0.7)) * 0.42;
+                        float fpX = vnoise3(fpP + vec3(fpEps * 195.0, 0.0, 0.0)) * 0.58 + vnoise3((fpP + vec3(fpEps * 195.0, 0.0, 0.0)) * 1.85 + vec3(2.3, -1.5, 0.7)) * 0.42;
+                        float fpY = vnoise3(fpP + vec3(0.0, fpEps * 195.0, 0.0)) * 0.58 + vnoise3((fpP + vec3(0.0, fpEps * 195.0, 0.0)) * 1.85 + vec3(2.3, -1.5, 0.7)) * 0.42;
+                        vec3 fpRaw = vec3(fpC - fpX, fpC - fpY, 0.0);
+                        vec3 fpTan = fpRaw - N * dot(fpRaw, N);
+                        float noseCheekZone = exp(-sq(abs(vRestPos.x) / 0.40) - sq((vRestPos.y - 6.18) / 0.24));
+                        float noseWingPoreZone = exp(-sq(abs(vRestPos.x) / 0.18) - sq((vRestPos.y - 6.13) / 0.14));
+                        float v4PoreGain = mix(1.0, (1.85 + 0.55 * noseWingPoreZone) * mix(1.0, 1.22, max(uBetaV81Flags.z, max(uBetaV82Flags.z, uBetaV82Flags.w))), hdSkinDetail);
+                        microGrad += fpTan * (closeFacePore * (0.048 + 0.036 * noseCheekZone) * v4PoreGain);
+                        v4SkinPoreMod = fpC;
+                    }
+                    if (mucosa > 0.08) {
+                        float lipM = smoothstep(0.12, 0.40, mucosa) * (1.0 - smoothstep(6.02, 6.14, vRestPos.y));
+                        float closeLip = 1.0 - smoothstep(2.2, 4.8, camDist);
+                        float lipDetailW = mix(0.80, 1.15, max(max(max(uBetaRealismFlags3.y, hdSkinDetail), uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)));
+                        float lEps = 0.0018;
+                        vec3 lP = vRestPos * vec3(178.0, 36.0, 120.0);
+                        float lC = vnoise3(lP) * 0.54 + vnoise3(lP * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
+                        float lX = vnoise3(lP + vec3(lEps * 178.0, 0.0, 0.0)) * 0.54 + vnoise3((lP + vec3(lEps * 178.0, 0.0, 0.0)) * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
+                        vec3 lipDir = vec3(1.0, 0.0, 0.0) - N * N.x;
+                        microGrad += lipDir * ((lC - lX) * 0.135 * lipM * closeLip * lipDetailW);
+                        facialLipCreaseAo = 1.0 - (1.0 - lC) * 0.13 * lipM * lipDetailW;
+                        // Hydrated natural satin moisture sheen across center lower-lip pillow & Cupid's bow ridge
+                        float lowerLipPillow = smoothstep(5.70, 5.81, vRestPos.y) * (1.0 - smoothstep(5.84, 5.88, vRestPos.y)) *
+                                               (1.0 - smoothstep(0.06, 0.20, abs(vRestPos.x))) * smoothstep(0.24, 0.72, N.z);
+                        float upperBowRidge = smoothstep(5.86, 5.90, vRestPos.y) * (1.0 - smoothstep(5.94, 6.00, vRestPos.y)) *
+                                              (1.0 - smoothstep(0.05, 0.15, abs(vRestPos.x))) * smoothstep(0.26, 0.72, N.z);
+                        float lipWetScale = 1.0 - max(max(uBetaClassicFacePolish, uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)) * 0.74;
+                        wetness = clamp(wetness + lipM * (0.13 + lowerLipPillow * 0.30 + upperBowRidge * 0.16) * lipDetailW * lipWetScale, 0.02, 0.92);
+                    }
                 }
 
                 // v28.0 Bright Idea C (Areola Montgomery Tubercles & Radial Crinkle Micro-Relief)
@@ -3440,6 +4273,19 @@ class VulvaGlTextureView(
                         float patellaRing = exp(-sq((kneeDist - 0.86) / 0.30)) *
                                             smoothstep(${BlossomSdfBodyBuilder.KNEE_BIND_Z - 0.62f}, ${BlossomSdfBodyBuilder.KNEE_BIND_Z - 0.20f}, bindPos.z) * smoothstep(0.18, 0.62, N.z);
                         dynamicLandmarkAo *= (1.0 - patellaRing * 0.085 * dynCreaseStr);
+
+                        // 5B) v71.0 Vertex-locked dorsal foot extensor tendons & ankle malleoli relief
+                        float footDorsZone = (1.0 - smoothstep(-4.85, -4.40, bY)) * smoothstep(0.22, 0.72, N.z) *
+                                             smoothstep(0.62, 0.95, bAx) * (1.0 - smoothstep(1.85, 2.25, bAx));
+                        if (footDorsZone > 0.01) {
+                            float footAxRel = (bAx - 1.38) / 0.36;
+                            float extTendon = cos(footAxRel * 11.5) * exp(-sq(footAxRel * 0.82)) * footDorsZone *
+                                              smoothstep(-5.82, -5.28, bY) * (1.0 - smoothstep(-4.68, -4.42, bY));
+                            vec3 footSide = vec3((bindPos.x >= 0.0 ? 1.0 : -1.0), 0.0, 0.0);
+                            microGrad += (footSide - N * dot(footSide, N)) * (extTendon * 0.042 * dynCreaseStr);
+                            float ankleCrease = exp(-sq((bY + 4.62) / 0.068)) * footDorsZone;
+                            dynamicLandmarkAo *= (1.0 - ankleCrease * 0.095 * dynCreaseStr);
+                        }
                     }
 
                     // 6) Subtle inner-elbow flexion crease on resting arms (fades smoothly as selfSpreadPose bends arms)
@@ -3511,15 +4357,24 @@ class VulvaGlTextureView(
 
                 // Soft velvety vascular harmonization between surrounding skin and labial / facial lip mucosa
                 vec3 harmonizedMucosa = mix(uSkinBase * vec3(1.03, 0.88, 0.88), uMucosaBase, 0.64);
-                // Soft, natural skin-harmonized muted-rose facial lip tone (healthy warmth, never pale beige or lipsticked)
-                vec3 facialLipTone = mix(uSkinBase * vec3(1.03, 0.76, 0.77), uMucosaBase * vec3(1.05, 0.84, 0.87), 0.62);
+                // v73.0 Natural sculpted rose-peach feminine lips (crisp vermilion warmth + deeper inner fissure & oral depth!)
+                vec3 facialLipOuter = mix(uSkinBase * vec3(1.04, 0.73, 0.74), uMucosaBase * vec3(1.09, 0.78, 0.81), 0.74);
+                vec3 facialLipInner = mix(uMucosaBase * vec3(0.90, 0.57, 0.62), uMucosaDeep * vec3(1.08, 0.74, 0.78), 0.48);
+                float lipInnerDepth = smoothstep(0.32, 0.78, mucosa) * (1.0 - smoothstep(0.08, 0.22, abs(vRestPos.x)));
+                vec3 facialLipTone = mix(facialLipOuter, facialLipInner, lipInnerDepth * 0.60);
+                // Subtle warm pearl-ivory hint on upper dental arch inside opened mouth (disabled when 3D teeth/mouth interior active)
+                float openDentalGlimpse = isHeadRegion * uMeshSurfaceFlags.w * (1.0 - max(max(uBetaV81Flags.y, uBetaV5Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w))) *
+                    smoothstep(5.835, 5.855, vRestPos.y) * (1.0 - smoothstep(5.870, 5.892, vRestPos.y)) *
+                    (1.0 - smoothstep(0.055, 0.135, abs(vRestPos.x))) *
+                    smoothstep(0.55, 0.22, mucosa) * smoothstep(0.20, 0.46, ao) * smoothstep(0.70, 0.34, ao);
+                facialLipTone = mix(facialLipTone, vec3(0.92, 0.89, 0.84), openDentalGlimpse * 0.42);
                 vec3 baseMucosaTone = mix(harmonizedMucosa, facialLipTone, isHeadRegion);
                 float mucosaVarLo = mix(0.93, 0.97, labiaInnerMask);
                 float mucosaVarHi = mix(1.07, 1.03, labiaInnerMask);
                 vec3 mucosaVar = mix(baseMucosaTone * mucosaVarLo, baseMucosaTone * mucosaVarHi, nMid * 0.45 + nHemo * 0.35 + 0.15);
-                vec3 mucosaRich = mix(mucosaVar, uMucosaDeep, (1.0 - ringSoftAo) * (0.50 - 0.24 * isHeadRegion - 0.28 * isChestRegion) * (1.0 - archWarmMask * 0.65));
+                vec3 mucosaRich = mix(mucosaVar, uMucosaDeep, (1.0 - ringSoftAo) * (0.50 - 0.18 * isHeadRegion - 0.28 * isChestRegion) * (1.0 - archWarmMask * 0.65));
                 // Natural darker pigmentation concentrated subtly along the labia minora free edge (strictly pelvic region)
-                float isPelvicMucosa = 1.0 - smoothstep(1.2, 2.0, vRestPos.y);
+                float isPelvicMucosa = (1.0 - smoothstep(1.2, 2.0, vRestPos.y)) * uMeshSurfaceFlags.z;
                 vec3 defaultRimTarget = mix(uMucosaDeep * 0.86, uSkinShadow * 0.82, 0.48);
                 vec3 warmRimTarget = mix(uSkinBase * vec3(0.98, 0.80, 0.74), uSkinShadow * vec3(1.05, 0.82, 0.75), 0.45);
                 vec3 rimTarget = mix(defaultRimTarget, warmRimTarget, archWarmMask);
@@ -3579,7 +4434,7 @@ class VulvaGlTextureView(
                 float hoodAnyW = clamp(max(hoodMonsW, hoodMonsUpperW), 0.0, 1.0);
         """
 
-        private const val FRAGMENT_SHADER_PART_3 = """
+        private const val FRAGMENT_SHADER_PART_3A = """
 
                 // Seam F (uBetaWarmTransitionZone): deepen the newly front-lit labiaHoodArchMesh by ~1 warm skin-tone
                 // shade (proportional across light and dark skin tones), fading cleanly to 0 along the outer Seam E skirt.
@@ -3640,6 +4495,36 @@ class VulvaGlTextureView(
                     albedo = mix(albedo, dappledPigTone, fWeight * 0.36);
                 }
 
+                // v74.0 / v75.0 Beta Lab Vulva Control — Mucosal pinkness (0.0 = exact baseline; shifts dark maroon/reddish-brown
+                // cast on labia minora, vestibule, inner introitus rim, inner mucosal folds & subtle inner hood mucosa
+                // toward an unmistakable, healthy natural rosy pink while keeping outer labia majora, mons, thighs & face untouched!)
+                float pelvicPinkFactor = 0.0;
+                if (uBetaV3MucosalPinkness > 0.001 && pelvicRegionMask > 0.01 && isPelvicMucosa > 0.01) {
+                    float mucosalPinkZone = smoothstep(0.14, 0.68, mucosaColor) * (1.0 - hoodAnyW * 0.86);
+                    float innerHoodSubtle = (1.0 - smoothstep(0.12, 0.28, abs(vRestPos.y - 0.34))) *
+                                            (1.0 - smoothstep(0.055, 0.135, abs(vRestPos.x))) *
+                                            smoothstep(0.22, 0.58, mucosaColor) * (1.0 - hoodAnyW * 0.90) * 0.40;
+                    float pinkRegionW = clamp(max(mucosalPinkZone, innerHoodSubtle), 0.0, 1.0) * pelvicRegionMask * isPelvicMucosa;
+                    if (pinkRegionW > 0.001) {
+                        pelvicPinkFactor = clamp(pinkRegionW * uBetaV3MucosalPinkness, 0.0, 1.0);
+                        float creviceEase = mix(0.48, 1.0, smoothstep(0.08, 0.56, ao));
+                        float organicMottle = clamp(0.88 + (nMid - 0.5) * 0.18 + (nHemo - 0.5) * 0.12, 0.74, 1.12);
+                        vec3 rosyLightTarget = mix(
+                            uSkinBase * vec3(1.06, 0.78, 0.82),
+                            vec3(0.96, 0.63, 0.69),
+                            0.66
+                        );
+                        vec3 rosyCreviceTarget = mix(
+                            uMucosaDeep * vec3(1.30, 1.22, 1.32),
+                            rosyLightTarget * 0.74,
+                            0.56
+                        );
+                        vec3 rosyTarget = mix(rosyCreviceTarget, rosyLightTarget, creviceEase) * organicMottle;
+                        float pinkMix = clamp(pelvicPinkFactor * mix(0.68, 0.90, smoothstep(0.30, 0.82, mucosaColor)), 0.0, 0.90);
+                        albedo = mix(albedo, rosyTarget, pinkMix);
+                    }
+                }
+
                 // Tab 3 Lifelike+: Subtle living capillary warmth on cheeks, ears & upper chest (0.0 when OFF -> bit-identical)
                 if (uBetaLifeWarmth > 0.001) {
                     float axW = abs(vRestPos.x);
@@ -3650,47 +4535,314 @@ class VulvaGlTextureView(
                         smoothstep(0.44, 0.62, axW) * exp(-sq((vRestPos.y - 6.34) / 0.22)) * 0.45;
                     float chestFlush = smoothstep(3.45, 4.15, vRestPos.y) * (1.0 - smoothstep(4.78, 5.25, vRestPos.y)) *
                         (1.0 - smoothstep(0.75, 1.38, axW)) * smoothstep(0.15, 0.65, N.z) *
-                        (1.0 - dryPigmentMask * 0.75) * 0.62;
+                        (1.0 - dryPigmentMask * 0.75) * 0.62 * uMeshSurfaceFlags.y;
                     float warmthMask = clamp((cheekFlush + earFlush + chestFlush) * (1.0 - mucosa), 0.0, 1.0);
                     float flushMix = clamp(warmthMask * uBetaLifeWarmth * 0.38, 0.0, 0.24);
                     vec3 capillaryTone = albedo * vec3(1.045, 0.915, 0.905);
                     albedo = mix(albedo, capillaryTone, flushMix);
                 }
 
-                // v27.0 Feature 1 (Hairline Contact Shadow): soft warm hairline/temple occlusion beneath bangs & side locks
-                if (uBetaRealismFlags1.x > 0.5 && isHeadRegion > 0.01) {
+                // v74.0 / v75.0 / v76.0 / v81.0 / v82.0 Soft Natural Hairline Shadow & Living 3-Zone Face Color (strictly head mesh only!)
+                float v82LowerLipAoLift = 0.0;
+                if (isHeadRegion > 0.01 && uMeshSurfaceFlags.w > 0.5) {
+                    float v45HairActive = max(uBetaV4FaceHair.x, uBetaV5Flags.x);
+                    float cleanForehead = max(max(max(v45HairActive, uBetaClassicFacePolish), uBetaV81Flags.z), max(max(uBetaV82Flags.x, uBetaV82Flags.z), uBetaV82Flags.w));
                     float axH = abs(vRestPos.x);
-                    float browArchLine = 6.72 - axH * axH * 0.52 - smoothstep(-0.35, 0.25, -vRestPos.x) * 0.08;
-                    float hairlineShadow = smoothstep(browArchLine - 0.16, browArchLine + 0.06, vRestPos.y) *
+                    float wispDapple = (vnoise3(vRestPos * vec3(24.0, 9.0, 18.0)) - 0.5) * mix(0.092, 0.028, cleanForehead);
+                    float fineBreakup = (vnoise3(vRestPos * vec3(68.0, 24.0, 48.0)) - 0.5) * mix(0.042, 0.014, cleanForehead);
+                    float hairlineArchY = 6.78 - axH * axH * 0.44 - smoothstep(-0.28, 0.32, -vRestPos.x) * 0.062 + wispDapple + fineBreakup;
+                    float hairlineShadow = smoothstep(hairlineArchY - 0.18, hairlineArchY + 0.06, vRestPos.y) *
                                            smoothstep(-0.08, 0.55, N.z) * (1.0 - mucosa);
-                    float templeShadow = smoothstep(0.40, 0.58, axH) *
-                                         smoothstep(6.05, 6.45, vRestPos.y) * (1.0 - smoothstep(6.78, 7.05, vRestPos.y)) *
-                                         smoothstep(-0.10, 0.50, N.z) * 0.65;
-                    float hairOcc = clamp(max(hairlineShadow, templeShadow), 0.0, 1.0) * 0.16;
-                    albedo *= mix(vec3(1.0), vec3(0.84, 0.76, 0.73), hairOcc);
+                    float templeShadow = smoothstep(0.40, 0.61, axH) *
+                                         smoothstep(5.96, 6.46, vRestPos.y) * (1.0 - smoothstep(6.82, 7.12, vRestPos.y)) *
+                                         smoothstep(-0.10, 0.52, N.z) * 0.78;
+                    float hairOccGain = mix(0.18, 0.24, max(uBetaRealismFlags1.x, v45HairActive));
+                    float hairOcc = clamp(max(hairlineShadow, templeShadow), 0.0, 1.0) * hairOccGain;
+                    albedo *= mix(vec3(1.0), vec3(0.78, 0.69, 0.66), hairOcc);
+
+                    // Legacy painted forehead baby-hair stripes: DISABLED when V4/V5 hair OR Classic HD face polish is ON!
+                    if (cleanForehead < 0.5) {
+                        float babyBandForehead = smoothstep(hairlineArchY - 0.13, hairlineArchY + 0.015, vRestPos.y) *
+                                                 (1.0 - smoothstep(hairlineArchY + 0.05, hairlineArchY + 0.18, vRestPos.y));
+                        float babyBandTemple = smoothstep(0.41, 0.54, axH) * (1.0 - smoothstep(0.60, 0.69, axH)) *
+                                               smoothstep(6.22, 6.48, vRestPos.y) * (1.0 - smoothstep(6.78, 6.94, vRestPos.y)) * 0.82;
+                        float babyZone = clamp(max(babyBandForehead, babyBandTemple), 0.0, 1.0) * smoothstep(0.05, 0.55, N.z) * (1.0 - mucosa);
+                        if (babyZone > 0.01) {
+                            float sweepCoord = vRestPos.x * 165.0 + vRestPos.y * 58.0 * sign(vRestPos.x - 0.14) + vnoise3(vRestPos * 42.0) * 4.5;
+                            float babyFiber = smoothstep(0.45, 0.86, 0.5 + 0.5 * sin(sweepCoord * 6.2831853 * 0.22));
+                            float babyVar = smoothstep(0.26, 0.80, vnoise3(vRestPos * vec3(52.0, 18.0, 42.0)));
+                            float babyMask = babyZone * babyFiber * (0.44 + 0.56 * babyVar) * 0.42;
+                            vec3 babyHairCol = mix(uHairBase * 0.90, uSkinShadow * 0.60, 0.26);
+                            albedo = mix(albedo, babyHairCol, babyMask);
+                        }
+                    }
+
+                    // Living 3-zone portrait skin coloration + delicate youthful under-eye, pore-tone & balanced blush variation
+                    float v82SkinFlag = max(uBetaV82Flags.z, uBetaV82Flags.w);
+                    float cheekRosyBase = exp(-sq((axH - 0.33) / mix(0.18, 0.21, v82SkinFlag)) - sq((vRestPos.y - 6.22) / mix(0.15, 0.165, v82SkinFlag))) *
+                                          smoothstep(0.14, 0.66, N.z) * (1.0 - mucosa);
+                    float noseTipRosy = exp(-sq(axH / 0.105) - sq((vRestPos.y - 6.12) / 0.115)) *
+                                        smoothstep(0.42, 0.88, N.z) * (1.0 - mucosa);
+                    float underEyeDelicate = exp(-sq((axH - 0.255) / 0.105) - sq((vRestPos.y - 6.32) / 0.042)) *
+                                             smoothstep(0.24, 0.76, N.z) * (1.0 - mucosa);
+                    float foreheadGold = smoothstep(6.58, 6.86, vRestPos.y) * (1.0 - smoothstep(0.32, 0.64, axH)) *
+                                         smoothstep(0.28, 0.78, N.z) * (1.0 - mucosa) * (1.0 - hairlineShadow);
+                    float jawCoolTone = (1.0 - smoothstep(5.64, 5.96, vRestPos.y)) * smoothstep(0.18, 0.52, axH) * (1.0 - mucosa);
+                    float skinPolishFlag = max(max(max(max(uBetaV4FaceHair.w, uBetaV5Flags.y), uBetaClassicFacePolish), uBetaV81Flags.z), v82SkinFlag);
+                    float zoneGain = mix(1.0, mix(1.26, mix(1.34, 1.24, v82SkinFlag), max(uBetaV81Flags.z, v82SkinFlag)), skinPolishFlag);
+                    vec3 rosyTint = mix(vec3(1.048, 0.934, 0.928), vec3(1.044, 0.946, 0.936), v82SkinFlag);
+                    albedo = mix(albedo, albedo * rosyTint, clamp((cheekRosyBase * mix(0.16, 0.14, v82SkinFlag) + noseTipRosy * 0.10) * zoneGain, 0.0, 0.34));
+                    albedo = mix(albedo, albedo * vec3(0.978, 0.962, 0.982), underEyeDelicate * 0.10 * zoneGain);
+                    albedo = mix(albedo, albedo * vec3(1.016, 1.004, 0.976), foreheadGold * 0.10 * zoneGain);
+                    albedo = mix(albedo, albedo * vec3(0.986, 0.996, 1.008), jawCoolTone * 0.07 * zoneGain);
+                    if (skinPolishFlag > 0.5 && mucosa < 0.12) {
+                        // Subtle living dermal melanin & micro-capillary color grain so close-up facial skin never looks waxy/airbrushed
+                        float poreTintScale = mix(0.034, mix(0.046, 0.040, v82SkinFlag), max(uBetaV81Flags.z, v82SkinFlag));
+                        float melTintScale = mix(0.032, mix(0.042, 0.036, v82SkinFlag), max(uBetaV81Flags.z, v82SkinFlag));
+                        float poreTintVar = (v4SkinPoreMod - 0.5) * poreTintScale + (nMelanin - 0.5) * melTintScale;
+                        albedo *= vec3(1.0 + poreTintVar * 0.78, 1.0 + poreTintVar * 0.96, 1.0 + poreTintVar * 1.14);
+                        if (uBetaV81Flags.z > 0.5 || v82SkinFlag > 0.5) {
+                            // Whisper-soft subtle sub-malar hollow & orbital depth shading to accentuate facial bone structure naturally
+                            float subMalarShade = exp(-sq((axH - 0.38) / 0.14) - sq((vRestPos.y - 6.03) / 0.13)) *
+                                                  smoothstep(0.08, 0.56, N.z) * (1.0 - mucosa);
+                            float malarHighlight = exp(-sq((axH - 0.34) / 0.14) - sq((vRestPos.y - 6.26) / 0.11)) *
+                                                   smoothstep(0.28, 0.76, N.z) * (1.0 - mucosa);
+                            float noseBridgeGlow = v82SkinFlag * exp(-sq(axH / 0.055) - sq((vRestPos.y - 6.18) / 0.14)) *
+                                                   smoothstep(0.55, 0.90, N.z) * (1.0 - mucosa);
+                            albedo *= (1.0 - subMalarShade * mix(0.055, 0.044, v82SkinFlag) + malarHighlight * 0.034 + noseBridgeGlow * 0.024);
+                        }
+                    }
+                    // v78.0 Per-Pixel Photorealistic Portrait Details (Exact head-local coordinates from vRestPos!):
+                    // Eliminates vertex-grid aliasing dots on eyebrows AND blurry smudged lip borders!
+                    if (uBetaV5Flags.y > 0.5) {
+                        float hdy = vRestPos.y - 6.42;
+                        float hdz = vRestPos.z - uBetaV5Flags.z;
+                        float hlx = vRestPos.x / 1.14;
+                        float hly = (hdy * 0.9959527 + hdz * 0.0898785) / 1.14;
+                        float hlz = (-hdy * 0.0898785 + hdz * 0.9959527) / 1.14;
+                        float axL = abs(hlx);
+                        float antMaskL = smoothstep(0.24, 0.52, hlz);
+
+                        // 1. Razor-clean Per-Pixel Dusty-Rose Cupid's-Bow Lips + Crisp Lip-Parting Line
+                        float mouthOpen5 = uBetaV5Flags.w;
+                        if (hly > -0.52 && hly < -0.28 && axL < 0.24 && antMaskL > 0.02) {
+                            float lipU5 = clamp(axL / 0.190, 0.0, 1.35);
+                            float lipPartY5 = -0.392 + 0.0110 * lipU5 * lipU5;
+                            float cupid5 = 0.0115 * exp(-sq((axL - 0.044) / 0.032)) - 0.0075 * exp(-sq(axL / 0.024));
+                            float archSpan5 = pow(max(1.0 - lipU5 * lipU5, 0.0), 0.70);
+                            float uTop5 = lipPartY5 + (0.0485 + cupid5) * (0.24 + 0.76 * archSpan5);
+                            float lBot5 = lipPartY5 - 0.0685 * (0.22 + 0.78 * pow(max(1.0 - lipU5 * lipU5, 0.0), 0.64));
+                            float spanEdge5 = 1.0 - smoothstep(0.86, 1.01, lipU5);
+                            float uLipPix = smoothstep(lipPartY5 - 0.004, lipPartY5 + 0.004, hly) *
+                                            (1.0 - smoothstep(uTop5 - 0.006, uTop5 + 0.006, hly)) * spanEdge5;
+                            float lLipPix = smoothstep(lipPartY5 + 0.004, lipPartY5 - 0.004, hly) *
+                                            (1.0 - smoothstep(lBot5 + 0.007, lBot5 - 0.007, hly)) * spanEdge5;
+                            float lipPixMask = clamp(max(uLipPix, lLipPix), 0.0, 1.0) * antMaskL * (1.0 - mouthOpen5 * 0.65);
+
+                            // Natural soft matte-satin dusty-rose pigment with subtle fine vertical lip micro-creases
+                            float lipMicro = vnoise3(vec3(hlx * 135.0, hly * 32.0, hlz * 28.0));
+                            float upperShade = mix(1.0, 0.91, uLipPix);
+                            vec3 dustyRose = mix(albedo * vec3(1.02, 0.74, 0.74), vec3(0.64, 0.34, 0.36), 0.46) *
+                                             upperShade * mix(0.95, 1.05, lipMicro);
+                            albedo = mix(albedo, dustyRose, lipPixMask * 0.78);
+
+                            // Crisp delicate lip-parting shadow line & subtle mouth-corner dimples
+                            float partLine5 = exp(-sq((hly - lipPartY5) / 0.0048)) * (1.0 - smoothstep(0.84, 1.00, lipU5)) *
+                                              antMaskL * (1.0 - mouthOpen5 * 0.85);
+                            float cornerSh5 = exp(-sq((axL - 0.188) / 0.018) - sq((hly - (lipPartY5 + 0.002)) / 0.014)) *
+                                              antMaskL * (1.0 - mouthOpen5 * 0.5);
+                            albedo *= (1.0 - partLine5 * 0.42 - cornerSh5 * 0.22);
+                        }
+
+                        // 2. Per-Pixel Silky Feathered Chestnut Eyebrows (ZERO vertex-grid notches/dots!)
+                        if (hly > 0.10 && hly < 0.24 && axL > 0.07 && axL < 0.44 && antMaskL > 0.02) {
+                            float bArchY5 = 0.140 + 0.041 * exp(-sq((axL - 0.278) / 0.112)) -
+                                            0.011 * smoothstep(0.165, 0.088, axL) -
+                                            0.030 * smoothstep(0.295, 0.415, axL);
+                            float bThick5 = 0.0205 * (1.0 - 0.56 * smoothstep(0.265, 0.405, axL)) *
+                                            (0.76 + 0.24 * smoothstep(0.088, 0.145, axL));
+                            float bVert5 = exp(-sq((hly - bArchY5) / max(bThick5, 0.006)));
+                            float bHoriz5 = smoothstep(0.086, 0.132, axL) * (1.0 - smoothstep(0.355, 0.418, axL));
+                            float bMask5 = clamp(bVert5 * bHoriz5 * antMaskL, 0.0, 1.0);
+                            if (bMask5 > 0.005) {
+                                float archSlope5 = mix(0.38, 1.35, smoothstep(0.09, 0.39, axL));
+                                vec3 bCoord5 = vec3(axL * 105.0 - hly * (62.0 * archSlope5), hly * 195.0 + axL * 34.0, hlz * 28.0);
+                                float bh1 = vnoise3(bCoord5);
+                                float bh2 = vnoise3(bCoord5 * vec3(2.2, 1.9, 1.5) + vec3(2.7, -1.9, 1.3));
+                                float bHairs5 = clamp(bh1 * 0.58 + bh2 * 0.42, 0.0, 1.0);
+                                float medFeather5 = 0.48 + 0.52 * smoothstep(0.090, 0.168, axL);
+                                vec3 bCol5 = mix(uHairBase * vec3(0.64, 0.60, 0.56), vec3(0.18, 0.12, 0.09), 0.32);
+                                vec3 bUnder5 = mix(albedo * 0.84, bCol5, 0.62);
+                                vec3 bTop5 = bCol5 * mix(0.78, 1.14, bHairs5);
+                                albedo = mix(albedo, bUnder5, bMask5 * 0.66 * medFeather5);
+                                albedo = mix(albedo, bTop5, bMask5 * mix(0.38, 0.84, smoothstep(0.22, 0.74, bHairs5)) * medFeather5);
+                            }
+                        }
+
+                        // 3. Crisp Soft Nostril Shading & Delicate Upper-Lid Crease Warmth
+                        if (hly > -0.27 && hly < -0.18 && axL < 0.14 && antMaskL > 0.02) {
+                            float nosDark5 = exp(-sq((axL - 0.050) / 0.018) - sq((hly + 0.228) / 0.012)) * antMaskL;
+                            albedo *= (1.0 - nosDark5 * 0.44);
+                        }
+                    } else if (uBetaClassicFacePolish > 0.5 || uBetaV81Flags.y > 0.5 || uBetaV82Flags.x > 0.5 || uBetaV82Flags.y > 0.5 || uBetaV82Flags.z > 0.5 || uBetaV82Flags.w > 0.5) {
+                        // v80.0 / v81.0 / v82.0 / v83.0 Classic Blossom HD Per-Pixel Lips (orthognathic Steiner profile & cosine-oval jaw-tracked in v83!),
+                        // Silky Feathered Eyebrows & Oblique Teardrop Nostrils/Alar Wings
+                        float hdyC = vRestPos.y - 6.42;
+                        float hdzC = vRestPos.z - uBetaV5Flags.z;
+                        float hlxC = vRestPos.x / 1.14;
+                        float hlyC = (hdyC * 0.9959527 + hdzC * 0.0898785) / 1.14;
+                        float hlzC = (-hdyC * 0.0898785 + hdzC * 0.9959527) / 1.14;
+                        float axC = abs(hlxC);
+                        float antMaskC = smoothstep(0.24, 0.54, hlzC);
+                        float v83Face = uBetaV82Flags.w;
+                        float v82MouthOn = max(uBetaV82Flags.z, v83Face);
+                        float v81Or82Mouth = max(uBetaV81Flags.y, v82MouthOn);
+
+                        // 1. Plush Natural Satin Dusty-Rose Cupid's-Bow Lips — retains 100% pigmentation & bright outer lower-lip volume when mouth opens!
+                        float mouthOpenC = uBetaV5Flags.w;
+                        float lipMinYC = mix(-0.66, -0.72, v82MouthOn);
+                        if (hlyC > lipMinYC && hlyC < -0.30 && axC < 0.24 && antMaskC > 0.02) {
+                            float lipHalfWC = mix(mix(0.178, 0.168, max(uBetaV82Flags.x, uBetaV82Flags.z)), 0.158, v83Face);
+                            float lipUC = clamp(axC / lipHalfWC, 0.0, 1.35);
+                            float lipPartYC = mix(-0.440, -0.418, v83Face) + mix(0.0140, 0.0055, v83Face) * lipUC * lipUC;
+                            float cupidC = mix(0.0088, 0.0085, v83Face) * exp(-sq((axC - mix(0.043, 0.040, v83Face)) / mix(0.028, 0.026, v83Face))) -
+                                           mix(0.0068, 0.0065, v83Face) * exp(-sq(axC / mix(0.027, 0.025, v83Face)));
+                            float archSpanC = pow(max(1.0 - lipUC * lipUC, 0.0), 0.68);
+                            float lowerSpanC = pow(max(1.0 - lipUC * lipUC, 0.0), 0.62);
+                            float ovalC = pow(max(cos(clamp(axC / mix(0.162, 0.160, v83Face), 0.0, 1.0) * 1.5707963), 0.0), mix(1.45, 1.05, v83Face));
+                            float openShiftU = mix(
+                                uBetaV81Flags.y * mouthOpenC * 0.020 * (0.18 + 0.82 * archSpanC),
+                                mouthOpenC * mix(0.024, 0.024, v83Face) * (0.12 + 0.88 * ovalC),
+                                v82MouthOn
+                            );
+                            float openShiftL = mix(
+                                uBetaV81Flags.y * mouthOpenC * 0.092 * (0.12 + 0.88 * lowerSpanC),
+                                mouthOpenC * mix(0.092, 0.120, v83Face) * (0.08 + 0.92 * ovalC),
+                                v82MouthOn
+                            );
+                            float uInnerC = lipPartYC + openShiftU;
+                            float lInnerC = lipPartYC - openShiftL;
+                            float uTopC = uInnerC + (mix(0.046, 0.052, v83Face) + cupidC) * (mix(0.22, 0.24, v83Face) + mix(0.78, 0.76, v83Face) * archSpanC);
+                            float lBotC = lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), 0.068, v83Face) * (mix(0.20, 0.22, v83Face) + mix(0.80, 0.78, v83Face) * lowerSpanC);
+                            float spanEdgeC = 1.0 - smoothstep(0.86, 1.01, lipUC);
+                            float uLipPixC = smoothstep(uInnerC - 0.0045, uInnerC + 0.0045, hlyC) *
+                                             (1.0 - smoothstep(uTopC - 0.0065, uTopC + 0.0065, hlyC)) * spanEdgeC;
+                            float lLipPixC = smoothstep(lInnerC + 0.0045, lInnerC - 0.0045, hlyC) *
+                                             (1.0 - smoothstep(lBotC + 0.0075, lBotC - 0.0075, hlyC)) * spanEdgeC;
+                            float lipOpenKeepC = mix(1.0 - mouthOpenC * 0.12, 1.0, v81Or82Mouth);
+                            float lipPixMaskC = clamp(max(uLipPixC, lLipPixC), 0.0, 1.0) * antMaskC * lipOpenKeepC;
+
+                            // Lift lower-lip vertex AO in v82/v83 when open so outer lower lip NEVER turns muddy brown!
+                            if (v82MouthOn > 0.5 && mouthOpenC > 0.04) {
+                                v82LowerLipAoLift = clamp(lLipPixC * smoothstep(0.04, 0.25, mouthOpenC) * smoothstep(0.52, 0.62, hlzC), 0.0, 1.0);
+                            }
+
+                            float lipMicroC = vnoise3(vec3(hlxC * 138.0, hlyC * 32.0, hlzC * 28.0));
+                            float upperShadeC = mix(1.0, 0.915, uLipPixC);
+                            // Richer inner-vermilion warmth near the parted lip edge when mouth opens
+                            float innerLipRimC = v81Or82Mouth * mouthOpenC * (
+                                exp(-sq((hlyC - (uInnerC + 0.008)) / 0.012)) * uLipPixC +
+                                exp(-sq((hlyC - (lInnerC - 0.008)) / 0.012)) * lLipPixC
+                            );
+                            vec3 lipBaseRoseC = mix(mix(vec3(0.65, 0.35, 0.37), vec3(0.69, 0.38, 0.40), v82MouthOn), vec3(0.67, 0.35, 0.37), v83Face);
+                            vec3 dustyRoseC = mix(albedo * vec3(1.03, 0.76, 0.76), lipBaseRoseC, mix(0.45, 0.58, v83Face) + innerLipRimC * 0.16) *
+                                              upperShadeC * mix(0.95, 1.05, lipMicroC);
+                            albedo = mix(albedo, dustyRoseC, lipPixMaskC * mix(mix(0.78, 0.85, v81Or82Mouth), 0.88, v83Face));
+
+                            // Deepen ONLY the recessed inner oral cavity strictly behind outer lip plane (warm burgundy in v83, never bleeding onto outer lip!)
+                            if (v81Or82Mouth > 0.5 && mouthOpenC > 0.04) {
+                                float cavityDepthGuard = mix(1.0, 1.0 - smoothstep(mix(0.55, 0.50, v83Face), mix(0.62, 0.58, v83Face), hlzC), v82MouthOn);
+                                float cavityGapC = smoothstep(lInnerC + mix(-0.003, 0.004, v82MouthOn), lInnerC + mix(0.008, 0.014, v82MouthOn), hlyC) *
+                                                   (1.0 - smoothstep(uInnerC - mix(0.008, 0.012, v82MouthOn), uInnerC + mix(0.003, -0.004, v82MouthOn), hlyC)) *
+                                                   (1.0 - smoothstep(0.78, 0.96, lipUC)) * smoothstep(0.04, 0.24, mouthOpenC) * cavityDepthGuard;
+                                vec3 cavityShadeC = mix(vec3(0.11, 0.032, 0.038), vec3(0.19, 0.052, 0.060), v83Face);
+                                albedo = mix(albedo, cavityShadeC, cavityGapC * mix(0.88, 0.84, v83Face));
+                            }
+
+                            // Soft natural lip-parting crease & delicate mouth-corner shadow
+                            float partLineC = exp(-sq((hlyC - lipPartYC) / 0.0046)) * (1.0 - smoothstep(0.84, 1.00, lipUC)) *
+                                              antMaskC * (1.0 - mouthOpenC * 0.85);
+                            float cornerShC = exp(-sq((axC - (lipHalfWC - 0.003)) / 0.017) - sq((hlyC - (lipPartYC + 0.002)) / 0.014)) *
+                                              antMaskC * (1.0 - mouthOpenC * mix(0.45, 0.72, v83Face));
+                            albedo *= (1.0 - partLineC * mix(0.38, 0.36, v83Face) - cornerShC * mix(0.16, 0.11, v83Face));
+                        }
+
+                        // 2. Per-Pixel Silky Feathered Chestnut Eyebrows aligned with Blossom's Brow Arch (longer sleek arch in v83!)
+                        float v82BrowOn = max(uBetaV82Flags.y, v83Face);
+                        if ((uBetaClassicFacePolish > 0.5 || v82BrowOn > 0.5) && hlyC > 0.10 && hlyC < 0.27 && axC > 0.065 && axC < 0.51 && antMaskC > 0.02) {
+                            float bArchLegacy = mix(0.156, 0.152, uBetaV82Flags.y) + mix(0.032, 0.036, uBetaV82Flags.y) * exp(-sq((axC - 0.320) / 0.106)) -
+                                                mix(0.044, 0.040, uBetaV82Flags.y) * smoothstep(0.338, 0.478, axC);
+                            float bArchV83 = 0.156 + 0.026 * exp(-sq((axC - 0.318) / 0.118)) - 0.034 * smoothstep(0.355, 0.490, axC);
+                            float bArchYC = mix(bArchLegacy, bArchV83, v83Face);
+                            float bThickC = mix(mix(0.0185, 0.0205, v82BrowOn), 0.0168, v83Face) *
+                                            (1.0 - mix(0.54, 0.56, v83Face) * smoothstep(mix(0.285, 0.300, v83Face), mix(0.468, 0.485, v83Face), axC)) *
+                                            (mix(0.76, 0.78, v83Face) + mix(0.24, 0.22, v83Face) * smoothstep(mix(0.090, 0.080, v83Face), mix(0.150, 0.138, v83Face), axC));
+                            float bVertC = exp(-sq((hlyC - bArchYC) / max(bThickC, 0.0055)));
+                            float bHorizC = smoothstep(mix(0.092, 0.080, v83Face), mix(0.144, 0.132, v83Face), axC) *
+                                            (1.0 - smoothstep(mix(0.405, 0.422, v83Face), mix(0.476, 0.492, v83Face), axC));
+                            float bMaskC = clamp(bVertC * bHorizC * antMaskC, 0.0, 1.0);
+                            if (bMaskC > 0.005) {
+                                float archSlopeC = mix(0.36, 1.42, smoothstep(0.10, 0.44, axC));
+                                vec3 bCoordC = vec3(axC * 108.0 - hlyC * (64.0 * archSlopeC), hlyC * 195.0 + axC * 34.0, hlzC * 28.0);
+                                float bh1C = vnoise3(bCoordC);
+                                float bh2C = vnoise3(bCoordC * vec3(2.2, 1.9, 1.5) + vec3(2.7, -1.9, 1.3));
+                                float bHairsC = clamp(bh1C * 0.58 + bh2C * 0.42, 0.0, 1.0);
+                                float medFeatherC = 0.48 + 0.52 * smoothstep(mix(0.090, 0.080, v83Face), mix(0.168, 0.156, v83Face), axC);
+                                vec3 bColC = mix(uHairBase * vec3(0.64, 0.60, 0.56), vec3(0.18, 0.12, 0.09), 0.32);
+                                vec3 bUnderC = mix(albedo * 0.85, bColC, mix(0.60, 0.66, v82BrowOn));
+                                vec3 bTopC = bColC * mix(0.78, 1.14, bHairsC);
+                                albedo = mix(albedo, bUnderC, bMaskC * mix(0.64, 0.70, v82BrowOn) * medFeatherC);
+                                albedo = mix(albedo, bTopC, bMaskC * mix(0.38, 0.86, smoothstep(0.22, 0.74, bHairsC)) * medFeatherC);
+                            }
+                        }
+
+                        // 3. Soft Natural Per-Pixel Oblique Teardrop Nostril Depth & Alar-Wing Crease Shading (strictly anterior nose base!)
+                        float v82NoseOn = max(uBetaV82Flags.x, v83Face);
+                        if (hlyC > -0.31 && hlyC < -0.16 && axC < 0.16 && antMaskC > 0.02) {
+                            if (v83Face > 0.5) {
+                                float ndx = axC - 0.043;
+                                float ndy = hlyC + 0.232;
+                                float nRotU = ndx * 0.883 - ndy * 0.469;
+                                float nRotV = ndx * 0.469 + ndy * 0.883;
+                                float nosDark83 = exp(-sq(nRotU / 0.0175) - sq(nRotV / 0.0110)) * antMaskC;
+                                float alarShade83 = exp(-sq((axC - 0.106) / 0.015) - sq((hlyC + 0.214) / 0.025)) * antMaskC * 0.10;
+                                albedo *= (1.0 - nosDark83 * 0.34 - alarShade83);
+                            } else {
+                                float nosX = mix(0.050, 0.046, v82NoseOn);
+                                float nosY = mix(0.264, 0.260, v82NoseOn);
+                                float nosRx = mix(mix(0.017, 0.019, uBetaV81Flags.y), 0.0175, v82NoseOn);
+                                float nosRy = mix(mix(0.012, 0.013, uBetaV81Flags.y), 0.0115, v82NoseOn);
+                                float nosDarkC = exp(-sq((axC - nosX) / nosRx) - sq((hlyC + nosY) / nosRy)) * antMaskC;
+                                float alarShadeC = max(uBetaV81Flags.y, v82NoseOn) * exp(-sq((axC - mix(0.114, 0.108, v82NoseOn)) / 0.014) - sq((hlyC + 0.236) / 0.028)) * antMaskC * mix(0.14, 0.16, v82NoseOn);
+                                albedo *= (1.0 - nosDarkC * mix(mix(0.40, 0.50, uBetaV81Flags.y), 0.46, v82NoseOn) - alarShadeC);
+                            }
+                        }
+                    }
                 }
 
-                // v30.0 Refined Facial Micro-Detail: clearly visible natural head-locked freckles (~68% of v28) & soft lip warmth
-                if (uBetaRealismFlags3.y > 0.5 && isHeadRegion > 0.5) {
+                // v74.0 / v76.0 / v80.0 / v81.0 / v82.0 / v83.0 Refined Head-Locked Natural Freckles & Living Cheek/Lip Warmth (strictly head mesh!)
+                if ((uBetaRealismFlags3.y > 0.5 || uBetaV5Flags.y > 0.5 || uBetaClassicFacePolish > 0.5 || uBetaV81Flags.z > 0.5 || uBetaV82Flags.z > 0.5 || uBetaV82Flags.w > 0.5) && isHeadRegion > 0.5 && uMeshSurfaceFlags.w > 0.5) {
                     float axF = abs(vRestPos.x);
                     float yF = vRestPos.y;
                     float freckleCluster = smoothstep(0.24, 0.76, vnoise3(vRestPos * 20.0 + vec3(0.7, -1.2, 1.5)));
-                    float freckleZone = (exp(-sq(axF / 0.31) - sq((yF - 6.28) / 0.135)) +
-                                         exp(-sq((axF - 0.24) / 0.145) - sq((yF - 6.26) / 0.115)) * 0.72) *
+                    float freckleZone = (exp(-sq(axF / 0.30) - sq((yF - 6.22) / 0.135)) +
+                                         exp(-sq((axF - 0.25) / 0.145) - sq((yF - 6.24) / 0.115)) * 0.74) *
                                         smoothstep(0.22, 0.68, N.z) * (1.0 - mucosa) * (0.55 + 0.45 * freckleCluster);
-                    float fDot1 = smoothstep(0.73, 0.87, vnoise3(vRestPos * 88.0 + vec3(2.3, -1.7, 0.9)));
-                    float fDot2 = smoothstep(0.76, 0.89, vnoise3(vRestPos * 138.0 + vec3(-4.1, 3.2, -1.4)));
-                    float freckleMask = clamp((fDot1 * 0.76 + fDot2 * 0.58) * freckleZone, 0.0, 1.0);
-                    vec3 freckleColor = mix(uSkinShadow * vec3(0.76, 0.58, 0.46), vec3(0.44, 0.26, 0.17), 0.34);
-                    albedo = mix(albedo, freckleColor, freckleMask * 0.28);
+                    float fDot1 = smoothstep(0.74, 0.88, vnoise3(vRestPos * 88.0 + vec3(2.3, -1.7, 0.9)));
+                    float fDot2 = smoothstep(0.77, 0.90, vnoise3(vRestPos * 138.0 + vec3(-4.1, 3.2, -1.4)));
+                    float freckleMask = clamp((fDot1 * 0.74 + fDot2 * 0.56) * freckleZone, 0.0, 1.0);
+                    vec3 freckleColor = mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), 0.32);
+                    albedo = mix(albedo, freckleColor, freckleMask * mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), max(uBetaV82Flags.z, uBetaV82Flags.w))));
 
-                    // Soft natural rose warmth on cheek apples & center lips
-                    float cheekBloom = exp(-sq((axF - 0.28) / 0.15) - sq((yF - 6.29) / 0.14)) *
+                    // Soft balanced rose-peach warmth on cheek apples & nose bridge (smoothed evenly in v82/v83)
+                    float v82Blush = max(uBetaV82Flags.z, uBetaV82Flags.w);
+                    float cheekBloom = exp(-sq((axF - 0.305) / mix(0.155, 0.185, v82Blush)) - sq((yF - 6.25) / mix(0.140, 0.155, v82Blush))) *
                                        smoothstep(0.18, 0.68, N.z) * (1.0 - mucosa);
-                    albedo = mix(albedo, albedo * vec3(1.038, 0.942, 0.938), cheekBloom * 0.14);
-                    if (mucosa > 0.08) {
-                        float lipCenter = smoothstep(0.18, 0.56, mucosa) * (1.0 - smoothstep(0.12, 0.26, axF));
-                        albedo = mix(albedo, albedo * vec3(1.052, 0.905, 0.918), lipCenter * 0.22);
+                    float noseBridgeWarm = exp(-sq(axF / 0.088) - sq((yF - 6.20) / 0.100)) * smoothstep(0.45, 0.88, N.z) * (1.0 - mucosa);
+                    albedo = mix(albedo, albedo * mix(vec3(1.050, 0.922, 0.922), vec3(1.044, 0.938, 0.934), v82Blush), (cheekBloom * mix(0.22, 0.18, v82Blush) + noseBridgeWarm * 0.08));
+                    if (uBetaV5Flags.y < 0.5 && uBetaClassicFacePolish < 0.5 && uBetaV81Flags.y < 0.5 && uBetaV82Flags.z < 0.5 && uBetaV82Flags.w < 0.5 && mucosa > 0.08 && yF < 6.04) {
+                        float lipCenter = smoothstep(0.18, 0.60, mucosa) * (1.0 - smoothstep(0.08, 0.20, axF));
+                        albedo = mix(albedo, albedo * vec3(1.074, 0.866, 0.886), lipCenter * 0.32);
                     }
                 }
 
@@ -3702,10 +4854,10 @@ class VulvaGlTextureView(
                     // Whisper-soft sub-dermal cool-teal vein hints along thin skin (temples, upper chest, inner forearms & ankles)
                     float axV = abs(vRestPos.x);
                     float yV = vRestPos.y;
-                    float templeVein = isHeadRegion * smoothstep(0.38, 0.52, axV) * exp(-sq((yV - 6.46) / 0.14));
+                    float templeVein = isHeadRegion * uMeshSurfaceFlags.w * smoothstep(0.38, 0.52, axV) * exp(-sq((yV - 6.46) / 0.14));
                     float chestVein = smoothstep(3.40, 4.15, yV) * (1.0 - smoothstep(4.65, 5.00, yV)) *
-                                      smoothstep(0.35, 0.85, axV) * (1.0 - smoothstep(1.35, 1.75, axV)) * (1.0 - dryPigmentMask);
-                    float armVein = smoothstep(0.45, 2.25, yV) * smoothstep(1.55, 2.15, axV);
+                                      smoothstep(0.35, 0.85, axV) * (1.0 - smoothstep(1.35, 1.75, axV)) * (1.0 - dryPigmentMask) * uMeshSurfaceFlags.y;
+                    float armVein = smoothstep(0.45, 2.25, yV) * smoothstep(1.55, 2.15, axV) * uMeshSurfaceFlags.y;
                     float veinRegion = clamp((templeVein * 0.75 + chestVein * 0.65 + armVein * 0.70) * bodyRealismMask, 0.0, 1.0);
                     if (veinRegion > 0.02) {
                         float vWave = abs(vnoise3(vRestPos * vec3(18.0, 8.5, 18.0) + vec3(nMacro * 1.4)) - 0.5);
@@ -3715,27 +4867,28 @@ class VulvaGlTextureView(
                     }
                 }
 
-                // Hair-color-matched sculpted eyebrows (pigment ~0.18..0.56) & crisp dark eyelashes (pigment > 0.68) — zero stray dots!
-                // Fast-path guard: skip 3D brow hair noise on all non-facial/non-brow fragments (bit-for-bit identical result).
-                float browMaskFace = isHeadRegion * smoothstep(0.16, 0.52, pigment) * (1.0 - smoothstep(0.08, 0.18, mucosa));
-                float lashMaskFace = isHeadRegion * smoothstep(0.68, 0.90, pigment) * (1.0 - smoothstep(0.08, 0.18, mucosa));
+                // v73.0 / v76.0 / v80.0 Vertex-Pigment Eyebrows (V4/Baseline) & Eyelid Rim Tightline
+                float browMaskFace = isHeadRegion * uMeshSurfaceFlags.w * smoothstep(0.14, 0.46, pigment) * (1.0 - smoothstep(0.08, 0.18, mucosa)) * (1.0 - max(uBetaV5Flags.y, uBetaClassicFacePolish));
+                float lashMaskFace = isHeadRegion * smoothstep(0.62, 0.88, pigment) * (1.0 - smoothstep(0.12, 0.26, mucosa));
                 if (browMaskFace > 0.001 || lashMaskFace > 0.001) {
-                    float browMicroHair = smoothstep(0.28, 0.78, vnoise3(vRestPos * vec3(135.0, 210.0, 120.0)));
-                    float browMixGain = 0.72;
-                    if (uBetaRealismFlags3.y > 0.5 && browMaskFace > 0.001) {
-                        // v29.0 Soft feathered head-locked brow hairs following the natural arch (subtle, non-striped)
-                        float axB = abs(vRestPos.x);
-                        float archSlope = mix(0.32, 1.35, smoothstep(0.10, 0.36, axB));
-                        float browCoord = axB * 185.0 - vRestPos.y * (105.0 * archSlope) + vnoise3(vRestPos * 52.0) * 4.2;
-                        float hairStrands = 0.5 + 0.5 * sin(browCoord * 6.2831853 * 0.15);
-                        float hairFine = smoothstep(0.24, 0.80, vnoise3(vRestPos * vec3(220.0, 290.0, 130.0)));
-                        browMicroHair = clamp(hairStrands * 0.42 + hairFine * 0.58, 0.0, 1.0);
-                        browMixGain = mix(0.56, 0.78, smoothstep(0.24, 0.78, browMicroHair));
+                    float axB = abs(vRestPos.x);
+                    if (browMaskFace > 0.001) {
+                        // Legacy V4/V3 arch-flowing hair-stroke eyebrows
+                        float archSlope = mix(0.34, 1.75, smoothstep(0.10, 0.40, axB));
+                        float gentleWarp = (vnoise3(vRestPos * vec3(28.0, 28.0, 20.0)) - 0.5) * 1.4;
+                        float browFlowCoord = axB * 198.0 - vRestPos.y * (112.0 * archSlope) + gentleWarp;
+                        float strokeMain = 0.5 + 0.5 * sin(browFlowCoord * 6.2831853 * 0.22);
+                        float strokeSub = 0.5 + 0.5 * cos(browFlowCoord * 6.2831853 * 0.43 + 1.1);
+                        float browStrands = clamp(strokeMain * 0.64 + strokeSub * 0.36, 0.0, 1.0);
+                        float medialFeather = mix(0.66, 1.0, smoothstep(0.095, 0.175, axB));
+                        vec3 browUnderShadow = mix(albedo * 0.84, uHairBase * 0.72, 0.52);
+                        vec3 browHairTone = mix(uHairBase * 0.74, uSkinShadow * 0.32, 0.22) * mix(0.78, 1.12, browStrands);
+                        float browCoreDensity = smoothstep(0.20, 0.82, browMaskFace);
+                        albedo = mix(albedo, browUnderShadow, browMaskFace * 0.52 * medialFeather);
+                        albedo = mix(albedo, browHairTone, browMaskFace * mix(0.36, 0.84, smoothstep(0.22, 0.78, browStrands)) * (0.65 + 0.35 * browCoreDensity) * medialFeather);
                     }
-                    vec3 browTone = mix(uHairBase * 0.90, uSkinShadow * 0.42, 0.24) * mix(0.80, 1.12, browMicroHair);
-                    vec3 lashTone = mix(uHairBase * 0.38, vec3(0.06, 0.045, 0.045), 0.56);
-                    albedo = mix(albedo, browTone, browMaskFace * browMixGain);
-                    albedo = mix(albedo, lashTone, lashMaskFace * 0.86);
+                    vec3 lashTone = mix(uHairBase * 0.22, vec3(0.028, 0.020, 0.022), 0.72);
+                    albedo = mix(albedo, lashTone, lashMaskFace * 0.92);
                 }
 
                 // Customizable pubic hair (0.0 = Cleanly Shaven, 0.45 = Natural default, 1.0 = Very Bushy)
@@ -3805,6 +4958,9 @@ class VulvaGlTextureView(
                         albedo = mix(albedo, bushyHairColor, hairCoverage * (0.64 + 0.28 * hairBush));
                     }
                 }
+        """
+
+        private const val FRAGMENT_SHADER_PART_3B = """
 
                 float NdotL1 = dot(N, Lkey);
                 float NdotL2 = dot(N, Lfill);
@@ -3828,7 +4984,7 @@ class VulvaGlTextureView(
 
                 // Subcutaneous dermis hemoglobin glow across shadow terminators, hip joints & thin labial edges
                 vec3 sssShallow = mix(uSkinBase * vec3(1.08, 0.62, 0.50), vec3(0.90, 0.40, 0.28), 0.50);
-                vec3 sssDeep = vec3(0.86, 0.18, 0.20);
+                vec3 sssDeep = mix(vec3(0.86, 0.18, 0.20), vec3(0.96, 0.48, 0.56), pelvicPinkFactor * 0.86);
                 vec3 sssTint = mix(sssShallow, sssDeep, 0.36 + 0.54 * mucosa);
                 float terminator = exp(-abs(NdotL1 - 0.02) * 3.6) * (0.28 + 0.34 * mucosa + 0.14 * jointSss);
 
@@ -3859,7 +5015,7 @@ class VulvaGlTextureView(
                 // - Hands/dorsum carry finer dry-satin micro texture
                 // - Inner thighs/torso/glutes carry velvety low-sheen variation
                 float shoulderClavZone = smoothstep(4.22, 4.66, vRestPos.y) * (1.0 - smoothstep(4.86, 5.20, vRestPos.y)) *
-                    smoothstep(0.18, 0.72, N.z);
+                    smoothstep(0.18, 0.72, N.z) * uMeshSurfaceFlags.y;
                 float faceTZone = isHeadRegion * smoothstep(0.45, 0.88, N.z) * (1.0 - smoothstep(0.24, 0.56, ax));
                 float cheekBoneZone = isHeadRegion * smoothstep(0.30, 0.82, N.z) *
                     smoothstep(0.18, 0.42, ax) * (1.0 - smoothstep(0.52, 0.72, ax));
@@ -3882,15 +5038,27 @@ class VulvaGlTextureView(
                     smoothstep(5.45, 5.95, vRestPos.y),
                     smoothstep(4.62, 5.95, vRestPos.y) * (1.0 - submentalDown * 0.65),
                     uBetaSmoothNeckSeam
+                ) * allowHeadOrNeck;
+                // v72.0 / v75.0 / v81.0 / v82.0 Regional facial roughness & living satin highlight differentiation:
+                // Subtle satin sheen on nose bridge/tip, cheekbones & brow ridge vs velvety matte lower cheeks/jaw/forehead (eliminates waxy look!)
+                float faceSatinZone = clamp(faceTZone * 1.05 + cheekBoneZone * 0.82, 0.0, 1.0);
+                float regionalFaceRoughFlag = max(max(uBetaV4FaceHair.w, uBetaV81Flags.z), max(uBetaV82Flags.z, uBetaV82Flags.w));
+                float faceMatteDamp = mix(
+                    1.0 - faceMatteBlend * (0.24 - faceTZone * 0.14 - cheekBoneZone * 0.08) * (1.0 - mucosa * 0.85),
+                    1.0 - faceMatteBlend * (mix(0.42, 0.50, uBetaV82Flags.w) - faceSatinZone * mix(0.36, 0.32, uBetaV82Flags.w)) * (1.0 - mucosa * 0.90),
+                    regionalFaceRoughFlag
                 );
-                float faceMatteDamp = 1.0 - faceMatteBlend * (0.38 - faceTZone * 0.12);
                 float pelvicMatteDamp = 1.0 - pelvicSkinZone * 0.42;
                 float areolaMatteDamp = 1.0 - dryPigmentMask * 0.56;
                 float oilBreakupBase = hairSpecDamp * jointSpecSoften * faceMatteDamp * pelvicMatteDamp * areolaMatteDamp;
-                // Enhanced fine micro-grain specular breakup on dry skin (eliminates uniform plastic sheen at close zoom)
-                float oilBreakup = mix(0.74, 1.24, nMicro * 0.62 + nMid * 0.18 + nMelanin * 0.20) * oilBreakupBase;
+                // v71.0 / v75.0 / v81.0 / v82.0 / v83.0 Pore-coupled micro-roughness specular breakup on dry skin (photorealistic micro-glints, zero waxy sheen)
+                float poreSpecMod = clamp(hC * 0.52 + nMicro * 0.32 + nMelanin * 0.16, 0.0, 1.0);
+                float faceSpecFlag = max(max(max(uBetaV4FaceHair.w, uBetaClassicFacePolish), uBetaV81Flags.z), max(uBetaV82Flags.z, uBetaV82Flags.w));
+                float facePoreSpecMod = mix(poreSpecMod, clamp(v4SkinPoreMod * 0.62 + poreSpecMod * 0.38, 0.0, 1.0), isHeadRegion * faceSpecFlag);
+                float oilBreakup = mix(0.68, 1.30, facePoreSpecMod) * oilBreakupBase;
                 float labiaOilBreakup = mix(oilBreakup, 0.92 * oilBreakupBase, 0.65 * labiaInnerMask);
-                float microRough = mix(-4.2, 4.4, nMid * 0.52 + nMicro * 0.48) - 4.0 * jointDryZone + 2.2 * handDorsumZone;
+                float v4FaceRoughShift = isHeadRegion * faceSpecFlag * (1.0 - mucosa) * (faceSatinZone * 5.2 - (1.0 - faceSatinZone) * mix(3.0, 4.8, max(uBetaV81Flags.z, max(uBetaV82Flags.z, uBetaV82Flags.w))));
+                float microRough = mix(-5.2, 5.4, nMid * 0.42 + nMicro * 0.34 + hC * 0.24) - 4.0 * jointDryZone + 2.4 * handDorsumZone + v4FaceRoughShift;
                 // Beta v3 Toggle 4 (Regional Material Differentiation, scaled 3x: 0..3.0): separate dry matte-satin outer skin,
                 // pliable transitional sulcus/hood satin, hydrated inner mucosa, and luminous pearl glans!
                 float v3MatBounded = min(uBetaV3RegionalMaterial, 3.0);
@@ -4111,8 +5279,9 @@ class VulvaGlTextureView(
                     arousalWetW * (0.92 + 0.48 * labiaInnerMask) * sheenFoldMod;
                 float wetSpecGain = (1.0 - 0.56 * labiaInnerMask) * (1.0 - nonArchPelvicMucosa * 0.34) * (1.0 - pelvicFinishMask * labiaInnerMask * 0.12) *
                     clamp(1.0 - v3ZoneTrans * v3MatBounded * 0.24, 0.25, 1.0) * v3MucosaSheen * v3GlansPearl * sheenWetGainLift;
+                float lipSatinDamp = 1.0 - isHeadRegion * max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)) * smoothstep(0.08, 0.45, mucosa) * mix(0.56, 0.72, uBetaV82Flags.w);
                 float wetSharpSpec = (pow(NdotH1, wetKeyExp) * wetness * 0.54 +
-                                      pow(NdotH2, wetFillExp) * wetness * 0.15) * wetSpecGain * moistMask * faceMatteDamp * areolaMatteDamp;
+                                      pow(NdotH2, wetFillExp) * wetness * 0.15) * wetSpecGain * moistMask * faceMatteDamp * areolaMatteDamp * lipSatinDamp;
                 // Soft highlight shoulder when sheen or arousal wetness is active so folds & color never wash into a white sheet
                 float activeMoistBoost = clamp(innerSheenW + arousalWetW, 0.0, 1.0);
                 if (activeMoistBoost > 0.001) {
@@ -4127,14 +5296,15 @@ class VulvaGlTextureView(
                 float fresnel = pow(viewRim, 3.4);
                 float rimLight = fresnel * (0.26 + 0.24 * mucosa) * (0.45 + 0.55 * max(dot(N, Lrim), 0.0)) *
                     (1.0 - pelvicFinishMask * 0.42);
-                float velvetWrap = pow(viewRim, 2.2) * (1.0 - mucosa) * (1.0 - hairCoverage * 0.80) *
-                    (0.052 + 0.018 * v3ZoneOuter * v3MatBounded);
+                float velvetWrap = pow(viewRim, 2.25) * (1.0 - mucosa) * (1.0 - hairCoverage * 0.80) *
+                    (0.056 + 0.022 * isHeadRegion + 0.014 * shoulderClavZone + 0.018 * v3ZoneOuter * v3MatBounded);
                 // Delicate grazing liquid-film reflection strictly on moist inner mucosa when sheen/arousal wetness active
                 float moistGrazingSheen = pow(viewRim, 2.9) * (innerSheenW * 0.085 + arousalWetW * 0.11) * sheenFoldMod *
                     (0.45 + 0.55 * max(NdotL1, 0.0));
 
                 // Colored Hemoglobin AO Bounce: prevents crevices from looking muddy gray & softens hip/lip/body contrast
                 float featheredAo = mix(ringSoftAo, min(ringSoftAo, 0.87), submentalFeatherZone * 0.42);
+                featheredAo = mix(featheredAo, max(featheredAo, 0.88), v82LowerLipAoLift);
                 featheredAo = mix(featheredAo, min(featheredAo, 0.93), labiaInnerMask * 0.45);
                 if (v3BlendStr > 0.001) {
                     // Ease medial junction AO shadow so the labial base melts organically into the vestibule
@@ -4178,14 +5348,15 @@ class VulvaGlTextureView(
                 float fullAo = clamp(featheredAo * microAo * tangleCreaseAo * dynamicLandmarkAo * skinContactAo * anatomicalContactAo * facialLipCreaseAo, 0.06, 1.0);
                 vec3 aoExponents = mix(vec3(0.76, 1.00, 1.18), vec3(0.68, 0.90, 1.06), jointSss * 0.65);
                 aoExponents = mix(aoExponents, vec3(0.68, 0.96, 1.22), archWarmMask * 0.60);
+                aoExponents = mix(aoExponents, vec3(0.80, 0.90, 0.96), pelvicPinkFactor * 0.78);
                 vec3 coloredAo = pow(vec3(fullAo), aoExponents);
 
-                // Balanced portrait illumination so Blossom's face matches her neck & chest brightness naturally
-                float headFillLift = neckSkinBlend * (1.0 - browMaskFace * 0.7 - lashMaskFace * 0.85) * 0.055;
+                // v72.0 Dimensional 3D portrait illumination (preserves neck/chest brightness match while restoring rich facial relief & SSS!)
+                float headFillLift = neckSkinBlend * (1.0 - browMaskFace * 0.7 - lashMaskFace * 0.85) * 0.024;
                 vec3 ambient = albedo * (0.19 + headFillLift + 0.08 * (N.y * 0.5 + 0.5));
-                vec3 keyColor = vec3(1.03, 0.96, 0.92);
-                vec3 fillColor = vec3(0.98, 0.93, 0.90);
-                float faceSssTrim = 1.0 - neckSkinBlend * (1.0 - mucosa) * 0.30;
+                vec3 keyColor = vec3(1.04, 0.96, 0.91);
+                vec3 fillColor = vec3(0.96, 0.93, 0.92);
+                float faceSssTrim = 1.0 - neckSkinBlend * (1.0 - mucosa) * 0.14;
                 vec3 specColor = mix(
                     vec3(1.0, 0.96, 0.94),
                     mix(albedo * 1.35 + vec3(0.18, 0.13, 0.12), vec3(1.0, 0.91, 0.87), 0.52),
@@ -4195,8 +5366,8 @@ class VulvaGlTextureView(
                 vec3 fluidCoatColor = vec3(1.0, 0.985, 0.975);
 
                 vec3 lit = ambient * coloredAo +
-                           albedo * (diffKeyRGB * 0.78 * keyColor + diffFillRGB * (0.22 + neckSkinBlend * 0.08) * fillColor) * (vec3(0.28) + 0.72 * coloredAo) +
-                           sssTint * (terminator * 0.35 * faceSssTrim + grazingTrans * 0.19 + thinTransmit * (0.22 + 0.20 * uLightMode)) * coloredAo +
+                           albedo * (diffKeyRGB * (0.78 + neckSkinBlend * 0.05) * keyColor + diffFillRGB * (0.22 + neckSkinBlend * 0.03) * fillColor) * (vec3(0.26) + 0.74 * coloredAo) +
+                           sssTint * (terminator * 0.36 * faceSssTrim + grazingTrans * 0.19 + thinTransmit * (0.22 + 0.20 * uLightMode)) * coloredAo +
                            specColor * (broadSpec + wetSharpSpec + moistGrazingSheen) * (0.30 + 0.70 * fullAo) +
                            fluidCoatColor * (viscousClearCoat + viscousFresnel + trickleBeadGlint) * (0.36 + 0.64 * fullAo) +
                            mix(uSkinBase, vec3(1.0, 0.96, 0.93), 0.28) * velvetWrap * (0.45 + 0.55 * fullAo) +

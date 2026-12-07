@@ -3,6 +3,7 @@ package com.example
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomArmPose
 import com.example.ui.components.BlossomBodyBuilder
+import com.example.ui.components.BlossomEyeColors
 import com.example.ui.components.BlossomLegIkRig
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
@@ -4675,8 +4676,8 @@ class BlossomGeometryUnitTest {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val wisps = scene.blossomHairWispsMesh
 
-        // 62 sculpted multi-tier hair-lock & flyaway cards, 7 x 16 verts each = 6,944 verts
-        assertEquals("Upgraded v28 hair wisps mesh must have 62 * 7 * 16 = 6944 verts", 62 * 7 * 16, wisps.vertexCount)
+        // 112 sculpted multi-tier hair-lock & flyaway cards (expanded from 78 in v74.0), 7 x 16 verts each = 12,544 verts
+        assertEquals("Upgraded v74 hair wisps mesh must have 112 * 7 * 16 = 12544 verts", 112 * 7 * 16, wisps.vertexCount)
         assertValidMesh(wisps)
         assertOutwardWindingMatchesNormals("blossomHairWispsMesh(v28)", wisps)
 
@@ -7949,6 +7950,723 @@ class BlossomGeometryUnitTest {
 
         // Verify updated 50% peak clitoral engorgement constant
         assertEquals(0.50f, CLITORAL_ENGORGEMENT_PEAK_MAX, 1e-6f)
+    }
+
+    @Test
+    fun v74MucosalPinknessVolumetricHairClearEyesAndFaceExpressions() {
+        // 1. Beta Lab mucosal pinkness defaults, toggle isolation & global Beta Lab reset
+        assertEquals(
+            "Baseline VulvaDeformationState must keep mucosal pinkness at exact 0.0",
+            0f,
+            VulvaDeformationState().betaV3MucosalPinkness,
+            1e-6f
+        )
+        val session = BlossomViewportSessionState()
+        assertTrue("Mucosal pinkness beta toggle defaults ON", session.betaV3MucosalPinkness)
+        assertEquals("Mucosal pinkness defaults to 69%", 0.69f, session.betaV3MucosalPinknessStrength, 1e-6f)
+        assertEquals("Effective mucosal pinkness equals slider when ON", 0.69f, session.effectiveMucosalPinkness, 1e-6f)
+        session.betaV3MucosalPinknessStrength = 0.65f
+        assertEquals(0.65f, session.effectiveMucosalPinkness, 1e-6f)
+        session.betaV3MucosalPinkness = false
+        assertEquals("Toggling OFF must preserve exact baseline 0.0", 0f, session.effectiveMucosalPinkness, 1e-6f)
+        assertEquals("Toggling OFF must preserve slider memory", 0.65f, session.betaV3MucosalPinknessStrength, 1e-6f)
+        session.betaV3MucosalPinkness = true
+        session.disableAllBetaToggles()
+        assertFalse("disableAllBetaToggles must turn mucosal pinkness OFF", session.betaV3MucosalPinkness)
+        assertEquals(0f, session.effectiveMucosalPinkness, 1e-6f)
+
+        // 2. Upgraded volumetric hair & 112-ribbon hair wisps: valid GL_UNSIGNED_SHORT, finite, mattress-clear
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(VulvaDeformationState(betaSoftHair = true))
+        val hairSoft = scene.blossomHairMesh
+        val wisps = scene.blossomHairWispsMesh
+        assertValidMesh(hairSoft)
+        assertValidMesh(wisps)
+        assertTrue("v74 hair wisps should exceed 10,000 vertices (112 sculpted ribbons), got ${wisps.vertexCount}", wisps.vertexCount > 10_000)
+        assertTrue("v74 hair wisps must stay safely below 32,767, got ${wisps.vertexCount}", wisps.vertexCount < 32_767)
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        for (i in 0 until wisps.vertexCount) {
+            val base = i * stride
+            val y = wisps.vertexData[base + 1]
+            val z = wisps.vertexData[base + 2]
+            val matZ = BlossomBodyBuilder.mattressSurfaceZ(y)
+            assertTrue("Hair wisp vertex $i (y=$y, z=$z) must stay above mattress ($matZ)", z >= matZ + 0.025f)
+        }
+        scene.update(VulvaDeformationState(betaSoftHair = false))
+        assertValidMesh(scene.blossomHairMesh)
+
+        // 3. Expression rig & convex wink stability (smile, open mouth, asymmetric wink, gaze, 3/4 turn)
+        scene.update(VulvaDeformationState())
+        val headRest = scene.blossomHeadMesh.vertexData.copyOf()
+        val testStates = listOf(
+            VulvaDeformationState(faceWarmth = 1f),
+            VulvaDeformationState(mouthOpen = 1f),
+            VulvaDeformationState(eyeBlink = 0f, eyeBlinkRightOffset = 0.5f),
+            VulvaDeformationState(eyeBlink = 0f, eyeBlinkRightOffset = 1.0f),
+            VulvaDeformationState(eyeGazeX = 0.8f, eyeGazeY = -0.5f, headTurn = 0.75f, faceWarmth = 0.6f, mouthOpen = 0.4f)
+        )
+        for (st in testStates) {
+            scene.update(st)
+            assertValidMesh(scene.blossomHeadMesh)
+            assertValidMesh(scene.blossomEyesMesh)
+            assertValidMesh(scene.blossomEyelashesMesh)
+            assertValidMesh(scene.blossomHairMesh)
+            assertValidMesh(scene.blossomHairWispsMesh)
+        }
+
+        // Verify mid-wink right upper eyelid lifts smoothly outward (convex chord over eyeball, zero inward collapse!)
+        scene.update(VulvaDeformationState(eyeBlink = 0f, eyeBlinkRightOffset = 0.5f))
+        val midWinkHead = scene.blossomHeadMesh.vertexData.copyOf()
+
+        scene.update(VulvaDeformationState(eyeBlink = 0f, eyeBlinkRightOffset = 1.0f))
+        val fullWinkHead = scene.blossomHeadMesh.vertexData.copyOf()
+
+        var checkedLidVerts = 0
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val rx = headRest[b]
+            val ry = headRest[b + 1]
+            val rz = headRest[b + 2]
+            // Right eye center (x ~ -0.255, y ~ 6.40..6.47, front facing)
+            if (rx in -0.32f..-0.19f && ry in 6.41f..6.47f && rz > -1.20f) {
+                val midZ = midWinkHead[b + 2]
+                val chordZ = 0.5f * (rz + fullWinkHead[b + 2])
+                assertTrue(
+                    "Right upper lid vert $i at mid-wink must stay convex over eyeball (midZ=$midZ >= chordZ=$chordZ - 0.002)",
+                    midZ >= chordZ - 0.002f
+                )
+                checkedLidVerts++
+            }
+        }
+        assertTrue("Should inspect right upper eyelid vertices during wink", checkedLidVerts >= 6)
+
+        // 4. Eye color presets: Ocean Blue remains default index 0; Chestnut Brown has unmistakable warm brown chroma
+        assertEquals("Ocean Blue", BlossomEyeColors.first().name)
+        val chestnut = BlossomEyeColors.first { it.name == "Chestnut Brown" }
+        assertTrue(
+            "Chestnut Brown irisBase must read unmistakably warm brown (R=${chestnut.irisBase.red}, G=${chestnut.irisBase.green}, B=${chestnut.irisBase.blue})",
+            chestnut.irisBase.red > chestnut.irisBase.green &&
+                chestnut.irisBase.green > chestnut.irisBase.blue &&
+                (chestnut.irisBase.red - chestnut.irisBase.blue) > 0.22f
+        )
+        assertTrue(
+            "Chestnut Brown irisInner must be luminous warm amber-chestnut (R=${chestnut.irisInner.red}, B=${chestnut.irisInner.blue})",
+            chestnut.irisInner.red > 0.65f && (chestnut.irisInner.red - chestnut.irisInner.blue) > 0.35f
+        )
+    }
+
+    @Test
+    fun v75ProceduralFaceHairOverhaulAndBetaLabAccess() {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        // 1. Baseline VulvaDeformationState keeps all 5 V4 flags OFF so legacy regressions stay bit-identical
+        val baseDeform = VulvaDeformationState()
+        assertFalse(baseDeform.betaV4SculptedHair)
+        assertFalse(baseDeform.betaV4FacialStructure)
+        assertFalse(baseDeform.betaV4EyesAndEyelids)
+        assertFalse(baseDeform.betaV4MouthAndJaw)
+        assertFalse(baseDeform.betaV4ProceduralSkin)
+        assertEquals(0f, baseDeform.betaV3MucosalPinkness, 1e-6f)
+
+        // Session defaults all 5 V4 redesign toggles OFF (preserving pre-redesign Blossom) while keeping 69% mucosal pinkness ON
+        val session = BlossomViewportSessionState()
+        assertFalse(session.betaV4SculptedHair)
+        assertFalse(session.betaV4FacialStructure)
+        assertFalse(session.betaV4EyesAndEyelids)
+        assertFalse(session.betaV4MouthAndJaw)
+        assertFalse(session.betaV4ProceduralSkin)
+        assertEquals(0.69f, session.betaV3MucosalPinknessStrength, 1e-6f)
+        session.betaV4SculptedHair = true
+        session.betaV4FacialStructure = true
+        session.betaV4EyesAndEyelids = true
+        session.betaV4MouthAndJaw = true
+        session.betaV4ProceduralSkin = true
+        session.disableAllBetaToggles()
+        assertFalse(session.betaV4SculptedHair)
+        assertFalse(session.betaV4FacialStructure)
+        assertFalse(session.betaV4EyesAndEyelids)
+        assertFalse(session.betaV4MouthAndJaw)
+        assertFalse(session.betaV4ProceduralSkin)
+
+        // 2. V4 Sculpted Volumetric Hair Cap & 128 3D Layered Clumps
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(baseDeform, includeLithotomyBody = true)
+        val baselineHeadData = scene.blossomHeadMesh.vertexData.copyOf()
+        val baselineHairData = scene.blossomHairMesh.vertexData.copyOf()
+
+        val allV4State = VulvaDeformationState(
+            betaV4SculptedHair = true,
+            betaV4FacialStructure = true,
+            betaV4EyesAndEyelids = true,
+            betaV4MouthAndJaw = true,
+            betaV4ProceduralSkin = true,
+            betaRealismLayeredHair = true,
+            betaRealismEyesAndLashes = true
+        )
+        scene.update(allV4State, includeLithotomyBody = true)
+
+        assertValidMesh(scene.blossomHairMesh)
+        assertValidMesh(scene.blossomHairWispsMesh)
+        assertValidMesh(scene.blossomHeadMesh)
+        assertValidMesh(scene.blossomEyesMesh)
+        assertValidMesh(scene.blossomEyelashesMesh)
+        assertValidMesh(scene.blossomEyelidRimsMesh)
+        assertValidMesh(scene.blossomMouthInteriorMesh)
+
+        assertOutwardWindingMatchesNormals("v4HairCap", scene.blossomHairMesh)
+        assertOutwardWindingMatchesNormals("v4HairClumps", scene.blossomHairWispsMesh)
+        assertOutwardWindingMatchesNormals("v4Head", scene.blossomHeadMesh)
+        assertOutwardWindingMatchesNormals("v4Eyes", scene.blossomEyesMesh)
+        assertOutwardWindingMatchesNormals("v4EyelidRims", scene.blossomEyelidRimsMesh)
+        assertOutwardWindingMatchesNormals("v4MouthInterior", scene.blossomMouthInteriorMesh)
+
+        // Verify V4 sculpted clumps exceed 12,000 verts and clear mattress surface cleanly
+        assertTrue(
+            "V4 sculpted hair clumps should have rich 3D volume (> 12,000 verts), got ${scene.blossomHairWispsMesh.vertexCount}",
+            scene.blossomHairWispsMesh.vertexCount > 12_000
+        )
+        for (i in 0 until scene.blossomHairWispsMesh.vertexCount) {
+            val b = i * stride
+            val y = scene.blossomHairWispsMesh.vertexData[b + 1]
+            val z = scene.blossomHairWispsMesh.vertexData[b + 2]
+            val matZ = BlossomBodyBuilder.mattressSurfaceZ(y)
+            assertTrue("V4 hair clump vert $i (y=$y, z=$z) must stay above mattress ($matZ)", z >= matZ + 0.025f)
+        }
+
+        // 3. V4 Facial Structure: noticeably softer, rounder nasal tip projection vs baseline
+        fun maxNoseTipZ(data: FloatArray, count: Int): Float {
+            var maxZ = -1e9f
+            for (i in 0 until count) {
+                val b = i * stride
+                val x = data[b]
+                val y = data[b + 1]
+                val z = data[b + 2]
+                if (abs(x) < 0.06f && y in 6.22f..6.35f && z > maxZ) {
+                    maxZ = z
+                }
+            }
+            return maxZ
+        }
+        val baseNoseTipZ = maxNoseTipZ(baselineHeadData, scene.blossomHeadMesh.vertexCount)
+        val v4NoseTipZ = maxNoseTipZ(scene.blossomHeadMesh.vertexData, scene.blossomHeadMesh.vertexCount)
+        assertTrue(
+            "V4 facial structure must soften/round nose tip projection (v4=$v4NoseTipZ < baseline=$baseNoseTipZ)",
+            v4NoseTipZ < baseNoseTipZ - 0.008f
+        )
+
+        // 4. V4 Mouth Interior & Hinged TMJ Jaw: closed mouth stays recessed; open mouth drops lower arch/tongue & chin
+        val closedMouthVerts = scene.blossomMouthInteriorMesh.vertexData.copyOf()
+        val closedHeadVerts = scene.blossomHeadMesh.vertexData.copyOf()
+
+        // Find closed upper lip front Z for recess check
+        var closedMouthFrontZ = -1e9f
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            if (abs(closedHeadVerts[b]) < 0.08f && closedHeadVerts[b + 1] in 6.08f..6.16f && closedHeadVerts[b + 2] > closedMouthFrontZ) {
+                closedMouthFrontZ = closedHeadVerts[b + 2]
+            }
+        }
+        var maxMouthInteriorZ = -1e9f
+        for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
+            val z = closedMouthVerts[i * stride + 2]
+            if (z > maxMouthInteriorZ) maxMouthInteriorZ = z
+        }
+        assertTrue(
+            "Closed mouth interior (maxZ=$maxMouthInteriorZ) must stay strictly recessed behind closed lips (frontZ=$closedMouthFrontZ)",
+            maxMouthInteriorZ < closedMouthFrontZ - 0.02f
+        )
+
+        // Open mouth full + 3/4 head turn + gaze + blink
+        scene.update(allV4State.copy(mouthOpen = 1f), includeLithotomyBody = true)
+        assertValidMesh(scene.blossomHeadMesh)
+        assertValidMesh(scene.blossomMouthInteriorMesh)
+        assertOutwardWindingMatchesNormals("v4MouthInteriorOpen", scene.blossomMouthInteriorMesh)
+
+        var maxJawLowerDrop = 0f
+        for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
+            val b = i * stride
+            val dy = closedMouthVerts[b + 1] - scene.blossomMouthInteriorMesh.vertexData[b + 1]
+            if (dy > maxJawLowerDrop) maxJawLowerDrop = dy
+        }
+        assertTrue(
+            "Hinged jaw opening must lower teeth/tongue significantly (> 0.055), got $maxJawLowerDrop",
+            maxJawLowerDrop > 0.055f
+        )
+
+        // Animated V4 combined stress test (blink, asymmetric wink, gaze, head turn, smile, mouth open)
+        val animatedV4Poses = listOf(
+            allV4State.copy(eyeBlink = 0.5f, eyeBlinkRightOffset = 0.5f),
+            allV4State.copy(eyeBlink = 1.0f, mouthOpen = 0.7f, headTurn = -0.8f, headPitch = 0.4f),
+            allV4State.copy(eyeGazeX = 0.85f, eyeGazeY = -0.5f, headTurn = 0.85f, faceWarmth = 0.9f, mouthOpen = 0.5f)
+        )
+        for (pose in animatedV4Poses) {
+            scene.update(pose, includeLithotomyBody = true)
+            assertValidMesh(scene.blossomHeadMesh)
+            assertValidMesh(scene.blossomEyesMesh)
+            assertValidMesh(scene.blossomEyelashesMesh)
+            assertValidMesh(scene.blossomEyelidRimsMesh)
+            assertValidMesh(scene.blossomMouthInteriorMesh)
+            assertValidMesh(scene.blossomHairMesh)
+            assertValidMesh(scene.blossomHairWispsMesh)
+        }
+
+        // 5. Toggling all V4 flags back OFF restores exact baseline head & hair meshes
+        scene.update(baseDeform, includeLithotomyBody = true)
+        assertTrue("Turning V4 OFF must restore baseline head mesh bit-identically", baselineHeadData.contentEquals(scene.blossomHeadMesh.vertexData))
+        assertTrue("Turning V4 OFF must restore baseline hair mesh bit-identically", baselineHairData.contentEquals(scene.blossomHairMesh.vertexData))
+    }
+
+    @Test
+    fun v76NaturalHairPortraitFaceAndOvalMouth() {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        // 1. Defaults & reset: mucosal pinkness defaults to 69%, V5 toggles default ON in session and OFF in baseline VulvaDeformationState
+        val baseDeform = VulvaDeformationState()
+        assertFalse(baseDeform.betaV5NaturalHair)
+        assertFalse(baseDeform.betaV5PortraitFace)
+
+        val session = BlossomViewportSessionState()
+        assertEquals("Mucosal pinkness default must be 69%", 0.69f, session.betaV3MucosalPinknessStrength, 1e-6f)
+        assertEquals(0.69f, session.effectiveMucosalPinkness, 1e-6f)
+        assertFalse("V5 natural hair defaults OFF in UI session to preserve pre-redesign Blossom", session.betaV5NaturalHair)
+        assertFalse("V5 portrait face defaults OFF in UI session to preserve pre-redesign Blossom", session.betaV5PortraitFace)
+        session.betaV5NaturalHair = true
+        session.betaV5PortraitFace = true
+        session.disableAllBetaToggles()
+        assertFalse(session.betaV5NaturalHair)
+        assertFalse(session.betaV5PortraitFace)
+
+        // 2. Build baseline, V4 fallback, and V5 portrait + natural wavy bob states
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(baseDeform, includeLithotomyBody = true)
+        val baselineHeadData = scene.blossomHeadMesh.vertexData.copyOf()
+        val baselineHairData = scene.blossomHairMesh.vertexData.copyOf()
+
+        val v4State = VulvaDeformationState(
+            betaV4SculptedHair = true,
+            betaV4FacialStructure = true,
+            betaV4EyesAndEyelids = true,
+            betaV4MouthAndJaw = true,
+            betaV4ProceduralSkin = true,
+            betaRealismLayeredHair = true,
+            betaRealismEyesAndLashes = true
+        )
+        scene.update(v4State, includeLithotomyBody = true)
+        val v4HeadData = scene.blossomHeadMesh.vertexData.copyOf()
+        val v4HairData = scene.blossomHairMesh.vertexData.copyOf()
+
+        val v5State = v4State.copy(
+            betaV5NaturalHair = true,
+            betaV5PortraitFace = true
+        )
+        scene.update(v5State, includeLithotomyBody = true)
+
+        assertValidMesh(scene.blossomHairMesh)
+        assertValidMesh(scene.blossomHairWispsMesh)
+        assertValidMesh(scene.blossomHeadMesh)
+        assertValidMesh(scene.blossomEyesMesh)
+        assertValidMesh(scene.blossomEyelashesMesh)
+        assertValidMesh(scene.blossomEyelidRimsMesh)
+        assertValidMesh(scene.blossomMouthInteriorMesh)
+
+        assertOutwardWindingMatchesNormals("v5HairCap", scene.blossomHairMesh)
+        assertOutwardWindingMatchesNormals("v5HairLocks", scene.blossomHairWispsMesh)
+        assertOutwardWindingMatchesNormals("v5Head", scene.blossomHeadMesh)
+        assertOutwardWindingMatchesNormals("v5Eyes", scene.blossomEyesMesh)
+        assertOutwardWindingMatchesNormals("v5EyelidRims", scene.blossomEyelidRimsMesh)
+        assertOutwardWindingMatchesNormals("v5MouthInterior", scene.blossomMouthInteriorMesh)
+
+        // 3. V5 Lush Seamless Bob Hair & Full Brow-Skimming Bangs:
+        //    - > 18,000 lock verts, GL_UNSIGNED_SHORT safe, mattress-clear, full rear crown coverage
+        //    - ZERO anterior/temple hair-cap protrusion (cap stays strictly high on forehead behind bangs!)
+        //    - Full brow-skimming bangs reaching eyebrow level (ly ~ 0.16..0.28) across forehead
+        assertTrue(
+            "V5 continuous layered bob should have rich density (> 18,000 verts), got ${scene.blossomHairWispsMesh.vertexCount}",
+            scene.blossomHairWispsMesh.vertexCount > 18_000
+        )
+        for (i in 0 until scene.blossomHairMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(
+                scene.blossomHairMesh.vertexData[b],
+                scene.blossomHairMesh.vertexData[b + 1],
+                scene.blossomHairMesh.vertexData[b + 2]
+            )
+            if (lp[2] > 0.15f) {
+                assertTrue(
+                    "V5 hair cap vertex $i in anterior hemisphere (lx=${lp[0]}, ly=${lp[1]}, lz=${lp[2]}) must stay strictly high above temples (ly >= 0.32)",
+                    lp[1] >= 0.32f
+                )
+            }
+            val capAo = scene.blossomHairMesh.vertexData[b + 8]
+            assertTrue("V5 hair cap AO must stay luminous (>= 0.65, zero pitch-black band), got $capAo", capAo >= 0.65f)
+        }
+        val headCenterZ = BlossomUpperBodyBuilder.HEAD_CENTER_Z
+        var rearCrownLockVerts = 0
+        var bangsLockVerts = 0
+        var browLevelBangVerts = 0
+        var maxCrownSideX = 0f
+        for (i in 0 until scene.blossomHairWispsMesh.vertexCount) {
+            val b = i * stride
+            val x = scene.blossomHairWispsMesh.vertexData[b]
+            val y = scene.blossomHairWispsMesh.vertexData[b + 1]
+            val z = scene.blossomHairWispsMesh.vertexData[b + 2]
+            val matZ = BlossomBodyBuilder.mattressSurfaceZ(y)
+            assertTrue("V5 hair lock vert $i (y=$y, z=$z) must stay above mattress ($matZ)", z >= matZ + 0.025f)
+            if (z < headCenterZ - 0.22f && y > 6.20f) rearCrownLockVerts++
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(x, y, z)
+            if (abs(lp[0]) < 0.48f && lp[1] in 0.11f..0.75f && lp[2] > 0.32f) bangsLockVerts++
+            if (abs(lp[0]) < 0.44f && lp[1] in 0.11f..0.25f && lp[2] > 0.45f) browLevelBangVerts++
+            if (lp[1] in 0.40f..0.72f && abs(lp[0]) > maxCrownSideX) maxCrownSideX = abs(lp[0])
+        }
+        assertTrue("V5 hair must provide complete rear crown lock coverage (> 1200 verts), got $rearCrownLockVerts", rearCrownLockVerts > 1200)
+        assertTrue("V5 hair must include lush full bangs (> 1500 verts), got $bangsLockVerts", bangsLockVerts > 1500)
+        assertTrue("V5 bangs must reach down to eyebrow level (> 250 verts in ly=0.11..0.25), got $browLevelBangVerts", browLevelBangVerts > 250)
+        assertTrue("V5 hair crown must form a plush rounded halo (maxCrownSideX=$maxCrownSideX > 0.72, no conehead)", maxCrownSideX > 0.72f)
+
+        // 4. V5 Clean-Sheet Portrait Face & Side Profile Anatomy:
+        //    - True side profile: convex forehead -> recessed nasion hollow -> soft rounded button nose tip
+        //    - Deeply seated eyes (cornea apex strictly behind nose tip and brow ridge)
+        //    - ZERO lateral sclera poke-through outside outer eye corner
+        //    - Slimmer youthful heart-oval jawline vs V4 & ZERO vertex-baked brow/lash aliasing (100% per-pixel)
+        var foreheadZ = -1e9f
+        var nasionZ = 1e9f
+        var noseTipZ = -1e9f
+        var maxHeadPigment = 0f
+        val headLocalPts = ArrayList<FloatArray>()
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(
+                scene.blossomHeadMesh.vertexData[b],
+                scene.blossomHeadMesh.vertexData[b + 1],
+                scene.blossomHeadMesh.vertexData[b + 2]
+            )
+            if (abs(lp[0]) < 0.05f && lp[2] > 0.30f) {
+                if (lp[1] in 0.34f..0.52f && lp[2] > foreheadZ) foreheadZ = lp[2]
+                if (lp[1] in 0.05f..0.13f && lp[2] < nasionZ) nasionZ = lp[2]
+                if (lp[1] in -0.21f..-0.13f && lp[2] > noseTipZ) noseTipZ = lp[2]
+            }
+            if (abs(lp[0]) in 0.32f..0.38f && lp[1] in -0.02f..0.12f && lp[2] > 0.30f) {
+                headLocalPts.add(floatArrayOf(abs(lp[0]), lp[1], lp[2]))
+            }
+            val pig = scene.blossomHeadMesh.vertexData[b + 9]
+            if (pig > maxHeadPigment) maxHeadPigment = pig
+        }
+        var maxEyeLocalZ = -1e9f
+        var worstLateralClearance = 1e9f
+        var lateralEyeVertsChecked = 0
+        val outerCornerX = com.example.ui.components.BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X +
+            com.example.ui.components.BlossomPortraitHeadV5Builder.V5_EYE_HALF_W
+        for (i in 0 until scene.blossomEyesMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(
+                scene.blossomEyesMesh.vertexData[b],
+                scene.blossomEyesMesh.vertexData[b + 1],
+                scene.blossomEyesMesh.vertexData[b + 2]
+            )
+            if (lp[2] > maxEyeLocalZ) maxEyeLocalZ = lp[2]
+            val eax = abs(lp[0])
+            if (eax >= outerCornerX + 0.003f && lp[1] in 0.00f..0.10f) {
+                var nearestSkinZ = -1e9f
+                var bestD2 = 1e9f
+                for (hp in headLocalPts) {
+                    val d2 = (hp[0] - eax) * (hp[0] - eax) + (hp[1] - lp[1]) * (hp[1] - lp[1])
+                    if (d2 < bestD2) {
+                        bestD2 = d2
+                        nearestSkinZ = hp[2]
+                    }
+                }
+                if (bestD2 < 0.0009f) {
+                    lateralEyeVertsChecked++
+                    val clearance = nearestSkinZ - lp[2]
+                    if (clearance < worstLateralClearance) worstLateralClearance = clearance
+                }
+            }
+        }
+        assertTrue("V5 side profile must have a recessed nasion hollow behind forehead (nasionZ=$nasionZ < foreheadZ=$foreheadZ)", nasionZ < foreheadZ - 0.015f)
+        assertTrue("V5 soft button nose tip must project cleanly ahead of nasion (tipZ=$noseTipZ > nasionZ=$nasionZ)", noseTipZ > nasionZ + 0.11f)
+        assertTrue("V5 eyeballs must be deeply seated behind nose tip & forehead (eyeZ=$maxEyeLocalZ < noseZ=$noseTipZ)", maxEyeLocalZ < noseTipZ - 0.12f && maxEyeLocalZ < foreheadZ - 0.02f)
+        assertTrue(
+            "V5 outer-canthus skin must strictly contain all lateral sclera outside eye corner (checked=$lateralEyeVertsChecked, worstClearance=$worstLateralClearance > 0.010)",
+            lateralEyeVertsChecked > 0 && worstLateralClearance > 0.010f
+        )
+        assertTrue("V5 head mesh must have ZERO vertex-baked brow/lash aliasing (maxPigment=$maxHeadPigment <= 0.05)", maxHeadPigment <= 0.05f)
+
+        fun jawHalfWidth(data: FloatArray, count: Int): Float {
+            var maxX = 0f
+            for (i in 0 until count) {
+                val b = i * stride
+                val x = abs(data[b])
+                val y = data[b + 1]
+                val z = data[b + 2]
+                if (y in 5.82f..6.04f && z > headCenterZ - 0.10f && x > maxX) maxX = x
+            }
+            return maxX
+        }
+        val v4JawW = jawHalfWidth(v4HeadData, scene.blossomHeadMesh.vertexCount)
+        val v5JawW = jawHalfWidth(scene.blossomHeadMesh.vertexData, scene.blossomHeadMesh.vertexCount)
+        assertTrue("V5 heart-oval jawline must be slimmer than V4 (v5=$v5JawW < v4=$v4JawW)", v5JawW < v4JawW - 0.004f)
+
+        // 5. V5 Oval Open Mouth & Smooth Closed Eyelids stress test
+        val v5OpenState = v5State.copy(mouthOpen = 1.0f)
+        scene.update(v5OpenState, includeLithotomyBody = true)
+        assertValidMesh(scene.blossomHeadMesh)
+        assertValidMesh(scene.blossomMouthInteriorMesh)
+        assertOutwardWindingMatchesNormals("v5MouthInteriorOpen", scene.blossomMouthInteriorMesh)
+
+        // Verify central oral vault recesses behind upper teeth so teeth are cleanly visible in open mouth
+        val mouthCenterW = BlossomUpperBodyBuilder.headLocalToWorld(0f, com.example.ui.components.BlossomPortraitHeadV5Builder.V5_LIP_PART_CENTER_Y, 0.56f)
+        var maxUpperTeethZ = -1e9f
+        for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
+            val b = i * stride
+            val part = scene.blossomMouthInteriorMesh.vertexData[b + 9]
+            if (part in 0.5f..1.5f && abs(scene.blossomMouthInteriorMesh.vertexData[b]) < 0.08f) {
+                val z = scene.blossomMouthInteriorMesh.vertexData[b + 2]
+                if (z > maxUpperTeethZ) maxUpperTeethZ = z
+            }
+        }
+        var minHeadOralCenterZ = 1e9f
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val x = abs(scene.blossomHeadMesh.vertexData[b])
+            val y = scene.blossomHeadMesh.vertexData[b + 1]
+            val z = scene.blossomHeadMesh.vertexData[b + 2]
+            if (x < 0.05f && abs(y - mouthCenterW[1]) < 0.08f && z > headCenterZ + 0.05f && z < minHeadOralCenterZ) {
+                minHeadOralCenterZ = z
+            }
+        }
+        assertTrue(
+            "V5 open-mouth inner oral cavity (minZ=$minHeadOralCenterZ) must recess behind 3D upper teeth (teethZ=$maxUpperTeethZ)",
+            minHeadOralCenterZ < maxUpperTeethZ - 0.01f
+        )
+
+        // Animated V5 combined stress test (full blink, half wink, open oval mouth, 3/4 head turn, gaze, smile)
+        val animatedV5Poses = listOf(
+            v5State.copy(eyeBlink = 0.5f, eyeBlinkRightOffset = 0.5f),
+            v5State.copy(eyeBlink = 1.0f, mouthOpen = 0.8f, headTurn = -0.8f, headPitch = 0.4f),
+            v5State.copy(eyeGazeX = 0.85f, eyeGazeY = -0.5f, headTurn = 0.85f, faceWarmth = 0.9f, mouthOpen = 0.5f)
+        )
+        for (pose in animatedV5Poses) {
+            scene.update(pose, includeLithotomyBody = true)
+            assertValidMesh(scene.blossomHeadMesh)
+            assertValidMesh(scene.blossomEyesMesh)
+            assertValidMesh(scene.blossomEyelashesMesh)
+            assertValidMesh(scene.blossomEyelidRimsMesh)
+            assertValidMesh(scene.blossomMouthInteriorMesh)
+            assertValidMesh(scene.blossomHairMesh)
+            assertValidMesh(scene.blossomHairWispsMesh)
+        }
+
+        // 6. Instant A/B Fallback: turning V5 OFF restores V4 bit-identically; turning all OFF restores baseline bit-identically
+        scene.update(v4State, includeLithotomyBody = true)
+        assertTrue("Turning V5 OFF must restore V4 head mesh bit-identically", v4HeadData.contentEquals(scene.blossomHeadMesh.vertexData))
+        assertTrue("Turning V5 OFF must restore V4 hair mesh bit-identically", v4HairData.contentEquals(scene.blossomHairMesh.vertexData))
+
+        scene.update(baseDeform, includeLithotomyBody = true)
+        assertTrue("Turning all Beta toggles OFF must restore baseline head mesh bit-identically", baselineHeadData.contentEquals(scene.blossomHeadMesh.vertexData))
+        assertTrue("Turning all Beta toggles OFF must restore baseline hair mesh bit-identically", baselineHairData.contentEquals(scene.blossomHairMesh.vertexData))
+    }
+
+    @Test
+    fun v79TogglingHeadAndHairOptionsMidPoseNeverDoubleTransforms() {
+        val posedBase = VulvaDeformationState(
+            headTurn = 0.78f,
+            headPitch = -0.52f,
+            headRollOffset = 0.08f,
+            eyeBlink = 0.65f,
+            eyeGazeX = -0.60f,
+            eyeGazeY = 0.40f,
+            mouthOpen = 0.72f,
+            betaSmoothNeckSeam = true,
+            betaSoftHair = true,
+            betaRealismLayeredHair = true,
+            betaRealismEyesAndLashes = true,
+            betaRealismSoftRestingEyes = true
+        )
+
+        // Fresh reference scene at the final baseline posed state (never toggled)
+        val cleanBaselineRef = VulvaAnatomySceneMesh()
+        cleanBaselineRef.update(posedBase, includeLithotomyBody = true)
+
+        // Fresh reference scene at V5 face + baseline hair posed state
+        val mixedV5FaceBaselineHair = posedBase.copy(betaV5PortraitFace = true, betaV5NaturalHair = false)
+        val cleanMixedRef = VulvaAnatomySceneMesh()
+        cleanMixedRef.update(mixedV5FaceBaselineHair, includeLithotomyBody = true)
+
+        // Live scene toggled repeatedly across V5, V4, mixed, and baseline while strongly turned/pitched/talking
+        val live = VulvaAnatomySceneMesh()
+        live.update(posedBase.copy(betaV5PortraitFace = true, betaV5NaturalHair = true), includeLithotomyBody = true)
+        // Toggle ONLY portrait face OFF mid-pose (previously rotated hair straight through face/skull!)
+        live.update(posedBase.copy(betaV5PortraitFace = false, betaV5NaturalHair = true), includeLithotomyBody = true)
+        // Toggle ONLY hair to V4 mid-pose
+        live.update(posedBase.copy(betaV5PortraitFace = false, betaV5NaturalHair = false, betaV4SculptedHair = true), includeLithotomyBody = true)
+        // Toggle V4 face ON mid-pose
+        live.update(posedBase.copy(betaV4SculptedHair = true, betaV4FacialStructure = true, betaV4EyesAndEyelids = true, betaV4MouthAndJaw = true), includeLithotomyBody = true)
+        // Switch to mixed V5 face + baseline hair mid-pose and verify ZERO double-transform vs clean reference
+        live.update(mixedV5FaceBaselineHair, includeLithotomyBody = true)
+        fun assertMatches(label: String, expected: FloatArray, actual: FloatArray) {
+            assertEquals("$label length mismatch", expected.size, actual.size)
+            var maxDiff = 0f
+            for (i in expected.indices) {
+                val d = abs(expected[i] - actual[i])
+                if (d > maxDiff) maxDiff = d
+            }
+            assertTrue("$label drifted after mid-pose beta toggle (maxDiff=$maxDiff)", maxDiff < 1e-4f)
+        }
+        assertMatches("mixedHead", cleanMixedRef.blossomHeadMesh.vertexData, live.blossomHeadMesh.vertexData)
+        assertMatches("mixedHair", cleanMixedRef.blossomHairMesh.vertexData, live.blossomHairMesh.vertexData)
+        assertMatches("mixedHairWisps", cleanMixedRef.blossomHairWispsMesh.vertexData, live.blossomHairWispsMesh.vertexData)
+        assertMatches("mixedEyes", cleanMixedRef.blossomEyesMesh.vertexData, live.blossomEyesMesh.vertexData)
+        assertMatches("mixedLashes", cleanMixedRef.blossomEyelashesMesh.vertexData, live.blossomEyelashesMesh.vertexData)
+
+        // Finally return to pre-redesign baseline mid-pose and verify exact match vs clean reference
+        live.update(posedBase, includeLithotomyBody = true)
+        assertMatches("baselineHead", cleanBaselineRef.blossomHeadMesh.vertexData, live.blossomHeadMesh.vertexData)
+        assertMatches("baselineHair", cleanBaselineRef.blossomHairMesh.vertexData, live.blossomHairMesh.vertexData)
+        assertMatches("baselineHairWisps", cleanBaselineRef.blossomHairWispsMesh.vertexData, live.blossomHairWispsMesh.vertexData)
+        assertMatches("baselineEyes", cleanBaselineRef.blossomEyesMesh.vertexData, live.blossomEyesMesh.vertexData)
+        assertMatches("baselineLashes", cleanBaselineRef.blossomEyelashesMesh.vertexData, live.blossomEyelashesMesh.vertexData)
+    }
+
+    @Test
+    fun v80ClassicBlossomHdFacePolishPreservesIdentityAndRefinesFeatures() {
+        // 1. Session defaults & reset behavior
+        val session = BlossomViewportSessionState()
+        assertTrue("Classic Blossom HD face polish should default ON in live session", session.betaClassicFacePolish)
+        assertFalse("V5 portrait face redesign should remain OFF by default", session.betaV5PortraitFace)
+        assertFalse("V5 natural hair redesign should remain OFF by default", session.betaV5NaturalHair)
+        assertTrue("Mucosal pinkness toggle must remain ON by default", session.betaV3MucosalPinkness)
+        assertEquals("Mucosal pinkness default must remain 69%", 0.69f, session.betaV3MucosalPinknessStrength, 1e-4f)
+        session.disableAllBetaToggles()
+        assertFalse("disableAllBetaToggles must turn Classic Blossom HD face polish OFF", session.betaClassicFacePolish)
+
+        val baseState = VulvaDeformationState()
+        assertFalse("Baseline VulvaDeformationState must keep betaClassicFacePolish OFF for legacy parity", baseState.betaClassicFacePolish)
+
+        // 2. Compare baseline vs Classic Blossom HD Face Polish meshes
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(baseState, includeLithotomyBody = true)
+        val baseHeadData = scene.blossomHeadMesh.vertexData.copyOf()
+        val baseHairData = scene.blossomHairMesh.vertexData.copyOf()
+
+        val polishState = baseState.copy(betaClassicFacePolish = true)
+        scene.update(polishState, includeLithotomyBody = true)
+        assertValidMesh(scene.blossomHeadMesh)
+        assertValidMesh(scene.blossomHairMesh)
+        assertValidMesh(scene.blossomEyesMesh)
+        assertValidMesh(scene.blossomEyelashesMesh)
+        val polishHeadData = scene.blossomHeadMesh.vertexData.copyOf()
+        val polishHairData = scene.blossomHairMesh.vertexData.copyOf()
+
+        // Hair mesh geometry must stay 100% identical to classic Blossom (exact hairstyle & silhouette!)
+        assertTrue("Classic HD face polish must preserve classic Blossom hair geometry bit-identically", baseHairData.contentEquals(polishHairData))
+
+        // 3. Measure head bounding box, nose tip, glabella/nasion, lips, brow pigment, and lash pigment in head-local coords
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        fun measureHead(data: FloatArray, count: Int): Map<String, Float> {
+            var minX = Float.POSITIVE_INFINITY; var maxX = Float.NEGATIVE_INFINITY
+            var minY = Float.POSITIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
+            var maxNoseTipZ = Float.NEGATIVE_INFINITY
+            var nasionZ = Float.NEGATIVE_INFINITY
+            var maxLipZ = Float.NEGATIVE_INFINITY
+            var maxLipWet = 0f
+            var maxBrowPigment = 0f
+            var maxLashPigment = 0f
+            for (v in 0 until count) {
+                val b = v * stride
+                val wx = data[b]; val wy = data[b + 1]; val wz = data[b + 2]
+                if (wx < minX) minX = wx
+                if (wx > maxX) maxX = wx
+                if (wy < minY) minY = wy
+                if (wy > maxY) maxY = wy
+                val loc = BlossomUpperBodyBuilder.headWorldToLocal(wx, wy, wz)
+                val lx = loc[0]; val ly = loc[1]; val lz = loc[2]
+                val ax = abs(lx)
+                if (lz > 0.45f) {
+                    if (ax < 0.045f && ly in -0.25f..-0.18f && lz > maxNoseTipZ) maxNoseTipZ = lz
+                    if (ax < 0.045f && ly in 0.045f..0.095f && lz > nasionZ) nasionZ = lz
+                    if (ax < 0.075f && ly in -0.50f..-0.38f) {
+                        if (lz > maxLipZ) maxLipZ = lz
+                        val wet = data[b + 7]
+                        if (wet > maxLipWet) maxLipWet = wet
+                    }
+                    if (ax in 0.14f..0.42f && ly in 0.135f..0.215f) {
+                        val pig = data[b + 9]
+                        if (pig > maxBrowPigment) maxBrowPigment = pig
+                    }
+                    if (ax in 0.16f..0.35f && ly in 0.045f..0.095f) {
+                        val pig = data[b + 9]
+                        if (pig > maxLashPigment) maxLashPigment = pig
+                    }
+                }
+            }
+            return mapOf(
+                "width" to (maxX - minX),
+                "height" to (maxY - minY),
+                "noseTipZ" to maxNoseTipZ,
+                "nasionZ" to nasionZ,
+                "lipZ" to maxLipZ,
+                "lipWet" to maxLipWet,
+                "browPig" to maxBrowPigment,
+                "lashPig" to maxLashPigment
+            )
+        }
+
+        val headVerts = BlossomUpperBodyBuilder.HEAD_COLS * BlossomUpperBodyBuilder.HEAD_ROWS
+        val baseM = measureHead(baseHeadData, headVerts)
+        val polishM = measureHead(polishHeadData, headVerts)
+
+        // Exact classic head size preserved (ZERO head shrinking!)
+        assertTrue(
+            "Classic Blossom head width must stay preserved (< 0.005 diff), base=${baseM["width"]} polish=${polishM["width"]}",
+            abs(polishM["width"]!! - baseM["width"]!!) < 0.005f
+        )
+        assertTrue(
+            "Classic Blossom head height must stay preserved (< 0.005 diff), base=${baseM["height"]} polish=${polishM["height"]}",
+            abs(polishM["height"]!! - baseM["height"]!!) < 0.005f
+        )
+        // Softer, rounder nose tip with ZERO glabella dimple
+        assertTrue(
+            "Nose tip must be noticeably softer/less pointy than baseline (${polishM["noseTipZ"]} < ${baseM["noseTipZ"]!! - 0.025f})",
+            polishM["noseTipZ"]!! < baseM["noseTipZ"]!! - 0.025f
+        )
+        assertTrue(
+            "Glabella/nasion must stay smooth with zero deep dimple (|diff| < 0.012), base=${baseM["nasionZ"]} polish=${polishM["nasionZ"]}",
+            abs(polishM["nasionZ"]!! - baseM["nasionZ"]!!) < 0.012f
+        )
+        // Softer natural non-duck-bill satin lips
+        assertTrue(
+            "Lip profile must pull back cleanly from duck-bill baseline (${polishM["lipZ"]} < ${baseM["lipZ"]!! - 0.015f})",
+            polishM["lipZ"]!! < baseM["lipZ"]!! - 0.015f
+        )
+        assertTrue(
+            "Lip vertex wetness must stay soft satin (<= 0.075), got ${polishM["lipWet"]}",
+            polishM["lipWet"]!! <= 0.075f
+        )
+        // Vertex brow pigment cleared for silky per-pixel brows while dark lash tightline stays intact
+        assertTrue(
+            "Vertex brow pigment must be cleared (< 0.05) for per-pixel feathered brows, got ${polishM["browPig"]}",
+            polishM["browPig"]!! < 0.05f
+        )
+        assertTrue(
+            "Upper lash tightline pigment must remain intact (>= 0.55), got ${polishM["lashPig"]}",
+            polishM["lashPig"]!! >= 0.55f
+        )
+
+        // 4. Mid-pose toggle stability & exact bit-identical OFF fallback
+        val posedPolish = polishState.copy(headTurn = -0.62f, headPitch = 0.35f, eyeBlink = 0.45f, mouthOpen = 0.50f)
+        val cleanPosedRef = VulvaAnatomySceneMesh()
+        cleanPosedRef.update(posedPolish, includeLithotomyBody = true)
+        scene.update(posedPolish.copy(betaClassicFacePolish = false), includeLithotomyBody = true)
+        scene.update(posedPolish, includeLithotomyBody = true)
+        var maxPosedDiff = 0f
+        for (i in cleanPosedRef.blossomHeadMesh.vertexData.indices) {
+            val d = abs(cleanPosedRef.blossomHeadMesh.vertexData[i] - scene.blossomHeadMesh.vertexData[i])
+            if (d > maxPosedDiff) maxPosedDiff = d
+        }
+        assertTrue("Mid-pose toggle of betaClassicFacePolish must never double-transform (maxDiff=$maxPosedDiff)", maxPosedDiff < 1e-4f)
+
+        scene.update(baseState, includeLithotomyBody = true)
+        assertTrue("Turning betaClassicFacePolish OFF must restore baseline head mesh bit-identically", baseHeadData.contentEquals(scene.blossomHeadMesh.vertexData))
     }
 
     private fun assertValidMesh(mesh: DynamicGlMesh) {

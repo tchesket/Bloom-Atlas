@@ -2096,26 +2096,38 @@ internal object BlossomLegIkRig {
         val nonRigidShare = 1f - 0.78f * smoothStep(0.14f, 0.72f, wHipEff)
         val baseW = v66VolW * volStrength
 
-        if (adductDrive > 1e-4f && baseW > 1e-4f) {
-            val subAnalDrop = (-0.74f - restY).coerceAtLeast(0f)
-            val subAnalArchEase = 1f - 0.84f * extDrive * smoothStep(0.0f, 0.54f, subAnalDrop)
-            val cleftWallMask = baseW * smoothStep(0.08f, 0.30f, ax) * (1f - smoothStep(0.86f, 1.52f, ax))
-            val extEase = (1f - 0.88f * extDrive * smoothStep(0.10f, 0.78f, adductDrive)) * subAnalArchEase
-            val medClose = 0.104f * adductDrive * cleftWallMask * nonRigidShare * extEase
-            val curSignedX = inOut6[0] * side
-            val minCloseX = max(
-                0.040f + 0.068f * extDrive * smoothStep(0.0f, 0.54f, subAnalDrop),
-                ax * (0.46f + 0.22f * extDrive)
-            )
-            val clampedMedClose = if (curSignedX > minCloseX) {
-                min(medClose, (curSignedX - minCloseX).coerceAtLeast(0f))
-            } else 0f
-            inOut6[0] -= side * clampedMedClose
+        if (adductDrive > 1e-4f) {
+            // v71.0 Closed-leg gluteal cheek smoosh: allow bilateral inner cheeks (including the perianal
+            // walls on the orange vulva patch, strictly below anterior vulva y < -0.40) to converge smoothly
+            // toward the centerline and plump slightly forward so both cheeks press gently together and
+            // naturally partially obscure the anus when legs are closed — eased safely during extension!
+            val perianalCheekMask = volStrength * (1f - 0.96f * extDrive) *
+                smoothStep(0.0f, 0.22f, sCore) *
+                smoothStep(-0.38f, -0.60f, restY) * (1f - smoothStep(-1.18f, -1.56f, restY)) *
+                smoothStep(0.06f, 0.22f, ax) * (1f - smoothStep(0.76f, 1.38f, ax)) *
+                smoothStep(0.18f, -0.14f, restZ)
+            val smooshW = max(baseW, 0.85f * perianalCheekMask)
+            if (smooshW > 1e-4f) {
+                val subAnalDrop = (-0.74f - restY).coerceAtLeast(0f)
+                val subAnalArchEase = 1f - 0.92f * extDrive * smoothStep(0.0f, 0.54f, subAnalDrop)
+                val cleftWallMask = smooshW * smoothStep(0.065f, 0.24f, ax) * (1f - smoothStep(0.88f, 1.54f, ax))
+                val extEase = (1f - 0.98f * extDrive * smoothStep(0.08f, 0.74f, adductDrive)) * subAnalArchEase
+                val medClose = 0.158f * adductDrive * cleftWallMask * nonRigidShare * extEase
+                val curSignedX = inOut6[0] * side
+                val minCloseX = max(
+                    0.011f + 0.095f * extDrive * smoothStep(0.0f, 0.54f, subAnalDrop),
+                    ax * (0.24f + 0.48f * extDrive)
+                )
+                val clampedMedClose = if (curSignedX > minCloseX) {
+                    min(medClose, (curSignedX - minCloseX).coerceAtLeast(0f))
+                } else 0f
+                inOut6[0] -= side * clampedMedClose
 
-            // Distributed volume-preserving anterior cheek cushion during flexed/closed adduction (eased on extension)
-            val cushionMask = baseW * (1f - smoothStep(0.74f, 1.44f, ax)) *
-                smoothStep(-0.90f, -0.24f, restZ) * (1f - 0.94f * extDrive)
-            inOut6[2] += 0.052f * adductDrive * cushionMask
+                // Volume-preserving anterior cheek cushion when cheeks smoosh together (eased cleanly on extension)
+                val cushionMask = smooshW * (1f - smoothStep(0.76f, 1.46f, ax)) *
+                    smoothStep(-0.92f, -0.18f, restZ) * (1f - 1.00f * extDrive)
+                inOut6[2] += 0.072f * adductDrive * cushionMask
+            }
         }
 
         if (abductDrive > 1e-4f && baseW > 1e-4f) {
@@ -2137,8 +2149,8 @@ internal object BlossomLegIkRig {
             val latDome = 1f - smoothStep(1.02f, 1.72f, ax)
             val streamMask = volStrength * coreFree * yArchBand * zPostBand * latDome * nonRigidShare
             if (streamMask > 1e-4f) {
-                val postDrop = (0.112f + 0.032f * adductDrive) * extDrive * streamMask * zAboveMat
-                val infElong = (0.070f + 0.016f * adductDrive) * extDrive * streamMask * smoothStep(-0.58f, -1.06f, restY)
+                val postDrop = (0.096f + 0.020f * adductDrive) * extDrive * streamMask * zAboveMat
+                val infElong = (0.060f + 0.010f * adductDrive) * extDrive * streamMask * smoothStep(-0.58f, -1.06f, restY)
                 inOut6[2] -= postDrop
                 inOut6[1] -= infElong
             }
@@ -2214,7 +2226,8 @@ internal object BlossomLegIkRig {
         stageMask: Int,
         inOut6: FloatArray,
         useGlutealFemoralContinuity: Boolean = false,
-        midlineWallScale: Float = 1f
+        midlineWallScale: Float = 1f,
+        oppLegMidlineProximity: Float = 1f
     ) {
         var outPx = inOut6[0]
         var outPy = inOut6[1]
@@ -2253,20 +2266,59 @@ internal object BlossomLegIkRig {
         if (useFullFrontThigh && wHip > 0.01f) {
             val side = sol.side
             if ((stageMask and STAGE_MIDLINE) != 0 && midlineWallScale > 1e-4f) {
+                // v71.0 Eliminate the "invisible glass wall" on a single closed thigh when the opposite leg
+                // is open, AND allow bilateral gluteal cheeks to kiss softly near x = 0 instead of flattening
+                // at x = ±0.095!
+                val isAnteriorGroin = outPy > -0.58f && outPz > -0.22f
+                val isPosteriorGluteCleft = useGlutealFemoralContinuity && outPz < -0.14f && outPy in -1.38f..-0.38f
                 val wallW = (if (useGlutealFemoralContinuity && outPz < -0.15f) {
                     smoothStep(0.03f, 0.24f, wHip)
                 } else {
                     smoothStep(0.08f, 0.35f, wHip)
                 }) * midlineWallScale
                 val signedOutX = outPx * side
-                if (wallW > 0.001f && signedOutX < 0.095f) {
-                    val compressedX = 0.018f + 0.077f * exp(((signedOutX - 0.095f) / 0.088f).coerceAtLeast(-10f))
-                    val blendedX = signedOutX + (compressedX - signedOutX) * wallW
-                    val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
-                    outPx = side * blendedX
-                    outPz += (-pressIn) * 0.18f * smoothStep(-0.10f, 0.65f, outPz)
-                    val wallTilt = ((-pressIn) / 0.12f).coerceIn(0f, 0.35f)
-                    outNx -= side * wallTilt
+                if (wallW > 0.001f) {
+                    if (isPosteriorGluteCleft) {
+                        // Tight non-crossing kiss cushion for bilateral buttock cheeks (no flat vertical wall!)
+                        val gluteThresh = 0.032f
+                        if (signedOutX < gluteThresh) {
+                            val compressedX = 0.016f + 0.016f * exp(((signedOutX - gluteThresh) / 0.022f).coerceAtLeast(-10f))
+                            val blendedX = signedOutX + (compressedX - signedOutX) * wallW
+                            outPx = side * blendedX
+                        }
+                    } else if (isAnteriorGroin) {
+                        // Preserve anterior vulva / groin protection when an upper thigh closes beside labia
+                        if (signedOutX < 0.090f) {
+                            val compressedX = 0.018f + 0.072f * exp(((signedOutX - 0.090f) / 0.082f).coerceAtLeast(-10f))
+                            val blendedX = signedOutX + (compressedX - signedOutX) * wallW
+                            val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
+                            outPx = side * blendedX
+                            outPz += (-pressIn) * 0.16f * smoothStep(-0.10f, 0.65f, outPz)
+                            val wallTilt = ((-pressIn) / 0.14f).coerceIn(0f, 0.22f)
+                            outNx -= side * wallTilt
+                        }
+                    } else {
+                        // Free inner thigh: ONLY press at the centerline when the opposite leg is actually near
+                        // the midline / contacting! When the opposite leg is open, keep the inner thigh fully round!
+                        val bilatFactor = if (hasContactCompress) 1f else oppLegMidlineProximity.coerceIn(0f, 1f)
+                        if (bilatFactor > 0.01f) {
+                            val contactThresh = 0.068f
+                            if (signedOutX < contactThresh) {
+                                val compressedX = 0.016f + 0.052f * exp(((signedOutX - contactThresh) / 0.054f).coerceAtLeast(-10f))
+                                val blendedX = signedOutX + (compressedX - signedOutX) * (wallW * bilatFactor)
+                                val pressIn = (signedOutX - blendedX).coerceAtMost(0f)
+                                outPx = side * blendedX
+                                outPz += (-pressIn) * 0.14f * smoothStep(-0.10f, 0.65f, outPz)
+                                val wallTilt = ((-pressIn) / 0.16f).coerceIn(0f, 0.14f)
+                                outNx -= side * wallTilt
+                            }
+                        } else if (signedOutX < -0.045f) {
+                            // Extreme single-leg safety guard well past centerline (never flattens normal closed thigh!)
+                            val compressedX = -0.095f + 0.050f * exp(((signedOutX + 0.045f) / 0.055f).coerceAtLeast(-10f))
+                            val blendedX = signedOutX + (compressedX - signedOutX) * wallW
+                            outPx = side * blendedX
+                        }
+                    }
                 }
             }
             if ((stageMask and STAGE_ENVELOPE) != 0 &&
@@ -2628,12 +2680,18 @@ internal object BlossomLegIkRig {
                 tmp6[4] = tmpLeft6[4] * invSide + tmpRight6[4] * sideBlend
                 tmp6[5] = tmpLeft6[5] * invSide + tmpRight6[5] * sideBlend
 
+                val oppProx = if (isLeft) {
+                    smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
+                } else {
+                    smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
+                }
                 applyFullFrontThighModifiers(
                     restZ = restZ, wHip = wHip, hFem = hFem, sol = sol,
                     hasContactCompress = hasContactCompress, stationU = stationU,
                     useFullFrontThigh = useFullFrontThigh, stageMask = effectiveStageMask,
                     inOut6 = tmp6, useGlutealFemoralContinuity = true,
-                    midlineWallScale = smoothStep(0.06f, 0.24f, abs(restX))
+                    midlineWallScale = smoothStep(0.06f, 0.24f, abs(restX)),
+                    oppLegMidlineProximity = oppProx
                 )
                 val nLenB = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
                 bData[dst] = tmp6[0]; bData[dst + 1] = tmp6[1]; bData[dst + 2] = tmp6[2]
@@ -2838,12 +2896,18 @@ internal object BlossomLegIkRig {
             if (wFoot < 0.05f && (!sol.isRestPose || proxCommonMask > 1e-5f || v65W > 1e-4f)) {
                 tmp6[0] = outPx; tmp6[1] = outPy; tmp6[2] = outPz
                 tmp6[3] = outNx; tmp6[4] = outNy; tmp6[5] = outNz
+                val oppProx = if (isLeft) {
+                    smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
+                } else {
+                    smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
+                }
                 applyFullFrontThighModifiers(
                     restZ = restZ, wHip = wHipEff, hFem = hFem, sol = sol,
                     hasContactCompress = hasContactCompress, stationU = stationU,
                     useFullFrontThigh = useFullFrontThigh, stageMask = effectiveStageMask, inOut6 = tmp6,
                     useGlutealFemoralContinuity = effectiveGluteCont || effectiveInferoGlute || effectiveSeamCont || effectiveBilateralGlute || hasInfGluteVol,
-                    midlineWallScale = if (effectiveBilateralGlute || hasInfGluteVol) smoothStep(0.06f, 0.24f, abs(restX)) else 1f
+                    midlineWallScale = if (effectiveBilateralGlute || hasInfGluteVol) smoothStep(0.06f, 0.24f, abs(restX)) else 1f,
+                    oppLegMidlineProximity = oppProx
                 )
                 outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
@@ -3662,6 +3726,11 @@ internal object BlossomLegIkRig {
                 tmp6[4] = tmpLeft6[4] * invSide + tmpRight6[4] * sideBlend
                 tmp6[5] = tmpLeft6[5] * invSide + tmpRight6[5] * sideBlend
 
+                val oppProx = if (isLeft) {
+                    smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
+                } else {
+                    smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
+                }
                 applyFullFrontThighModifiers(
                     restZ = restZ,
                     wHip = wHip,
@@ -3673,7 +3742,8 @@ internal object BlossomLegIkRig {
                     stageMask = effectiveStageMask,
                     inOut6 = tmp6,
                     useGlutealFemoralContinuity = true,
-                    midlineWallScale = smoothStep(0.06f, 0.24f, ax)
+                    midlineWallScale = smoothStep(0.06f, 0.24f, ax),
+                    oppLegMidlineProximity = oppProx
                 )
                 val nLenB = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
                 pData[dst] = tmp6[0]
@@ -3783,6 +3853,11 @@ internal object BlossomLegIkRig {
             }
 
             if (!sol.isRestPose || proxCommonMask > 1e-5f || v65W > 1e-4f) {
+                val oppProx = if (isLeft) {
+                    smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
+                } else {
+                    smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
+                }
                 applyFullFrontThighModifiers(
                     restZ = restZ,
                     wHip = wHipEff,
@@ -3794,7 +3869,8 @@ internal object BlossomLegIkRig {
                     stageMask = effectiveStageMask,
                     inOut6 = tmp6,
                     useGlutealFemoralContinuity = useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute || hasInfGluteVol,
-                    midlineWallScale = if (effectiveBilateralGlute || hasInfGluteVol) smoothStep(0.06f, 0.24f, ax) else 1f
+                    midlineWallScale = if (effectiveBilateralGlute || hasInfGluteVol) smoothStep(0.06f, 0.24f, ax) else 1f,
+                    oppLegMidlineProximity = oppProx
                 )
             }
 

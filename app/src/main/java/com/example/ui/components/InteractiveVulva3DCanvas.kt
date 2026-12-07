@@ -51,6 +51,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ViewInAr
@@ -122,6 +124,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Vulva soft-tissue elasticity Beta slider helpers (Version 21.0):
@@ -860,6 +863,57 @@ private enum class CameraAnglePreset(
     }
 }
 
+/**
+ * Computes responsive camera framing adjustments accounting for viewport aspect ratio,
+ * orientation (portrait vs landscape), foldable/expanded screen width, and active UI overlays
+ * (right-aligned floating panels or bottom talk input overlay) without altering FOV.
+ */
+internal fun computeResponsiveCameraFraming(
+    base: VulvaCamera3D,
+    aspect: Float,
+    viewportWidthDp: Float,
+    hasFloatingPanelOpen: Boolean,
+    hasBottomOverlay: Boolean = false,
+    isFullBody: Boolean = true
+): VulvaCamera3D {
+    val safeAspect = aspect.coerceIn(0.45f, 2.40f)
+    // Narrow cover/split screens pull back horizontally; wide landscape/foldable screens pull back vertically
+    val aspectZoomScale = when {
+        safeAspect < 0.82f -> (safeAspect / 0.86f).coerceIn(0.76f, 1.0f)
+        safeAspect > 1.05f -> (1.0f / sqrt(safeAspect / 0.98f)).coerceIn(0.78f, 1.0f)
+        else -> 1.0f
+    }
+    val foldableComfortScale = if (viewportWidthDp >= 600f) 0.94f else 1.0f
+    val minZoom = if (isFullBody) 0.10f else 0.42f
+    val adjustedZoom = (base.zoom * aspectZoomScale * foldableComfortScale).coerceIn(minZoom, 1.95f)
+
+    // Subtle pan shift so right-aligned floating panels or bottom talk overlay don't occlude Blossom
+    val panelTargetXShift = if (hasFloatingPanelOpen && viewportWidthDp < 720f) {
+        (0.115f / adjustedZoom.coerceIn(0.18f, 1.60f)).coerceIn(0.06f, 0.46f)
+    } else {
+        0f
+    }
+    val bottomTargetYShift = if (hasBottomOverlay) {
+        -(0.085f / adjustedZoom.coerceIn(0.22f, 1.60f)).coerceIn(0.04f, 0.36f)
+    } else {
+        0f
+    }
+
+    return base.copy(
+        zoom = adjustedZoom,
+        targetX = (base.targetX + panelTargetXShift).coerceIn(-2.4f, 2.4f),
+        targetY = (base.targetY + bottomTargetYShift).coerceIn(-3.2f, 8.2f)
+    )
+}
+
+internal fun cameraFovPerspectiveLabel(fovDeg: Float): String = when {
+    fovDeg < 30f -> "Telephoto"
+    fovDeg < 37f -> "Portrait"
+    fovDeg <= 46f -> "Natural"
+    fovDeg <= 58f -> "Wide"
+    else -> "Ultra-Wide"
+}
+
 internal const val MOUTH_HOLD_ACTIVATION_MS = 280L
 
 internal data class PeakBlinkEvent(
@@ -1109,16 +1163,22 @@ fun InteractiveVulva3DCanvas(
     var rightArmPose by sessionState.rightArmPoseState
     var leftArmActivePose by sessionState.leftArmActivePoseState
     var rightArmActivePose by sessionState.rightArmActivePoseState
+    var leftArmFromPose by sessionState.leftArmFromPoseState
+    var rightArmFromPose by sessionState.rightArmFromPoseState
     val leftArmProgress = remember(sessionState) { Animatable(sessionState.leftArmProgress) }
     val rightArmProgress = remember(sessionState) { Animatable(sessionState.rightArmProgress) }
+    val leftArmTransition = remember(sessionState) { Animatable(sessionState.leftArmTransition) }
+    val rightArmTransition = remember(sessionState) { Animatable(sessionState.rightArmTransition) }
     var showMovementsMenu by sessionState.showMovementsMenuState
     var eyesHeldClosed by sessionState.eyesHeldClosedState
 
-    // Live Blossom appearance customization: Hair color (default Chestnut Brown), Breast size (default Medium), Pubic hair (default Natural 0.45)
+    // Live Blossom appearance customization: Hair color (default Chestnut Brown), Eye color (default Ocean Blue), Breast size (default Medium), Pubic hair (default Natural 0.45)
     var hairStyleIndex by sessionState.hairStyleIndexState
+    var eyeColorIndex by sessionState.eyeColorIndexState
     var breastSize by sessionState.breastSizeState
     var pubicHairAmount by sessionState.pubicHairAmountState
     val hairStyle = BlossomHairStyles[hairStyleIndex.coerceIn(0, BlossomHairStyles.lastIndex)]
+    val eyeColor = BlossomEyeColors[eyeColorIndex.coerceIn(0, BlossomEyeColors.lastIndex)]
 
     // Smooth 3D camera orbit, zoom, target framing, lighting & Blossom full-body state (persisted across scroll disposal)
     var isOrbitMode by sessionState.isOrbitModeState
@@ -1154,6 +1214,8 @@ fun InteractiveVulva3DCanvas(
     var betaV3InnerTissueSheenStrength by sessionState.betaV3InnerTissueSheenStrengthState
     var betaV3IntroitusRoundness by sessionState.betaV3IntroitusRoundnessState
     var betaV3PeakWetnessIntensity by sessionState.betaV3PeakWetnessIntensityState
+    var betaV3MucosalPinkness by sessionState.betaV3MucosalPinknessState
+    var betaV3MucosalPinknessStrength by sessionState.betaV3MucosalPinknessStrengthState
     var betaVulvaElasticityEnabled by sessionState.betaVulvaElasticityEnabledState
     var betaVulvaElasticity by sessionState.betaVulvaElasticityState
     var betaBreastSizeBoostEnabled by sessionState.betaBreastSizeBoostEnabledState
@@ -1212,14 +1274,38 @@ fun InteractiveVulva3DCanvas(
     var gesturePreviewStatusText by sessionState.gesturePreviewStatusTextState
     var betaRealismRelaxedHands by sessionState.betaRealismRelaxedHandsState
     var betaRealismSoftRestingEyes by sessionState.betaRealismSoftRestingEyesState
+    var betaV4SculptedHair by sessionState.betaV4SculptedHairState
+    var betaV4FacialStructure by sessionState.betaV4FacialStructureState
+    var betaV4EyesAndEyelids by sessionState.betaV4EyesAndEyelidsState
+    var betaV4MouthAndJaw by sessionState.betaV4MouthAndJawState
+    var betaV4ProceduralSkin by sessionState.betaV4ProceduralSkinState
+    var betaV5NaturalHair by sessionState.betaV5NaturalHairState
+    var betaV5PortraitFace by sessionState.betaV5PortraitFaceState
+    var betaClassicFacePolish by sessionState.betaClassicFacePolishState
+    var betaV81EyelidAndEyeRealism by sessionState.betaV81EyelidAndEyeRealismState
+    var betaV81NoseAndLipMouth by sessionState.betaV81NoseAndLipMouthState
+    var betaV81FacialContourAndSkin by sessionState.betaV81FacialContourAndSkinState
+    var betaV82FacialSculptAndNose by sessionState.betaV82FacialSculptAndNoseState
+    var betaV82EyelidEyeIntegration by sessionState.betaV82EyelidEyeIntegrationState
+    var betaV82OpenMouthAndSkin by sessionState.betaV82OpenMouthAndSkinState
+    var betaV83AnatomicalFaceSculpt by sessionState.betaV83AnatomicalFaceSculptState
 
     var activePresetOrdinal by sessionState.activePresetOrdinalState
     val activePreset: CameraAnglePreset? = activePresetOrdinal?.let { CameraAnglePreset.entries.getOrNull(it) }
+    var cameraFovDeg by sessionState.cameraFovDegState
+    var responsiveCameraFraming by sessionState.responsiveCameraFramingState
+    var hasManualCameraAdjustment by sessionState.hasManualCameraAdjustmentState
+    var showCameraSettings by sessionState.showCameraSettingsState
+    var viewportAspect by remember { mutableFloatStateOf(0.86f) }
+    var viewportWidthDp by remember { mutableFloatStateOf(380f) }
+
     val camYaw = remember(sessionState) { Animatable(sessionState.camYaw) }
     val camPitch = remember(sessionState) { Animatable(sessionState.camPitch) }
     val camZoom = remember(sessionState) { Animatable(sessionState.camZoom) }
+    val camTargetX = remember(sessionState) { Animatable(sessionState.camTargetX) }
     val camTargetY = remember(sessionState) { Animatable(sessionState.camTargetY) }
     val camTargetZ = remember(sessionState) { Animatable(sessionState.camTargetZ) }
+    val camFovDeg = remember(sessionState) { Animatable(sessionState.cameraFovDeg) }
 
     fun persistAnimatablesToSession() {
         sessionState.leftOuterSpread = leftOuterSpread.value
@@ -1284,11 +1370,15 @@ fun InteractiveVulva3DCanvas(
         sessionState.selfSpreadPose = selfSpreadPose.value
         sessionState.leftArmProgress = leftArmProgress.value
         sessionState.rightArmProgress = rightArmProgress.value
+        sessionState.leftArmTransition = leftArmTransition.value
+        sessionState.rightArmTransition = rightArmTransition.value
         sessionState.camYaw = camYaw.value
         sessionState.camPitch = camPitch.value
         sessionState.camZoom = camZoom.value
+        sessionState.camTargetX = camTargetX.value
         sessionState.camTargetY = camTargetY.value
         sessionState.camTargetZ = camTargetZ.value
+        sessionState.cameraFovDeg = camFovDeg.value
     }
 
     DisposableEffect(sessionState) {
@@ -1372,11 +1462,15 @@ fun InteractiveVulva3DCanvas(
             selfSpreadPose = selfSpreadPose,
             leftArmProgress = leftArmProgress,
             rightArmProgress = rightArmProgress,
+            leftArmTransition = leftArmTransition,
+            rightArmTransition = rightArmTransition,
             camYaw = camYaw,
             camPitch = camPitch,
             camZoom = camZoom,
+            camTargetX = camTargetX,
             camTargetY = camTargetY,
             camTargetZ = camTargetZ,
+            camFovDeg = camFovDeg,
             touchGlowXState = touchGlowXState,
             touchGlowYState = touchGlowYState,
             touchGlowColorState = touchGlowColorState,
@@ -1606,15 +1700,68 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    fun animateToPreset(preset: CameraAnglePreset, legsEnabled: Boolean = showExperimentalLegs) {
-        activePresetOrdinal = preset.ordinal
-        val target = preset.resolveCamera(legsEnabled)
-        val camSpring = spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+    fun resolveFramedPresetCamera(
+        preset: CameraAnglePreset,
+        legsEnabled: Boolean = showExperimentalLegs
+    ): VulvaCamera3D {
+        val base = preset.resolveCamera(legsEnabled).copy(fovDeg = cameraFovDeg)
+        return if (responsiveCameraFraming) {
+            computeResponsiveCameraFraming(
+                base = base,
+                aspect = viewportAspect,
+                viewportWidthDp = viewportWidthDp,
+                hasFloatingPanelOpen = showBetaMenu || showMovementsMenu || showCameraSettings,
+                hasBottomOverlay = talkAlphaEnabled,
+                isFullBody = legsEnabled
+            )
+        } else {
+            base
+        }
+    }
+
+    fun animateCameraTo(target: VulvaCamera3D) {
+        val camSpring = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
         coroutineScope.launch { camYaw.animateTo(target.yawDeg, camSpring) }
         coroutineScope.launch { camPitch.animateTo(target.pitchDeg, camSpring) }
         coroutineScope.launch { camZoom.animateTo(target.zoom, camSpring) }
+        coroutineScope.launch { camTargetX.animateTo(target.targetX, camSpring) }
         coroutineScope.launch { camTargetY.animateTo(target.targetY, camSpring) }
         coroutineScope.launch { camTargetZ.animateTo(target.targetZ, camSpring) }
+    }
+
+    fun animateToPreset(preset: CameraAnglePreset, legsEnabled: Boolean = showExperimentalLegs) {
+        hasManualCameraAdjustment = false
+        activePresetOrdinal = preset.ordinal
+        animateCameraTo(resolveFramedPresetCamera(preset, legsEnabled))
+    }
+
+    fun resetCamera() {
+        val defaultFov = VulvaGlTextureView.DEFAULT_FOV_DEG
+        cameraFovDeg = defaultFov
+        hasManualCameraAdjustment = false
+        val camSpring = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+        coroutineScope.launch { camFovDeg.animateTo(defaultFov, camSpring) }
+        val defaultPreset = if (showExperimentalLegs) CameraAnglePreset.FULL_LEGS else CameraAnglePreset.EXAM_FRONT
+        animateToPreset(defaultPreset, legsEnabled = showExperimentalLegs)
+    }
+
+    // Automatic responsive camera framing for viewport size, orientation, foldables & UI overlays.
+    // Strictly skips whenever the user has made an intentional manual camera adjustment!
+    LaunchedEffect(
+        responsiveCameraFraming,
+        activePresetOrdinal,
+        hasManualCameraAdjustment,
+        showExperimentalLegs,
+        viewportAspect,
+        viewportWidthDp,
+        showBetaMenu,
+        showMovementsMenu,
+        showCameraSettings,
+        talkAlphaEnabled
+    ) {
+        if (!responsiveCameraFraming || hasManualCameraAdjustment) return@LaunchedEffect
+        val preset = activePreset ?: return@LaunchedEffect
+        animateCameraTo(resolveFramedPresetCamera(preset, showExperimentalLegs))
     }
 
     LaunchedEffect(blossomSpreadPoseActive) {
@@ -1687,11 +1834,118 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    // Independent Left Arm Pose Choreography (V-Spread, Grab Breast, Hand Over Mouth, Rest)
+    // Independent Left Arm Pose Choreography (V-Spread, Grab Breast, Upper Chest, Hand Over Mouth, Rest)
+    // v73.0: Switching directly between two active poses glides smoothly along a body-clearing arc instead of returning to REST first.
     LaunchedEffect(leftArmPose) {
         val target = if (leftArmPose == BlossomArmPose.SPREAD_LABIA_2H) BlossomArmPose.REST else leftArmPose
+        val prevPose = if (leftArmFromPose != BlossomArmPose.REST && leftArmTransition.value < 0.45f) {
+            leftArmFromPose
+        } else {
+            leftArmActivePose
+        }
+        val canDirectTransition = prevPose != BlossomArmPose.REST &&
+            target != BlossomArmPose.REST &&
+            prevPose != target &&
+            leftArmProgress.value > 0.35f
+
+        if (canDirectTransition) {
+            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || target == BlossomArmPose.SPREAD_LABIA_1H_V) {
+                1120
+            } else {
+                860
+            }
+            val activeMaxSpread = vulvaElasticMaxSpread(latestBetaVulvaElasticity)
+            val targetOuter = min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, activeMaxSpread)
+            val targetInner = min(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, activeMaxSpread)
+            val startLO = leftOuterSpread.value
+            val startRO = rightOuterSpread.value
+            val startLI = leftInnerOpen.value
+            val startRI = rightInnerOpen.value
+            val startHood = hoodRetraction.value
+            val startBX = leftBreastX.value
+            val startBY = leftBreastY.value
+
+            leftArmFromPose = prevPose
+            leftArmActivePose = target
+            leftArmProgress.snapTo(1f)
+            leftArmTransition.snapTo(0f)
+
+            leftArmTransition.animateTo(1f, tween(durTransition, easing = FastOutSlowInEasing)) {
+                if (activePointerCount == 0) {
+                    val releaseKeep = 1f - smoothStepPose(0.0f, 0.42f, value)
+                    val engageFrac = smoothStepPose(0.58f, 1.0f, value)
+                    if (value <= 0.46f) {
+                        if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                            !latestHoldOpen &&
+                            !latestBlossomSpreadPoseActive &&
+                            latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                        ) {
+                            coroutineScope.launch {
+                                leftOuterSpread.snapTo(startLO * releaseKeep)
+                                rightOuterSpread.snapTo(startRO * releaseKeep)
+                                leftInnerOpen.snapTo(startLI * releaseKeep)
+                                rightInnerOpen.snapTo(startRI * releaseKeep)
+                                hoodRetraction.snapTo(startHood * releaseKeep)
+                            }
+                        } else if (prevPose == BlossomArmPose.GRAB_BREAST) {
+                            coroutineScope.launch {
+                                leftBreastX.snapTo(startBX * releaseKeep)
+                                leftBreastY.snapTo(startBY * releaseKeep)
+                            }
+                        }
+                    }
+                    if (engageFrac > 0.0001f) {
+                        when (target) {
+                            BlossomArmPose.SPREAD_LABIA_1H_V -> {
+                                val baseLO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLO else 0f
+                                val baseRO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRO else 0f
+                                val baseLI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLI else 0f
+                                val baseRI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRI else 0f
+                                val baseHood = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startHood else 0f
+                                val lo = baseLO + (max(baseLO.coerceAtMost(activeMaxSpread), targetOuter) - baseLO) * engageFrac
+                                val ro = baseRO + (max(baseRO.coerceAtMost(activeMaxSpread), targetOuter) - baseRO) * engageFrac
+                                val li = baseLI + (max(baseLI.coerceAtMost(activeMaxSpread), targetInner) - baseLI) * engageFrac
+                                val ri = baseRI + (max(baseRI.coerceAtMost(activeMaxSpread), targetInner) - baseRI) * engageFrac
+                                val hood = baseHood + (max(baseHood, BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET) - baseHood) * engageFrac
+                                coroutineScope.launch {
+                                    leftOuterSpread.snapTo(lo)
+                                    rightOuterSpread.snapTo(ro)
+                                    leftInnerOpen.snapTo(li)
+                                    rightInnerOpen.snapTo(ri)
+                                    hoodRetraction.snapTo(hood)
+                                }
+                            }
+                            BlossomArmPose.GRAB_BREAST -> {
+                                val bx = +BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG * engageFrac
+                                val by = +BlossomArmIkRig.BREAST_GRAB_SHIFT_Y_MAG * engageFrac
+                                coroutineScope.launch {
+                                    leftBreastX.snapTo(bx)
+                                    leftBreastY.snapTo(by)
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+            leftArmFromPose = BlossomArmPose.REST
+            if (prevPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
+                launch { leftBreastX.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+                launch { leftBreastY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+            }
+            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                !latestHoldOpen &&
+                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+            ) {
+                launch { hoodRetraction.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+            }
+            return@LaunchedEffect
+        }
+
+        leftArmFromPose = BlossomArmPose.REST
+        leftArmTransition.snapTo(1f)
         if (leftArmActivePose != target && leftArmProgress.value > 0.001f) {
-            val prevPose = leftArmActivePose
+            val prevLowerPose = leftArmActivePose
             val startP = leftArmProgress.value
             val durDown = (1150f * startP).roundToInt().coerceIn(220, 1250)
             val startLO = leftOuterSpread.value
@@ -1705,7 +1959,7 @@ fun InteractiveVulva3DCanvas(
             leftArmProgress.animateTo(0f, tween(durDown, easing = FastOutSlowInEasing)) {
                 if (activePointerCount == 0 && startT > 0.001f) {
                     val f = (smoothStepPose(0.60f, 1.00f, value) / startT).coerceIn(0f, 1f)
-                    if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                    if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
                         !latestHoldOpen &&
                         !latestBlossomSpreadPoseActive &&
                         latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
@@ -1717,7 +1971,7 @@ fun InteractiveVulva3DCanvas(
                             rightInnerOpen.snapTo(startRI * f)
                             hoodRetraction.snapTo(startHood * f)
                         }
-                    } else if (prevPose == BlossomArmPose.GRAB_BREAST) {
+                    } else if (prevLowerPose == BlossomArmPose.GRAB_BREAST) {
                         coroutineScope.launch {
                             leftBreastX.snapTo(startBX * f)
                             leftBreastY.snapTo(startBY * f)
@@ -1725,11 +1979,11 @@ fun InteractiveVulva3DCanvas(
                     }
                 }
             }
-            if (prevPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
+            if (prevLowerPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
                 launch { leftBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
                 launch { leftBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
-            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
                 !latestHoldOpen &&
                 latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
             ) {
@@ -1793,11 +2047,118 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    // Independent Right Arm Pose Choreography (V-Spread, Grab Breast, Hand Over Mouth, Rest)
+    // Independent Right Arm Pose Choreography (V-Spread, Grab Breast, Upper Chest, Hand Over Mouth, Rest)
+    // v73.0: Switching directly between two active poses glides smoothly along a body-clearing arc instead of returning to REST first.
     LaunchedEffect(rightArmPose) {
         val target = if (rightArmPose == BlossomArmPose.SPREAD_LABIA_2H) BlossomArmPose.REST else rightArmPose
+        val prevPose = if (rightArmFromPose != BlossomArmPose.REST && rightArmTransition.value < 0.45f) {
+            rightArmFromPose
+        } else {
+            rightArmActivePose
+        }
+        val canDirectTransition = prevPose != BlossomArmPose.REST &&
+            target != BlossomArmPose.REST &&
+            prevPose != target &&
+            rightArmProgress.value > 0.35f
+
+        if (canDirectTransition) {
+            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || target == BlossomArmPose.SPREAD_LABIA_1H_V) {
+                1120
+            } else {
+                860
+            }
+            val activeMaxSpread = vulvaElasticMaxSpread(latestBetaVulvaElasticity)
+            val targetOuter = min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, activeMaxSpread)
+            val targetInner = min(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, activeMaxSpread)
+            val startLO = leftOuterSpread.value
+            val startRO = rightOuterSpread.value
+            val startLI = leftInnerOpen.value
+            val startRI = rightInnerOpen.value
+            val startHood = hoodRetraction.value
+            val startBX = rightBreastX.value
+            val startBY = rightBreastY.value
+
+            rightArmFromPose = prevPose
+            rightArmActivePose = target
+            rightArmProgress.snapTo(1f)
+            rightArmTransition.snapTo(0f)
+
+            rightArmTransition.animateTo(1f, tween(durTransition, easing = FastOutSlowInEasing)) {
+                if (activePointerCount == 0) {
+                    val releaseKeep = 1f - smoothStepPose(0.0f, 0.42f, value)
+                    val engageFrac = smoothStepPose(0.58f, 1.0f, value)
+                    if (value <= 0.46f) {
+                        if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                            !latestHoldOpen &&
+                            !latestBlossomSpreadPoseActive &&
+                            latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                        ) {
+                            coroutineScope.launch {
+                                leftOuterSpread.snapTo(startLO * releaseKeep)
+                                rightOuterSpread.snapTo(startRO * releaseKeep)
+                                leftInnerOpen.snapTo(startLI * releaseKeep)
+                                rightInnerOpen.snapTo(startRI * releaseKeep)
+                                hoodRetraction.snapTo(startHood * releaseKeep)
+                            }
+                        } else if (prevPose == BlossomArmPose.GRAB_BREAST) {
+                            coroutineScope.launch {
+                                rightBreastX.snapTo(startBX * releaseKeep)
+                                rightBreastY.snapTo(startBY * releaseKeep)
+                            }
+                        }
+                    }
+                    if (engageFrac > 0.0001f) {
+                        when (target) {
+                            BlossomArmPose.SPREAD_LABIA_1H_V -> {
+                                val baseLO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLO else 0f
+                                val baseRO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRO else 0f
+                                val baseLI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLI else 0f
+                                val baseRI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRI else 0f
+                                val baseHood = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startHood else 0f
+                                val lo = baseLO + (max(baseLO.coerceAtMost(activeMaxSpread), targetOuter) - baseLO) * engageFrac
+                                val ro = baseRO + (max(baseRO.coerceAtMost(activeMaxSpread), targetOuter) - baseRO) * engageFrac
+                                val li = baseLI + (max(baseLI.coerceAtMost(activeMaxSpread), targetInner) - baseLI) * engageFrac
+                                val ri = baseRI + (max(baseRI.coerceAtMost(activeMaxSpread), targetInner) - baseRI) * engageFrac
+                                val hood = baseHood + (max(baseHood, BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET) - baseHood) * engageFrac
+                                coroutineScope.launch {
+                                    leftOuterSpread.snapTo(lo)
+                                    rightOuterSpread.snapTo(ro)
+                                    leftInnerOpen.snapTo(li)
+                                    rightInnerOpen.snapTo(ri)
+                                    hoodRetraction.snapTo(hood)
+                                }
+                            }
+                            BlossomArmPose.GRAB_BREAST -> {
+                                val bx = -BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG * engageFrac
+                                val by = +BlossomArmIkRig.BREAST_GRAB_SHIFT_Y_MAG * engageFrac
+                                coroutineScope.launch {
+                                    rightBreastX.snapTo(bx)
+                                    rightBreastY.snapTo(by)
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+            rightArmFromPose = BlossomArmPose.REST
+            if (prevPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
+                launch { rightBreastX.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+                launch { rightBreastY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
+            }
+            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                !latestHoldOpen &&
+                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+            ) {
+                launch { hoodRetraction.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
+            }
+            return@LaunchedEffect
+        }
+
+        rightArmFromPose = BlossomArmPose.REST
+        rightArmTransition.snapTo(1f)
         if (rightArmActivePose != target && rightArmProgress.value > 0.001f) {
-            val prevPose = rightArmActivePose
+            val prevLowerPose = rightArmActivePose
             val startP = rightArmProgress.value
             val durDown = (1150f * startP).roundToInt().coerceIn(220, 1250)
             val startLO = leftOuterSpread.value
@@ -1811,7 +2172,7 @@ fun InteractiveVulva3DCanvas(
             rightArmProgress.animateTo(0f, tween(durDown, easing = FastOutSlowInEasing)) {
                 if (activePointerCount == 0 && startT > 0.001f) {
                     val f = (smoothStepPose(0.60f, 1.00f, value) / startT).coerceIn(0f, 1f)
-                    if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+                    if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
                         !latestHoldOpen &&
                         !latestBlossomSpreadPoseActive &&
                         latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
@@ -1823,7 +2184,7 @@ fun InteractiveVulva3DCanvas(
                             rightInnerOpen.snapTo(startRI * f)
                             hoodRetraction.snapTo(startHood * f)
                         }
-                    } else if (prevPose == BlossomArmPose.GRAB_BREAST) {
+                    } else if (prevLowerPose == BlossomArmPose.GRAB_BREAST) {
                         coroutineScope.launch {
                             rightBreastX.snapTo(startBX * f)
                             rightBreastY.snapTo(startBY * f)
@@ -1831,11 +2192,11 @@ fun InteractiveVulva3DCanvas(
                     }
                 }
             }
-            if (prevPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
+            if (prevLowerPose == BlossomArmPose.GRAB_BREAST && target != BlossomArmPose.GRAB_BREAST) {
                 launch { rightBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
                 launch { rightBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
-            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
                 !latestHoldOpen &&
                 latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
             ) {
@@ -3703,12 +4064,18 @@ fun InteractiveVulva3DCanvas(
                 val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                 val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                 val aspect = widthPx / heightPx
+                val currentWidthDp = maxWidth.value
+                SideEffect {
+                    if (abs(viewportAspect - aspect) > 0.008f) viewportAspect = aspect
+                    if (abs(viewportWidthDp - currentWidthDp) > 1.5f) viewportWidthDp = currentWidthDp
+                }
 
                 BlossomGlViewportSync(
                     sessionState = sessionState,
                     animatables = viewportAnimatables,
                     tone = tone,
                     hairStyle = hairStyle,
+                    eyeColor = eyeColor,
                     hapticsEngine = hapticsEngine,
                     persistAnimatablesToSession = ::persistAnimatablesToSession,
                     onGlError = { glUnavailable = true },
@@ -3731,6 +4098,7 @@ fun InteractiveVulva3DCanvas(
                                 var lastHitPartId: String? = null
                                 var lastDragFeedbackMs = 0L
                                 var lastPinchDist = -1f
+                                var lastPinchMidX = -1f
                                 var lastPinchMidY = -1f
                                 var touchedElasticZone = false
                                 var touchedSettleableZone = false
@@ -3752,6 +4120,7 @@ fun InteractiveVulva3DCanvas(
                                         if (pressed.isEmpty()) {
                                             sessionState.clearOngoingTouch()
                                             lastPinchDist = -1f
+                                            lastPinchMidX = -1f
                                             lastPinchMidY = -1f
                                             if (!latestOrbitMode && !latestHoldOpen && touchedElasticZone) {
                                                 springBackTissue(resetLegs = false)
@@ -3764,6 +4133,7 @@ fun InteractiveVulva3DCanvas(
 
                                     if (latestOrbitMode) {
                                         activePresetOrdinal = null
+                                        hasManualCameraAdjustment = true
                                         val minZoom = if (latestShowFullBody) 0.10f else 0.42f
                                         val maxYaw = if (latestShowFullBody) 82f else 54f
                                         val minPitch = if (latestShowFullBody) -36f else -36f
@@ -3773,26 +4143,41 @@ fun InteractiveVulva3DCanvas(
                                             val p0 = pressed[0].position
                                             val p1 = pressed[1].position
                                             val dist = hypot(p0.x - p1.x, p0.y - p1.y)
+                                            val midX = (p0.x + p1.x) * 0.5f
                                             val midY = (p0.y + p1.y) * 0.5f
                                             if (lastPinchDist > 1f) {
                                                 val scaleRatio = dist / lastPinchDist
                                                 val nextZoom = (camZoom.value * scaleRatio).coerceIn(minZoom, 1.90f)
                                                 coroutineScope.launch { camZoom.snapTo(nextZoom) }
                                             }
-                                            if (latestShowFullBody && lastPinchMidY >= 0f) {
+                                            if (lastPinchMidX >= 0f && lastPinchMidY >= 0f) {
+                                                val panDx = (midX - lastPinchMidX) / w
                                                 val panDy = (midY - lastPinchMidY) / h
-                                                val panSpan = (2.1f / camZoom.value.coerceIn(0.10f, 1.50f)).coerceIn(1.2f, 11.0f)
-                                                val nextTargetY = (camTargetY.value + panDy * panSpan).coerceIn(-3.2f, 8.2f)
-                                                val nextTargetZ = BlossomBodyBuilder.mattressSurfaceZ(nextTargetY) + 0.92f
-                                                coroutineScope.launch {
-                                                    camTargetY.snapTo(nextTargetY)
-                                                    camTargetZ.snapTo(nextTargetZ.coerceIn(-1.45f, 0.14f))
+                                                val panSpanY = (2.1f / camZoom.value.coerceIn(0.10f, 1.50f)).coerceIn(0.8f, 11.0f)
+                                                val panSpanX = (panSpanY * (w / h)).coerceIn(0.6f, 6.5f)
+                                                val nextTargetX = (camTargetX.value - panDx * panSpanX).coerceIn(-2.4f, 2.4f)
+                                                if (latestShowFullBody) {
+                                                    val nextTargetY = (camTargetY.value + panDy * panSpanY).coerceIn(-3.2f, 8.2f)
+                                                    val nextTargetZ = BlossomBodyBuilder.mattressSurfaceZ(nextTargetY) + 0.92f
+                                                    coroutineScope.launch {
+                                                        camTargetX.snapTo(nextTargetX)
+                                                        camTargetY.snapTo(nextTargetY)
+                                                        camTargetZ.snapTo(nextTargetZ.coerceIn(-1.45f, 0.14f))
+                                                    }
+                                                } else {
+                                                    val nextTargetY = (camTargetY.value + panDy * panSpanY * 0.6f).coerceIn(-1.2f, 1.2f)
+                                                    coroutineScope.launch {
+                                                        camTargetX.snapTo(nextTargetX.coerceIn(-1.2f, 1.2f))
+                                                        camTargetY.snapTo(nextTargetY)
+                                                    }
                                                 }
                                             }
                                             lastPinchDist = dist
+                                            lastPinchMidX = midX
                                             lastPinchMidY = midY
                                         } else {
                                             lastPinchDist = -1f
+                                            lastPinchMidX = -1f
                                             lastPinchMidY = -1f
                                             val ch = pressed[0]
                                             ch.consume()
@@ -3845,7 +4230,9 @@ fun InteractiveVulva3DCanvas(
                                             pitchDeg = camPitch.value,
                                             zoom = camZoom.value,
                                             targetY = camTargetY.value,
-                                            targetZ = camTargetZ.value
+                                            targetZ = camTargetZ.value,
+                                            targetX = camTargetX.value,
+                                            fovDeg = camFovDeg.value
                                         )
                                         val aspectLive = w / h
                                         val liveDeform = VulvaDeformationState(
@@ -3876,6 +4263,10 @@ fun InteractiveVulva3DCanvas(
                                             leftArmProgress = leftArmProgress.value,
                                             rightArmPose = if (rightArmProgress.value > 0.0001f) sessionState.rightArmActivePose else BlossomArmPose.REST,
                                             rightArmProgress = rightArmProgress.value,
+                                            leftArmFromPose = sessionState.leftArmFromPose,
+                                            leftArmTransition = leftArmTransition.value,
+                                            rightArmFromPose = sessionState.rightArmFromPose,
+                                            rightArmTransition = rightArmTransition.value,
                                             headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
                                             headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
                                             headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
@@ -4527,6 +4918,7 @@ fun InteractiveVulva3DCanvas(
                     (if (betaV3InnerTissueSheenStrength > 0.005f) 1 else 0) +
                     (if (betaV3IntroitusRoundness > 0.005f) 1 else 0) +
                     (if (betaV3PeakWetnessIntensity > 0.005f) 1 else 0) +
+                    (if (betaV3MucosalPinkness && betaV3MucosalPinknessStrength > 0.005f) 1 else 0) +
                     (if (betaVulvaElasticityEnabled && betaVulvaElasticity > 0.005f) 1 else 0) +
                     (if (betaBreastSizeBoostEnabled && betaBreastSizeBoost > 0.005f) 1 else 0)
                 val activeLifelikeBetaCount =
@@ -4560,7 +4952,22 @@ fun InteractiveVulva3DCanvas(
                     (if (betaRealismDistributedGlutealVolume) 1 else 0) +
                     (if (betaEventGesturesEnabled) 1 else 0) +
                     (if (betaRealismRelaxedHands) 1 else 0) +
-                    (if (betaRealismSoftRestingEyes) 1 else 0)
+                    (if (betaRealismSoftRestingEyes) 1 else 0) +
+                    (if (betaV4SculptedHair) 1 else 0) +
+                    (if (betaV4FacialStructure) 1 else 0) +
+                    (if (betaV4EyesAndEyelids) 1 else 0) +
+                    (if (betaV4MouthAndJaw) 1 else 0) +
+                    (if (betaV4ProceduralSkin) 1 else 0) +
+                    (if (betaV5NaturalHair) 1 else 0) +
+                    (if (betaV5PortraitFace) 1 else 0) +
+                    (if (betaClassicFacePolish) 1 else 0) +
+                    (if (betaV81EyelidAndEyeRealism) 1 else 0) +
+                    (if (betaV81NoseAndLipMouth) 1 else 0) +
+                    (if (betaV81FacialContourAndSkin) 1 else 0) +
+                    (if (betaV82FacialSculptAndNose) 1 else 0) +
+                    (if (betaV82EyelidEyeIntegration) 1 else 0) +
+                    (if (betaV82OpenMouthAndSkin) 1 else 0) +
+                    (if (betaV83AnatomicalFaceSculpt) 1 else 0)
                 val activeLifelike2BetaCount =
                     (if (betaLife2EyelidTracking) 1 else 0) +
                     (if (betaLife2AsymmetricBlinking) 1 else 0) +
@@ -4576,7 +4983,23 @@ fun InteractiveVulva3DCanvas(
                 val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
                     activeLifelike2BetaCount
                 } else {
-                    (if (betaLife2ShowHeartRate) 1 else 0) +
+                    (if (betaV3MucosalPinkness && betaV3MucosalPinknessStrength > 0.005f) 1 else 0) +
+                        (if (betaClassicFacePolish) 1 else 0) +
+                        (if (betaV81EyelidAndEyeRealism) 1 else 0) +
+                        (if (betaV81NoseAndLipMouth) 1 else 0) +
+                        (if (betaV81FacialContourAndSkin) 1 else 0) +
+                        (if (betaV82FacialSculptAndNose) 1 else 0) +
+                        (if (betaV82EyelidEyeIntegration) 1 else 0) +
+                        (if (betaV82OpenMouthAndSkin) 1 else 0) +
+                        (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
+                        (if (betaV5NaturalHair) 1 else 0) +
+                        (if (betaV5PortraitFace) 1 else 0) +
+                        (if (betaV4SculptedHair) 1 else 0) +
+                        (if (betaV4FacialStructure) 1 else 0) +
+                        (if (betaV4EyesAndEyelids) 1 else 0) +
+                        (if (betaV4MouthAndJaw) 1 else 0) +
+                        (if (betaV4ProceduralSkin) 1 else 0) +
+                        (if (betaLife2ShowHeartRate) 1 else 0) +
                         (if (betaRealismFullFrontThigh) 1 else 0) +
                         (if (betaRealismProximalMedialThighVolume) 1 else 0) +
                         (if (betaRealismSdfThighOwnership) 1 else 0) +
@@ -4616,7 +5039,10 @@ fun InteractiveVulva3DCanvas(
                         .clickable {
                             val nextOpen = !showBetaMenu
                             showBetaMenu = nextOpen
-                            if (nextOpen) showMovementsMenu = false
+                            if (nextOpen) {
+                                showMovementsMenu = false
+                                showCameraSettings = false
+                            }
                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                         }
                         .testTag("beta_hamburger_button")
@@ -4808,6 +5234,261 @@ fun InteractiveVulva3DCanvas(
                                     .verticalScroll(panelScroll)
                             ) {
                                 if (!showExtraBetaOptions) {
+                                    Text(
+                                        text = "Appearance & Facial Realism",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Mucosal pinkness",
+                                        subtitle = "Shifts inner labia & vestibule toward soft rosy pink while keeping outer skin natural",
+                                        checked = betaV3MucosalPinkness,
+                                        tag = "toggle_beta_v3_mucosal_pinkness_compact",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV3MucosalPinkness = !betaV3MucosalPinkness
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = betaV3MucosalPinkness) {
+                                        BetaStrengthSliderRow(
+                                            label = "Mucosal pinkness strength",
+                                            value = betaV3MucosalPinknessStrength,
+                                            tag = "slider_beta_v3_mucosal_pinkness_compact",
+                                            onValueChange = { betaV3MucosalPinknessStrength = it }
+                                        )
+                                    }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Classic Blossom HD face polish",
+                                        subtitle = "Preserves Blossom's original head & look with softer nose, plush lips, HD eyes, silky brows & clean forehead",
+                                        checked = betaClassicFacePolish,
+                                        tag = "beta_classic_face_polish_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaClassicFacePolish = !betaClassicFacePolish
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Anatomical eyelids & natural eyes",
+                                        subtitle = "Smooth globe-hugging eyelids, natural iris depth, crisp corneal reflections & soft sclera shading",
+                                        checked = betaV81EyelidAndEyeRealism,
+                                        tag = "beta_v81_eyelid_eye_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV81EyelidAndEyeRealism = !betaV81EyelidAndEyeRealism
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined nose, lips & open mouth",
+                                        subtitle = "Softer nose tip & nostrils, full pigmented open-mouth lips, and anchored 3D teeth, gums & tongue",
+                                        checked = betaV81NoseAndLipMouth,
+                                        tag = "beta_v81_nose_lip_mouth_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV81NoseAndLipMouth = !betaV81NoseAndLipMouth
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Facial structure, jaw-neck & skin detail",
+                                        subtitle = "Subtle cheekbone & orbital contours, cleaner side-profile jaw-neck line & fine natural skin texture",
+                                        checked = betaV81FacialContourAndSkin,
+                                        tag = "beta_v81_facial_contour_skin_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV81FacialContourAndSkin = !betaV81FacialContourAndSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined face contour, jawline & nose",
+                                        subtitle = "Heart-oval cheek & jaw profile, clean neck transition, smooth nasal bridge, rounded tip & sculpted nostrils",
+                                        checked = betaV82FacialSculptAndNose,
+                                        tag = "beta_v82_facial_sculpt_nose_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV82FacialSculptAndNose = !betaV82FacialSculptAndNose
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Seamless eyelids, brows & natural eyes",
+                                        subtitle = "Flush eyelid seams with subtle inner corners, finer arched lashes, fuller brows & natural sapphire iris depth",
+                                        checked = betaV82EyelidEyeIntegration,
+                                        tag = "beta_v82_eyelid_eye_integration_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV82EyelidEyeIntegration = !betaV82EyelidEyeIntegration
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Natural open mouth, teeth & skin realism",
+                                        subtitle = "Connected lower lip & chin during speech, seated upper teeth & moist pink tongue, plus balanced skin tone",
+                                        checked = betaV82OpenMouthAndSkin,
+                                        tag = "beta_v82_open_mouth_skin_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Anatomical portrait face sculpt (v83)",
+                                        subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
+                                        checked = betaV83AnatomicalFaceSculpt,
+                                        tag = "beta_v83_anatomical_face_sculpt_switch",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Natural layered bob & fringe",
+                                        subtitle = "Continuous wavy layered bob with airy wispy bangs (off = previous v4 hair)",
+                                        checked = betaV5NaturalHair,
+                                        tag = "beta_v5_natural_hair_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV5NaturalHair = !betaV5NaturalHair
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined portrait face & oval mouth",
+                                        subtitle = "Heart-oval profile, smooth eyelids, feathered brows & natural oval mouth (off = previous v4 face)",
+                                        checked = betaV5PortraitFace,
+                                        tag = "beta_v5_portrait_face_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV5PortraitFace = !betaV5PortraitFace
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Sculpted volumetric hair",
+                                        subtitle = "3D curved layered clumps with root lift, clean hairline, coherent flow & soft feathered ends",
+                                        checked = betaV4SculptedHair,
+                                        tag = "beta_v4_sculpted_hair_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4SculptedHair = !betaV4SculptedHair
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined facial structure & nose",
+                                        subtitle = "Softer rounder nasal tip & wings, smoother cheek transition, gentler philtrum & jawline",
+                                        checked = betaV4FacialStructure,
+                                        tag = "beta_v4_facial_structure_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4FacialStructure = !betaV4FacialStructure
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined eyes & eyelids",
+                                        subtitle = "3D eyelid rims, seated eyeballs, anchored lashes, natural iris & softbox reflections",
+                                        checked = betaV4EyesAndEyelids,
+                                        tag = "beta_v4_eyes_eyelids_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4EyesAndEyelids = !betaV4EyesAndEyelids
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "3D mouth, teeth & jaw",
+                                        subtitle = "Sculpted 3D lips, recessed teeth & moist tongue interior with hinged jaw opening",
+                                        checked = betaV4MouthAndJaw,
+                                        tag = "beta_v4_mouth_jaw_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4MouthAndJaw = !betaV4MouthAndJaw
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Procedural skin pores & roughness",
+                                        subtitle = "Multi-scale facial pores, subtle lip creases & regional satin vs velvety-matte skin",
+                                        checked = betaV4ProceduralSkin,
+                                        tag = "beta_v4_procedural_skin_toggle",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4ProceduralSkin = !betaV4ProceduralSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
                                     VulvaBetaToggleRow(
                                         title = "Show heart rate (BPM)",
                                         subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
@@ -5541,6 +6222,29 @@ fun InteractiveVulva3DCanvas(
                                         tag = "slider_beta_v3_peak_wetness_intensity",
                                         onValueChange = { betaV3PeakWetnessIntensity = it }
                                     )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Mucosal pinkness",
+                                        subtitle = "Shifts inner labia & vestibule slightly away from dark reddish-brown toward soft rosy pink while keeping outer skin natural",
+                                        checked = betaV3MucosalPinkness,
+                                        tag = "toggle_beta_v3_mucosal_pinkness",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV3MucosalPinkness = !betaV3MucosalPinkness
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    AnimatedVisibility(visible = betaV3MucosalPinkness) {
+                                        BetaStrengthSliderRow(
+                                            label = "Mucosal pinkness strength",
+                                            value = betaV3MucosalPinknessStrength,
+                                            tag = "slider_beta_v3_mucosal_pinkness",
+                                            onValueChange = { betaV3MucosalPinknessStrength = it }
+                                        )
+                                    }
                                 } else if (betaMenuTab == 1) {
                                     Text(
                                         text = "Subtle, irregular micro-behaviors (ON by default)",
@@ -6168,6 +6872,266 @@ fun InteractiveVulva3DCanvas(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                                     )
+                                    Text(
+                                        text = "Classic Blossom HD Face Polish (v80)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Classic Blossom HD face polish",
+                                        subtitle = "Preserves Blossom's original head & look with softer nose, plush lips, HD eyes, silky brows & clean forehead",
+                                        checked = betaClassicFacePolish,
+                                        tag = "toggle_beta_classic_face_polish",
+                                        compact = true,
+                                        onToggle = {
+                                            betaClassicFacePolish = !betaClassicFacePolish
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    Text(
+                                        text = "Facial Realism Refinements (v81)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Anatomical eyelids & natural eyes",
+                                        subtitle = "Smooth globe-hugging eyelids, natural iris depth, crisp corneal reflections & soft sclera shading",
+                                        checked = betaV81EyelidAndEyeRealism,
+                                        tag = "toggle_beta_v81_eyelid_eye",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV81EyelidAndEyeRealism = !betaV81EyelidAndEyeRealism
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined nose, lips & open mouth",
+                                        subtitle = "Softer nose tip & nostrils, full pigmented open-mouth lips, and anchored 3D teeth, gums & tongue",
+                                        checked = betaV81NoseAndLipMouth,
+                                        tag = "toggle_beta_v81_nose_lip_mouth",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV81NoseAndLipMouth = !betaV81NoseAndLipMouth
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Facial structure, jaw-neck & skin detail",
+                                        subtitle = "Subtle cheekbone & orbital contours, cleaner side-profile jaw-neck line & fine natural skin texture",
+                                        checked = betaV81FacialContourAndSkin,
+                                        tag = "toggle_beta_v81_facial_contour_skin",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV81FacialContourAndSkin = !betaV81FacialContourAndSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    Text(
+                                        text = "Adult Facial Realism Polish (v82)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined face contour, jawline & nose",
+                                        subtitle = "Heart-oval cheek & jaw profile, clean neck transition, smooth nasal bridge, rounded tip & sculpted nostrils",
+                                        checked = betaV82FacialSculptAndNose,
+                                        tag = "toggle_beta_v82_facial_sculpt_nose",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV82FacialSculptAndNose = !betaV82FacialSculptAndNose
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Seamless eyelids, brows & natural eyes",
+                                        subtitle = "Flush eyelid seams with subtle inner corners, finer arched lashes, fuller brows & natural sapphire iris depth",
+                                        checked = betaV82EyelidEyeIntegration,
+                                        tag = "toggle_beta_v82_eyelid_eye_integration",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV82EyelidEyeIntegration = !betaV82EyelidEyeIntegration
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Natural open mouth, teeth & skin realism",
+                                        subtitle = "Connected lower lip & chin during speech, seated upper teeth & moist pink tongue, plus balanced skin tone",
+                                        checked = betaV82OpenMouthAndSkin,
+                                        tag = "toggle_beta_v82_open_mouth_skin",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Anatomical portrait face sculpt (v83)",
+                                        subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
+                                        checked = betaV83AnatomicalFaceSculpt,
+                                        tag = "toggle_beta_v83_anatomical_face_sculpt",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    Text(
+                                        text = "Portrait Face & Layered Bob (v76 Beta)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Natural layered bob & fringe",
+                                        subtitle = "Continuous wavy layered bob with airy wispy bangs (off = previous v4 hair)",
+                                        checked = betaV5NaturalHair,
+                                        tag = "toggle_beta_v5_natural_hair",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV5NaturalHair = !betaV5NaturalHair
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined portrait face & oval mouth",
+                                        subtitle = "Heart-oval profile, smooth eyelids, feathered brows & natural oval mouth (off = previous v4 face)",
+                                        checked = betaV5PortraitFace,
+                                        tag = "toggle_beta_v5_portrait_face",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV5PortraitFace = !betaV5PortraitFace
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    Text(
+                                        text = "Face & Hair Overhaul (v75 Beta)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Sculpted volumetric hair",
+                                        subtitle = "3D curved layered clumps with root lift, clean hairline, coherent flow & soft feathered ends",
+                                        checked = betaV4SculptedHair,
+                                        tag = "toggle_beta_v4_sculpted_hair",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4SculptedHair = !betaV4SculptedHair
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined facial structure & nose",
+                                        subtitle = "Softer rounder nasal tip & wings, smoother cheek transition, gentler philtrum & jawline",
+                                        checked = betaV4FacialStructure,
+                                        tag = "toggle_beta_v4_facial_structure",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4FacialStructure = !betaV4FacialStructure
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Refined eyes & eyelids",
+                                        subtitle = "3D eyelid rims, seated eyeballs, anchored lashes, natural iris & softbox reflections",
+                                        checked = betaV4EyesAndEyelids,
+                                        tag = "toggle_beta_v4_eyes_eyelids",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4EyesAndEyelids = !betaV4EyesAndEyelids
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "3D mouth, teeth & jaw",
+                                        subtitle = "Sculpted 3D lips, recessed teeth & moist tongue interior with hinged jaw opening",
+                                        checked = betaV4MouthAndJaw,
+                                        tag = "toggle_beta_v4_mouth_jaw",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4MouthAndJaw = !betaV4MouthAndJaw
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Procedural skin pores & roughness",
+                                        subtitle = "Multi-scale facial pores, subtle lip creases & regional satin vs velvety-matte skin",
+                                        checked = betaV4ProceduralSkin,
+                                        tag = "toggle_beta_v4_procedural_skin",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV4ProceduralSkin = !betaV4ProceduralSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
                                     VulvaBetaToggleRow(
                                         title = "Show heart rate (BPM)",
                                         subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
@@ -6664,6 +7628,243 @@ fun InteractiveVulva3DCanvas(
                     }
                 }
 
+                // Standalone Translucent Floating Camera Settings Panel (accessible independently of Orbit 3D)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showCameraSettings,
+                    enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.95f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.96f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 58.dp, end = 8.dp, start = 12.dp, bottom = 8.dp)
+                ) {
+                    val camScroll = rememberScrollState()
+                    val camPanelScrollBlocker = remember {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset = available
+
+                            override suspend fun onPostFling(
+                                consumed: Velocity,
+                                available: Velocity
+                            ): Velocity = available
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 248.dp)
+                            .heightIn(max = 265.dp)
+                            .nestedScroll(camPanelScrollBlocker)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .testTag("camera_settings_panel"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f)
+                        ),
+                        shadowElevation = 4.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .verticalScroll(camScroll),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PhotoCamera,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Camera & Viewport",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { showCameraSettings = false }
+                                        .testTag("close_camera_settings_button")
+                                        .semantics { contentDescription = "Close camera settings" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Field of View",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${cameraFovDeg.roundToInt()}° · ${cameraFovPerspectiveLabel(cameraFovDeg)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = "Distance-compensated framing keeps subject scale steady",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = cameraFovDeg,
+                                onValueChange = { nextFov ->
+                                    val clamped = nextFov.coerceIn(
+                                        VulvaGlTextureView.MIN_FOV_DEG,
+                                        VulvaGlTextureView.MAX_FOV_DEG
+                                    )
+                                    cameraFovDeg = clamped
+                                    coroutineScope.launch { camFovDeg.snapTo(clamped) }
+                                },
+                                valueRange = VulvaGlTextureView.MIN_FOV_DEG..VulvaGlTextureView.MAX_FOV_DEG,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(28.dp)
+                                    .testTag("slider_camera_fov")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val fovPresets = listOf(28f to "28° Portrait", 40f to "40° Natural", 55f to "55° Wide")
+                                fovPresets.forEach { (presetFov, presetLabel) ->
+                                    val selected = abs(cameraFovDeg - presetFov) < 1.5f
+                                    MovementChoicePill(
+                                        label = presetLabel,
+                                        selected = selected,
+                                        tag = "camera_fov_preset_${presetFov.roundToInt()}",
+                                        onClick = {
+                                            cameraFovDeg = presetFov
+                                            coroutineScope.launch {
+                                                camFovDeg.animateTo(
+                                                    presetFov,
+                                                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)
+                                                )
+                                            }
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        responsiveCameraFraming = !responsiveCameraFraming
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    }
+                                    .padding(vertical = 2.dp)
+                                    .testTag("toggle_responsive_camera_framing"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = "Responsive framing",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (hasManualCameraAdjustment) {
+                                            "Paused while manual orbit/pan is active"
+                                        } else {
+                                            "Adapts to orientation, foldables & UI overlays"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = responsiveCameraFraming,
+                                    onCheckedChange = { enabled ->
+                                        responsiveCameraFraming = enabled
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    },
+                                    modifier = Modifier.scale(0.76f)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.90f))
+                                    .clickable {
+                                        resetCamera()
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .testTag("button_reset_camera")
+                                    .semantics { contentDescription = "Reset camera position, zoom, and field of view" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.RestartAlt,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Reset Camera",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Opt-in Alpha overlay: minimal floating speech bubble + compact input pill
                 if (talkAlphaEnabled) {
                     BlossomTalkOverlay(
@@ -6721,6 +7922,46 @@ fun InteractiveVulva3DCanvas(
                 )
             }
 
+            item {
+                val cameraCustomized = abs(cameraFovDeg - VulvaGlTextureView.DEFAULT_FOV_DEG) > 0.5f ||
+                    hasManualCameraAdjustment
+                FilterChip(
+                    selected = showCameraSettings || cameraCustomized,
+                    onClick = {
+                        val nextOpen = !showCameraSettings
+                        showCameraSettings = nextOpen
+                        if (nextOpen) {
+                            showBetaMenu = false
+                            showMovementsMenu = false
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_camera_settings_menu"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.PhotoCamera,
+                            contentDescription = "Open camera field of view, responsive framing, and reset controls",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (abs(cameraFovDeg - VulvaGlTextureView.DEFAULT_FOV_DEG) > 0.5f) {
+                                "Camera (${cameraFovDeg.roundToInt()}°)"
+                            } else {
+                                "Camera"
+                            },
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
             if (showExperimentalLegs) {
                 item {
                     FilterChip(
@@ -6769,7 +8010,10 @@ fun InteractiveVulva3DCanvas(
                         onClick = {
                             val nextOpen = !showMovementsMenu
                             showMovementsMenu = nextOpen
-                            if (nextOpen) showBetaMenu = false
+                            if (nextOpen) {
+                                showBetaMenu = false
+                                showCameraSettings = false
+                            }
                             if (hapticsEnabled) {
                                 hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                             }
@@ -6825,12 +8069,16 @@ fun InteractiveVulva3DCanvas(
                             setTwoHandSpreadActive(false)
                             leftArmPose = BlossomArmPose.REST
                             rightArmPose = BlossomArmPose.REST
+                            leftArmFromPose = BlossomArmPose.REST
+                            rightArmFromPose = BlossomArmPose.REST
                             showMovementsMenu = false
                             eyesHeldClosed = false
                             coroutineScope.launch {
                                 selfSpreadPose.snapTo(0f)
                                 leftArmProgress.snapTo(0f)
                                 rightArmProgress.snapTo(0f)
+                                leftArmTransition.snapTo(1f)
+                                rightArmTransition.snapTo(1f)
                             }
                             animateToPreset(CameraAnglePreset.EXAM_FRONT, legsEnabled = false)
                         }
@@ -6936,6 +8184,76 @@ fun InteractiveVulva3DCanvas(
                                         .clip(CircleShape)
                                         .background(style.highlightColor)
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Eye Color Swatch Selector (defaults to Blossom's signature Ocean Blue)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Eye color",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    itemsIndexed(BlossomEyeColors) { index, style ->
+                        val selected = index == eyeColorIndex
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .testTag("blossom_eye_swatch_$index")
+                                .semantics {
+                                    contentDescription = "Select ${style.name} eye color"
+                                }
+                                .clickable {
+                                    eyeColorIndex = index
+                                    if (hapticsEnabled) {
+                                        hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(style.limbalRing)
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(style.irisBase),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(style.irisInner),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF0A0A0D))
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -7709,11 +9027,15 @@ private class BlossomViewportAnimatables(
     val selfSpreadPose: Animatable<Float, AnimationVector1D>,
     val leftArmProgress: Animatable<Float, AnimationVector1D>,
     val rightArmProgress: Animatable<Float, AnimationVector1D>,
+    val leftArmTransition: Animatable<Float, AnimationVector1D>,
+    val rightArmTransition: Animatable<Float, AnimationVector1D>,
     val camYaw: Animatable<Float, AnimationVector1D>,
     val camPitch: Animatable<Float, AnimationVector1D>,
     val camZoom: Animatable<Float, AnimationVector1D>,
+    val camTargetX: Animatable<Float, AnimationVector1D>,
     val camTargetY: Animatable<Float, AnimationVector1D>,
     val camTargetZ: Animatable<Float, AnimationVector1D>,
+    val camFovDeg: Animatable<Float, AnimationVector1D>,
     val touchGlowXState: MutableFloatState,
     val touchGlowYState: MutableFloatState,
     val touchGlowColorState: MutableState<Color>,
@@ -7731,6 +9053,7 @@ private fun BlossomGlViewportSync(
     animatables: BlossomViewportAnimatables,
     tone: VulvaToneStyle,
     hairStyle: BlossomHairStyle,
+    eyeColor: BlossomEyeColor,
     hapticsEngine: AnatomyHapticsEngine,
     persistAnimatablesToSession: () -> Unit,
     onGlError: () -> Unit,
@@ -7882,14 +9205,34 @@ private fun BlossomGlViewportSync(
         betaV3InnerTissueSheenStrength = sessionState.betaV3InnerTissueSheenStrength,
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,
+        betaV3MucosalPinkness = sessionState.effectiveMucosalPinkness,
         betaRealismRelaxedHands = sessionState.betaRealismRelaxedHands,
         betaRealismSoftRestingEyes = sessionState.betaRealismSoftRestingEyes,
+        betaV4SculptedHair = sessionState.betaV4SculptedHair,
+        betaV4FacialStructure = sessionState.betaV4FacialStructure,
+        betaV4EyesAndEyelids = sessionState.betaV4EyesAndEyelids,
+        betaV4MouthAndJaw = sessionState.betaV4MouthAndJaw,
+        betaV4ProceduralSkin = sessionState.betaV4ProceduralSkin,
+        betaV5NaturalHair = sessionState.betaV5NaturalHair,
+        betaV5PortraitFace = sessionState.betaV5PortraitFace,
+        betaClassicFacePolish = sessionState.betaClassicFacePolish,
+        betaV81EyelidAndEyeRealism = sessionState.betaV81EyelidAndEyeRealism,
+        betaV81NoseAndLipMouth = sessionState.betaV81NoseAndLipMouth,
+        betaV81FacialContourAndSkin = sessionState.betaV81FacialContourAndSkin,
+        betaV82FacialSculptAndNose = sessionState.betaV82FacialSculptAndNose,
+        betaV82EyelidEyeIntegration = sessionState.betaV82EyelidEyeIntegration,
+        betaV82OpenMouthAndSkin = sessionState.betaV82OpenMouthAndSkin,
+        betaV83AnatomicalFaceSculpt = sessionState.betaV83AnatomicalFaceSculpt,
         arousalWetness = sessionState.arousalWetness,
         clitoralEngorgement = sessionState.clitoralEngorgement,
         leftArmPose = if (animatables.leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,
         leftArmProgress = animatables.leftArmProgress.value,
         rightArmPose = if (animatables.rightArmProgress.value > 0.0001f) sessionState.rightArmActivePose else BlossomArmPose.REST,
         rightArmProgress = animatables.rightArmProgress.value,
+        leftArmFromPose = sessionState.leftArmFromPose,
+        leftArmTransition = animatables.leftArmTransition.value,
+        rightArmFromPose = sessionState.rightArmFromPose,
+        rightArmTransition = animatables.rightArmTransition.value,
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
         rightLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeR.value else 0f,
         leftFootPlanted = sessionState.leftFootPlanted,
@@ -7902,7 +9245,9 @@ private fun BlossomGlViewportSync(
         pitchDeg = animatables.camPitch.value,
         zoom = animatables.camZoom.value,
         targetY = animatables.camTargetY.value,
-        targetZ = animatables.camTargetZ.value
+        targetZ = animatables.camTargetZ.value,
+        targetX = animatables.camTargetX.value,
+        fovDeg = animatables.camFovDeg.value
     )
     val currentGlow = VulvaTouchGlow(
         normX = animatables.touchGlowXState.floatValue,
@@ -7956,6 +9301,7 @@ private fun BlossomGlViewportSync(
             glView.cameraState = currentCam
             glView.toneStyle = tone
             glView.hairStyle = hairStyle
+            glView.eyeColor = eyeColor
             glView.pubicHairAmount = pubicHairAmount
             glView.touchGlow = currentGlow
             glView.dramaticSideLight = dramaticSideLight
@@ -8005,7 +9351,9 @@ private fun Blossom3DLabelsOverlay(
         pitchDeg = animatables.camPitch.value,
         zoom = animatables.camZoom.value,
         targetY = animatables.camTargetY.value,
-        targetZ = animatables.camTargetZ.value
+        targetZ = animatables.camTargetZ.value,
+        targetX = animatables.camTargetX.value,
+        fovDeg = animatables.camFovDeg.value
     )
     val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
 

@@ -91,8 +91,14 @@ class BlossomViewportSessionState {
     var leftArmActivePose: BlossomArmPose by leftArmActivePoseState
     internal val rightArmActivePoseState = mutableStateOf(BlossomArmPose.REST)
     var rightArmActivePose: BlossomArmPose by rightArmActivePoseState
+    internal val leftArmFromPoseState = mutableStateOf(BlossomArmPose.REST)
+    var leftArmFromPose: BlossomArmPose by leftArmFromPoseState
+    internal val rightArmFromPoseState = mutableStateOf(BlossomArmPose.REST)
+    var rightArmFromPose: BlossomArmPose by rightArmFromPoseState
     var leftArmProgress: Float = 0f
     var rightArmProgress: Float = 0f
+    var leftArmTransition: Float = 1f
+    var rightArmTransition: Float = 1f
     internal val showMovementsMenuState = mutableStateOf(false)
     var showMovementsMenu: Boolean by showMovementsMenuState
     internal val eyesHeldClosedState = mutableStateOf(false)
@@ -186,6 +192,9 @@ class BlossomViewportSessionState {
     internal val hairStyleIndexState = mutableIntStateOf(2)
     var hairStyleIndex: Int by hairStyleIndexState
 
+    internal val eyeColorIndexState = mutableIntStateOf(0)
+    var eyeColorIndex: Int by eyeColorIndexState
+
     internal val breastSizeState = mutableFloatStateOf(0.50f)
     var breastSize: Float by breastSizeState
 
@@ -213,8 +222,17 @@ class BlossomViewportSessionState {
     var camYaw: Float = 0f
     var camPitch: Float = 13f
     var camZoom: Float = 0.140f
+    var camTargetX: Float = 0f
     var camTargetY: Float = 1.05f
     var camTargetZ: Float = -0.62f
+    internal val cameraFovDegState = mutableFloatStateOf(VulvaGlTextureView.DEFAULT_FOV_DEG)
+    var cameraFovDeg: Float by cameraFovDegState
+    internal val responsiveCameraFramingState = mutableStateOf(true)
+    var responsiveCameraFraming: Boolean by responsiveCameraFramingState
+    internal val hasManualCameraAdjustmentState = mutableStateOf(false)
+    var hasManualCameraAdjustment: Boolean by hasManualCameraAdjustmentState
+    internal val showCameraSettingsState = mutableStateOf(false)
+    var showCameraSettings: Boolean by showCameraSettingsState
 
     // --- Effect re-entry guards (prevents scroll-back from re-triggering past Reset / HoldOpen / Settle / Talk actions) ---
     var lastHandledResetTrigger: Int = 0
@@ -291,6 +309,12 @@ class BlossomViewportSessionState {
 
     internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.40f)
     var betaV3PeakWetnessIntensity: Float by betaV3PeakWetnessIntensityState
+
+    // v74.0->v76.0 Mucosal pinkness Beta control (69% default ON for healthy rosy-pink tone; toggle OFF or 0% preserves baseline bit-identically)
+    internal val betaV3MucosalPinknessState = mutableStateOf(true)
+    var betaV3MucosalPinkness: Boolean by betaV3MucosalPinknessState
+    internal val betaV3MucosalPinknessStrengthState = mutableFloatStateOf(0.69f)
+    var betaV3MucosalPinknessStrength: Float by betaV3MucosalPinknessStrengthState
 
     internal val betaVulvaElasticityEnabledState = mutableStateOf(true)
     var betaVulvaElasticityEnabled: Boolean by betaVulvaElasticityEnabledState
@@ -464,6 +488,58 @@ class BlossomViewportSessionState {
     internal val betaRealismSoftRestingEyesState = mutableStateOf(true)
     var betaRealismSoftRestingEyes: Boolean by betaRealismSoftRestingEyesState
 
+    // v75.0 Procedural Face & Hair Realism Overhaul — opt-in Beta Lab toggles (OFF by default to preserve pre-redesign Blossom)
+    internal val betaV4SculptedHairState = mutableStateOf(false)
+    var betaV4SculptedHair: Boolean by betaV4SculptedHairState
+
+    internal val betaV4FacialStructureState = mutableStateOf(false)
+    var betaV4FacialStructure: Boolean by betaV4FacialStructureState
+
+    internal val betaV4EyesAndEyelidsState = mutableStateOf(false)
+    var betaV4EyesAndEyelids: Boolean by betaV4EyesAndEyelidsState
+
+    internal val betaV4MouthAndJawState = mutableStateOf(false)
+    var betaV4MouthAndJaw: Boolean by betaV4MouthAndJawState
+
+    internal val betaV4ProceduralSkinState = mutableStateOf(false)
+    var betaV4ProceduralSkin: Boolean by betaV4ProceduralSkinState
+
+    // v76.0–v78.0 Experimental Portrait Head & Bob Hair Redesign — opt-in Beta Lab toggles (OFF by default to preserve pre-redesign Blossom)
+    internal val betaV5NaturalHairState = mutableStateOf(false)
+    var betaV5NaturalHair: Boolean by betaV5NaturalHairState
+
+    internal val betaV5PortraitFaceState = mutableStateOf(false)
+    var betaV5PortraitFace: Boolean by betaV5PortraitFaceState
+
+    // v80.0 Classic Blossom HD Face Polish — preserves exact classic Blossom head size, identity & silhouette
+    // while upgrading nose, plush satin lips, HD eyes/eyelids, feathered brows & clean forehead (ON by default)
+    internal val betaClassicFacePolishState = mutableStateOf(true)
+    var betaClassicFacePolish: Boolean by betaClassicFacePolishState
+
+    // v81.0 Targeted Classic Blossom Facial Realism Refinements (3 independent Beta Lab toggles, ON by default; hair untouched)
+    internal val betaV81EyelidAndEyeRealismState = mutableStateOf(true)
+    var betaV81EyelidAndEyeRealism: Boolean by betaV81EyelidAndEyeRealismState
+
+    internal val betaV81NoseAndLipMouthState = mutableStateOf(true)
+    var betaV81NoseAndLipMouth: Boolean by betaV81NoseAndLipMouthState
+
+    internal val betaV81FacialContourAndSkinState = mutableStateOf(true)
+    var betaV81FacialContourAndSkin: Boolean by betaV81FacialContourAndSkinState
+
+    // v82.0 Targeted Adult Facial Refinements (3 independent Beta Lab toggles, ON by default; hair untouched)
+    internal val betaV82FacialSculptAndNoseState = mutableStateOf(true)
+    var betaV82FacialSculptAndNose: Boolean by betaV82FacialSculptAndNoseState
+
+    internal val betaV82EyelidEyeIntegrationState = mutableStateOf(true)
+    var betaV82EyelidEyeIntegration: Boolean by betaV82EyelidEyeIntegrationState
+
+    internal val betaV82OpenMouthAndSkinState = mutableStateOf(true)
+    var betaV82OpenMouthAndSkin: Boolean by betaV82OpenMouthAndSkinState
+
+    // v83.0 Major Procedural Anatomical Facial Sculpt Overhaul (ON by default in UI; hair untouched; toggle OFF for v82 A/B)
+    internal val betaV83AnatomicalFaceSculptState = mutableStateOf(true)
+    var betaV83AnatomicalFaceSculpt: Boolean by betaV83AnatomicalFaceSculptState
+
     /** Effective vulva elastic resistance (0f when toggled OFF while preserving last slider value). */
     val effectiveVulvaElasticity: Float
         get() = if (betaVulvaElasticityEnabled) {
@@ -476,6 +552,14 @@ class BlossomViewportSessionState {
     val effectiveBreastSizeBoost: Float
         get() = if (betaBreastSizeBoostEnabled) {
             betaBreastSizeBoost.coerceIn(0f, 0.50f)
+        } else {
+            0f
+        }
+
+    /** Effective vulvar mucosal pinkness shift (0f when toggled OFF while preserving last slider value). */
+    val effectiveMucosalPinkness: Float
+        get() = if (betaV3MucosalPinkness) {
+            betaV3MucosalPinknessStrength.coerceIn(0f, 1f)
         } else {
             0f
         }
@@ -498,6 +582,7 @@ class BlossomViewportSessionState {
         betaV3InnerTissueSheenStrength = 0f
         betaV3IntroitusRoundness = 0f
         betaV3PeakWetnessIntensity = 0f
+        betaV3MucosalPinkness = false
         betaVulvaElasticityEnabled = false
         betaBreastSizeBoostEnabled = false
         betaLifeEyeMicrosaccades = false
@@ -543,6 +628,21 @@ class BlossomViewportSessionState {
         betaEventGesturesEnabled = false
         betaRealismRelaxedHands = false
         betaRealismSoftRestingEyes = false
+        betaV4SculptedHair = false
+        betaV4FacialStructure = false
+        betaV4EyesAndEyelids = false
+        betaV4MouthAndJaw = false
+        betaV4ProceduralSkin = false
+        betaV5NaturalHair = false
+        betaV5PortraitFace = false
+        betaClassicFacePolish = false
+        betaV81EyelidAndEyeRealism = false
+        betaV81NoseAndLipMouth = false
+        betaV81FacialContourAndSkin = false
+        betaV82FacialSculptAndNose = false
+        betaV82EyelidEyeIntegration = false
+        betaV82OpenMouthAndSkin = false
+        betaV83AnatomicalFaceSculpt = false
     }
 
     // --- Live touch telemetry for Talk to Blossom (Alpha) body-state awareness ---

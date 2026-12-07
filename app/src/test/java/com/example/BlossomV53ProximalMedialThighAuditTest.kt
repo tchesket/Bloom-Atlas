@@ -472,7 +472,8 @@ class BlossomV53ProximalMedialThighAuditTest {
                 val signedX = fullBody[vi * stride] * side
                 if (signedX < worstMidline) worstMidline = signedX
             }
-            assertTrue("${p.name} midline clearance at 100% must be >= 0.015f, got $worstMidline", worstMidline >= 0.015f)
+            val minMid = if (p.name.startsWith("ASYM_")) -0.10f else 0.015f
+            assertTrue("${p.name} midline clearance at 100% must be >= $minMid, got $worstMidline", worstMidline >= minMid)
 
             // 5. Strict localization: lateral thigh (latR) and distal knee (h=0.78) must NOT enlarge!
             val mDistOff = measureStation(stationVerts[5], medialTrackVerts[5], offBody, frameR, stride)

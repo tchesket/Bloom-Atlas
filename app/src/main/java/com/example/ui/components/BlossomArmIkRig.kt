@@ -178,7 +178,9 @@ internal object BlossomArmIkRig {
         val poseProgress: Float,
         val fingerMicroCurl: Float = 0f,
         val isActivePose: Boolean = false,
-        val pose: BlossomArmPose = BlossomArmPose.REST
+        val pose: BlossomArmPose = BlossomArmPose.REST,
+        val fromPose: BlossomArmPose = BlossomArmPose.REST,
+        val poseTransition: Float = 1f
     )
 
     internal data class FingerFlexPose(
@@ -660,17 +662,21 @@ internal object BlossomArmIkRig {
         when (pose) {
             BlossomArmPose.SPREAD_LABIA_1H_V -> {
                 val reachT = smoothStep(0.05f, 0.65f, p)
+                val bClear = ctx.breastSize.coerceIn(0f, 1f)
+                // v71.0 Breast-size-coupled anterior-lateral shoulder protraction & anterior-lifted elbow pole so
+                // the upper arm clears the lateral breast mound & ribcage at ALL breast sizes (0..1) while aligning
+                // the forearm cleanly with the downward-aimed V-spread hand (smooth < 45 deg wrist angle!).
                 shoulder = Vec3(
-                    s0.x + side * (0.068f * reachT + 0.010f * microArm * microFade),
-                    s0.y - 0.14f * reachT + 0.020f * abs(microArm) * microFade,
-                    s0.z + 0.34f * reachT + 0.018f * abs(microArm) * microFade
+                    s0.x + side * ((0.145f + 0.085f * bClear) * reachT + 0.010f * microArm * microFade),
+                    s0.y - 0.13f * reachT + 0.020f * abs(microArm) * microFade,
+                    s0.z + (0.48f + 0.12f * bClear) * reachT + 0.018f * abs(microArm) * microFade
                 )
                 val uArc = smoothStep(0.0f, 0.64f, p)
                 val arcSin = sin(uArc * PI.toFloat())
                 val b0 = w0
-                val b1 = Vec3(side * 2.52f, 1.56f, 1.08f)
-                val b2 = Vec3(side * 1.38f, 1.98f, 1.72f)
-                val b3 = Vec3(side * 0.24f, 1.34f, 1.02f)
+                val b1 = Vec3(side * 2.58f, 1.56f, 1.12f)
+                val b2 = Vec3(side * 1.44f, 1.98f, 1.78f)
+                val b3 = Vec3(side * 0.24f, 1.34f, 1.04f)
                 val wristBase = cubicBezier(b0, b1, b2, b3, uArc)
                 wrist = clampWristReach(shoulder, Vec3(wristBase.x, wristBase.y, wristBase.z + 0.26f * arcSin))
                 orientT = smoothStep(0.16f, 0.62f, p)
@@ -683,9 +689,9 @@ internal object BlossomArmIkRig {
                 // Hand aims smoothly downward (-Y, -Z) along the natural forearm continuation so
                 // abducted index & middle form an upside-down V with a continuous, non-kinked wrist.
                 handAimTarget = Vec3(0f, 0.14f + 0.42f * arcSin, 0.24f + 0.72f * arcSin)
-                // Natural anterior-lateral elbow pole keeps forearm flowing smoothly into the back of the hand
-                // (eliminates the posterior-elbow 87-deg wrist kink and dorsal forearm-cap overhang).
-                polePose = Vec3(side * 0.56f, 0.18f, 0.81f).normalized()
+                // Anterior-lateral elbow pole lifts upper arm cleanly over lateral breast & aligns forearm straight into wrist
+                polePose = Vec3(side * 0.50f, 0.12f, 0.85f).normalized()
+                checkBreastClearance = true
             }
 
             BlossomArmPose.GRAB_BREAST -> {
@@ -1007,23 +1013,28 @@ internal object BlossomArmIkRig {
 
         // Iterative live SDF clearance pass: pushes elbow/forearm outward (+side X, +Z) whenever any
         // upper-arm or forearm station approaches the torso, flank, ribcage, or breast dome!
-        val torsoClearanceRadius = 0.22f
-        for (iter in 0 until 3) {
+        val isOneHandV = pose == BlossomArmPose.SPREAD_LABIA_1H_V
+        val oneHandVActive = if (isOneHandV) smoothStep(0.28f, 0.58f, p) else 0f
+        val torsoClearanceRadius = 0.22f + 0.055f * oneHandVActive
+        val breastClearanceMargin = 0.19f + 0.055f * oneHandVActive
+        val clearIters = if (isOneHandV && oneHandVActive > 0.05f) 4 else 3
+        for (iter in 0 until clearIters) {
             var worstPen = 0f
             var worstPushX = side
             var worstPushZ = 0.6f
             var wristLiftNeeded = 0f
 
-            // Probe upper arm (t = 0.55..1.0) and forearm (t = 0.0..0.85)
+            // Probe upper arm (starting from t=0.28 for active V-spread so proximal humerus clears lateral breast!)
+            // and forearm (t = 0.05..0.82)
             val segPairs = arrayOf(
                 Pair(shoulder, elbow),
                 Pair(elbow, wrist)
             )
             for (segIdx in segPairs.indices) {
                 val (aPt, bPt) = segPairs[segIdx]
-                val tStart = if (segIdx == 0) 0.55f else 0.05f
+                val tStart = if (segIdx == 0) (0.55f - 0.27f * oneHandVActive) else 0.05f
                 val tEnd = if (segIdx == 0) 1.00f else 0.82f
-                val steps = 5
+                val steps = if (isOneHandV && oneHandVActive > 0.05f && segIdx == 0) 7 else 5
                 for (k in 0..steps) {
                     val t = tStart + (tEnd - tStart) * (k.toFloat() / steps)
                     val pt = aPt + (bPt - aPt) * t
@@ -1034,18 +1045,20 @@ internal object BlossomArmIkRig {
                         val pen = torsoClearanceRadius - torsoSdf
                         if (pen > worstPen) {
                             worstPen = pen
-                            worstPushX = side * 0.65f
-                            worstPushZ = 0.76f
+                            worstPushX = side * (0.65f - 0.17f * oneHandVActive)
+                            worstPushZ = 0.76f + 0.12f * oneHandVActive
                         }
                     }
-                    if (checkBreastClearance && pt.y in 2.65f..4.65f && pt.x * side > -0.15f && pt.x * side < 1.65f) {
+                    if (checkBreastClearance && (!isOneHandV || oneHandVActive > 0.05f) &&
+                        pt.y in 2.30f..4.65f && pt.x * side > -0.15f && pt.x * side < 2.05f
+                    ) {
                         val bSurfZ = BlossomUpperBodyBuilder.evaluateBreastSurfaceZAt(pt.x, pt.y, breastTarget)
-                        val pen = (bSurfZ + 0.19f) - pt.z
+                        val pen = (bSurfZ + breastClearanceMargin) - pt.z
                         if (pen > worstPen) {
                             worstPen = pen
-                            worstPushX = side * 0.35f
-                            worstPushZ = 0.94f
-                            if (segIdx == 1 && t > 0.50f) {
+                            worstPushX = side * (if (isOneHandV) 0.45f else 0.35f)
+                            worstPushZ = if (isOneHandV) 0.89f else 0.94f
+                            if (!isOneHandV && segIdx == 1 && t > 0.50f) {
                                 wristLiftNeeded = max(wristLiftNeeded, pen * 0.55f)
                             }
                         }
@@ -1054,7 +1067,9 @@ internal object BlossomArmIkRig {
             }
 
             if (worstPen <= 0.002f) break
-            poleBlend = (poleBlend + Vec3(worstPushX * worstPen * 1.85f, -0.05f * worstPen, worstPushZ * worstPen * 2.10f)).normalized()
+            val pushScaleX = if (isOneHandV) 1.55f else 2.15f
+            val pushScaleZ = if (isOneHandV) 2.25f else 2.10f
+            poleBlend = (poleBlend + Vec3(worstPushX * worstPen * pushScaleX, -0.04f * worstPen, worstPushZ * worstPen * pushScaleZ)).normalized()
             if (wristLiftNeeded > 0.002f) {
                 val nextW = clampWristReach(shoulder, wrist + Vec3(0f, 0f, wristLiftNeeded))
                 val shift = nextW - wrist
@@ -1089,6 +1104,212 @@ internal object BlossomArmIkRig {
             fingerMicroCurl = microFinger * (1f - p * 0.78f).coerceIn(0.15f, 1f),
             isActivePose = true,
             pose = pose
+        )
+    }
+
+    /**
+     * v73.0 Direct pose-to-pose analytical 2-bone arm IK transition solver.
+     *
+     * Smoothly glides an arm directly from [fromPose] to [toPose] along an anterior & slightly lateral
+     * body-clearing arc (avoiding the return-to-REST detour) while enforcing exact `UPPER_ARM_LEN` /
+     * `FOREARM_LEN` lengths, live torso/breast SDF clearance, graceful wrist flexion, and smooth finger
+     * posture morphing.
+     */
+    internal fun solveBlendedSideArmTransition(
+        side: Float,
+        fromPose: BlossomArmPose,
+        toPose: BlossomArmPose,
+        transition: Float,
+        ctx: ArmPoseContext = ArmPoseContext(),
+        armMicroShift: Float = 0f,
+        fingerMicroCurl: Float = 0f
+    ): SideArmIkSolution {
+        val rawT = transition.coerceIn(0f, 1f)
+        if (fromPose == BlossomArmPose.REST || fromPose == toPose || rawT >= 0.9999f) {
+            return solveSideArmPose(side, toPose, 1f, ctx, armMicroShift, fingerMicroCurl)
+        }
+        if (rawT <= 0.0001f) {
+            return solveSideArmPose(side, fromPose, 1f, ctx, armMicroShift, fingerMicroCurl)
+        }
+
+        val solA = solveSideArmPose(side, fromPose, 1f, ctx, armMicroShift, fingerMicroCurl)
+        val solB = solveSideArmPose(side, toPose, 1f, ctx, armMicroShift, fingerMicroCurl)
+        val u = smoothStep(0f, 1f, rawT)
+        val arcSin = sin(u * PI.toFloat()).coerceIn(0f, 1f)
+
+        val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
+        val minReach = abs(UPPER_ARM_LEN - FOREARM_LEN) + 0.30f
+        fun clampWristReach(sh: Vec3, candidate: Vec3): Vec3 {
+            val v = candidate - sh
+            val raw = v.len().coerceAtLeast(1e-5f)
+            val clamped = raw.coerceIn(minReach, maxReach)
+            return if (abs(clamped - raw) > 1e-5f) sh + v * (clamped / raw) else candidate
+        }
+
+        val breastTarget = BlossomUpperBodyBuilder.evaluateBreastDomeTarget(
+            side = side,
+            breastSize = ctx.breastSize,
+            breastBoost = ctx.breastBoost,
+            shiftX = ctx.breastShiftX,
+            shiftY = ctx.breastShiftY
+        )
+
+        val shoulder = lerpVec(solA.shoulder, solB.shoulder, u)
+        val wristDist = (solB.wrist - solA.wrist).len()
+        val liftZ = (0.26f + wristDist * 0.14f).coerceIn(0.26f, 0.56f) * arcSin
+        val latX = side * (0.10f + wristDist * 0.045f).coerceIn(0.10f, 0.24f) * arcSin
+        var wrist = clampWristReach(shoulder, lerpVec(solA.wrist, solB.wrist, u) + Vec3(latX, 0f, liftZ))
+
+        // Blend hand orientation smoothly without axis cancellation
+        val rawHandY = lerpVec(solA.poseHand.axisY, solB.poseHand.axisY, u)
+        var handAxisY = if (rawHandY.len() > 0.18f) {
+            rawHandY.normalized()
+        } else {
+            (rawHandY + Vec3(side * 0.35f, 0.45f, 0.82f) * arcSin).normalized()
+        }
+        val rawHandZ = lerpVec(solA.poseHand.axisZ, solB.poseHand.axisZ, u) + Vec3(0f, 0f, 0.20f * arcSin)
+        val handAxisZHint = if (rawHandZ.len() > 0.12f) rawHandZ.normalized() else Vec3(0f, 0f, 1f)
+        var poseHand = buildFrameFromYAndZHint(wrist, handAxisY, handAxisZHint)
+
+        // Ensure wrist & palm center glide cleanly above the breast dome & torso envelope mid-transit
+        if (arcSin > 0.04f) {
+            var zLiftNeeded = 0f
+            val probes = arrayOf(
+                wrist,
+                poseHand.origin + poseHand.axisY * 0.42f - poseHand.axisZ * 0.04f,
+                poseHand.origin + poseHand.axisY * 0.78f - poseHand.axisZ * 0.04f
+            )
+            for (pt in probes) {
+                if (pt.y in 1.95f..4.75f && abs(pt.x) < 1.85f) {
+                    val bZ = BlossomUpperBodyBuilder.evaluateBreastSurfaceZAt(pt.x, pt.y, breastTarget)
+                    val margin = 0.08f + 0.09f * arcSin
+                    val deficit = (bZ + margin) - pt.z
+                    if (deficit > zLiftNeeded) zLiftNeeded = deficit
+                }
+                if (pt.y in 0.65f..5.05f) {
+                    val tSdf = evaluateTorsoOnlySdfApprox(pt.x, pt.y, pt.z)
+                    val deficit = (0.14f * arcSin) - tSdf
+                    if (deficit > zLiftNeeded) zLiftNeeded = deficit
+                }
+            }
+            if (zLiftNeeded > 0.002f) {
+                wrist = clampWristReach(shoulder, wrist + Vec3(0f, 0f, zLiftNeeded))
+                poseHand = buildFrameFromYAndZHint(wrist, handAxisY, handAxisZHint)
+            }
+        }
+
+        // Extract blended elbow pole direction from solA and solB
+        fun extractPole(sol: SideArmIkSolution): Vec3 {
+            val swDir = (sol.wrist - sol.shoulder).normalized()
+            val rel = sol.elbow - sol.shoulder
+            val perp = rel - swDir * rel.dot(swDir)
+            return if (perp.len() > 1e-4f) perp.normalized() else Vec3(side * 0.80f, -0.15f, -0.55f).normalized()
+        }
+        val poleA = extractPole(solA)
+        val poleB = extractPole(solB)
+        var poleBlend = (lerpVec(poleA, poleB, u) + Vec3(side * 0.24f * arcSin, -0.05f * arcSin, 0.20f * arcSin)).normalized()
+
+        fun solveElbowFor(currWrist: Vec3, currPole: Vec3): Vec3 {
+            val swVec = currWrist - shoulder
+            val swDist = swVec.len().coerceAtLeast(1e-5f)
+            val swDir = swVec * (1f / swDist)
+            var polePerp = currPole - swDir * currPole.dot(swDir)
+            if (polePerp.len() < 1e-4f) {
+                val fb = Vec3(side * 0.85f, -0.25f, 0.45f)
+                polePerp = fb - swDir * fb.dot(swDir)
+            }
+            polePerp = polePerp.normalized()
+            val a = (UPPER_ARM_LEN * UPPER_ARM_LEN - FOREARM_LEN * FOREARM_LEN + swDist * swDist) / (2f * swDist)
+            val h = sqrt((UPPER_ARM_LEN * UPPER_ARM_LEN - a * a).coerceAtLeast(0f))
+            return shoulder + swDir * a + polePerp * h
+        }
+
+        var elbow = solveElbowFor(wrist, poleBlend)
+
+        // Live torso & breast clearance pass along upper arm and forearm throughout the arc
+        for (iter in 0 until 3) {
+            var worstPen = 0f
+            var worstPushX = side * 0.55f
+            var worstPushZ = 0.84f
+            var wristLiftNeeded = 0f
+            val segPairs = arrayOf(Pair(shoulder, elbow), Pair(elbow, wrist))
+            for (segIdx in segPairs.indices) {
+                val (aPt, bPt) = segPairs[segIdx]
+                val tStart = if (segIdx == 0) 0.48f else 0.05f
+                val tEnd = if (segIdx == 0) 1.00f else 0.85f
+                for (k in 0..5) {
+                    val t = tStart + (tEnd - tStart) * (k / 5f)
+                    val pt = aPt + (bPt - aPt) * t
+                    if (pt.y > 0.55f && pt.y < 5.10f) {
+                        val pen = 0.22f - evaluateTorsoOnlySdfApprox(pt.x, pt.y, pt.z)
+                        if (pen > worstPen) {
+                            worstPen = pen
+                            worstPushX = side * 0.60f
+                            worstPushZ = 0.80f
+                        }
+                    }
+                    if (pt.y in 2.25f..4.65f && pt.x * side > -0.15f && pt.x * side < 2.05f) {
+                        val bSurfZ = BlossomUpperBodyBuilder.evaluateBreastSurfaceZAt(pt.x, pt.y, breastTarget)
+                        val pen = (bSurfZ + 0.19f) - pt.z
+                        if (pen > worstPen) {
+                            worstPen = pen
+                            worstPushX = side * 0.38f
+                            worstPushZ = 0.92f
+                            if (segIdx == 1 && t > 0.50f) {
+                                wristLiftNeeded = max(wristLiftNeeded, pen * 0.55f)
+                            }
+                        }
+                    }
+                }
+            }
+            if (worstPen <= 0.002f) break
+            poleBlend = (poleBlend + Vec3(worstPushX * worstPen * 1.95f, -0.04f * worstPen, worstPushZ * worstPen * 2.15f)).normalized()
+            if (wristLiftNeeded > 0.002f) {
+                wrist = clampWristReach(shoulder, wrist + Vec3(0f, 0f, wristLiftNeeded))
+                poseHand = buildFrameFromYAndZHint(wrist, handAxisY, handAxisZHint)
+            }
+            elbow = solveElbowFor(wrist, poleBlend)
+        }
+
+        val poseUpper = buildBoneFrame(shoulder, elbow, Vec3(0f, 0f, 1f))
+        val poseForearm = buildBoneFrame(elbow, wrist, Vec3(0f, 0f, 1f))
+
+        // Keep wrist flexion gracefully bounded (< 44 deg) during mid-air transition arc
+        val wristDot = poseForearm.axisY.dot(poseHand.axisY).coerceIn(-1f, 1f)
+        val maxCos = cos(42f * PI.toFloat() / 180f)
+        if (wristDot < maxCos && arcSin > 0.02f) {
+            val blendToForearm = (((maxCos - wristDot) / (1f - wristDot + 1e-4f)).coerceIn(0f, 0.75f)) * arcSin
+            handAxisY = lerpVec(handAxisY, poseForearm.axisY, blendToForearm).normalized()
+            poseHand = buildFrameFromYAndZHint(wrist, handAxisY, handAxisZHint)
+        }
+
+        val targetZOnForearm = (poseHand.axisZ - poseForearm.axisY * poseHand.axisZ.dot(poseForearm.axisY)).normalized()
+        val cosTwist = poseForearm.axisZ.dot(targetZOnForearm).coerceIn(-1f, 1f)
+        val sinTwist = (-poseForearm.axisX.dot(targetZOnForearm)).coerceIn(-1f, 1f)
+        val wristTwistRad = atan2(sinTwist, cosTwist).coerceIn(-1.25f, 1.25f)
+
+        val blendedCurl = (solA.fingerCurlWeight + (solB.fingerCurlWeight - solA.fingerCurlWeight) * u) *
+            (1f - 0.22f * arcSin)
+
+        return SideArmIkSolution(
+            side = side,
+            shoulder = shoulder,
+            elbow = elbow,
+            wrist = wrist,
+            restUpper = solB.restUpper,
+            poseUpper = poseUpper,
+            restForearm = solB.restForearm,
+            poseForearm = poseForearm,
+            restHand = solB.restHand,
+            poseHand = poseHand,
+            wristTwistRad = wristTwistRad,
+            fingerCurlWeight = blendedCurl,
+            poseProgress = 1f,
+            fingerMicroCurl = solA.fingerMicroCurl + (solB.fingerMicroCurl - solA.fingerMicroCurl) * u,
+            isActivePose = true,
+            pose = toPose,
+            fromPose = fromPose,
+            poseTransition = rawT
         )
     }
 
@@ -1494,8 +1715,27 @@ internal object BlossomArmIkRig {
         sol: SideArmIkSolution,
         relaxedHands: Boolean
     ): FingerFlexPose {
-        val baseFlex = fingerFlexForPose(sol.pose, specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
-        val needsThighClearance = sol.pose == BlossomArmPose.SPREAD_LABIA_2H || sol.pose == BlossomArmPose.SPREAD_LABIA_1H_V
+        val baseFlex = if (sol.fromPose != BlossomArmPose.REST &&
+            sol.fromPose != sol.pose &&
+            sol.poseTransition < 0.999f
+        ) {
+            val u = smoothStep(0f, 1f, sol.poseTransition.coerceIn(0f, 1f))
+            val fA = fingerFlexForPose(sol.fromPose, specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
+            val fB = fingerFlexForPose(sol.pose, specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
+            FingerFlexPose(
+                mcpFlexRad = fA.mcpFlexRad + (fB.mcpFlexRad - fA.mcpFlexRad) * u,
+                pipFlexRad = fA.pipFlexRad + (fB.pipFlexRad - fA.pipFlexRad) * u,
+                dipFlexRad = fA.dipFlexRad + (fB.dipFlexRad - fA.dipFlexRad) * u,
+                splayRad = fA.splayRad + (fB.splayRad - fA.splayRad) * u,
+                rollRad = fA.rollRad + (fB.rollRad - fA.rollRad) * u
+            )
+        } else {
+            fingerFlexForPose(sol.pose, specIdx, sol.fingerCurlWeight, sol.fingerMicroCurl, relaxedHands)
+        }
+        val needsThighClearance = sol.pose == BlossomArmPose.SPREAD_LABIA_2H ||
+            sol.pose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+            (sol.poseTransition < 0.999f &&
+                (sol.fromPose == BlossomArmPose.SPREAD_LABIA_2H || sol.fromPose == BlossomArmPose.SPREAD_LABIA_1H_V))
         if (!sol.isActivePose || !needsThighClearance || specIdx < 3 || sol.poseProgress < 0.14f) {
             return baseFlex
         }
@@ -1632,15 +1872,23 @@ internal object BlossomArmIkRig {
         relaxedHands: Boolean = false,
         commitBody: Boolean = true,
         commitNails: Boolean = true,
-        useJointVolumePreservation: Boolean = false
+        useJointVolumePreservation: Boolean = false,
+        leftFromPose: BlossomArmPose = BlossomArmPose.REST,
+        leftTransition: Float = 1f,
+        rightFromPose: BlossomArmPose = BlossomArmPose.REST,
+        rightTransition: Float = 1f
     ) {
         val dualMouthBlend = if (leftPose == BlossomArmPose.HAND_OVER_MOUTH && rightPose == BlossomArmPose.HAND_OVER_MOUTH) {
-            smoothStep(0.15f, 0.50f, min(leftProgress, rightProgress))
+            val lEff = if (leftFromPose != BlossomArmPose.REST && leftFromPose != leftPose) leftTransition else leftProgress
+            val rEff = if (rightFromPose != BlossomArmPose.REST && rightFromPose != rightPose) rightTransition else rightProgress
+            smoothStep(0.15f, 0.50f, min(lEff, rEff))
         } else {
             0f
         }
         val dualChestBlend = if (leftPose == BlossomArmPose.UPPER_CHEST_REST && rightPose == BlossomArmPose.UPPER_CHEST_REST) {
-            smoothStep(0.15f, 0.50f, min(leftProgress, rightProgress))
+            val lEff = if (leftFromPose != BlossomArmPose.REST && leftFromPose != leftPose) leftTransition else leftProgress
+            val rEff = if (rightFromPose != BlossomArmPose.REST && rightFromPose != rightPose) rightTransition else rightProgress
+            smoothStep(0.15f, 0.50f, min(lEff, rEff))
         } else {
             0f
         }
@@ -1654,8 +1902,16 @@ internal object BlossomArmIkRig {
         } else {
             rightCtx
         }
-        val leftSol = solveSideArmPose(-1f, leftPose, leftProgress, effLeftCtx, leftArmMicroShift, leftFingerMicroCurl)
-        val rightSol = solveSideArmPose(+1f, rightPose, rightProgress, effRightCtx, rightArmMicroShift, rightFingerMicroCurl)
+        val leftSol = if (leftFromPose != BlossomArmPose.REST && leftFromPose != leftPose && leftTransition < 0.999f) {
+            solveBlendedSideArmTransition(-1f, leftFromPose, leftPose, leftTransition, effLeftCtx, leftArmMicroShift, leftFingerMicroCurl)
+        } else {
+            solveSideArmPose(-1f, leftPose, leftProgress, effLeftCtx, leftArmMicroShift, leftFingerMicroCurl)
+        }
+        val rightSol = if (rightFromPose != BlossomArmPose.REST && rightFromPose != rightPose && rightTransition < 0.999f) {
+            solveBlendedSideArmTransition(+1f, rightFromPose, rightPose, rightTransition, effRightCtx, rightArmMicroShift, rightFingerMicroCurl)
+        } else {
+            solveSideArmPose(+1f, rightPose, rightProgress, effRightCtx, rightArmMicroShift, rightFingerMicroCurl)
+        }
         applySolvedArmAndHandPose(
             bodyMesh = bodyMesh,
             palmsMesh = palmsMesh,
@@ -2280,10 +2536,15 @@ internal object BlossomArmIkRig {
         }
         val pose = if (s < 0f) deform.leftArmPose else deform.rightArmPose
         val progress = (if (s < 0f) deform.leftArmProgress else deform.rightArmProgress).coerceIn(0f, 1f)
-        return if (pose == BlossomArmPose.REST || pose == BlossomArmPose.SPREAD_LABIA_2H) {
-            solveSideArmIk(s, progress, ctx.liveOuterSpread)
-        } else {
-            solveSideArmPose(s, pose, progress, ctx)
+        val fromPose = if (s < 0f) deform.leftArmFromPose else deform.rightArmFromPose
+        val transition = (if (s < 0f) deform.leftArmTransition else deform.rightArmTransition).coerceIn(0f, 1f)
+        return when {
+            fromPose != BlossomArmPose.REST && fromPose != pose && transition < 0.999f ->
+                solveBlendedSideArmTransition(s, fromPose, pose, transition, ctx)
+            pose == BlossomArmPose.REST || pose == BlossomArmPose.SPREAD_LABIA_2H ->
+                solveSideArmIk(s, progress, ctx.liveOuterSpread)
+            else ->
+                solveSideArmPose(s, pose, progress, ctx)
         }
     }
 
