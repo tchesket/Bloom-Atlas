@@ -2494,7 +2494,8 @@ internal object BlossomUpperBodyBuilder {
     // -------------------------------------------------------------------------
     fun buildBlossomEyesMesh(
         betaV4EyesAndEyelids: Boolean = false,
-        betaV5PortraitFace: Boolean = false
+        betaV5PortraitFace: Boolean = false,
+        betaV84CraniofacialSdf: Boolean = false
     ): DynamicGlMesh {
         if (betaV5PortraitFace) {
             return BlossomPortraitHeadV5Builder.buildPortraitEyesMesh()
@@ -2509,9 +2510,18 @@ internal object BlossomUpperBodyBuilder {
         val data = mesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
 
-        val eyeRadius = if (betaV4EyesAndEyelids) BlossomFaceHairV4Builder.V4_EYE_RADIUS else 0.136f
-        val eyeCenterY = 0.038f
-        val eyeCenterZ = if (betaV4EyesAndEyelids) BlossomFaceHairV4Builder.V4_EYE_CENTER_Z else 0.528f
+        val useV84Eyes = betaV84CraniofacialSdf && !betaV5PortraitFace
+        val eyeRadius = when {
+            useV84Eyes -> BlossomCraniofacialV84Builder.EYE_RADIUS
+            betaV4EyesAndEyelids -> BlossomFaceHairV4Builder.V4_EYE_RADIUS
+            else -> 0.136f
+        }
+        val eyeCenterY = if (useV84Eyes) BlossomCraniofacialV84Builder.EYE_CENTER_Y else 0.038f
+        val eyeCenterZ = when {
+            useV84Eyes -> BlossomCraniofacialV84Builder.EYE_CENTER_Z
+            betaV4EyesAndEyelids -> BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
+            else -> 0.528f
+        }
         val sides = floatArrayOf(-1f, +1f)
 
         var outIdx = 0
@@ -2529,7 +2539,8 @@ internal object BlossomUpperBodyBuilder {
                 }
             }
 
-            val cx = side * 0.256f
+            val eyeCenterXAbs = if (useV84Eyes) BlossomCraniofacialV84Builder.EYE_CENTER_X else 0.256f
+            val cx = side * eyeCenterXAbs
             for (r in 0 until rows) {
                 val v = r.toFloat() / (rows - 1)
                 val alpha = v * (0.66f * PI.toFloat())
@@ -2581,7 +2592,8 @@ internal object BlossomUpperBodyBuilder {
     // -------------------------------------------------------------------------
     fun buildBlossomHairMesh(
         betaSoftHair: Boolean = false,
-        v83CleanFraming: Boolean = false
+        v83CleanFraming: Boolean = false,
+        v84ReferenceFraming: Boolean = false
     ): DynamicGlMesh {
         val capCols = 72
         val capRows = 48
@@ -2599,47 +2611,91 @@ internal object BlossomUpperBodyBuilder {
 
         // v72.0 Sleek, naturally flowing ear-clearing collarbone/pillow-framing under-locks
         // (side locks drape cleanly outside/anterior to the ear helix & taper into staggered soft collarbone ends!)
-        val locks = listOf(
-            // 4 Soft, naturally parted side-swept fringe under-locks tucked cleanly under feathered curtain bangs
-            LockSpec(floatArrayOf(0.18f, 0.89f, 0.38f), floatArrayOf(-0.14f, 0.72f, 0.62f), floatArrayOf(-0.58f, 0.30f, 0.44f), 0.130f, 0.014f, 0.16f),
-            LockSpec(floatArrayOf(0.12f, 0.90f, 0.39f), floatArrayOf(-0.34f, 0.64f, 0.56f), floatArrayOf(-0.68f, 0.04f, 0.34f), 0.124f, 0.014f, 0.13f),
-            LockSpec(floatArrayOf(0.22f, 0.88f, 0.38f), floatArrayOf(0.46f, 0.60f, 0.50f), floatArrayOf(0.68f, 0.04f, 0.34f), 0.126f, 0.014f, 0.15f),
-            LockSpec(floatArrayOf(0.06f, 0.93f, 0.32f), floatArrayOf(-0.38f, 0.72f, 0.48f), floatArrayOf(-0.70f, 0.16f, 0.30f), 0.122f, 0.015f, 0.19f),
+        val locks = if (v84ReferenceFraming) {
+            listOf(
+                // 4 higher-tucked soft fringe support locks under feathered bangs (never drop below y=0.41)
+                LockSpec(floatArrayOf(0.14f, 0.90f, 0.40f), floatArrayOf(-0.12f, 0.72f, 0.62f), floatArrayOf(-0.36f, 0.43f, 0.54f), 0.112f, 0.012f, 0.16f),
+                LockSpec(floatArrayOf(0.08f, 0.91f, 0.40f), floatArrayOf(-0.26f, 0.68f, 0.58f), floatArrayOf(-0.52f, 0.34f, 0.44f), 0.106f, 0.012f, 0.13f),
+                LockSpec(floatArrayOf(0.18f, 0.89f, 0.40f), floatArrayOf(0.32f, 0.68f, 0.56f), floatArrayOf(0.54f, 0.34f, 0.44f), 0.108f, 0.012f, 0.15f),
+                LockSpec(floatArrayOf(0.04f, 0.93f, 0.34f), floatArrayOf(0.14f, 0.72f, 0.60f), floatArrayOf(0.34f, 0.42f, 0.54f), 0.104f, 0.013f, 0.18f),
 
-            // 10 Graceful ear-clearing inward-curving cheek/jaw/collarbone framing locks (staggered soft tips, zero ear poke-through!)
-            LockSpec(floatArrayOf(-0.32f, 0.80f, 0.28f), floatArrayOf(-0.72f, 0.12f, 0.26f), floatArrayOf(-0.56f, -0.78f, 0.16f), 0.124f, 0.017f, 0.15f),
-            LockSpec(floatArrayOf(-0.40f, 0.74f, 0.10f), floatArrayOf(-0.76f, -0.02f, -0.10f), floatArrayOf(-0.64f, -0.96f, -0.10f), 0.132f, 0.019f, 0.12f),
-            LockSpec(floatArrayOf(-0.36f, 0.78f, 0.24f), floatArrayOf(-0.73f, 0.04f, 0.20f), floatArrayOf(-0.58f, -0.88f, 0.08f), 0.120f, 0.017f, 0.19f),
-            LockSpec(floatArrayOf(-0.26f, 0.86f, 0.08f), floatArrayOf(-0.75f, 0.20f, 0.04f), floatArrayOf(-0.66f, -1.04f, -0.14f), 0.130f, 0.019f, 0.16f),
-            LockSpec(floatArrayOf(-0.44f, 0.62f, -0.04f), floatArrayOf(-0.77f, -0.14f, -0.18f), floatArrayOf(-0.70f, -1.14f, -0.24f), 0.136f, 0.020f, 0.10f),
+                // 8 Anterior cheek/jaw/neck locks strictly IN FRONT OF the ear (z >= 0.22 around y = 0)
+                LockSpec(floatArrayOf(-0.30f, 0.82f, 0.32f), floatArrayOf(-0.69f, 0.16f, 0.32f), floatArrayOf(-0.52f, -0.78f, 0.22f), 0.104f, 0.015f, 0.15f),
+                LockSpec(floatArrayOf(-0.34f, 0.80f, 0.28f), floatArrayOf(-0.71f, 0.08f, 0.26f), floatArrayOf(-0.56f, -0.90f, 0.16f), 0.108f, 0.016f, 0.13f),
+                LockSpec(floatArrayOf(-0.26f, 0.86f, 0.36f), floatArrayOf(-0.67f, 0.22f, 0.36f), floatArrayOf(-0.48f, -0.64f, 0.26f), 0.098f, 0.014f, 0.18f),
+                LockSpec(floatArrayOf(-0.38f, 0.76f, 0.24f), floatArrayOf(-0.73f, 0.02f, 0.22f), floatArrayOf(-0.58f, -1.00f, 0.10f), 0.110f, 0.016f, 0.11f),
 
-            LockSpec(floatArrayOf(0.30f, 0.80f, 0.28f), floatArrayOf(0.72f, 0.12f, 0.26f), floatArrayOf(0.56f, -0.78f, 0.16f), 0.124f, 0.017f, 0.15f),
-            LockSpec(floatArrayOf(0.38f, 0.74f, 0.10f), floatArrayOf(0.76f, -0.02f, -0.10f), floatArrayOf(0.64f, -0.96f, -0.10f), 0.132f, 0.019f, 0.12f),
-            LockSpec(floatArrayOf(0.30f, 0.78f, 0.24f), floatArrayOf(0.73f, 0.08f, 0.20f), floatArrayOf(0.58f, -0.88f, 0.08f), 0.120f, 0.017f, 0.19f),
-            LockSpec(floatArrayOf(0.26f, 0.86f, 0.08f), floatArrayOf(0.75f, 0.20f, 0.04f), floatArrayOf(0.66f, -1.04f, -0.14f), 0.130f, 0.019f, 0.16f),
-            LockSpec(floatArrayOf(0.44f, 0.62f, -0.04f), floatArrayOf(0.77f, -0.14f, -0.18f), floatArrayOf(0.70f, -1.14f, -0.24f), 0.136f, 0.020f, 0.10f),
+                LockSpec(floatArrayOf(0.30f, 0.82f, 0.32f), floatArrayOf(0.69f, 0.16f, 0.32f), floatArrayOf(0.52f, -0.78f, 0.22f), 0.104f, 0.015f, 0.15f),
+                LockSpec(floatArrayOf(0.34f, 0.80f, 0.28f), floatArrayOf(0.71f, 0.08f, 0.26f), floatArrayOf(0.56f, -0.90f, 0.16f), 0.108f, 0.016f, 0.13f),
+                LockSpec(floatArrayOf(0.26f, 0.86f, 0.36f), floatArrayOf(0.67f, 0.22f, 0.36f), floatArrayOf(0.48f, -0.64f, 0.26f), 0.098f, 0.014f, 0.18f),
+                LockSpec(floatArrayOf(0.38f, 0.76f, 0.24f), floatArrayOf(0.73f, 0.02f, 0.22f), floatArrayOf(0.58f, -1.00f, 0.10f), 0.110f, 0.016f, 0.11f),
 
-            // 10 Soft pillow-draping nape under-locks resting smoothly behind neck & onto upper trapezius/pillow
-            LockSpec(floatArrayOf(-0.52f, 0.32f, -0.18f), floatArrayOf(-0.76f, -0.36f, -0.24f), floatArrayOf(-0.74f, -1.18f, -0.32f), 0.146f, 0.021f, 0.13f),
-            LockSpec(floatArrayOf(-0.44f, 0.20f, -0.32f), floatArrayOf(-0.72f, -0.50f, -0.38f), floatArrayOf(-0.74f, -1.26f, -0.44f), 0.148f, 0.021f, 0.09f),
-            LockSpec(floatArrayOf(-0.34f, 0.06f, -0.46f), floatArrayOf(-0.60f, -0.62f, -0.50f), floatArrayOf(-0.68f, -1.32f, -0.52f), 0.144f, 0.020f, 0.12f),
-            LockSpec(floatArrayOf(-0.50f, 0.46f, -0.12f), floatArrayOf(-0.76f, -0.20f, -0.18f), floatArrayOf(-0.72f, -1.14f, -0.26f), 0.142f, 0.020f, 0.18f),
-            LockSpec(floatArrayOf(-0.56f, 0.12f, -0.08f), floatArrayOf(-0.74f, -0.46f, -0.14f), floatArrayOf(-0.66f, -1.12f, -0.20f), 0.136f, 0.019f, 0.16f),
+                // 12 Posterior & nape locks strictly BEHIND the ear (z <= -0.22 in ear pocket)
+                LockSpec(floatArrayOf(-0.48f, 0.44f, -0.22f), floatArrayOf(-0.75f, -0.24f, -0.26f), floatArrayOf(-0.72f, -1.16f, -0.32f), 0.142f, 0.020f, 0.13f),
+                LockSpec(floatArrayOf(-0.44f, 0.26f, -0.32f), floatArrayOf(-0.72f, -0.46f, -0.36f), floatArrayOf(-0.74f, -1.24f, -0.42f), 0.146f, 0.020f, 0.09f),
+                LockSpec(floatArrayOf(-0.34f, 0.08f, -0.46f), floatArrayOf(-0.60f, -0.60f, -0.50f), floatArrayOf(-0.68f, -1.30f, -0.52f), 0.144f, 0.020f, 0.12f),
+                LockSpec(floatArrayOf(-0.42f, 0.56f, -0.24f), floatArrayOf(-0.74f, -0.14f, -0.28f), floatArrayOf(-0.70f, -1.10f, -0.30f), 0.136f, 0.019f, 0.18f),
+                LockSpec(floatArrayOf(-0.38f, 0.64f, -0.26f), floatArrayOf(-0.72f, -0.06f, -0.28f), floatArrayOf(-0.68f, -1.04f, -0.28f), 0.132f, 0.018f, 0.16f),
+                LockSpec(floatArrayOf(-0.22f, 0.12f, -0.56f), floatArrayOf(-0.40f, -0.64f, -0.58f), floatArrayOf(-0.48f, -1.28f, -0.58f), 0.142f, 0.019f, 0.11f),
 
-            LockSpec(floatArrayOf(0.52f, 0.32f, -0.18f), floatArrayOf(0.76f, -0.36f, -0.24f), floatArrayOf(0.74f, -1.18f, -0.32f), 0.146f, 0.021f, 0.13f),
-            LockSpec(floatArrayOf(0.44f, 0.20f, -0.32f), floatArrayOf(0.72f, -0.50f, -0.38f), floatArrayOf(0.74f, -1.26f, -0.44f), 0.148f, 0.021f, 0.09f),
-            LockSpec(floatArrayOf(0.34f, 0.06f, -0.46f), floatArrayOf(0.60f, -0.62f, -0.50f), floatArrayOf(0.68f, -1.32f, -0.52f), 0.144f, 0.020f, 0.12f),
-            LockSpec(floatArrayOf(0.50f, 0.46f, -0.12f), floatArrayOf(0.76f, -0.20f, -0.18f), floatArrayOf(0.72f, -1.14f, -0.26f), 0.142f, 0.020f, 0.18f),
-            LockSpec(floatArrayOf(0.56f, 0.12f, -0.08f), floatArrayOf(0.74f, -0.46f, -0.14f), floatArrayOf(0.66f, -1.12f, -0.20f), 0.136f, 0.019f, 0.16f),
+                LockSpec(floatArrayOf(0.48f, 0.44f, -0.22f), floatArrayOf(0.75f, -0.24f, -0.26f), floatArrayOf(0.72f, -1.16f, -0.32f), 0.142f, 0.020f, 0.13f),
+                LockSpec(floatArrayOf(0.44f, 0.26f, -0.32f), floatArrayOf(0.72f, -0.46f, -0.36f), floatArrayOf(0.74f, -1.24f, -0.42f), 0.146f, 0.020f, 0.09f),
+                LockSpec(floatArrayOf(0.34f, 0.08f, -0.46f), floatArrayOf(0.60f, -0.60f, -0.50f), floatArrayOf(0.68f, -1.30f, -0.52f), 0.144f, 0.020f, 0.12f),
+                LockSpec(floatArrayOf(0.42f, 0.56f, -0.24f), floatArrayOf(0.74f, -0.14f, -0.28f), floatArrayOf(0.70f, -1.10f, -0.30f), 0.136f, 0.019f, 0.18f),
+                LockSpec(floatArrayOf(0.38f, 0.64f, -0.26f), floatArrayOf(0.72f, -0.06f, -0.28f), floatArrayOf(0.68f, -1.04f, -0.28f), 0.132f, 0.018f, 0.16f),
+                LockSpec(floatArrayOf(0.22f, 0.12f, -0.56f), floatArrayOf(0.40f, -0.64f, -0.58f), floatArrayOf(0.48f, -1.28f, -0.58f), 0.142f, 0.019f, 0.11f),
 
-            // 6 Layered dimensional crown volume locks (gives natural cohesive crown silhouette from every angle)
-            LockSpec(floatArrayOf(0.14f, 1.01f, 0.08f), floatArrayOf(-0.22f, 0.92f, 0.38f), floatArrayOf(-0.56f, 0.56f, 0.40f), 0.136f, 0.024f, 0.22f),
-            LockSpec(floatArrayOf(0.24f, 0.99f, 0.02f), floatArrayOf(0.54f, 0.78f, 0.24f), floatArrayOf(0.73f, 0.32f, 0.18f), 0.134f, 0.023f, 0.16f),
-            LockSpec(floatArrayOf(-0.08f, 1.01f, -0.08f), floatArrayOf(-0.50f, 0.76f, 0.16f), floatArrayOf(-0.73f, 0.22f, 0.10f), 0.134f, 0.023f, 0.14f),
-            LockSpec(floatArrayOf(0.06f, 1.04f, -0.14f), floatArrayOf(-0.36f, 0.90f, -0.04f), floatArrayOf(-0.70f, 0.42f, -0.12f), 0.136f, 0.023f, 0.18f),
-            LockSpec(floatArrayOf(0.12f, 1.02f, -0.16f), floatArrayOf(0.46f, 0.84f, -0.04f), floatArrayOf(0.72f, 0.36f, -0.12f), 0.134f, 0.023f, 0.15f),
-            LockSpec(floatArrayOf(-0.02f, 1.04f, 0.14f), floatArrayOf(0.28f, 0.94f, 0.36f), floatArrayOf(0.58f, 0.58f, 0.38f), 0.132f, 0.023f, 0.20f)
-        )
+                // 6 Smooth cohesive crown-to-drape volume locks (avoid ear & sharp mid-head ledges)
+                LockSpec(floatArrayOf(0.14f, 1.01f, 0.08f), floatArrayOf(-0.20f, 0.92f, 0.40f), floatArrayOf(-0.54f, 0.56f, 0.42f), 0.130f, 0.020f, 0.21f),
+                LockSpec(floatArrayOf(0.24f, 0.99f, 0.02f), floatArrayOf(0.50f, 0.80f, 0.30f), floatArrayOf(0.70f, 0.34f, 0.26f), 0.128f, 0.019f, 0.16f),
+                LockSpec(floatArrayOf(-0.08f, 1.01f, -0.08f), floatArrayOf(-0.48f, 0.78f, 0.28f), floatArrayOf(-0.70f, 0.30f, 0.26f), 0.128f, 0.019f, 0.14f),
+                LockSpec(floatArrayOf(0.06f, 1.04f, -0.14f), floatArrayOf(-0.34f, 0.90f, -0.18f), floatArrayOf(-0.68f, 0.42f, -0.24f), 0.132f, 0.020f, 0.18f),
+                LockSpec(floatArrayOf(0.12f, 1.02f, -0.16f), floatArrayOf(0.44f, 0.84f, -0.18f), floatArrayOf(0.70f, 0.36f, -0.24f), 0.130f, 0.020f, 0.15f),
+                LockSpec(floatArrayOf(-0.02f, 1.04f, 0.14f), floatArrayOf(0.26f, 0.94f, 0.38f), floatArrayOf(0.56f, 0.58f, 0.40f), 0.128f, 0.019f, 0.20f)
+            )
+        } else {
+            listOf(
+                // 4 Soft, naturally parted side-swept fringe under-locks tucked cleanly under feathered curtain bangs
+                LockSpec(floatArrayOf(0.18f, 0.89f, 0.38f), floatArrayOf(-0.14f, 0.72f, 0.62f), floatArrayOf(-0.58f, 0.30f, 0.44f), 0.130f, 0.014f, 0.16f),
+                LockSpec(floatArrayOf(0.12f, 0.90f, 0.39f), floatArrayOf(-0.34f, 0.64f, 0.56f), floatArrayOf(-0.68f, 0.04f, 0.34f), 0.124f, 0.014f, 0.13f),
+                LockSpec(floatArrayOf(0.22f, 0.88f, 0.38f), floatArrayOf(0.46f, 0.60f, 0.50f), floatArrayOf(0.68f, 0.04f, 0.34f), 0.126f, 0.014f, 0.15f),
+                LockSpec(floatArrayOf(0.06f, 0.93f, 0.32f), floatArrayOf(-0.38f, 0.72f, 0.48f), floatArrayOf(-0.70f, 0.16f, 0.30f), 0.122f, 0.015f, 0.19f),
+
+                // 10 Graceful ear-clearing inward-curving cheek/jaw/collarbone framing locks (staggered soft tips, zero ear poke-through!)
+                LockSpec(floatArrayOf(-0.32f, 0.80f, 0.28f), floatArrayOf(-0.72f, 0.12f, 0.26f), floatArrayOf(-0.56f, -0.78f, 0.16f), 0.124f, 0.017f, 0.15f),
+                LockSpec(floatArrayOf(-0.40f, 0.74f, 0.10f), floatArrayOf(-0.76f, -0.02f, -0.10f), floatArrayOf(-0.64f, -0.96f, -0.10f), 0.132f, 0.019f, 0.12f),
+                LockSpec(floatArrayOf(-0.36f, 0.78f, 0.24f), floatArrayOf(-0.73f, 0.04f, 0.20f), floatArrayOf(-0.58f, -0.88f, 0.08f), 0.120f, 0.017f, 0.19f),
+                LockSpec(floatArrayOf(-0.26f, 0.86f, 0.08f), floatArrayOf(-0.75f, 0.20f, 0.04f), floatArrayOf(-0.66f, -1.04f, -0.14f), 0.130f, 0.019f, 0.16f),
+                LockSpec(floatArrayOf(-0.44f, 0.62f, -0.04f), floatArrayOf(-0.77f, -0.14f, -0.18f), floatArrayOf(-0.70f, -1.14f, -0.24f), 0.136f, 0.020f, 0.10f),
+
+                LockSpec(floatArrayOf(0.30f, 0.80f, 0.28f), floatArrayOf(0.72f, 0.12f, 0.26f), floatArrayOf(0.56f, -0.78f, 0.16f), 0.124f, 0.017f, 0.15f),
+                LockSpec(floatArrayOf(0.38f, 0.74f, 0.10f), floatArrayOf(0.76f, -0.02f, -0.10f), floatArrayOf(0.64f, -0.96f, -0.10f), 0.132f, 0.019f, 0.12f),
+                LockSpec(floatArrayOf(0.30f, 0.78f, 0.24f), floatArrayOf(0.73f, 0.08f, 0.20f), floatArrayOf(0.58f, -0.88f, 0.08f), 0.120f, 0.017f, 0.19f),
+                LockSpec(floatArrayOf(0.26f, 0.86f, 0.08f), floatArrayOf(0.75f, 0.20f, 0.04f), floatArrayOf(0.66f, -1.04f, -0.14f), 0.130f, 0.019f, 0.16f),
+                LockSpec(floatArrayOf(0.44f, 0.62f, -0.04f), floatArrayOf(0.77f, -0.14f, -0.18f), floatArrayOf(0.70f, -1.14f, -0.24f), 0.136f, 0.020f, 0.10f),
+
+                // 10 Soft pillow-draping nape under-locks resting smoothly behind neck & onto upper trapezius/pillow
+                LockSpec(floatArrayOf(-0.52f, 0.32f, -0.18f), floatArrayOf(-0.76f, -0.36f, -0.24f), floatArrayOf(-0.74f, -1.18f, -0.32f), 0.146f, 0.021f, 0.13f),
+                LockSpec(floatArrayOf(-0.44f, 0.20f, -0.32f), floatArrayOf(-0.72f, -0.50f, -0.38f), floatArrayOf(-0.74f, -1.26f, -0.44f), 0.148f, 0.021f, 0.09f),
+                LockSpec(floatArrayOf(-0.34f, 0.06f, -0.46f), floatArrayOf(-0.60f, -0.62f, -0.50f), floatArrayOf(-0.68f, -1.32f, -0.52f), 0.144f, 0.020f, 0.12f),
+                LockSpec(floatArrayOf(-0.50f, 0.46f, -0.12f), floatArrayOf(-0.76f, -0.20f, -0.18f), floatArrayOf(-0.72f, -1.14f, -0.26f), 0.142f, 0.020f, 0.18f),
+                LockSpec(floatArrayOf(-0.56f, 0.12f, -0.08f), floatArrayOf(-0.74f, -0.46f, -0.14f), floatArrayOf(-0.66f, -1.12f, -0.20f), 0.136f, 0.019f, 0.16f),
+
+                LockSpec(floatArrayOf(0.52f, 0.32f, -0.18f), floatArrayOf(0.76f, -0.36f, -0.24f), floatArrayOf(0.74f, -1.18f, -0.32f), 0.146f, 0.021f, 0.13f),
+                LockSpec(floatArrayOf(0.44f, 0.20f, -0.32f), floatArrayOf(0.72f, -0.50f, -0.38f), floatArrayOf(0.74f, -1.26f, -0.44f), 0.148f, 0.021f, 0.09f),
+                LockSpec(floatArrayOf(0.34f, 0.06f, -0.46f), floatArrayOf(0.60f, -0.62f, -0.50f), floatArrayOf(0.68f, -1.32f, -0.52f), 0.144f, 0.020f, 0.12f),
+                LockSpec(floatArrayOf(0.50f, 0.46f, -0.12f), floatArrayOf(0.76f, -0.20f, -0.18f), floatArrayOf(0.72f, -1.14f, -0.26f), 0.142f, 0.020f, 0.18f),
+                LockSpec(floatArrayOf(0.56f, 0.12f, -0.08f), floatArrayOf(0.74f, -0.46f, -0.14f), floatArrayOf(0.66f, -1.12f, -0.20f), 0.136f, 0.019f, 0.16f),
+
+                // 6 Layered dimensional crown volume locks (gives natural cohesive crown silhouette from every angle)
+                LockSpec(floatArrayOf(0.14f, 1.01f, 0.08f), floatArrayOf(-0.22f, 0.92f, 0.38f), floatArrayOf(-0.56f, 0.56f, 0.40f), 0.136f, 0.024f, 0.22f),
+                LockSpec(floatArrayOf(0.24f, 0.99f, 0.02f), floatArrayOf(0.54f, 0.78f, 0.24f), floatArrayOf(0.73f, 0.32f, 0.18f), 0.134f, 0.023f, 0.16f),
+                LockSpec(floatArrayOf(-0.08f, 1.01f, -0.08f), floatArrayOf(-0.50f, 0.76f, 0.16f), floatArrayOf(-0.73f, 0.22f, 0.10f), 0.134f, 0.023f, 0.14f),
+                LockSpec(floatArrayOf(0.06f, 1.04f, -0.14f), floatArrayOf(-0.36f, 0.90f, -0.04f), floatArrayOf(-0.70f, 0.42f, -0.12f), 0.136f, 0.023f, 0.18f),
+                LockSpec(floatArrayOf(0.12f, 1.02f, -0.16f), floatArrayOf(0.46f, 0.84f, -0.04f), floatArrayOf(0.72f, 0.36f, -0.12f), 0.134f, 0.023f, 0.15f),
+                LockSpec(floatArrayOf(-0.02f, 1.04f, 0.14f), floatArrayOf(0.28f, 0.94f, 0.36f), floatArrayOf(0.58f, 0.58f, 0.38f), 0.132f, 0.023f, 0.20f)
+            )
+        }
 
         val lockCols = 11
         val lockRows = 18
@@ -2681,12 +2737,20 @@ internal object BlossomUpperBodyBuilder {
                 val rearNapeMask = smoothStep(0.42f, 1.00f, -cosP)
                 val trueNapeMask = smoothStep(0.62f, 1.00f, -cosP)
                 val lateralJawTrim = smoothStep(0.42f, 0.92f, abs(sinP)) * (1f - frontMask * 0.80f) * (1f - smoothStep(0.25f, 0.85f, -cosP))
-                val earArchRelief = smoothStep(0.72f, 0.96f, abs(sinP)) * exp(-((cosP + 0.06f) / 0.24f).let { it * it }) * (1f - trueNapeMask)
-                // v74.0 / v83 Soft natural feminine forehead hairline (v83 eliminates jagged center V-cutout!)
+                val earArchRelief = if (v84ReferenceFraming) {
+                    smoothStep(0.64f, 0.92f, abs(sinP)) * exp(-((cosP + 0.08f) / 0.28f).let { it * it }) * (1f - trueNapeMask)
+                } else {
+                    smoothStep(0.72f, 0.96f, abs(sinP)) * exp(-((cosP + 0.06f) / 0.24f).let { it * it }) * (1f - trueNapeMask)
+                }
+                // v74.0 / v83 / v84 Soft natural feminine forehead hairline
                 val partPeak = exp(-((sinP - 0.20f) / 0.34f).let { it * it }) * frontMask
                 val templeSweep = smoothStep(0.22f, 0.84f, abs(sinP - 0.14f)) * frontMask
                 val hairlineBreakup = (0.0075f * sin(phi * 11.0f + 0.6f) + 0.0044f * cos(phi * 23.0f - 0.9f)) * frontMask
-                val frontRecess = if (v83CleanFraming) {
+                val frontRecess = if (v84ReferenceFraming) {
+                    0.224f + 0.010f * exp(-((sinP - 0.02f) / 0.40f).let { it * it }) * frontMask -
+                        0.024f * smoothStep(0.32f, 0.86f, abs(sinP)) * frontMask +
+                        (0.0045f * sin(phi * 15.0f + 0.5f)) * frontMask
+                } else if (v83CleanFraming) {
                     0.186f + 0.006f * exp(-((sinP - 0.06f) / 0.44f).let { it * it }) * frontMask -
                         0.018f * smoothStep(0.30f, 0.86f, abs(sinP)) * frontMask +
                         (0.0022f * sin(phi * 13.0f + 0.4f)) * frontMask
@@ -2696,7 +2760,7 @@ internal object BlossomUpperBodyBuilder {
                 val maxTheta = 0.585f * PI.toFloat() -
                     frontRecess * PI.toFloat() * frontMask -
                     0.072f * PI.toFloat() * lateralJawTrim -
-                    0.022f * PI.toFloat() * earArchRelief +
+                    (if (v84ReferenceFraming) 0.095f else 0.022f) * PI.toFloat() * earArchRelief +
                     0.155f * PI.toFloat() * rearNapeMask
 
                 val theta = (0.008f + v * (maxTheta / PI.toFloat())).coerceAtMost(0.83f) * PI.toFloat()
@@ -2708,7 +2772,8 @@ internal object BlossomUpperBodyBuilder {
                 val crownVolume = 0.116f * (1f - smoothStep(0.24f, 0.88f, v)) + 0.046f * smoothStep(0.18f, 0.80f, v) + crownPartLift
                 // Taper hairline flush right onto the scalp at v -> 1 (zero lifted cap shelf!)
                 val edgeTaper = 1f - (0.96f + 0.035f * frontMask) * smoothStep(0.66f, 1.0f, v)
-                val strandRib = (0.0042f * sin(phi * 24f + v * 4.0f) + 0.0024f * cos(phi * 42f - v * 5.6f)) * (if (v83CleanFraming) 0.58f else 1f)
+                val strandRib = (0.0042f * sin(phi * 24f + v * 4.0f) + 0.0024f * cos(phi * 42f - v * 5.6f)) *
+                    (if (v84ReferenceFraming) 0.42f else if (v83CleanFraming) 0.58f else 1f)
                 val loft = (crownVolume * edgeTaper + strandRib * (1f - smoothStep(0.72f, 1.0f, v))).coerceAtLeast(0.0008f)
 
                 val craniumBack = 1f + 0.095f * backMask * sinT
@@ -2870,7 +2935,10 @@ internal object BlossomUpperBodyBuilder {
     //     vMat.w encodes tierType + seed: [0..1) = airy wisp/flyaway,
     //     [1..2) = dense sculpted volumetric lock card with feathered needle tips.
     // -------------------------------------------------------------------------
-    fun buildBlossomHairWispsMesh(v83CleanFraming: Boolean = false): DynamicGlMesh {
+    fun buildBlossomHairWispsMesh(
+        v83CleanFraming: Boolean = false,
+        v84ReferenceFraming: Boolean = false
+    ): DynamicGlMesh {
         data class WispSpec(
             val p0: FloatArray,
             val p1: FloatArray,
@@ -2882,7 +2950,40 @@ internal object BlossomUpperBodyBuilder {
             val seed: Float
         )
 
-        val tier2Bangs = if (v83CleanFraming) {
+        val tier2Bangs = if (v84ReferenceFraming) {
+            // v84 Feathered wispy arched bangs matching 4-panel reference (y ~ 0.42..0.52 with serrated tips, hugging forehead cleanly)
+            listOf(
+                // 10 gently staggered primary bang tufts forming an arched feathered fringe
+                WispSpec(floatArrayOf(0.02f, 0.91f, 0.45f), floatArrayOf(-0.02f, 0.70f, 0.68f), floatArrayOf(-0.04f, 0.48f, 0.69f), 0.088f, 0.013f, 0.004f, true, 0.14f),
+                WispSpec(floatArrayOf(0.08f, 0.91f, 0.45f), floatArrayOf(0.10f, 0.69f, 0.68f), floatArrayOf(0.10f, 0.45f, 0.69f), 0.086f, 0.013f, 0.004f, true, 0.41f),
+                WispSpec(floatArrayOf(-0.06f, 0.91f, 0.45f), floatArrayOf(-0.14f, 0.69f, 0.67f), floatArrayOf(-0.17f, 0.44f, 0.68f), 0.088f, 0.013f, 0.004f, true, 0.72f),
+                WispSpec(floatArrayOf(0.14f, 0.90f, 0.44f), floatArrayOf(0.22f, 0.67f, 0.65f), floatArrayOf(0.24f, 0.46f, 0.66f), 0.086f, 0.013f, 0.004f, true, 0.22f),
+                WispSpec(floatArrayOf(-0.12f, 0.90f, 0.44f), floatArrayOf(-0.26f, 0.66f, 0.64f), floatArrayOf(-0.30f, 0.43f, 0.63f), 0.086f, 0.013f, 0.005f, true, 0.58f),
+                WispSpec(floatArrayOf(0.20f, 0.89f, 0.43f), floatArrayOf(0.34f, 0.64f, 0.61f), floatArrayOf(0.38f, 0.40f, 0.60f), 0.084f, 0.014f, 0.005f, true, 0.67f),
+                WispSpec(floatArrayOf(-0.18f, 0.89f, 0.43f), floatArrayOf(-0.38f, 0.62f, 0.59f), floatArrayOf(-0.44f, 0.37f, 0.56f), 0.084f, 0.014f, 0.005f, true, 0.83f),
+                WispSpec(floatArrayOf(0.24f, 0.88f, 0.42f), floatArrayOf(0.45f, 0.58f, 0.54f), floatArrayOf(0.54f, 0.28f, 0.48f), 0.084f, 0.014f, 0.005f, true, 0.37f),
+                WispSpec(floatArrayOf(-0.24f, 0.87f, 0.42f), floatArrayOf(-0.47f, 0.56f, 0.52f), floatArrayOf(-0.56f, 0.24f, 0.46f), 0.084f, 0.014f, 0.005f, true, 0.91f),
+                WispSpec(floatArrayOf(0.28f, 0.86f, 0.41f), floatArrayOf(0.55f, 0.46f, 0.47f), floatArrayOf(0.66f, 0.04f, 0.38f), 0.078f, 0.014f, 0.006f, true, 0.49f),
+                // 10 pointed wispy bang tips breaking the fringe line naturally
+                WispSpec(floatArrayOf(0.00f, 0.88f, 0.49f), floatArrayOf(0.03f, 0.64f, 0.69f), floatArrayOf(0.02f, 0.42f, 0.70f), 0.062f, 0.011f, 0.004f, false, 0.35f),
+                WispSpec(floatArrayOf(-0.07f, 0.88f, 0.49f), floatArrayOf(-0.10f, 0.64f, 0.69f), floatArrayOf(-0.10f, 0.41f, 0.69f), 0.062f, 0.011f, 0.004f, false, 0.59f),
+                WispSpec(floatArrayOf(0.09f, 0.88f, 0.48f), floatArrayOf(0.16f, 0.63f, 0.68f), floatArrayOf(0.17f, 0.42f, 0.68f), 0.062f, 0.011f, 0.004f, false, 0.81f),
+                WispSpec(floatArrayOf(-0.13f, 0.87f, 0.48f), floatArrayOf(-0.22f, 0.61f, 0.66f), floatArrayOf(-0.24f, 0.40f, 0.66f), 0.060f, 0.011f, 0.004f, false, 0.27f),
+                WispSpec(floatArrayOf(0.15f, 0.87f, 0.47f), floatArrayOf(0.28f, 0.61f, 0.64f), floatArrayOf(0.31f, 0.41f, 0.62f), 0.060f, 0.011f, 0.004f, false, 0.93f),
+                WispSpec(floatArrayOf(-0.19f, 0.86f, 0.47f), floatArrayOf(-0.34f, 0.59f, 0.61f), floatArrayOf(-0.38f, 0.36f, 0.59f), 0.058f, 0.010f, 0.005f, false, 0.48f),
+                WispSpec(floatArrayOf(0.21f, 0.86f, 0.46f), floatArrayOf(0.40f, 0.58f, 0.58f), floatArrayOf(0.45f, 0.34f, 0.54f), 0.058f, 0.010f, 0.005f, false, 0.53f),
+                WispSpec(floatArrayOf(0.05f, 0.87f, 0.50f), floatArrayOf(-0.04f, 0.65f, 0.69f), floatArrayOf(-0.03f, 0.46f, 0.70f), 0.058f, 0.010f, 0.004f, false, 0.17f),
+                WispSpec(floatArrayOf(-0.10f, 0.87f, 0.48f), floatArrayOf(-0.16f, 0.62f, 0.67f), floatArrayOf(-0.18f, 0.47f, 0.68f), 0.056f, 0.010f, 0.004f, false, 0.62f),
+                WispSpec(floatArrayOf(0.12f, 0.87f, 0.47f), floatArrayOf(0.22f, 0.62f, 0.66f), floatArrayOf(0.24f, 0.44f, 0.66f), 0.056f, 0.010f, 0.004f, false, 0.76f),
+                // Soft temple-framing cheek strands strictly anterior to the ear (z >= 0.24 near ear height)
+                WispSpec(floatArrayOf(-0.26f, 0.76f, 0.52f), floatArrayOf(-0.48f, 0.48f, 0.52f), floatArrayOf(-0.63f, 0.16f, 0.42f), 0.058f, 0.010f, 0.005f, false, 0.44f),
+                WispSpec(floatArrayOf(0.30f, 0.76f, 0.50f), floatArrayOf(0.50f, 0.48f, 0.49f), floatArrayOf(0.64f, 0.14f, 0.40f), 0.058f, 0.010f, 0.005f, false, 0.78f),
+                WispSpec(floatArrayOf(-0.36f, 0.66f, 0.42f), floatArrayOf(-0.62f, 0.30f, 0.42f), floatArrayOf(-0.66f, -0.18f, 0.34f), 0.052f, 0.010f, 0.005f, false, 0.28f),
+                WispSpec(floatArrayOf(0.36f, 0.66f, 0.42f), floatArrayOf(0.62f, 0.30f, 0.42f), floatArrayOf(0.66f, -0.18f, 0.34f), 0.052f, 0.010f, 0.005f, false, 0.52f),
+                WispSpec(floatArrayOf(-0.32f, 0.72f, 0.44f), floatArrayOf(-0.59f, 0.28f, 0.42f), floatArrayOf(-0.62f, -0.34f, 0.34f), 0.054f, 0.010f, 0.005f, false, 0.64f),
+                WispSpec(floatArrayOf(0.32f, 0.72f, 0.44f), floatArrayOf(0.59f, 0.28f, 0.42f), floatArrayOf(0.62f, -0.34f, 0.34f), 0.054f, 0.010f, 0.005f, false, 0.19f)
+            )
+        } else if (v83CleanFraming) {
             // v83 Clean Soft Feathered Forehead Bangs matching the 4-panel reference portrait:
             // continuous gentle arc across x = -0.48..+0.48 (y = 0.36..0.44 center -> 0.24..0.30 temples)
             // completely eliminating the giant jagged mountain-peak cutout in the center forehead!
@@ -2952,7 +3053,76 @@ internal object BlossomUpperBodyBuilder {
             )
         }
 
-        val wisps = listOf(
+        val wisps = if (v84ReferenceFraming) {
+            listOf(
+                // --- Tier 1 (12): Smooth low-loft crown arches keeping side silhouette sleek without stepped ledges ---
+                WispSpec(floatArrayOf(0.20f, 1.02f, 0.16f), floatArrayOf(-0.20f, 0.99f, 0.46f), floatArrayOf(-0.56f, 0.56f, 0.44f), 0.118f, 0.022f, 0.009f, true, 0.07f),
+                WispSpec(floatArrayOf(0.18f, 1.05f, 0.04f), floatArrayOf(-0.28f, 0.97f, 0.36f), floatArrayOf(-0.66f, 0.44f, 0.34f), 0.120f, 0.022f, 0.009f, true, 0.19f),
+                WispSpec(floatArrayOf(0.12f, 1.08f, -0.18f), floatArrayOf(-0.38f, 0.92f, -0.22f), floatArrayOf(-0.74f, 0.32f, -0.26f), 0.124f, 0.022f, 0.009f, true, 0.44f),
+                WispSpec(floatArrayOf(0.24f, 1.01f, 0.16f), floatArrayOf(0.50f, 0.88f, 0.38f), floatArrayOf(0.70f, 0.38f, 0.32f), 0.116f, 0.022f, 0.009f, true, 0.56f),
+                WispSpec(floatArrayOf(0.22f, 1.05f, 0.02f), floatArrayOf(0.54f, 0.86f, 0.28f), floatArrayOf(0.74f, 0.32f, 0.24f), 0.120f, 0.022f, 0.009f, true, 0.68f),
+                WispSpec(floatArrayOf(0.14f, 1.09f, -0.22f), floatArrayOf(0.48f, 0.89f, -0.22f), floatArrayOf(0.75f, 0.28f, -0.26f), 0.124f, 0.022f, 0.009f, true, 0.88f),
+                WispSpec(floatArrayOf(0.14f, 1.09f, 0.22f), floatArrayOf(-0.14f, 1.01f, 0.50f), floatArrayOf(-0.48f, 0.62f, 0.48f), 0.110f, 0.021f, 0.008f, true, 0.13f),
+                WispSpec(floatArrayOf(0.22f, 1.07f, 0.20f), floatArrayOf(0.42f, 0.93f, 0.44f), floatArrayOf(0.64f, 0.48f, 0.38f), 0.108f, 0.021f, 0.008f, true, 0.51f),
+                WispSpec(floatArrayOf(-0.10f, 1.10f, -0.10f), floatArrayOf(-0.52f, 0.88f, -0.20f), floatArrayOf(-0.76f, 0.22f, -0.26f), 0.118f, 0.021f, 0.009f, true, 0.84f),
+                WispSpec(floatArrayOf(0.24f, 1.09f, -0.12f), floatArrayOf(0.56f, 0.84f, -0.20f), floatArrayOf(0.78f, 0.20f, -0.26f), 0.118f, 0.021f, 0.009f, true, 0.29f),
+                WispSpec(floatArrayOf(0.06f, 1.09f, 0.18f), floatArrayOf(0.38f, 0.93f, 0.42f), floatArrayOf(0.68f, 0.44f, 0.36f), 0.110f, 0.020f, 0.008f, true, 0.63f),
+                WispSpec(floatArrayOf(-0.02f, 1.08f, 0.14f), floatArrayOf(-0.42f, 0.89f, 0.38f), floatArrayOf(-0.70f, 0.34f, 0.32f), 0.112f, 0.020f, 0.008f, true, 0.24f)
+            ) + tier2Bangs + listOf(
+                // --- Tier 3 (16): Sleek ear-clearing anterior cheek/jaw framing locks (z >= 0.22 across ear band) ---
+                // Left anterior cheek locks (8)
+                WispSpec(floatArrayOf(-0.32f, 0.82f, 0.34f), floatArrayOf(-0.71f, 0.14f, 0.32f), floatArrayOf(-0.52f, -0.86f, 0.24f), 0.084f, 0.018f, 0.010f, true, 0.15f),
+                WispSpec(floatArrayOf(-0.36f, 0.78f, 0.28f), floatArrayOf(-0.74f, 0.02f, 0.26f), floatArrayOf(-0.58f, -1.00f, 0.18f), 0.086f, 0.018f, 0.010f, true, 0.29f),
+                WispSpec(floatArrayOf(-0.28f, 0.84f, 0.30f), floatArrayOf(-0.72f, 0.22f, 0.28f), floatArrayOf(-0.54f, -0.74f, 0.22f), 0.080f, 0.017f, 0.010f, true, 0.43f),
+                WispSpec(floatArrayOf(-0.34f, 0.74f, 0.36f), floatArrayOf(-0.68f, 0.04f, 0.34f), floatArrayOf(-0.50f, -0.66f, 0.28f), 0.064f, 0.014f, 0.009f, false, 0.71f),
+                WispSpec(floatArrayOf(-0.38f, 0.72f, 0.26f), floatArrayOf(-0.75f, -0.10f, 0.24f), floatArrayOf(-0.62f, -1.08f, 0.14f), 0.072f, 0.016f, 0.010f, false, 0.94f),
+                WispSpec(floatArrayOf(-0.30f, 0.86f, 0.34f), floatArrayOf(-0.70f, 0.26f, 0.34f), floatArrayOf(-0.56f, -0.56f, 0.28f), 0.076f, 0.017f, 0.009f, true, 0.12f),
+                WispSpec(floatArrayOf(-0.40f, 0.66f, 0.24f), floatArrayOf(-0.76f, -0.18f, 0.22f), floatArrayOf(-0.56f, -0.96f, 0.18f), 0.074f, 0.016f, 0.010f, true, 0.62f),
+                WispSpec(floatArrayOf(-0.34f, 0.70f, 0.38f), floatArrayOf(-0.66f, -0.02f, 0.36f), floatArrayOf(-0.48f, -0.54f, 0.32f), 0.062f, 0.014f, 0.009f, true, 0.39f),
+
+                // Right anterior cheek locks (8)
+                WispSpec(floatArrayOf(0.32f, 0.82f, 0.34f), floatArrayOf(0.71f, 0.14f, 0.32f), floatArrayOf(0.52f, -0.88f, 0.24f), 0.084f, 0.018f, 0.010f, true, 0.19f),
+                WispSpec(floatArrayOf(0.36f, 0.78f, 0.28f), floatArrayOf(0.74f, 0.02f, 0.26f), floatArrayOf(0.58f, -1.02f, 0.18f), 0.086f, 0.018f, 0.010f, true, 0.33f),
+                WispSpec(floatArrayOf(0.29f, 0.83f, 0.30f), floatArrayOf(0.72f, 0.22f, 0.28f), floatArrayOf(0.54f, -0.76f, 0.22f), 0.080f, 0.017f, 0.010f, true, 0.47f),
+                WispSpec(floatArrayOf(0.34f, 0.74f, 0.36f), floatArrayOf(0.68f, 0.04f, 0.34f), floatArrayOf(0.50f, -0.68f, 0.28f), 0.064f, 0.014f, 0.009f, false, 0.76f),
+                WispSpec(floatArrayOf(0.38f, 0.72f, 0.26f), floatArrayOf(0.75f, -0.10f, 0.24f), floatArrayOf(0.62f, -1.10f, 0.14f), 0.072f, 0.016f, 0.010f, false, 0.06f),
+                WispSpec(floatArrayOf(0.30f, 0.86f, 0.34f), floatArrayOf(0.70f, 0.26f, 0.34f), floatArrayOf(0.56f, -0.58f, 0.28f), 0.076f, 0.017f, 0.009f, true, 0.25f),
+                WispSpec(floatArrayOf(0.40f, 0.66f, 0.24f), floatArrayOf(0.76f, -0.18f, 0.22f), floatArrayOf(0.56f, -0.98f, 0.18f), 0.074f, 0.016f, 0.010f, true, 0.70f),
+                WispSpec(floatArrayOf(0.34f, 0.70f, 0.38f), floatArrayOf(0.66f, -0.02f, 0.36f), floatArrayOf(0.48f, -0.56f, 0.32f), 0.062f, 0.014f, 0.009f, true, 0.44f),
+
+                // --- Tier 4 (18): Posterior behind-ear & nape drape (all z <= -0.22 in ear pocket) ---
+                WispSpec(floatArrayOf(-0.48f, 0.30f, -0.24f), floatArrayOf(-0.78f, -0.34f, -0.26f), floatArrayOf(-0.80f, -1.24f, -0.32f), 0.106f, 0.022f, 0.010f, true, 0.14f),
+                WispSpec(floatArrayOf(-0.44f, 0.16f, -0.32f), floatArrayOf(-0.76f, -0.52f, -0.38f), floatArrayOf(-0.82f, -1.32f, -0.44f), 0.110f, 0.022f, 0.010f, true, 0.38f),
+                WispSpec(floatArrayOf(-0.34f, 0.02f, -0.46f), floatArrayOf(-0.66f, -0.64f, -0.50f), floatArrayOf(-0.78f, -1.38f, -0.52f), 0.108f, 0.021f, 0.010f, true, 0.22f),
+                WispSpec(floatArrayOf(-0.42f, 0.48f, -0.24f), floatArrayOf(-0.76f, -0.20f, -0.26f), floatArrayOf(-0.78f, -1.16f, -0.28f), 0.100f, 0.021f, 0.010f, true, 0.55f),
+                WispSpec(floatArrayOf(-0.46f, 0.56f, -0.22f), floatArrayOf(-0.80f, -0.14f, -0.26f), floatArrayOf(-0.82f, -1.04f, -0.30f), 0.102f, 0.022f, 0.010f, true, 0.43f),
+                WispSpec(floatArrayOf(-0.36f, 0.36f, -0.36f), floatArrayOf(-0.74f, -0.36f, -0.40f), floatArrayOf(-0.80f, -1.16f, -0.44f), 0.104f, 0.022f, 0.010f, true, 0.77f),
+                WispSpec(floatArrayOf(-0.20f, 0.24f, -0.48f), floatArrayOf(-0.54f, -0.48f, -0.52f), floatArrayOf(-0.64f, -1.24f, -0.54f), 0.100f, 0.020f, 0.010f, true, 0.31f),
+                WispSpec(floatArrayOf(-0.50f, -0.12f, -0.24f), floatArrayOf(-0.78f, -0.72f, -0.28f), floatArrayOf(-0.84f, -1.36f, -0.34f), 0.084f, 0.016f, 0.010f, false, 0.87f),
+                WispSpec(floatArrayOf(-0.40f, -0.10f, -0.38f), floatArrayOf(-0.70f, -0.76f, -0.44f), floatArrayOf(-0.82f, -1.44f, -0.46f), 0.086f, 0.016f, 0.010f, false, 0.65f),
+
+                WispSpec(floatArrayOf(0.48f, 0.30f, -0.24f), floatArrayOf(0.78f, -0.34f, -0.26f), floatArrayOf(0.80f, -1.26f, -0.32f), 0.106f, 0.022f, 0.010f, true, 0.21f),
+                WispSpec(floatArrayOf(0.44f, 0.16f, -0.32f), floatArrayOf(0.76f, -0.52f, -0.38f), floatArrayOf(0.82f, -1.34f, -0.44f), 0.110f, 0.022f, 0.010f, true, 0.54f),
+                WispSpec(floatArrayOf(0.34f, 0.02f, -0.46f), floatArrayOf(0.66f, -0.64f, -0.50f), floatArrayOf(0.78f, -1.40f, -0.52f), 0.108f, 0.021f, 0.010f, true, 0.30f),
+                WispSpec(floatArrayOf(0.42f, 0.48f, -0.24f), floatArrayOf(0.76f, -0.20f, -0.26f), floatArrayOf(0.78f, -1.18f, -0.28f), 0.100f, 0.021f, 0.010f, true, 0.62f),
+                WispSpec(floatArrayOf(0.46f, 0.56f, -0.22f), floatArrayOf(0.80f, -0.14f, -0.26f), floatArrayOf(0.82f, -1.06f, -0.30f), 0.102f, 0.022f, 0.010f, true, 0.49f),
+                WispSpec(floatArrayOf(0.36f, 0.36f, -0.36f), floatArrayOf(0.74f, -0.36f, -0.40f), floatArrayOf(0.80f, -1.18f, -0.44f), 0.104f, 0.022f, 0.010f, true, 0.85f),
+                WispSpec(floatArrayOf(0.20f, 0.24f, -0.48f), floatArrayOf(0.54f, -0.48f, -0.52f), floatArrayOf(0.64f, -1.26f, -0.54f), 0.100f, 0.020f, 0.010f, true, 0.36f),
+                WispSpec(floatArrayOf(0.50f, -0.12f, -0.24f), floatArrayOf(0.78f, -0.72f, -0.28f), floatArrayOf(0.84f, -1.38f, -0.34f), 0.084f, 0.016f, 0.010f, false, 0.93f),
+                WispSpec(floatArrayOf(0.40f, -0.10f, -0.38f), floatArrayOf(0.70f, -0.76f, -0.44f), floatArrayOf(0.82f, -1.46f, -0.46f), 0.086f, 0.016f, 0.010f, false, 0.48f),
+
+                // --- Tier 5 (8): Soft outer-contour softening flyaways keeping ear pocket spotless ---
+                WispSpec(floatArrayOf(0.16f, 1.08f, 0.15f), floatArrayOf(-0.26f, 1.03f, 0.40f), floatArrayOf(-0.62f, 0.56f, 0.42f), 0.048f, 0.011f, 0.008f, false, 0.26f),
+                WispSpec(floatArrayOf(0.22f, 1.07f, 0.06f), floatArrayOf(0.52f, 0.88f, 0.32f), floatArrayOf(0.74f, 0.38f, 0.28f), 0.048f, 0.011f, 0.008f, false, 0.41f),
+                WispSpec(floatArrayOf(-0.34f, 0.72f, 0.30f), floatArrayOf(-0.74f, -0.02f, 0.26f), floatArrayOf(-0.66f, -0.92f, 0.16f), 0.046f, 0.010f, 0.009f, false, 0.12f),
+                WispSpec(floatArrayOf(0.34f, 0.72f, 0.30f), floatArrayOf(0.74f, -0.02f, 0.26f), floatArrayOf(0.66f, -0.92f, 0.16f), 0.046f, 0.010f, 0.009f, false, 0.59f),
+                WispSpec(floatArrayOf(-0.50f, 0.14f, -0.24f), floatArrayOf(-0.82f, -0.48f, -0.26f), floatArrayOf(-0.86f, -1.22f, -0.30f), 0.050f, 0.011f, 0.010f, false, 0.34f),
+                WispSpec(floatArrayOf(0.50f, 0.14f, -0.24f), floatArrayOf(0.82f, -0.48f, -0.26f), floatArrayOf(0.86f, -1.22f, -0.30f), 0.050f, 0.011f, 0.010f, false, 0.77f),
+                WispSpec(floatArrayOf(-0.36f, 0.32f, 0.32f), floatArrayOf(-0.70f, -0.24f, 0.28f), floatArrayOf(-0.50f, -0.84f, 0.26f), 0.042f, 0.009f, 0.010f, false, 0.51f),
+                WispSpec(floatArrayOf(0.36f, 0.32f, 0.32f), floatArrayOf(0.70f, -0.24f, 0.28f), floatArrayOf(0.50f, -0.84f, 0.26f), 0.042f, 0.009f, 0.010f, false, 0.87f)
+            )
+        } else {
+            listOf(
             // --- Tier 1 (16): Fuller Part-Line & Crown Root-Lift Volumetric Arches ---
             WispSpec(floatArrayOf(0.20f, 1.02f, 0.16f), floatArrayOf(-0.20f, 1.00f, 0.48f), floatArrayOf(-0.60f, 0.56f, 0.48f), 0.122f, 0.038f, 0.015f, true, 0.07f),
             WispSpec(floatArrayOf(0.18f, 1.05f, 0.04f), floatArrayOf(-0.30f, 0.98f, 0.34f), floatArrayOf(-0.70f, 0.44f, 0.34f), 0.128f, 0.040f, 0.016f, true, 0.19f),
@@ -3057,7 +3227,8 @@ internal object BlossomUpperBodyBuilder {
             WispSpec(floatArrayOf(0.20f, 1.11f, 0.08f), floatArrayOf(0.52f, 1.00f, 0.28f), floatArrayOf(0.84f, 0.32f, 0.20f), 0.042f, 0.011f, 0.015f, false, 0.64f),
             WispSpec(floatArrayOf(-0.42f, 0.28f, 0.30f), floatArrayOf(-0.74f, -0.26f, 0.28f), floatArrayOf(-0.52f, -0.84f, 0.26f), 0.042f, 0.010f, 0.016f, false, 0.51f),
             WispSpec(floatArrayOf(0.42f, 0.28f, 0.30f), floatArrayOf(0.74f, -0.26f, 0.28f), floatArrayOf(0.52f, -0.84f, 0.26f), 0.042f, 0.010f, 0.016f, false, 0.87f)
-        )
+            )
+        }
 
         val wispCols = 7
         val wispRows = 16
@@ -3113,9 +3284,15 @@ internal object BlossomUpperBodyBuilder {
                 val by = tz * ox - tx * oz
                 val bz = tx * oy - ty * ox
 
-                // Organic multi-harmonic S-wave drape along each lock (softer & cleaner in v83!)
+                // Organic multi-harmonic S-wave drape along each lock (softer & cleaner in v83/v84!)
                 val sWaveEnv = sin(t * PI.toFloat())
-                val effWaveAmp = if (v83CleanFraming) wisp.waveAmp * 0.58f else wisp.waveAmp
+                val effWaveAmp = if (v84ReferenceFraming) {
+                    wisp.waveAmp * 0.42f
+                } else if (v83CleanFraming) {
+                    wisp.waveAmp * 0.58f
+                } else {
+                    wisp.waveAmp
+                }
                 val sWaveOffset = effWaveAmp * (sin(t * 5.0f + wavePhase) + 0.30f * cos(t * 8.4f - wavePhase * 0.7f)) * sWaveEnv
                 val sWaveLoft = effWaveAmp * 0.42f * cos(t * 4.2f + wavePhase * 1.3f) * sWaveEnv
 
@@ -3124,7 +3301,8 @@ internal object BlossomUpperBodyBuilder {
                     (if (wisp.isVolumetricLock) 0.32f else 0.44f) * smoothStep(0.0f, 0.18f, t)
                 val tipEnv = 1f - (if (wisp.isVolumetricLock) 0.66f else 0.80f) * smoothStep(0.62f, 1.0f, t)
                 val curW = wisp.halfW * rootEnv * (0.88f + 0.18f * sWaveEnv) * tipEnv
-                val curLoft = wisp.archLoft * (0.20f + 0.80f * sWaveEnv)
+                val curLoft = wisp.archLoft * (0.20f + 0.80f * sWaveEnv) *
+                    (if (v84ReferenceFraming) (1f - 0.65f * smoothStep(0.75f, 1.0f, t)) else 1f)
 
                 for (c in 0 until wispCols) {
                     val u01 = c.toFloat() / (wispCols - 1)
@@ -3253,21 +3431,31 @@ internal object BlossomUpperBodyBuilder {
         val useV4Eyes = betaV4EyesAndEyelids || betaV5PortraitFace
         val v84Lash = betaV84CraniofacialSdf && !useV4Eyes
         val v83Lash = (betaV83AnatomicalFaceSculpt || betaV84CraniofacialSdf) && !useV4Eyes
-        val eyeCenterXAbs = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X else 0.256f
+        val eyeCenterXAbs = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X
+            v84Lash -> BlossomCraniofacialV84Builder.EYE_CENTER_X
+            else -> 0.256f
+        }
         val eyeCenterX = side * eyeCenterXAbs
-        val eyeCenterY = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Y else 0.038f
-        val eyeCenterZ = if (betaV5PortraitFace) {
-            BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Z
-        } else if (useV4Eyes) {
-            BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
-        } else 0.528f
-        val eyeWrapR = if (betaV5PortraitFace) {
-            BlossomPortraitHeadV5Builder.V5_EYE_WRAP_R
-        } else if (useV4Eyes) {
-            BlossomFaceHairV4Builder.V4_EYE_WRAP_R
-        } else (0.136f + (if (v84Lash) 0.0168f else if (v83Lash) 0.0150f else if (betaV82EyelidEyeIntegration) 0.017f else 0.024f))
+        val eyeCenterY = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Y
+            v84Lash -> BlossomCraniofacialV84Builder.EYE_CENTER_Y
+            else -> 0.038f
+        }
+        val eyeCenterZ = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Z
+            v84Lash -> BlossomCraniofacialV84Builder.EYE_CENTER_Z
+            useV4Eyes -> BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
+            else -> 0.528f
+        }
+        val eyeWrapR = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_WRAP_R
+            useV4Eyes -> BlossomFaceHairV4Builder.V4_EYE_WRAP_R
+            v84Lash -> BlossomCraniofacialV84Builder.EYE_RADIUS + 0.0168f
+            else -> 0.136f + (if (v83Lash) 0.0150f else if (betaV82EyelidEyeIntegration) 0.017f else 0.024f)
+        }
 
-        val clampedU = if (v84Lash) eyeU.coerceIn(-0.86f, 0.86f) else eyeU.coerceIn(-0.98f, 0.98f)
+        val clampedU = if (v84Lash) eyeU.coerceIn(-0.86f, 0.91f) else eyeU.coerceIn(-0.98f, 0.98f)
         val upperLidY = if (v84Lash) {
             BlossomCraniofacialV84Builder.evaluateV84UpperCutY(clampedU)
         } else {
@@ -3280,7 +3468,12 @@ internal object BlossomUpperBodyBuilder {
         }
         val seamY = lowerLidY + 0.0018f
 
-        val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (v83Lash) V83_EYE_HALF_W else 0.126f
+        val eyeHalfW = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_HALF_W
+            v84Lash -> BlossomCraniofacialV84Builder.EYE_HALF_W
+            v83Lash -> V83_EYE_HALF_W
+            else -> 0.126f
+        }
         val baseLx = side * (eyeCenterXAbs + clampedU * eyeHalfW)
         val baseLy = if (isUpper) {
             if (closedPose) seamY + 0.001f else upperLidY + (if (v84Lash) 0.0004f else if (v83Lash) 0.0010f else if (useV4Eyes) 0.0018f else 0.0028f)
@@ -3303,16 +3496,16 @@ internal object BlossomUpperBodyBuilder {
 
         // Delicate, softly feathered feminine lashes framing upper almond curve (zero stiff spikes from below!)
         val edgeEnv = if (v84Lash) {
-            smoothStep(-0.84f, -0.26f, clampedU) * (1f - smoothStep(0.66f, 0.86f, clampedU))
+            smoothStep(-0.86f, -0.28f, clampedU) * (1f - smoothStep(0.74f, 0.91f, clampedU))
         } else {
             smoothStep(-0.88f, -0.30f, clampedU) * (1f - smoothStep(0.78f, 0.98f, clampedU))
         }
-        val outerFlare = 0.72f + (if (betaV5PortraitFace) 0.54f else if (v84Lash) 0.34f else if (v83Lash) 0.44f else 0.40f) * smoothStep(-0.20f, 0.64f, clampedU)
+        val outerFlare = 0.72f + (if (betaV5PortraitFace) 0.54f else if (v84Lash) 0.42f else if (v83Lash) 0.44f else 0.40f) * smoothStep(-0.20f, 0.64f, clampedU)
         val lashLen = if (isUpper) {
             if (betaV5PortraitFace) {
                 0.0145f + 0.044f * edgeEnv * outerFlare
             } else if (v84Lash) {
-                0.0095f + 0.0225f * edgeEnv * outerFlare
+                0.0135f + 0.0295f * edgeEnv * outerFlare
             } else if (v83Lash) {
                 0.0135f + 0.032f * edgeEnv * outerFlare
             } else {
@@ -3322,7 +3515,7 @@ internal object BlossomUpperBodyBuilder {
             if (betaV5PortraitFace) {
                 0.0038f + 0.0072f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else if (v84Lash) {
-                0.0018f + 0.0032f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
+                0.0020f + 0.0038f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else if (v83Lash) {
                 0.0022f + 0.0038f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else {
@@ -3336,8 +3529,8 @@ internal object BlossomUpperBodyBuilder {
         val projZ: Float
         if (isUpper) {
             if (!closedPose) {
-                projZ = lashLen * (if (v84Lash) (0.92f * t - 0.10f * t * t) else if (v83Lash) (0.90f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
-                curlY = lashLen * (if (v84Lash) (0.04f * t + 0.22f * t * t) else if (v83Lash) (0.10f * t + 0.28f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
+                projZ = lashLen * (if (v84Lash) (0.84f * t - 0.14f * t * t) else if (v83Lash) (0.90f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
+                curlY = lashLen * (if (v84Lash) (0.22f * t + 0.44f * t * t) else if (v83Lash) (0.10f * t + 0.28f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
             } else {
                 projZ = lashLen * (0.90f * t - 0.10f * t * t)
                 curlY = -lashLen * (0.26f * t + 0.30f * t * t)
@@ -3465,8 +3658,8 @@ internal object BlossomUpperBodyBuilder {
         var idxOut = 0
         for ((stripIdx, cfg) in strips.withIndex()) {
             val baseVert = stripIdx * vertsPerStrip
-            val uMin = if (v84Lash) (if (cfg.isUpper) -0.82f else -0.78f) else (if (cfg.isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-            val uMax = if (v84Lash) (if (cfg.isUpper) 0.86f else 0.80f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+            val uMin = if (v84Lash) (if (cfg.isUpper) -0.84f else -0.76f) else (if (cfg.isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
+            val uMax = if (v84Lash) (if (cfg.isUpper) 0.91f else 0.84f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
             val localGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
             val rawRootZ = FloatArray(LASH_COLS)
@@ -3482,8 +3675,17 @@ internal object BlossomUpperBodyBuilder {
                     if (v84Lash) BlossomCraniofacialV84Builder.evaluateV84LowerCutY(eyeU) - 0.0010f
                     else evaluateLowerLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) - 0.0018f
                 }
-                val eyeCxAbs = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X else 0.256f
-                val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (v83Lash) V83_EYE_HALF_W else 0.126f
+                val eyeCxAbs = when {
+                    betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X
+                    v84Lash -> BlossomCraniofacialV84Builder.EYE_CENTER_X
+                    else -> 0.256f
+                }
+                val eyeHalfW = when {
+                    betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_HALF_W
+                    v84Lash -> BlossomCraniofacialV84Builder.EYE_HALF_W
+                    v83Lash -> V83_EYE_HALF_W
+                    else -> 0.126f
+                }
                 val rootLx = cfg.side * (eyeCxAbs + eyeU * eyeHalfW)
                 rawRootZ[c] = sampleLidSurfaceZ(rootLx, lidY, cfg.side, cfg.isUpper)
             }
@@ -3637,6 +3839,7 @@ internal object BlossomUpperBodyBuilder {
         val mouthInteriorRestPosNorm: FloatArray = FloatArray(0),
         val mouthInteriorOpenPosNorm: FloatArray = FloatArray(0),
         val useV5PortraitFace: Boolean = false,
+        val useV84Face: Boolean = false,
         val mouthOpenSlitDeltaPos: FloatArray = FloatArray(0),
         val headCervicalRotWeights: FloatArray = FloatArray(0)
     ) {
@@ -3772,25 +3975,34 @@ internal object BlossomUpperBodyBuilder {
 
         // Precompute sparse upper-eyelid blink targets in world space wrapping cleanly over both eyeballs
         // with strictly monotonic vertical row order (zero fold-over, zero eyeball/iris bleed-through!).
-        val eyeCenterXAbs = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X else 0.256f
-        val eyeRadius = if (betaV5PortraitFace) {
-            BlossomPortraitHeadV5Builder.V5_EYE_RADIUS
-        } else if (useV4Eyes) {
-            BlossomFaceHairV4Builder.V4_EYE_RADIUS
-        } else 0.136f
-        val eyeWrapR = if (betaV5PortraitFace) {
-            BlossomPortraitHeadV5Builder.V5_EYE_WRAP_R
-        } else if (useV84Face && !useV4Eyes) {
-            eyeRadius + 0.0176f
-        } else {
-            eyeRadius + if (useV4Eyes) 0.020f else 0.024f
+        val useV84EyesRig = useV84Face && !useV4Eyes
+        val eyeCenterXAbs = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X
+            useV84EyesRig -> BlossomCraniofacialV84Builder.EYE_CENTER_X
+            else -> 0.256f
         }
-        val eyeCenterY = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Y else 0.038f
-        val eyeCenterZ = if (betaV5PortraitFace) {
-            BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Z
-        } else if (useV4Eyes) {
-            BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
-        } else 0.528f
+        val eyeRadius = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_RADIUS
+            useV84EyesRig -> BlossomCraniofacialV84Builder.EYE_RADIUS
+            useV4Eyes -> BlossomFaceHairV4Builder.V4_EYE_RADIUS
+            else -> 0.136f
+        }
+        val eyeWrapR = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_WRAP_R
+            useV84EyesRig -> eyeRadius + 0.0176f
+            else -> eyeRadius + if (useV4Eyes) 0.020f else 0.024f
+        }
+        val eyeCenterY = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Y
+            useV84EyesRig -> BlossomCraniofacialV84Builder.EYE_CENTER_Y
+            else -> 0.038f
+        }
+        val eyeCenterZ = when {
+            betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Z
+            useV84EyesRig -> BlossomCraniofacialV84Builder.EYE_CENTER_Z
+            useV4Eyes -> BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
+            else -> 0.528f
+        }
         val blinkIdxBuf = IntArray(headMesh.vertexCount)
         val blinkPosBuf = FloatArray(headMesh.vertexCount * 6)
         val blinkRightBuf = BooleanArray(headMesh.vertexCount)
@@ -3818,7 +4030,12 @@ internal object BlossomUpperBodyBuilder {
 
             val side = if (lx >= 0f) 1f else -1f
             val ax = abs(lx)
-            val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (useClassicV83Eyelids) V83_EYE_HALF_W else 0.126f
+            val eyeHalfW = when {
+                betaV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_HALF_W
+                useV84EyesRig -> BlossomCraniofacialV84Builder.EYE_HALF_W
+                useClassicV83Eyelids -> V83_EYE_HALF_W
+                else -> 0.126f
+            }
             val eyeU = (ax - eyeCenterXAbs) / eyeHalfW
             if (abs(eyeU) >= 1.08f) continue
 
@@ -4230,8 +4447,8 @@ internal object BlossomUpperBodyBuilder {
                 if ((ly in -0.86f..-0.24f && ax < 0.46f && lz > 0.14f) || od > 0.001f) {
                     val lipHalfW = BlossomCraniofacialV84Builder.LIP_HALF_W
                     val lipU = (ax / lipHalfW).coerceIn(0f, 1.50f)
-                    val uOval = (ax / 0.156f).coerceIn(0f, 1f)
-                    val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 1.18).toFloat()
+                    val uOval = (ax / lipHalfW).coerceIn(0f, 1f)
+                    val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 0.94).toFloat()
                     val lipPartY = BlossomCraniofacialV84Builder.LIP_PART_CENTER_Y + 0.0115f * lipU * lipU
                     val dyFromSlit = ly - lipPartY
                     val neckFade = smoothStep(5.45f, 5.62f, wy) * smoothStep(0.16f, 0.38f, lz)
@@ -4254,10 +4471,9 @@ internal object BlossomUpperBodyBuilder {
                     val aboveTopo = smoothStep(-0.65f, 0.65f, oSign)
                     val finalAboveW = aboveExt * (1f - topoTrust) + aboveTopo * topoTrust
 
-                    // Cohesive, fold-proof upper-lip arch lift: broad smooth vertical/horizontal falloff
-                    // guarantees strictly positive surface Jacobian (ZERO quad fold-overs or corner specks!)
-                    val upperVertEnv = (1f - smoothStep(0.024f, 0.160f, dyFromSlit.coerceAtLeast(0f)))
-                    val upperHorizEnv = exp(-((ax / 0.138f).let { it * it })) * smoothStep(0.24f, 0.13f, ax)
+                    // Cohesive, fold-proof relaxed upper-lip arch lift (broad soft philtrum falloff prevents horizontal crease!)
+                    val upperVertEnv = (1f - smoothStep(0.018f, 0.210f, dyFromSlit.coerceAtLeast(0f)))
+                    val upperHorizEnv = exp(-((ax / 0.148f).let { it * it })) * smoothStep(0.24f, 0.13f, ax)
                     val upperLiftExt = finalAboveW * upperVertEnv * (0.55f * ovalArc + 0.45f * upperHorizEnv) * smoothStep(0.42f, 0.56f, lz) * neckFade
                     val upperLiftSleeve = aboveTopo * ovalArc * (1f - smoothStep(0.28f, 0.82f, od))
                     val upperLiftW = (upperLiftExt * (1f - isSleeve) + upperLiftSleeve * isSleeve).coerceIn(0f, 1f)
@@ -4271,7 +4487,7 @@ internal object BlossomUpperBodyBuilder {
                     } else 0f
                     val palateLiftY = if (palateClearW > 0.001f) {
                         val deepRoofGate = smoothStep(0.14f, 0.42f, od)
-                        val targetRoofY = -0.354f - 0.018f * (1f - ovalArc)
+                        val targetRoofY = -0.350f - 0.018f * (1f - ovalArc)
                         (targetRoofY - ly).coerceAtLeast(0f) * palateClearW * deepRoofGate
                     } else 0f
                     val palateBackZ = -0.056f * palateClearW * smoothStep(0.008f, 0.18f, od)
@@ -4295,7 +4511,7 @@ internal object BlossomUpperBodyBuilder {
                         smoothStep(0.44f, 0.58f, lz) * neckFade
 
                     // Soft natural commissure rounding pulling corners gently inward into an expressive oval
-                    val cornerExtW = exp(-(((ax - 0.148f) / 0.046f).let { it * it } + ((ly + 0.412f) / 0.056f).let { it * it })) *
+                    val cornerExtW = exp(-(((ax - 0.152f) / 0.046f).let { it * it } + ((ly - BlossomCraniofacialV84Builder.LIP_PART_CENTER_Y) / 0.056f).let { it * it })) *
                         smoothStep(0.38f, 0.56f, lz) * neckFade
                     val cornerInW = (cornerExtW * (1f - isSleeve) + cornerBuccalW * isSleeve).coerceIn(0f, 1f)
 
@@ -4316,14 +4532,14 @@ internal object BlossomUpperBodyBuilder {
                     } else 0f
 
                     val dlxM = -side * 0.015f * cornerInW
-                    var dlyM = 0.034f * upperLiftW + palateLiftY + jawDly + lowerFloorDropY
-                    var dlzM = jawDlz + 0.003f * upperLiftW * (1f - isSleeve) + 0.011f * lowerLipPillowW + palateBackZ + cornerBuccalBackZ
+                    var dlyM = 0.017f * upperLiftW + palateLiftY + jawDly + lowerFloorDropY
+                    var dlzM = jawDlz - 0.004f * upperLiftW * (1f - isSleeve) + 0.011f * lowerLipPillowW + palateBackZ + cornerBuccalBackZ
 
                     // Hard geometric invariant: upper & corner oral mucosal sleeve (od > 0.002, oSign >= -0.05) MUST
                     // stay strictly below the philtrum hollow AND strictly behind the curved exterior philtrum/cheek
                     // skin envelope so ZERO vertex or 1-pixel corner speck can ever pop through at any mouthOpen!
                     if (od > 0.002f && oSign >= -0.05f) {
-                        val maxSafeRoofY = -0.354f - 0.028f * (1f - ovalArc)
+                        val maxSafeRoofY = -0.350f - 0.026f * (1f - ovalArc)
                         if (ly + dlyM > maxSafeRoofY) {
                             dlyM = (maxSafeRoofY - ly).coerceAtLeast(0f)
                         }
@@ -4338,7 +4554,7 @@ internal object BlossomUpperBodyBuilder {
                         val dw = localDeltaToWorld(dlxM, dlyM, dlzM)
                         val dnw = localDeltaToWorld(
                             -side * 0.035f * cornerInW,
-                            0.070f * upperLiftW - 0.055f * jawWeight + 0.055f * lowerLipPillowW,
+                            0.025f * upperLiftW - 0.055f * jawWeight + 0.055f * lowerLipPillowW,
                             0.022f * lowerLipPillowW
                         )
                         mouthOpenIdxBuf[mouthOpenCount] = i
@@ -4705,8 +4921,8 @@ internal object BlossomUpperBodyBuilder {
                 val side = if (stripIdx == 1 || stripIdx == 3) 1f else -1f
                 val isUpper = stripIdx < 2
                 val v84LashRig = useV84Face && !useV4Eyes
-                val uMin = if (v84LashRig) (if (isUpper) -0.82f else -0.78f) else (if (isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-                val uMax = if (v84LashRig) (if (isUpper) 0.86f else 0.80f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+                val uMin = if (v84LashRig) (if (isUpper) -0.84f else -0.76f) else (if (isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
+                val uMax = if (v84LashRig) (if (isUpper) 0.91f else 0.84f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
                 val closedGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
                 for (c in 0 until LASH_COLS) {
@@ -4857,6 +5073,7 @@ internal object BlossomUpperBodyBuilder {
             mouthInteriorRestPosNorm = mouthIntRest,
             mouthInteriorOpenPosNorm = mouthIntOpen,
             useV5PortraitFace = betaV5PortraitFace,
+            useV84Face = useV84EyesRig,
             mouthOpenSlitDeltaPos = if (useV83Face && !useV84Face) mouthOpenSlitDeltaBuf.copyOf(mouthOpenCount * 3) else FloatArray(0),
             headCervicalRotWeights = if (betaV84CraniofacialSdf && v84HeadCervicalWeights.size == headMesh.vertexCount) {
                 v84HeadCervicalWeights
@@ -5219,13 +5436,22 @@ internal object BlossomUpperBodyBuilder {
             val gazePitch = -gazeY * 0.115f // up to +/- 6.6 deg vertical gaze shift
             val cyG = cos(gazeYaw); val syG = sin(gazeYaw)
             val cpG = cos(gazePitch); val spG = sin(gazePitch)
-            val eyeCxAbs = if (cache.useV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X else 0.256f
-            val eyeCenterY = if (cache.useV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Y else 0.038f
-            val eyeCenterZ = if (cache.useV5PortraitFace) {
-                BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Z
-            } else if (cache.useV4EyesAndEyelids) {
-                BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
-            } else 0.528f
+            val eyeCxAbs = when {
+                cache.useV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X
+                cache.useV84Face -> BlossomCraniofacialV84Builder.EYE_CENTER_X
+                else -> 0.256f
+            }
+            val eyeCenterY = when {
+                cache.useV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Y
+                cache.useV84Face -> BlossomCraniofacialV84Builder.EYE_CENTER_Y
+                else -> 0.038f
+            }
+            val eyeCenterZ = when {
+                cache.useV5PortraitFace -> BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Z
+                cache.useV84Face -> BlossomCraniofacialV84Builder.EYE_CENTER_Z
+                cache.useV4EyesAndEyelids -> BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
+                else -> 0.528f
+            }
             for (i in 0 until eyesMesh.vertexCount) {
                 val side = if (i < halfVerts) -1f else 1f
                 val eyeCx = side * eyeCxAbs

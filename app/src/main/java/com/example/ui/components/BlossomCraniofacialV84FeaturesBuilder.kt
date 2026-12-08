@@ -60,8 +60,8 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
         val seamY = lowerY + 0.0012f
 
         val lx = side * (EYE_CX + u * EYE_HALF_W)
-        // Taper smoothly into both tapered almond canthi (upperY & lowerY naturally converge to 0 at u=+-0.94!)
-        val outerTaper = smoothStep(0.92f, 0.54f, u)
+        // Taper smoothly to 0 into both tapered almond canthi (upperY & lowerY converge at u=+-0.94 -> ZERO outer tail!)
+        val outerTaper = smoothStep(0.90f, 0.50f, u)
         val innerTaper = smoothStep(-0.94f, -0.68f, u)
         val spanTaper = outerTaper * innerTaper
 
@@ -71,7 +71,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
             lowerY + 0.0004f
         }
         val dirY = if (isUpper) 1f else -1f
-        val thickSpan = (if (isUpper) 0.0102f else 0.0094f) * (0.18f + 0.82f * spanTaper)
+        val thickSpan = (if (isUpper) 0.0102f else 0.0086f) * spanTaper
         val yCurve = if (v < 0.30f) {
             val tIn = v / 0.30f
             -0.0016f * (1f - tIn) * spanTaper
@@ -87,13 +87,13 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
 
         // Hug eyeball cleanly at v=0, crest softly at v=0.38, then tuck strictly BEHIND v84 lid skin
         val crestBoost = sin(smoothStep(0.0f, 0.92f, v) * PI.toFloat()) *
-            (if (isUpper) 0.0052f else 0.0046f) * (0.18f + 0.82f * spanTaper)
-        val outerRetract = -0.0044f * smoothStep(0.52f, 1.0f, v) - 0.0050f * (1f - outerTaper)
+            (if (isUpper) 0.0052f else 0.0038f) * spanTaper
+        val outerRetract = -0.0046f * smoothStep(0.50f, 1.0f, v) - 0.0064f * (1f - outerTaper)
         // Subtle anatomical medial caruncle pillow filling the inner tear-duct cleanly from front & below
         val caruncleBoost = if (!closedPose && u < -0.66f) {
             0.0036f * exp(-((u + 0.84f) / 0.10f).let { it * it }) * sin(v * PI.toFloat())
         } else 0f
-        val wrapR = (EYE_R + 0.0030f + crestBoost + outerRetract + caruncleBoost).coerceAtLeast(EYE_R + 0.0012f)
+        val wrapR = (EYE_R + 0.0028f + crestBoost + outerRetract + caruncleBoost).coerceAtLeast(EYE_R + 0.0008f)
         val safeRad2 = rad2.coerceAtMost(wrapR * wrapR - 0.0003f)
         val lz = EYE_CZ + sqrt((wrapR * wrapR - safeRad2).coerceAtLeast(0.0003f))
         return floatArrayOf(lx, ly, lz)
@@ -181,18 +181,18 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                     val wPt = BlossomUpperBodyBuilder.headLocalToWorld(pt[0], pt[1], pt[2])
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
 
-                    // Natural moist pink inner waterline & soft lacrimal caruncle; subtle tightline on upper rim
-                    val innerWaterlineW = (1f - smoothStep(0.08f, 0.56f, v)) * smoothStep(0.88f, 0.55f, eyeU)
+                    // Natural moist pink inner waterline & soft lacrimal caruncle; crisp tightline on upper rim
+                    val innerWaterlineW = (1f - smoothStep(0.08f, 0.56f, v)) * smoothStep(0.86f, 0.52f, eyeU)
                     val caruncleW = (1f - smoothStep(-0.88f, -0.68f, eyeU)) * (1f - smoothStep(0.25f, 0.78f, v))
                     val upperTightlineW = if (cfg.isUpper) {
-                        smoothStep(0.18f, 0.44f, v) * (1f - smoothStep(0.56f, 0.85f, v)) *
-                            smoothStep(0.86f, 0.48f, abs(eyeU))
+                        smoothStep(0.14f, 0.44f, v) * (1f - smoothStep(0.58f, 0.88f, v)) *
+                            smoothStep(0.92f, 0.50f, eyeU) * smoothStep(-0.90f, -0.58f, eyeU)
                     } else 0f
 
-                    val mucosa = (innerWaterlineW * (if (cfg.isUpper) 0.24f else 0.36f) + caruncleW * 0.46f).coerceIn(0f, 0.62f)
-                    val wetness = (0.025f + innerWaterlineW * 0.16f + caruncleW * 0.14f).coerceIn(0.02f, 0.28f)
-                    val ao = (0.94f - upperTightlineW * 0.46f - (1f - smoothStep(0.0f, 0.22f, v)) * 0.12f).coerceIn(0.36f, 0.98f)
-                    val pigment = (0.012f + upperTightlineW * 0.55f).coerceIn(0.01f, 0.62f)
+                    val mucosa = (innerWaterlineW * (if (cfg.isUpper) 0.22f else 0.32f) + caruncleW * 0.44f).coerceIn(0f, 0.58f)
+                    val wetness = (0.025f + innerWaterlineW * 0.15f + caruncleW * 0.14f).coerceIn(0.02f, 0.26f)
+                    val ao = (0.94f - upperTightlineW * 0.54f - (1f - smoothStep(0.0f, 0.22f, v)) * 0.10f).coerceIn(0.32f, 0.98f)
+                    val pigment = (0.012f + upperTightlineW * 0.68f).coerceIn(0.01f, 0.74f)
 
                     val dst = (baseVert + r * WATERLINE_COLS + c) * stride
                     data[dst] = wPt[0]; data[dst + 1] = wPt[1]; data[dst + 2] = wPt[2]
@@ -404,15 +404,15 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 val xNorm = u * 2f - 1f
                 val rad = sqrt((xNorm * xNorm + yNorm * yNorm).coerceAtMost(1.5f))
                 val ovalXMod = 0.68f + 0.32f * cos(yNorm * 1.15f)
-                val lx = xNorm * 0.140f * ovalXMod
-                val ly = -0.452f + yNorm * 0.112f
+                val lx = xNorm * 0.144f * ovalXMod
+                val ly = -0.456f + yNorm * 0.116f
                 val lz = 0.335f + 0.175f * smoothStep(0.18f, 1.12f, rad)
                 vaultGrid[r][c] = floatArrayOf(lx, ly, lz)
                 vaultM0[r][c] = v
                 vaultM1[r][c] = u
                 vaultM2[r][c] = (0.36f + 0.30f * smoothStep(0.25f, 1.0f, rad)).coerceIn(0.32f, 0.70f)
                 // Gently stretch lower oral floor with jaw so floor stays closed behind lower lip
-                vaultJaw[r][c] = (1f - smoothStep(0.05f, 0.45f, v)) * 0.55f
+                vaultJaw[r][c] = (1f - smoothStep(0.05f, 0.50f, v)) * 0.72f
             }
         }
         emitGridPart(0, vaultCols, vaultRows, vaultGrid, vaultM0, vaultM1, vaultM2, 0.0f, vaultJaw, floatArrayOf(0f, 0f, 1f))
@@ -460,8 +460,8 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 val baseLz = 0.562f + cos(archAng) * archRz
                 val lz = baseLz + toothConvexZ + interdentalGroove + tipTuckZ
 
-                val gumTopY = -0.351f + 0.011f * uS * uS
-                val toothLen = (0.064f + centralBoost + canineBoost - 0.011f * uS * uS + incisalEmbrasureScallop)
+                val gumTopY = -0.346f + 0.011f * uS * uS
+                val toothLen = (0.056f + centralBoost + canineBoost - 0.010f * uS * uS + incisalEmbrasureScallop)
                 val ly = gumTopY - v * toothLen
 
                 upperGrid[r][c] = floatArrayOf(lx, ly, lz)
@@ -499,8 +499,8 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 val baseLz = 0.540f + cos(archAng) * archRz
                 val lz = baseLz + toothConvexZ + interdentalGroove + tipTuckZ
 
-                val gumBotY = -0.506f + 0.011f * uS * uS
-                val toothLen = 0.044f - 0.007f * uS * uS - 0.0020f * embrasureNotch * smoothStep(0.70f, 1.0f, v)
+                val gumBotY = -0.514f + 0.011f * uS * uS
+                val toothLen = 0.036f - 0.006f * uS * uS - 0.0020f * embrasureNotch * smoothStep(0.70f, 1.0f, v)
                 val ly = gumBotY + v * toothLen
 
                 lowerGrid[r][c] = floatArrayOf(lx, ly, lz)
@@ -528,18 +528,18 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
             // (eliminating the narrow pointed strawberry / central V-point!)
             val tipT = smoothStep(0.76f, 1.0f, tLen)
             val tipDome = Math.pow((1.0 - Math.pow(tipT.toDouble(), 2.8)).coerceAtLeast(0.0004), 0.34).toFloat()
-            val halfW = 0.130f * (0.96f - 0.10f * smoothStep(0.35f, 0.88f, tLen)) * tipDome
-            val halfH = 0.036f * (0.88f + 0.12f * sin(tLen * PI.toFloat())) *
-                (0.42f + 0.58f * (1f - smoothStep(0.62f, 1.0f, tLen))) * tipDome
+            val halfW = 0.142f * (0.96f - 0.08f * smoothStep(0.38f, 0.90f, tLen)) * tipDome
+            val halfH = 0.039f * (0.88f + 0.12f * sin(tLen * PI.toFloat())) *
+                (0.46f + 0.54f * (1f - smoothStep(0.66f, 1.0f, tLen))) * tipDome
 
-            // Broad dorsal body sits comfortably below the dark cavity crescent beneath the upper incisors,
-            // while the soft rounded anterior rim eases smoothly down & in behind the lower lip (ZERO central point!)
-            val zProgress = tLen - 0.11f * smoothStep(0.72f, 1.0f, tLen)
-            val spineZ = 0.365f + 0.296f * zProgress
-            val spineY = -0.464f + 0.014f * sin(tLen * PI.toFloat() * 0.85f) - 0.028f * smoothStep(0.64f, 1.0f, tLen)
+            // Broad dorsal body sits low & naturally on the lower oral floor behind the lower lip,
+            // eliminating any dark void beneath the tongue tip (matching Reference Panel 4!).
+            val zProgress = tLen - 0.10f * smoothStep(0.72f, 1.0f, tLen)
+            val spineZ = 0.365f + 0.285f * zProgress
+            val spineY = -0.474f + 0.012f * sin(tLen * PI.toFloat() * 0.85f) - 0.024f * smoothStep(0.62f, 1.0f, tLen)
 
-            // Posterior root anchors gently toward pharynx (0.64), anterior body/tip moves with mandible (0.88)
-            val rowJawW = 0.64f + 0.24f * smoothStep(0.10f, 0.72f, tLen)
+            // Anterior tongue tracks the lower mandible 1.00x so it never floats mid-cavity when mouth opens!
+            val rowJawW = 0.72f + 0.28f * smoothStep(0.08f, 0.70f, tLen)
 
             for (c in 0 until tongueCols) {
                 val uWrap = c.toFloat() / (tongueCols - 1) // 0..1 -> 0..2*PI
@@ -551,13 +551,13 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 val dorsalW = smoothStep(-0.15f, 0.65f, cosT)
                 val ventralW = smoothStep(0.15f, -0.65f, cosT)
                 // Subtle central median lingual sulcus on dorsal body, fading cleanly out before the rounded tip
-                val sulcus = -0.0040f * dorsalW * exp(-((sinT / 0.26f).let { it * it })) *
+                val sulcus = -0.0038f * dorsalW * exp(-((sinT / 0.26f).let { it * it })) *
                     (1f - smoothStep(0.48f, 0.80f, tLen))
-                // Slightly flatter ventral underside seated cleanly onto sublingual floor
+                // Plush ventral sublingual floor extending smoothly down into the mandibular basin
                 val yOffset = if (cosT >= 0f) {
                     cosT * halfH + sulcus
                 } else {
-                    cosT * (halfH * 0.88f) - 0.010f * ventralW * (1f - smoothStep(0.68f, 1.0f, tLen))
+                    cosT * (halfH * 0.96f) - 0.020f * ventralW * (1f - smoothStep(0.70f, 1.0f, tLen))
                 }
                 val lx = sinT * halfW
                 val ly = spineY + yOffset
@@ -626,7 +626,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 // Relax broad U-rounded tongue cleanly onto open mandibular floor behind lower lip
                 if (src[s + 9] > 1.5f) {
                     val tipT = src[s + 7].coerceIn(0f, 1f)
-                    rp[1] += 0.002f * (1f - 0.50f * tipT)
+                    rp[1] -= 0.004f * tipT
                     rp[2] += 0.008f * tipT
                 }
                 val wp = BlossomUpperBodyBuilder.headLocalToWorld(rp[0], rp[1], rp[2])

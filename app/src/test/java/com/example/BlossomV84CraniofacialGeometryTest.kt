@@ -458,11 +458,11 @@ class BlossomV84CraniofacialGeometryTest {
                 if (ly in -0.660f..-0.560f) chinFrontZMax = max(chinFrontZMax, lz)
             }
 
-            // Nostril cavity vs alar rim
-            if (abs(ax - 0.038f) < 0.018f && abs(ly + 0.224f) < 0.018f && lz > 0.50f) {
+            // Nostril cavity vs alar rim (aligned to petite v84 shorter nose base)
+            if (abs(ax - 0.036f) < 0.018f && abs(ly + 0.214f) < 0.018f && lz > 0.50f) {
                 nostrilZMin = min(nostrilZMin, lz)
             }
-            if (abs(ax - 0.068f) < 0.020f && abs(ly + 0.206f) < 0.018f && lz > 0.50f) {
+            if (abs(ax - 0.062f) < 0.022f && abs(ly + 0.199f) < 0.018f && lz > 0.50f) {
                 alarZMax = max(alarZMax, lz)
             }
 
@@ -902,6 +902,33 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue(
             "Open mouth must show a clear dark cavity gap between upper incisors ($upperIncisorMinY) and anterior tongue ($openAnteriorTongueMaxY); gap=$cavityGap >= 0.035f",
             cavityGap >= 0.035f
+        )
+
+        // 4. Open-mouth relaxed upper lip profile (zero forward duckbill flare) & low-resting tongue & valid v84 hair framing
+        assertFiniteWithUnitNormals(scene.blossomHairMesh, "v84 reference hair cap")
+        assertFiniteWithUnitNormals(scene.blossomHairWispsMesh, "v84 reference hair wisps")
+        val openHeadSnapshot = extractFloatSnapshot(scene.blossomHeadMesh)
+        var openUpperLipMaxZ = Float.NEGATIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(openHeadSnapshot[b], openHeadSnapshot[b + 1], openHeadSnapshot[b + 2])
+            if (abs(lp[0]) < 0.05f && lp[1] in -0.405f..-0.355f && lp[2] > 0.65f) {
+                openUpperLipMaxZ = max(openUpperLipMaxZ, lp[2])
+            }
+        }
+        scene.update(v84State(mouthOpen = 0f), includeLithotomyBody = true)
+        val restHeadSnapshot = extractFloatSnapshot(scene.blossomHeadMesh)
+        var restUpperLipMaxZ = Float.NEGATIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(restHeadSnapshot[b], restHeadSnapshot[b + 1], restHeadSnapshot[b + 2])
+            if (abs(lp[0]) < 0.05f && lp[1] in -0.405f..-0.355f && lp[2] > 0.65f) {
+                restUpperLipMaxZ = max(restUpperLipMaxZ, lp[2])
+            }
+        }
+        assertTrue(
+            "Open-mouth upper lip ($openUpperLipMaxZ) must relax naturally without duckbill flare over rest ($restUpperLipMaxZ)",
+            openUpperLipMaxZ <= restUpperLipMaxZ + 0.004f
         )
     }
 }

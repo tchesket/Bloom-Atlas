@@ -577,6 +577,9 @@ class VulvaAnatomySceneMesh {
     private var v83HairMesh: DynamicGlMesh? = null
     private var v83HairMeshSoftFlag: Boolean = false
     private var v83HairWispsMesh: DynamicGlMesh? = null
+    private var v84HairMesh: DynamicGlMesh? = null
+    private var v84HairMeshSoftFlag: Boolean = false
+    private var v84HairWispsMesh: DynamicGlMesh? = null
     var blossomHairMesh: DynamicGlMesh
         private set
     var blossomHairWispsMesh: DynamicGlMesh
@@ -1080,8 +1083,9 @@ class VulvaAnatomySceneMesh {
             val lastUsedV83HairFraming = lastBetaV83AnatomicalFaceSculpt || lastUsedV84Head
             val v4HairChanged = state.betaV4SculptedHair != lastBetaV4SculptedHair ||
                 state.betaV5NaturalHair != lastBetaV5NaturalHair ||
+                useV84Head != lastUsedV84Head ||
                 useV83HairFraming != lastUsedV83HairFraming ||
-                (useV83HairFraming && !state.betaV4SculptedHair && !state.betaV5NaturalHair && state.betaSoftHair != lastBetaSoftHair)
+                ((useV83HairFraming || useV84Head) && !state.betaV4SculptedHair && !state.betaV5NaturalHair && state.betaSoftHair != lastBetaSoftHair)
             if (v4HeadMeshChanged || v4HairChanged) {
                 // CRITICAL: Always restore EVERY currently active mesh (neck, head, eyes, hair, wisps,
                 // lashes, eyelid rims, mouth interior) to exact unposed bind-pose BEFORE rebuilding or
@@ -1196,7 +1200,8 @@ class VulvaAnatomySceneMesh {
 
                     val rebuiltEyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(
                         betaV4EyesAndEyelids = state.betaV4EyesAndEyelids,
-                        betaV5PortraitFace = state.betaV5PortraitFace
+                        betaV5PortraitFace = state.betaV5PortraitFace,
+                        betaV84CraniofacialSdf = useV84Head
                     )
                     System.arraycopy(rebuiltEyes.vertexData, 0, blossomEyesMesh.vertexData, 0, blossomEyesMesh.vertexData.size)
                     blossomEyesMesh.commitVertices()
@@ -1321,6 +1326,23 @@ class VulvaAnatomySceneMesh {
                         }
                         blossomHairMesh = v4HairMesh!!
                         blossomHairWispsMesh = v4HairWispsMesh!!
+                    } else if (useV84Head) {
+                        if (v84HairMesh == null || v84HairMeshSoftFlag != state.betaSoftHair) {
+                            v84HairMesh = BlossomUpperBodyBuilder.buildBlossomHairMesh(
+                                betaSoftHair = state.betaSoftHair,
+                                v83CleanFraming = true,
+                                v84ReferenceFraming = true
+                            )
+                            v84HairMeshSoftFlag = state.betaSoftHair
+                        }
+                        if (v84HairWispsMesh == null) {
+                            v84HairWispsMesh = BlossomUpperBodyBuilder.buildBlossomHairWispsMesh(
+                                v83CleanFraming = true,
+                                v84ReferenceFraming = true
+                            )
+                        }
+                        blossomHairMesh = v84HairMesh!!
+                        blossomHairWispsMesh = v84HairWispsMesh!!
                     } else if (useV83HairFraming) {
                         if (v83HairMesh == null || v83HairMeshSoftFlag != state.betaSoftHair) {
                             v83HairMesh = BlossomUpperBodyBuilder.buildBlossomHairMesh(

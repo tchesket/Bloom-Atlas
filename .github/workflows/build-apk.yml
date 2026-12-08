@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - antigravity
 
 jobs:
   build:
@@ -50,6 +51,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bloom-Atlas-main-APK
+          name: ${{ github.ref_name == 'antigravity' && 'Bloom-Atlas-Alt-APK' || 'Bloom-Atlas-main-APK' }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
