@@ -182,17 +182,17 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
 
                     // Natural moist pink inner waterline & soft lacrimal caruncle; crisp tightline on upper rim
-                    val innerWaterlineW = (1f - smoothStep(0.08f, 0.56f, v)) * smoothStep(0.86f, 0.52f, eyeU)
+                    val innerWaterlineW = (1f - smoothStep(0.08f, 0.56f, v)) * smoothStep(0.84f, 0.50f, eyeU)
                     val caruncleW = (1f - smoothStep(-0.88f, -0.68f, eyeU)) * (1f - smoothStep(0.25f, 0.78f, v))
                     val upperTightlineW = if (cfg.isUpper) {
-                        smoothStep(0.14f, 0.44f, v) * (1f - smoothStep(0.58f, 0.88f, v)) *
-                            smoothStep(0.92f, 0.50f, eyeU) * smoothStep(-0.90f, -0.58f, eyeU)
+                        smoothStep(0.12f, 0.42f, v) * (1f - smoothStep(0.58f, 0.88f, v)) *
+                            smoothStep(0.86f, 0.44f, eyeU) * smoothStep(-0.90f, -0.58f, eyeU)
                     } else 0f
 
                     val mucosa = (innerWaterlineW * (if (cfg.isUpper) 0.22f else 0.32f) + caruncleW * 0.44f).coerceIn(0f, 0.58f)
                     val wetness = (0.025f + innerWaterlineW * 0.15f + caruncleW * 0.14f).coerceIn(0.02f, 0.26f)
-                    val ao = (0.94f - upperTightlineW * 0.54f - (1f - smoothStep(0.0f, 0.22f, v)) * 0.10f).coerceIn(0.32f, 0.98f)
-                    val pigment = (0.012f + upperTightlineW * 0.68f).coerceIn(0.01f, 0.74f)
+                    val ao = (0.94f - upperTightlineW * 0.62f - (1f - smoothStep(0.0f, 0.22f, v)) * 0.10f).coerceIn(0.26f, 0.98f)
+                    val pigment = (0.012f + upperTightlineW * 0.76f).coerceIn(0.01f, 0.82f)
 
                     val dst = (baseVert + r * WATERLINE_COLS + c) * stride
                     data[dst] = wPt[0]; data[dst + 1] = wPt[1]; data[dst + 2] = wPt[2]

@@ -2613,45 +2613,47 @@ internal object BlossomUpperBodyBuilder {
         // (side locks drape cleanly outside/anterior to the ear helix & taper into staggered soft collarbone ends!)
         val locks = if (v84ReferenceFraming) {
             listOf(
-                // 4 higher-tucked soft fringe support locks under feathered bangs (never drop below y=0.41)
-                LockSpec(floatArrayOf(0.14f, 0.90f, 0.40f), floatArrayOf(-0.12f, 0.72f, 0.62f), floatArrayOf(-0.36f, 0.43f, 0.54f), 0.112f, 0.012f, 0.16f),
-                LockSpec(floatArrayOf(0.08f, 0.91f, 0.40f), floatArrayOf(-0.26f, 0.68f, 0.58f), floatArrayOf(-0.52f, 0.34f, 0.44f), 0.106f, 0.012f, 0.13f),
-                LockSpec(floatArrayOf(0.18f, 0.89f, 0.40f), floatArrayOf(0.32f, 0.68f, 0.56f), floatArrayOf(0.54f, 0.34f, 0.44f), 0.108f, 0.012f, 0.15f),
-                LockSpec(floatArrayOf(0.04f, 0.93f, 0.34f), floatArrayOf(0.14f, 0.72f, 0.60f), floatArrayOf(0.34f, 0.42f, 0.54f), 0.104f, 0.013f, 0.18f),
+                // 4 higher-tucked soft fringe support locks under serrated bangs (never drop below y=0.40)
+                LockSpec(floatArrayOf(0.14f, 0.90f, 0.40f), floatArrayOf(-0.12f, 0.72f, 0.62f), floatArrayOf(-0.34f, 0.42f, 0.54f), 0.104f, 0.011f, 0.16f),
+                LockSpec(floatArrayOf(0.08f, 0.91f, 0.40f), floatArrayOf(-0.26f, 0.68f, 0.58f), floatArrayOf(-0.48f, 0.36f, 0.46f), 0.098f, 0.011f, 0.13f),
+                LockSpec(floatArrayOf(0.18f, 0.89f, 0.40f), floatArrayOf(0.30f, 0.68f, 0.56f), floatArrayOf(0.50f, 0.36f, 0.46f), 0.100f, 0.011f, 0.15f),
+                LockSpec(floatArrayOf(0.04f, 0.93f, 0.34f), floatArrayOf(0.14f, 0.72f, 0.60f), floatArrayOf(0.32f, 0.42f, 0.54f), 0.096f, 0.012f, 0.18f),
 
-                // 8 Anterior cheek/jaw/neck locks strictly IN FRONT OF the ear (z >= 0.22 around y = 0)
-                LockSpec(floatArrayOf(-0.30f, 0.82f, 0.32f), floatArrayOf(-0.69f, 0.16f, 0.32f), floatArrayOf(-0.52f, -0.78f, 0.22f), 0.104f, 0.015f, 0.15f),
-                LockSpec(floatArrayOf(-0.34f, 0.80f, 0.28f), floatArrayOf(-0.71f, 0.08f, 0.26f), floatArrayOf(-0.56f, -0.90f, 0.16f), 0.108f, 0.016f, 0.13f),
-                LockSpec(floatArrayOf(-0.26f, 0.86f, 0.36f), floatArrayOf(-0.67f, 0.22f, 0.36f), floatArrayOf(-0.48f, -0.64f, 0.26f), 0.098f, 0.014f, 0.18f),
-                LockSpec(floatArrayOf(-0.38f, 0.76f, 0.24f), floatArrayOf(-0.73f, 0.02f, 0.22f), floatArrayOf(-0.58f, -1.00f, 0.10f), 0.110f, 0.016f, 0.11f),
+                // 10 Jaw-hugging anterior cheek/temple locks curving smoothly in front of the ear (z >= 0.16, slender silhouette!)
+                LockSpec(floatArrayOf(-0.30f, 0.82f, 0.32f), floatArrayOf(-0.62f, 0.16f, 0.30f), floatArrayOf(-0.47f, -0.78f, 0.22f), 0.096f, 0.014f, 0.15f),
+                LockSpec(floatArrayOf(-0.34f, 0.80f, 0.26f), floatArrayOf(-0.64f, 0.08f, 0.24f), floatArrayOf(-0.51f, -0.90f, 0.16f), 0.100f, 0.015f, 0.13f),
+                LockSpec(floatArrayOf(-0.26f, 0.86f, 0.36f), floatArrayOf(-0.60f, 0.22f, 0.34f), floatArrayOf(-0.44f, -0.64f, 0.26f), 0.092f, 0.013f, 0.18f),
+                LockSpec(floatArrayOf(-0.36f, 0.78f, 0.20f), floatArrayOf(-0.63f, 0.12f, 0.16f), floatArrayOf(-0.52f, -0.78f, 0.12f), 0.094f, 0.014f, 0.12f),
+                LockSpec(floatArrayOf(-0.38f, 0.74f, 0.22f), floatArrayOf(-0.65f, 0.00f, 0.20f), floatArrayOf(-0.54f, -1.00f, 0.10f), 0.102f, 0.015f, 0.11f),
 
-                LockSpec(floatArrayOf(0.30f, 0.82f, 0.32f), floatArrayOf(0.69f, 0.16f, 0.32f), floatArrayOf(0.52f, -0.78f, 0.22f), 0.104f, 0.015f, 0.15f),
-                LockSpec(floatArrayOf(0.34f, 0.80f, 0.28f), floatArrayOf(0.71f, 0.08f, 0.26f), floatArrayOf(0.56f, -0.90f, 0.16f), 0.108f, 0.016f, 0.13f),
-                LockSpec(floatArrayOf(0.26f, 0.86f, 0.36f), floatArrayOf(0.67f, 0.22f, 0.36f), floatArrayOf(0.48f, -0.64f, 0.26f), 0.098f, 0.014f, 0.18f),
-                LockSpec(floatArrayOf(0.38f, 0.76f, 0.24f), floatArrayOf(0.73f, 0.02f, 0.22f), floatArrayOf(0.58f, -1.00f, 0.10f), 0.110f, 0.016f, 0.11f),
+                LockSpec(floatArrayOf(0.30f, 0.82f, 0.32f), floatArrayOf(0.62f, 0.16f, 0.30f), floatArrayOf(0.47f, -0.78f, 0.22f), 0.096f, 0.014f, 0.15f),
+                LockSpec(floatArrayOf(0.34f, 0.80f, 0.26f), floatArrayOf(0.64f, 0.08f, 0.24f), floatArrayOf(0.51f, -0.90f, 0.16f), 0.100f, 0.015f, 0.13f),
+                LockSpec(floatArrayOf(0.26f, 0.86f, 0.36f), floatArrayOf(0.60f, 0.22f, 0.34f), floatArrayOf(0.44f, -0.64f, 0.26f), 0.092f, 0.013f, 0.18f),
+                LockSpec(floatArrayOf(0.36f, 0.78f, 0.20f), floatArrayOf(0.63f, 0.12f, 0.16f), floatArrayOf(0.52f, -0.78f, 0.12f), 0.094f, 0.014f, 0.12f),
+                LockSpec(floatArrayOf(0.38f, 0.74f, 0.22f), floatArrayOf(0.65f, 0.00f, 0.20f), floatArrayOf(0.54f, -1.00f, 0.10f), 0.102f, 0.015f, 0.11f),
 
-                // 12 Posterior & nape locks strictly BEHIND the ear (z <= -0.22 in ear pocket)
-                LockSpec(floatArrayOf(-0.48f, 0.44f, -0.22f), floatArrayOf(-0.75f, -0.24f, -0.26f), floatArrayOf(-0.72f, -1.16f, -0.32f), 0.142f, 0.020f, 0.13f),
-                LockSpec(floatArrayOf(-0.44f, 0.26f, -0.32f), floatArrayOf(-0.72f, -0.46f, -0.36f), floatArrayOf(-0.74f, -1.24f, -0.42f), 0.146f, 0.020f, 0.09f),
-                LockSpec(floatArrayOf(-0.34f, 0.08f, -0.46f), floatArrayOf(-0.60f, -0.60f, -0.50f), floatArrayOf(-0.68f, -1.30f, -0.52f), 0.144f, 0.020f, 0.12f),
-                LockSpec(floatArrayOf(-0.42f, 0.56f, -0.24f), floatArrayOf(-0.74f, -0.14f, -0.28f), floatArrayOf(-0.70f, -1.10f, -0.30f), 0.136f, 0.019f, 0.18f),
-                LockSpec(floatArrayOf(-0.38f, 0.64f, -0.26f), floatArrayOf(-0.72f, -0.06f, -0.28f), floatArrayOf(-0.68f, -1.04f, -0.28f), 0.132f, 0.018f, 0.16f),
-                LockSpec(floatArrayOf(-0.22f, 0.12f, -0.56f), floatArrayOf(-0.40f, -0.64f, -0.58f), floatArrayOf(-0.48f, -1.28f, -0.58f), 0.142f, 0.019f, 0.11f),
+                // 12 Posterior & behind-ear nape locks curving softly behind the ear helix (no dark triangle void beside neck)
+                LockSpec(floatArrayOf(-0.46f, 0.44f, -0.18f), floatArrayOf(-0.68f, -0.24f, -0.22f), floatArrayOf(-0.62f, -1.14f, -0.28f), 0.134f, 0.019f, 0.13f),
+                LockSpec(floatArrayOf(-0.44f, 0.26f, -0.28f), floatArrayOf(-0.68f, -0.46f, -0.32f), floatArrayOf(-0.66f, -1.22f, -0.38f), 0.138f, 0.019f, 0.09f),
+                LockSpec(floatArrayOf(-0.34f, 0.08f, -0.44f), floatArrayOf(-0.58f, -0.60f, -0.48f), floatArrayOf(-0.62f, -1.28f, -0.50f), 0.138f, 0.019f, 0.12f),
+                LockSpec(floatArrayOf(-0.42f, 0.56f, -0.18f), floatArrayOf(-0.67f, -0.16f, -0.22f), floatArrayOf(-0.60f, -1.08f, -0.26f), 0.128f, 0.018f, 0.18f),
+                LockSpec(floatArrayOf(-0.38f, 0.64f, -0.20f), floatArrayOf(-0.66f, -0.06f, -0.22f), floatArrayOf(-0.60f, -1.02f, -0.24f), 0.124f, 0.017f, 0.16f),
+                LockSpec(floatArrayOf(-0.22f, 0.12f, -0.56f), floatArrayOf(-0.38f, -0.64f, -0.58f), floatArrayOf(-0.46f, -1.26f, -0.58f), 0.136f, 0.018f, 0.11f),
 
-                LockSpec(floatArrayOf(0.48f, 0.44f, -0.22f), floatArrayOf(0.75f, -0.24f, -0.26f), floatArrayOf(0.72f, -1.16f, -0.32f), 0.142f, 0.020f, 0.13f),
-                LockSpec(floatArrayOf(0.44f, 0.26f, -0.32f), floatArrayOf(0.72f, -0.46f, -0.36f), floatArrayOf(0.74f, -1.24f, -0.42f), 0.146f, 0.020f, 0.09f),
-                LockSpec(floatArrayOf(0.34f, 0.08f, -0.46f), floatArrayOf(0.60f, -0.60f, -0.50f), floatArrayOf(0.68f, -1.30f, -0.52f), 0.144f, 0.020f, 0.12f),
-                LockSpec(floatArrayOf(0.42f, 0.56f, -0.24f), floatArrayOf(0.74f, -0.14f, -0.28f), floatArrayOf(0.70f, -1.10f, -0.30f), 0.136f, 0.019f, 0.18f),
-                LockSpec(floatArrayOf(0.38f, 0.64f, -0.26f), floatArrayOf(0.72f, -0.06f, -0.28f), floatArrayOf(0.68f, -1.04f, -0.28f), 0.132f, 0.018f, 0.16f),
-                LockSpec(floatArrayOf(0.22f, 0.12f, -0.56f), floatArrayOf(0.40f, -0.64f, -0.58f), floatArrayOf(0.48f, -1.28f, -0.58f), 0.142f, 0.019f, 0.11f),
+                LockSpec(floatArrayOf(0.46f, 0.44f, -0.18f), floatArrayOf(0.68f, -0.24f, -0.22f), floatArrayOf(0.62f, -1.14f, -0.28f), 0.134f, 0.019f, 0.13f),
+                LockSpec(floatArrayOf(0.44f, 0.26f, -0.28f), floatArrayOf(0.68f, -0.46f, -0.32f), floatArrayOf(0.66f, -1.22f, -0.38f), 0.138f, 0.019f, 0.09f),
+                LockSpec(floatArrayOf(0.34f, 0.08f, -0.44f), floatArrayOf(0.58f, -0.60f, -0.48f), floatArrayOf(0.62f, -1.28f, -0.50f), 0.138f, 0.019f, 0.12f),
+                LockSpec(floatArrayOf(0.42f, 0.56f, -0.18f), floatArrayOf(0.67f, -0.16f, -0.22f), floatArrayOf(0.60f, -1.08f, -0.26f), 0.128f, 0.018f, 0.18f),
+                LockSpec(floatArrayOf(0.38f, 0.64f, -0.20f), floatArrayOf(0.66f, -0.06f, -0.22f), floatArrayOf(0.60f, -1.02f, -0.24f), 0.124f, 0.017f, 0.16f),
+                LockSpec(floatArrayOf(0.22f, 0.12f, -0.56f), floatArrayOf(0.38f, -0.64f, -0.58f), floatArrayOf(0.46f, -1.26f, -0.58f), 0.136f, 0.018f, 0.11f),
 
-                // 6 Smooth cohesive crown-to-drape volume locks (avoid ear & sharp mid-head ledges)
-                LockSpec(floatArrayOf(0.14f, 1.01f, 0.08f), floatArrayOf(-0.20f, 0.92f, 0.40f), floatArrayOf(-0.54f, 0.56f, 0.42f), 0.130f, 0.020f, 0.21f),
-                LockSpec(floatArrayOf(0.24f, 0.99f, 0.02f), floatArrayOf(0.50f, 0.80f, 0.30f), floatArrayOf(0.70f, 0.34f, 0.26f), 0.128f, 0.019f, 0.16f),
-                LockSpec(floatArrayOf(-0.08f, 1.01f, -0.08f), floatArrayOf(-0.48f, 0.78f, 0.28f), floatArrayOf(-0.70f, 0.30f, 0.26f), 0.128f, 0.019f, 0.14f),
-                LockSpec(floatArrayOf(0.06f, 1.04f, -0.14f), floatArrayOf(-0.34f, 0.90f, -0.18f), floatArrayOf(-0.68f, 0.42f, -0.24f), 0.132f, 0.020f, 0.18f),
-                LockSpec(floatArrayOf(0.12f, 1.02f, -0.16f), floatArrayOf(0.44f, 0.84f, -0.18f), floatArrayOf(0.70f, 0.36f, -0.24f), 0.130f, 0.020f, 0.15f),
-                LockSpec(floatArrayOf(-0.02f, 1.04f, 0.14f), floatArrayOf(0.26f, 0.94f, 0.38f), floatArrayOf(0.56f, 0.58f, 0.40f), 0.128f, 0.019f, 0.20f)
+                // 6 Smooth cohesive crown-to-temple volume locks bridging smoothly over the upper ear corner
+                LockSpec(floatArrayOf(0.14f, 1.01f, 0.08f), floatArrayOf(-0.20f, 0.92f, 0.38f), floatArrayOf(-0.52f, 0.52f, 0.38f), 0.124f, 0.018f, 0.21f),
+                LockSpec(floatArrayOf(0.24f, 0.99f, 0.02f), floatArrayOf(0.48f, 0.80f, 0.26f), floatArrayOf(0.64f, 0.26f, 0.20f), 0.122f, 0.018f, 0.16f),
+                LockSpec(floatArrayOf(-0.08f, 1.01f, -0.08f), floatArrayOf(-0.46f, 0.78f, 0.24f), floatArrayOf(-0.64f, 0.24f, 0.18f), 0.122f, 0.018f, 0.14f),
+                LockSpec(floatArrayOf(0.06f, 1.04f, -0.14f), floatArrayOf(-0.34f, 0.90f, -0.14f), floatArrayOf(-0.64f, 0.40f, -0.20f), 0.126f, 0.018f, 0.18f),
+                LockSpec(floatArrayOf(0.12f, 1.02f, -0.16f), floatArrayOf(0.44f, 0.84f, -0.14f), floatArrayOf(0.66f, 0.34f, -0.20f), 0.124f, 0.018f, 0.15f),
+                LockSpec(floatArrayOf(-0.02f, 1.04f, 0.14f), floatArrayOf(0.26f, 0.94f, 0.36f), floatArrayOf(0.54f, 0.54f, 0.36f), 0.122f, 0.018f, 0.20f)
             )
         } else {
             listOf(
@@ -2738,7 +2740,7 @@ internal object BlossomUpperBodyBuilder {
                 val trueNapeMask = smoothStep(0.62f, 1.00f, -cosP)
                 val lateralJawTrim = smoothStep(0.42f, 0.92f, abs(sinP)) * (1f - frontMask * 0.80f) * (1f - smoothStep(0.25f, 0.85f, -cosP))
                 val earArchRelief = if (v84ReferenceFraming) {
-                    smoothStep(0.64f, 0.92f, abs(sinP)) * exp(-((cosP + 0.08f) / 0.28f).let { it * it }) * (1f - trueNapeMask)
+                    smoothStep(0.74f, 0.96f, abs(sinP)) * exp(-((cosP + 0.14f) / 0.30f).let { it * it }) * (1f - trueNapeMask)
                 } else {
                     smoothStep(0.72f, 0.96f, abs(sinP)) * exp(-((cosP + 0.06f) / 0.24f).let { it * it }) * (1f - trueNapeMask)
                 }
@@ -2747,9 +2749,9 @@ internal object BlossomUpperBodyBuilder {
                 val templeSweep = smoothStep(0.22f, 0.84f, abs(sinP - 0.14f)) * frontMask
                 val hairlineBreakup = (0.0075f * sin(phi * 11.0f + 0.6f) + 0.0044f * cos(phi * 23.0f - 0.9f)) * frontMask
                 val frontRecess = if (v84ReferenceFraming) {
-                    0.224f + 0.010f * exp(-((sinP - 0.02f) / 0.40f).let { it * it }) * frontMask -
-                        0.024f * smoothStep(0.32f, 0.86f, abs(sinP)) * frontMask +
-                        (0.0045f * sin(phi * 15.0f + 0.5f)) * frontMask
+                    0.248f + 0.012f * exp(-((sinP - 0.02f) / 0.42f).let { it * it }) * frontMask -
+                        0.028f * smoothStep(0.32f, 0.86f, abs(sinP)) * frontMask +
+                        (0.0055f * sin(phi * 15.0f + 0.5f)) * frontMask
                 } else if (v83CleanFraming) {
                     0.186f + 0.006f * exp(-((sinP - 0.06f) / 0.44f).let { it * it }) * frontMask -
                         0.018f * smoothStep(0.30f, 0.86f, abs(sinP)) * frontMask +
@@ -2760,7 +2762,7 @@ internal object BlossomUpperBodyBuilder {
                 val maxTheta = 0.585f * PI.toFloat() -
                     frontRecess * PI.toFloat() * frontMask -
                     0.072f * PI.toFloat() * lateralJawTrim -
-                    (if (v84ReferenceFraming) 0.095f else 0.022f) * PI.toFloat() * earArchRelief +
+                    (if (v84ReferenceFraming) 0.044f else 0.022f) * PI.toFloat() * earArchRelief +
                     0.155f * PI.toFloat() * rearNapeMask
 
                 val theta = (0.008f + v * (maxTheta / PI.toFloat())).coerceAtMost(0.83f) * PI.toFloat()
@@ -2951,37 +2953,37 @@ internal object BlossomUpperBodyBuilder {
         )
 
         val tier2Bangs = if (v84ReferenceFraming) {
-            // v84 Feathered wispy arched bangs matching 4-panel reference (y ~ 0.42..0.52 with serrated tips, hugging forehead cleanly)
+            // v84 Serrated pointed feathery fringe tufts matching 4-panel reference portrait (asymmetric V-tips across y=0.33..0.48)
             listOf(
-                // 10 gently staggered primary bang tufts forming an arched feathered fringe
-                WispSpec(floatArrayOf(0.02f, 0.91f, 0.45f), floatArrayOf(-0.02f, 0.70f, 0.68f), floatArrayOf(-0.04f, 0.48f, 0.69f), 0.088f, 0.013f, 0.004f, true, 0.14f),
-                WispSpec(floatArrayOf(0.08f, 0.91f, 0.45f), floatArrayOf(0.10f, 0.69f, 0.68f), floatArrayOf(0.10f, 0.45f, 0.69f), 0.086f, 0.013f, 0.004f, true, 0.41f),
-                WispSpec(floatArrayOf(-0.06f, 0.91f, 0.45f), floatArrayOf(-0.14f, 0.69f, 0.67f), floatArrayOf(-0.17f, 0.44f, 0.68f), 0.088f, 0.013f, 0.004f, true, 0.72f),
-                WispSpec(floatArrayOf(0.14f, 0.90f, 0.44f), floatArrayOf(0.22f, 0.67f, 0.65f), floatArrayOf(0.24f, 0.46f, 0.66f), 0.086f, 0.013f, 0.004f, true, 0.22f),
-                WispSpec(floatArrayOf(-0.12f, 0.90f, 0.44f), floatArrayOf(-0.26f, 0.66f, 0.64f), floatArrayOf(-0.30f, 0.43f, 0.63f), 0.086f, 0.013f, 0.005f, true, 0.58f),
-                WispSpec(floatArrayOf(0.20f, 0.89f, 0.43f), floatArrayOf(0.34f, 0.64f, 0.61f), floatArrayOf(0.38f, 0.40f, 0.60f), 0.084f, 0.014f, 0.005f, true, 0.67f),
-                WispSpec(floatArrayOf(-0.18f, 0.89f, 0.43f), floatArrayOf(-0.38f, 0.62f, 0.59f), floatArrayOf(-0.44f, 0.37f, 0.56f), 0.084f, 0.014f, 0.005f, true, 0.83f),
-                WispSpec(floatArrayOf(0.24f, 0.88f, 0.42f), floatArrayOf(0.45f, 0.58f, 0.54f), floatArrayOf(0.54f, 0.28f, 0.48f), 0.084f, 0.014f, 0.005f, true, 0.37f),
-                WispSpec(floatArrayOf(-0.24f, 0.87f, 0.42f), floatArrayOf(-0.47f, 0.56f, 0.52f), floatArrayOf(-0.56f, 0.24f, 0.46f), 0.084f, 0.014f, 0.005f, true, 0.91f),
-                WispSpec(floatArrayOf(0.28f, 0.86f, 0.41f), floatArrayOf(0.55f, 0.46f, 0.47f), floatArrayOf(0.66f, 0.04f, 0.38f), 0.078f, 0.014f, 0.006f, true, 0.49f),
-                // 10 pointed wispy bang tips breaking the fringe line naturally
-                WispSpec(floatArrayOf(0.00f, 0.88f, 0.49f), floatArrayOf(0.03f, 0.64f, 0.69f), floatArrayOf(0.02f, 0.42f, 0.70f), 0.062f, 0.011f, 0.004f, false, 0.35f),
-                WispSpec(floatArrayOf(-0.07f, 0.88f, 0.49f), floatArrayOf(-0.10f, 0.64f, 0.69f), floatArrayOf(-0.10f, 0.41f, 0.69f), 0.062f, 0.011f, 0.004f, false, 0.59f),
-                WispSpec(floatArrayOf(0.09f, 0.88f, 0.48f), floatArrayOf(0.16f, 0.63f, 0.68f), floatArrayOf(0.17f, 0.42f, 0.68f), 0.062f, 0.011f, 0.004f, false, 0.81f),
-                WispSpec(floatArrayOf(-0.13f, 0.87f, 0.48f), floatArrayOf(-0.22f, 0.61f, 0.66f), floatArrayOf(-0.24f, 0.40f, 0.66f), 0.060f, 0.011f, 0.004f, false, 0.27f),
-                WispSpec(floatArrayOf(0.15f, 0.87f, 0.47f), floatArrayOf(0.28f, 0.61f, 0.64f), floatArrayOf(0.31f, 0.41f, 0.62f), 0.060f, 0.011f, 0.004f, false, 0.93f),
-                WispSpec(floatArrayOf(-0.19f, 0.86f, 0.47f), floatArrayOf(-0.34f, 0.59f, 0.61f), floatArrayOf(-0.38f, 0.36f, 0.59f), 0.058f, 0.010f, 0.005f, false, 0.48f),
-                WispSpec(floatArrayOf(0.21f, 0.86f, 0.46f), floatArrayOf(0.40f, 0.58f, 0.58f), floatArrayOf(0.45f, 0.34f, 0.54f), 0.058f, 0.010f, 0.005f, false, 0.53f),
-                WispSpec(floatArrayOf(0.05f, 0.87f, 0.50f), floatArrayOf(-0.04f, 0.65f, 0.69f), floatArrayOf(-0.03f, 0.46f, 0.70f), 0.058f, 0.010f, 0.004f, false, 0.17f),
-                WispSpec(floatArrayOf(-0.10f, 0.87f, 0.48f), floatArrayOf(-0.16f, 0.62f, 0.67f), floatArrayOf(-0.18f, 0.47f, 0.68f), 0.056f, 0.010f, 0.004f, false, 0.62f),
-                WispSpec(floatArrayOf(0.12f, 0.87f, 0.47f), floatArrayOf(0.22f, 0.62f, 0.66f), floatArrayOf(0.24f, 0.44f, 0.66f), 0.056f, 0.010f, 0.004f, false, 0.76f),
-                // Soft temple-framing cheek strands strictly anterior to the ear (z >= 0.24 near ear height)
-                WispSpec(floatArrayOf(-0.26f, 0.76f, 0.52f), floatArrayOf(-0.48f, 0.48f, 0.52f), floatArrayOf(-0.63f, 0.16f, 0.42f), 0.058f, 0.010f, 0.005f, false, 0.44f),
-                WispSpec(floatArrayOf(0.30f, 0.76f, 0.50f), floatArrayOf(0.50f, 0.48f, 0.49f), floatArrayOf(0.64f, 0.14f, 0.40f), 0.058f, 0.010f, 0.005f, false, 0.78f),
-                WispSpec(floatArrayOf(-0.36f, 0.66f, 0.42f), floatArrayOf(-0.62f, 0.30f, 0.42f), floatArrayOf(-0.66f, -0.18f, 0.34f), 0.052f, 0.010f, 0.005f, false, 0.28f),
-                WispSpec(floatArrayOf(0.36f, 0.66f, 0.42f), floatArrayOf(0.62f, 0.30f, 0.42f), floatArrayOf(0.66f, -0.18f, 0.34f), 0.052f, 0.010f, 0.005f, false, 0.52f),
-                WispSpec(floatArrayOf(-0.32f, 0.72f, 0.44f), floatArrayOf(-0.59f, 0.28f, 0.42f), floatArrayOf(-0.62f, -0.34f, 0.34f), 0.054f, 0.010f, 0.005f, false, 0.64f),
-                WispSpec(floatArrayOf(0.32f, 0.72f, 0.44f), floatArrayOf(0.59f, 0.28f, 0.42f), floatArrayOf(0.62f, -0.34f, 0.34f), 0.054f, 0.010f, 0.005f, false, 0.19f)
+                // 13 Crisp pointed solid-core serrated bang locks spanning forehead & temple corners smoothly
+                WispSpec(floatArrayOf(0.02f, 0.91f, 0.45f), floatArrayOf(-0.02f, 0.70f, 0.68f), floatArrayOf(-0.03f, 0.48f, 0.69f), 0.060f, 0.014f, 0.003f, true, 0.14f),
+                WispSpec(floatArrayOf(0.06f, 0.91f, 0.45f), floatArrayOf(0.06f, 0.68f, 0.68f), floatArrayOf(0.05f, 0.43f, 0.69f), 0.062f, 0.015f, 0.003f, true, 0.41f),
+                WispSpec(floatArrayOf(-0.04f, 0.91f, 0.45f), floatArrayOf(-0.11f, 0.67f, 0.68f), floatArrayOf(-0.12f, 0.39f, 0.68f), 0.064f, 0.015f, 0.003f, true, 0.72f),
+                WispSpec(floatArrayOf(0.11f, 0.90f, 0.44f), floatArrayOf(0.14f, 0.66f, 0.67f), floatArrayOf(0.14f, 0.41f, 0.67f), 0.064f, 0.015f, 0.003f, true, 0.22f),
+                WispSpec(floatArrayOf(-0.09f, 0.90f, 0.44f), floatArrayOf(-0.20f, 0.66f, 0.65f), floatArrayOf(-0.22f, 0.43f, 0.65f), 0.062f, 0.014f, 0.004f, true, 0.58f),
+                WispSpec(floatArrayOf(0.16f, 0.90f, 0.43f), floatArrayOf(0.22f, 0.64f, 0.64f), floatArrayOf(0.23f, 0.38f, 0.64f), 0.064f, 0.015f, 0.004f, true, 0.67f),
+                WispSpec(floatArrayOf(-0.14f, 0.89f, 0.43f), floatArrayOf(-0.29f, 0.63f, 0.62f), floatArrayOf(-0.32f, 0.37f, 0.61f), 0.064f, 0.015f, 0.004f, true, 0.83f),
+                WispSpec(floatArrayOf(0.20f, 0.89f, 0.42f), floatArrayOf(0.32f, 0.62f, 0.60f), floatArrayOf(0.34f, 0.41f, 0.59f), 0.064f, 0.015f, 0.004f, true, 0.37f),
+                WispSpec(floatArrayOf(-0.19f, 0.88f, 0.42f), floatArrayOf(-0.39f, 0.59f, 0.56f), floatArrayOf(-0.43f, 0.33f, 0.53f), 0.066f, 0.015f, 0.004f, true, 0.91f),
+                WispSpec(floatArrayOf(0.24f, 0.88f, 0.41f), floatArrayOf(0.41f, 0.58f, 0.54f), floatArrayOf(0.44f, 0.34f, 0.52f), 0.066f, 0.015f, 0.004f, true, 0.49f),
+                WispSpec(floatArrayOf(-0.24f, 0.86f, 0.40f), floatArrayOf(-0.49f, 0.50f, 0.47f), floatArrayOf(-0.54f, 0.22f, 0.42f), 0.072f, 0.015f, 0.005f, true, 0.31f),
+                WispSpec(floatArrayOf(0.27f, 0.86f, 0.39f), floatArrayOf(0.50f, 0.49f, 0.46f), floatArrayOf(0.54f, 0.22f, 0.41f), 0.072f, 0.015f, 0.005f, true, 0.64f),
+                WispSpec(floatArrayOf(0.02f, 0.88f, 0.49f), floatArrayOf(-0.07f, 0.65f, 0.69f), floatArrayOf(-0.07f, 0.42f, 0.69f), 0.056f, 0.012f, 0.003f, true, 0.53f),
+                // 7 Soft layered overlapping upper fringe shafts filling behind the pointed tufts
+                WispSpec(floatArrayOf(0.00f, 0.88f, 0.49f), floatArrayOf(0.02f, 0.66f, 0.69f), floatArrayOf(0.01f, 0.46f, 0.69f), 0.070f, 0.011f, 0.004f, false, 0.35f),
+                WispSpec(floatArrayOf(-0.08f, 0.88f, 0.48f), floatArrayOf(-0.15f, 0.65f, 0.67f), floatArrayOf(-0.17f, 0.44f, 0.67f), 0.068f, 0.011f, 0.004f, false, 0.59f),
+                WispSpec(floatArrayOf(0.10f, 0.88f, 0.48f), floatArrayOf(0.18f, 0.65f, 0.67f), floatArrayOf(0.19f, 0.43f, 0.67f), 0.068f, 0.011f, 0.004f, false, 0.81f),
+                WispSpec(floatArrayOf(-0.16f, 0.87f, 0.47f), floatArrayOf(-0.27f, 0.62f, 0.63f), floatArrayOf(-0.30f, 0.42f, 0.62f), 0.068f, 0.011f, 0.004f, false, 0.27f),
+                WispSpec(floatArrayOf(0.18f, 0.87f, 0.46f), floatArrayOf(0.28f, 0.62f, 0.62f), floatArrayOf(0.30f, 0.42f, 0.60f), 0.068f, 0.011f, 0.004f, false, 0.93f),
+                WispSpec(floatArrayOf(-0.22f, 0.86f, 0.45f), floatArrayOf(-0.37f, 0.58f, 0.57f), floatArrayOf(-0.42f, 0.36f, 0.54f), 0.064f, 0.010f, 0.004f, false, 0.48f),
+                WispSpec(floatArrayOf(0.24f, 0.86f, 0.44f), floatArrayOf(0.39f, 0.57f, 0.55f), floatArrayOf(0.43f, 0.36f, 0.52f), 0.064f, 0.010f, 0.004f, false, 0.76f),
+                // Soft temple-to-preauricular cheek strands (close upper-ear bare corner & hug slender jawline!)
+                WispSpec(floatArrayOf(-0.28f, 0.76f, 0.44f), floatArrayOf(-0.55f, 0.36f, 0.34f), floatArrayOf(-0.59f, -0.14f, 0.22f), 0.066f, 0.012f, 0.004f, true, 0.44f),
+                WispSpec(floatArrayOf(0.28f, 0.76f, 0.44f), floatArrayOf(0.55f, 0.36f, 0.34f), floatArrayOf(0.59f, -0.14f, 0.22f), 0.066f, 0.012f, 0.004f, true, 0.78f),
+                WispSpec(floatArrayOf(-0.32f, 0.72f, 0.38f), floatArrayOf(-0.59f, 0.24f, 0.24f), floatArrayOf(-0.56f, -0.44f, 0.16f), 0.062f, 0.011f, 0.004f, false, 0.28f),
+                WispSpec(floatArrayOf(0.32f, 0.72f, 0.38f), floatArrayOf(0.59f, 0.24f, 0.24f), floatArrayOf(0.56f, -0.44f, 0.16f), 0.062f, 0.011f, 0.004f, false, 0.52f),
+                WispSpec(floatArrayOf(-0.34f, 0.68f, 0.42f), floatArrayOf(-0.57f, 0.24f, 0.36f), floatArrayOf(-0.52f, -0.38f, 0.30f), 0.054f, 0.010f, 0.005f, false, 0.64f),
+                WispSpec(floatArrayOf(0.34f, 0.68f, 0.42f), floatArrayOf(0.57f, 0.24f, 0.36f), floatArrayOf(0.52f, -0.38f, 0.30f), 0.054f, 0.010f, 0.005f, false, 0.19f)
             )
         } else if (v83CleanFraming) {
             // v83 Clean Soft Feathered Forehead Bangs matching the 4-panel reference portrait:
@@ -3055,71 +3057,71 @@ internal object BlossomUpperBodyBuilder {
 
         val wisps = if (v84ReferenceFraming) {
             listOf(
-                // --- Tier 1 (12): Smooth low-loft crown arches keeping side silhouette sleek without stepped ledges ---
-                WispSpec(floatArrayOf(0.20f, 1.02f, 0.16f), floatArrayOf(-0.20f, 0.99f, 0.46f), floatArrayOf(-0.56f, 0.56f, 0.44f), 0.118f, 0.022f, 0.009f, true, 0.07f),
-                WispSpec(floatArrayOf(0.18f, 1.05f, 0.04f), floatArrayOf(-0.28f, 0.97f, 0.36f), floatArrayOf(-0.66f, 0.44f, 0.34f), 0.120f, 0.022f, 0.009f, true, 0.19f),
-                WispSpec(floatArrayOf(0.12f, 1.08f, -0.18f), floatArrayOf(-0.38f, 0.92f, -0.22f), floatArrayOf(-0.74f, 0.32f, -0.26f), 0.124f, 0.022f, 0.009f, true, 0.44f),
-                WispSpec(floatArrayOf(0.24f, 1.01f, 0.16f), floatArrayOf(0.50f, 0.88f, 0.38f), floatArrayOf(0.70f, 0.38f, 0.32f), 0.116f, 0.022f, 0.009f, true, 0.56f),
-                WispSpec(floatArrayOf(0.22f, 1.05f, 0.02f), floatArrayOf(0.54f, 0.86f, 0.28f), floatArrayOf(0.74f, 0.32f, 0.24f), 0.120f, 0.022f, 0.009f, true, 0.68f),
-                WispSpec(floatArrayOf(0.14f, 1.09f, -0.22f), floatArrayOf(0.48f, 0.89f, -0.22f), floatArrayOf(0.75f, 0.28f, -0.26f), 0.124f, 0.022f, 0.009f, true, 0.88f),
-                WispSpec(floatArrayOf(0.14f, 1.09f, 0.22f), floatArrayOf(-0.14f, 1.01f, 0.50f), floatArrayOf(-0.48f, 0.62f, 0.48f), 0.110f, 0.021f, 0.008f, true, 0.13f),
-                WispSpec(floatArrayOf(0.22f, 1.07f, 0.20f), floatArrayOf(0.42f, 0.93f, 0.44f), floatArrayOf(0.64f, 0.48f, 0.38f), 0.108f, 0.021f, 0.008f, true, 0.51f),
-                WispSpec(floatArrayOf(-0.10f, 1.10f, -0.10f), floatArrayOf(-0.52f, 0.88f, -0.20f), floatArrayOf(-0.76f, 0.22f, -0.26f), 0.118f, 0.021f, 0.009f, true, 0.84f),
-                WispSpec(floatArrayOf(0.24f, 1.09f, -0.12f), floatArrayOf(0.56f, 0.84f, -0.20f), floatArrayOf(0.78f, 0.20f, -0.26f), 0.118f, 0.021f, 0.009f, true, 0.29f),
-                WispSpec(floatArrayOf(0.06f, 1.09f, 0.18f), floatArrayOf(0.38f, 0.93f, 0.42f), floatArrayOf(0.68f, 0.44f, 0.36f), 0.110f, 0.020f, 0.008f, true, 0.63f),
-                WispSpec(floatArrayOf(-0.02f, 1.08f, 0.14f), floatArrayOf(-0.42f, 0.89f, 0.38f), floatArrayOf(-0.70f, 0.34f, 0.32f), 0.112f, 0.020f, 0.008f, true, 0.24f)
+                // --- Tier 1 (12): Smooth low-loft crown arches hugging temples cleanly with zero ear-corner notch ---
+                WispSpec(floatArrayOf(0.20f, 1.02f, 0.16f), floatArrayOf(-0.20f, 0.99f, 0.46f), floatArrayOf(-0.52f, 0.54f, 0.42f), 0.114f, 0.020f, 0.007f, true, 0.07f),
+                WispSpec(floatArrayOf(0.18f, 1.05f, 0.04f), floatArrayOf(-0.28f, 0.97f, 0.34f), floatArrayOf(-0.60f, 0.42f, 0.30f), 0.116f, 0.020f, 0.007f, true, 0.19f),
+                WispSpec(floatArrayOf(0.12f, 1.08f, -0.18f), floatArrayOf(-0.36f, 0.92f, -0.18f), floatArrayOf(-0.66f, 0.26f, -0.20f), 0.120f, 0.020f, 0.007f, true, 0.44f),
+                WispSpec(floatArrayOf(0.24f, 1.01f, 0.16f), floatArrayOf(0.48f, 0.88f, 0.36f), floatArrayOf(0.62f, 0.36f, 0.30f), 0.112f, 0.020f, 0.007f, true, 0.56f),
+                WispSpec(floatArrayOf(0.22f, 1.05f, 0.02f), floatArrayOf(0.50f, 0.86f, 0.24f), floatArrayOf(0.64f, 0.24f, 0.18f), 0.116f, 0.020f, 0.007f, true, 0.68f),
+                WispSpec(floatArrayOf(0.14f, 1.09f, -0.22f), floatArrayOf(0.46f, 0.89f, -0.18f), floatArrayOf(0.67f, 0.24f, -0.20f), 0.120f, 0.020f, 0.007f, true, 0.88f),
+                WispSpec(floatArrayOf(0.14f, 1.09f, 0.22f), floatArrayOf(-0.14f, 1.01f, 0.50f), floatArrayOf(-0.46f, 0.60f, 0.46f), 0.106f, 0.019f, 0.007f, true, 0.13f),
+                WispSpec(floatArrayOf(0.22f, 1.07f, 0.20f), floatArrayOf(0.40f, 0.93f, 0.44f), floatArrayOf(0.58f, 0.46f, 0.38f), 0.106f, 0.019f, 0.007f, true, 0.51f),
+                WispSpec(floatArrayOf(-0.10f, 1.10f, -0.10f), floatArrayOf(-0.48f, 0.88f, -0.16f), floatArrayOf(-0.67f, 0.18f, -0.20f), 0.114f, 0.019f, 0.007f, true, 0.84f),
+                WispSpec(floatArrayOf(0.24f, 1.09f, -0.12f), floatArrayOf(0.52f, 0.84f, -0.16f), floatArrayOf(0.68f, 0.18f, -0.20f), 0.114f, 0.019f, 0.007f, true, 0.29f),
+                WispSpec(floatArrayOf(0.06f, 1.09f, 0.18f), floatArrayOf(0.36f, 0.93f, 0.42f), floatArrayOf(0.60f, 0.42f, 0.36f), 0.108f, 0.018f, 0.007f, true, 0.63f),
+                WispSpec(floatArrayOf(-0.02f, 1.08f, 0.14f), floatArrayOf(-0.40f, 0.89f, 0.36f), floatArrayOf(-0.62f, 0.28f, 0.28f), 0.110f, 0.018f, 0.007f, true, 0.24f)
             ) + tier2Bangs + listOf(
-                // --- Tier 3 (16): Sleek ear-clearing anterior cheek/jaw framing locks (z >= 0.22 across ear band) ---
+                // --- Tier 3 (16): Cheek- & jaw-hugging anterior side locks tapering smoothly inward like Panel 1 ---
                 // Left anterior cheek locks (8)
-                WispSpec(floatArrayOf(-0.32f, 0.82f, 0.34f), floatArrayOf(-0.71f, 0.14f, 0.32f), floatArrayOf(-0.52f, -0.86f, 0.24f), 0.084f, 0.018f, 0.010f, true, 0.15f),
-                WispSpec(floatArrayOf(-0.36f, 0.78f, 0.28f), floatArrayOf(-0.74f, 0.02f, 0.26f), floatArrayOf(-0.58f, -1.00f, 0.18f), 0.086f, 0.018f, 0.010f, true, 0.29f),
-                WispSpec(floatArrayOf(-0.28f, 0.84f, 0.30f), floatArrayOf(-0.72f, 0.22f, 0.28f), floatArrayOf(-0.54f, -0.74f, 0.22f), 0.080f, 0.017f, 0.010f, true, 0.43f),
-                WispSpec(floatArrayOf(-0.34f, 0.74f, 0.36f), floatArrayOf(-0.68f, 0.04f, 0.34f), floatArrayOf(-0.50f, -0.66f, 0.28f), 0.064f, 0.014f, 0.009f, false, 0.71f),
-                WispSpec(floatArrayOf(-0.38f, 0.72f, 0.26f), floatArrayOf(-0.75f, -0.10f, 0.24f), floatArrayOf(-0.62f, -1.08f, 0.14f), 0.072f, 0.016f, 0.010f, false, 0.94f),
-                WispSpec(floatArrayOf(-0.30f, 0.86f, 0.34f), floatArrayOf(-0.70f, 0.26f, 0.34f), floatArrayOf(-0.56f, -0.56f, 0.28f), 0.076f, 0.017f, 0.009f, true, 0.12f),
-                WispSpec(floatArrayOf(-0.40f, 0.66f, 0.24f), floatArrayOf(-0.76f, -0.18f, 0.22f), floatArrayOf(-0.56f, -0.96f, 0.18f), 0.074f, 0.016f, 0.010f, true, 0.62f),
-                WispSpec(floatArrayOf(-0.34f, 0.70f, 0.38f), floatArrayOf(-0.66f, -0.02f, 0.36f), floatArrayOf(-0.48f, -0.54f, 0.32f), 0.062f, 0.014f, 0.009f, true, 0.39f),
+                WispSpec(floatArrayOf(-0.30f, 0.82f, 0.32f), floatArrayOf(-0.62f, 0.14f, 0.30f), floatArrayOf(-0.47f, -0.84f, 0.22f), 0.076f, 0.016f, 0.008f, true, 0.15f),
+                WispSpec(floatArrayOf(-0.34f, 0.78f, 0.26f), floatArrayOf(-0.64f, 0.02f, 0.22f), floatArrayOf(-0.52f, -0.96f, 0.16f), 0.078f, 0.016f, 0.008f, true, 0.29f),
+                WispSpec(floatArrayOf(-0.28f, 0.84f, 0.28f), floatArrayOf(-0.61f, 0.22f, 0.26f), floatArrayOf(-0.48f, -0.72f, 0.20f), 0.072f, 0.015f, 0.008f, true, 0.43f),
+                WispSpec(floatArrayOf(-0.32f, 0.74f, 0.34f), floatArrayOf(-0.59f, 0.04f, 0.32f), floatArrayOf(-0.45f, -0.64f, 0.26f), 0.058f, 0.013f, 0.008f, true, 0.71f),
+                WispSpec(floatArrayOf(-0.36f, 0.74f, 0.20f), floatArrayOf(-0.63f, -0.06f, 0.16f), floatArrayOf(-0.54f, -1.04f, 0.10f), 0.070f, 0.015f, 0.008f, true, 0.94f),
+                WispSpec(floatArrayOf(-0.28f, 0.86f, 0.34f), floatArrayOf(-0.60f, 0.26f, 0.32f), floatArrayOf(-0.48f, -0.54f, 0.26f), 0.068f, 0.015f, 0.007f, true, 0.12f),
+                WispSpec(floatArrayOf(-0.38f, 0.68f, 0.22f), floatArrayOf(-0.65f, -0.18f, 0.18f), floatArrayOf(-0.52f, -0.94f, 0.14f), 0.068f, 0.015f, 0.008f, true, 0.62f),
+                WispSpec(floatArrayOf(-0.32f, 0.70f, 0.36f), floatArrayOf(-0.58f, -0.02f, 0.34f), floatArrayOf(-0.43f, -0.52f, 0.30f), 0.056f, 0.013f, 0.007f, true, 0.39f),
 
                 // Right anterior cheek locks (8)
-                WispSpec(floatArrayOf(0.32f, 0.82f, 0.34f), floatArrayOf(0.71f, 0.14f, 0.32f), floatArrayOf(0.52f, -0.88f, 0.24f), 0.084f, 0.018f, 0.010f, true, 0.19f),
-                WispSpec(floatArrayOf(0.36f, 0.78f, 0.28f), floatArrayOf(0.74f, 0.02f, 0.26f), floatArrayOf(0.58f, -1.02f, 0.18f), 0.086f, 0.018f, 0.010f, true, 0.33f),
-                WispSpec(floatArrayOf(0.29f, 0.83f, 0.30f), floatArrayOf(0.72f, 0.22f, 0.28f), floatArrayOf(0.54f, -0.76f, 0.22f), 0.080f, 0.017f, 0.010f, true, 0.47f),
-                WispSpec(floatArrayOf(0.34f, 0.74f, 0.36f), floatArrayOf(0.68f, 0.04f, 0.34f), floatArrayOf(0.50f, -0.68f, 0.28f), 0.064f, 0.014f, 0.009f, false, 0.76f),
-                WispSpec(floatArrayOf(0.38f, 0.72f, 0.26f), floatArrayOf(0.75f, -0.10f, 0.24f), floatArrayOf(0.62f, -1.10f, 0.14f), 0.072f, 0.016f, 0.010f, false, 0.06f),
-                WispSpec(floatArrayOf(0.30f, 0.86f, 0.34f), floatArrayOf(0.70f, 0.26f, 0.34f), floatArrayOf(0.56f, -0.58f, 0.28f), 0.076f, 0.017f, 0.009f, true, 0.25f),
-                WispSpec(floatArrayOf(0.40f, 0.66f, 0.24f), floatArrayOf(0.76f, -0.18f, 0.22f), floatArrayOf(0.56f, -0.98f, 0.18f), 0.074f, 0.016f, 0.010f, true, 0.70f),
-                WispSpec(floatArrayOf(0.34f, 0.70f, 0.38f), floatArrayOf(0.66f, -0.02f, 0.36f), floatArrayOf(0.48f, -0.56f, 0.32f), 0.062f, 0.014f, 0.009f, true, 0.44f),
+                WispSpec(floatArrayOf(0.30f, 0.82f, 0.32f), floatArrayOf(0.62f, 0.14f, 0.30f), floatArrayOf(0.47f, -0.86f, 0.22f), 0.076f, 0.016f, 0.008f, true, 0.19f),
+                WispSpec(floatArrayOf(0.34f, 0.78f, 0.26f), floatArrayOf(0.64f, 0.02f, 0.22f), floatArrayOf(0.52f, -0.98f, 0.16f), 0.078f, 0.016f, 0.008f, true, 0.33f),
+                WispSpec(floatArrayOf(0.28f, 0.84f, 0.28f), floatArrayOf(0.61f, 0.22f, 0.26f), floatArrayOf(0.48f, -0.74f, 0.20f), 0.072f, 0.015f, 0.008f, true, 0.47f),
+                WispSpec(floatArrayOf(0.32f, 0.74f, 0.34f), floatArrayOf(0.59f, 0.04f, 0.32f), floatArrayOf(0.45f, -0.66f, 0.26f), 0.058f, 0.013f, 0.008f, true, 0.76f),
+                WispSpec(floatArrayOf(0.36f, 0.74f, 0.20f), floatArrayOf(0.63f, -0.06f, 0.16f), floatArrayOf(0.54f, -1.06f, 0.10f), 0.070f, 0.015f, 0.008f, true, 0.06f),
+                WispSpec(floatArrayOf(0.28f, 0.86f, 0.34f), floatArrayOf(0.60f, 0.26f, 0.32f), floatArrayOf(0.48f, -0.56f, 0.26f), 0.068f, 0.015f, 0.007f, true, 0.25f),
+                WispSpec(floatArrayOf(0.38f, 0.68f, 0.22f), floatArrayOf(0.65f, -0.18f, 0.18f), floatArrayOf(0.52f, -0.96f, 0.14f), 0.068f, 0.015f, 0.008f, true, 0.70f),
+                WispSpec(floatArrayOf(0.32f, 0.70f, 0.36f), floatArrayOf(0.58f, -0.02f, 0.34f), floatArrayOf(0.43f, -0.54f, 0.30f), 0.056f, 0.013f, 0.007f, true, 0.44f),
 
-                // --- Tier 4 (18): Posterior behind-ear & nape drape (all z <= -0.22 in ear pocket) ---
-                WispSpec(floatArrayOf(-0.48f, 0.30f, -0.24f), floatArrayOf(-0.78f, -0.34f, -0.26f), floatArrayOf(-0.80f, -1.24f, -0.32f), 0.106f, 0.022f, 0.010f, true, 0.14f),
-                WispSpec(floatArrayOf(-0.44f, 0.16f, -0.32f), floatArrayOf(-0.76f, -0.52f, -0.38f), floatArrayOf(-0.82f, -1.32f, -0.44f), 0.110f, 0.022f, 0.010f, true, 0.38f),
-                WispSpec(floatArrayOf(-0.34f, 0.02f, -0.46f), floatArrayOf(-0.66f, -0.64f, -0.50f), floatArrayOf(-0.78f, -1.38f, -0.52f), 0.108f, 0.021f, 0.010f, true, 0.22f),
-                WispSpec(floatArrayOf(-0.42f, 0.48f, -0.24f), floatArrayOf(-0.76f, -0.20f, -0.26f), floatArrayOf(-0.78f, -1.16f, -0.28f), 0.100f, 0.021f, 0.010f, true, 0.55f),
-                WispSpec(floatArrayOf(-0.46f, 0.56f, -0.22f), floatArrayOf(-0.80f, -0.14f, -0.26f), floatArrayOf(-0.82f, -1.04f, -0.30f), 0.102f, 0.022f, 0.010f, true, 0.43f),
-                WispSpec(floatArrayOf(-0.36f, 0.36f, -0.36f), floatArrayOf(-0.74f, -0.36f, -0.40f), floatArrayOf(-0.80f, -1.16f, -0.44f), 0.104f, 0.022f, 0.010f, true, 0.77f),
-                WispSpec(floatArrayOf(-0.20f, 0.24f, -0.48f), floatArrayOf(-0.54f, -0.48f, -0.52f), floatArrayOf(-0.64f, -1.24f, -0.54f), 0.100f, 0.020f, 0.010f, true, 0.31f),
-                WispSpec(floatArrayOf(-0.50f, -0.12f, -0.24f), floatArrayOf(-0.78f, -0.72f, -0.28f), floatArrayOf(-0.84f, -1.36f, -0.34f), 0.084f, 0.016f, 0.010f, false, 0.87f),
-                WispSpec(floatArrayOf(-0.40f, -0.10f, -0.38f), floatArrayOf(-0.70f, -0.76f, -0.44f), floatArrayOf(-0.82f, -1.44f, -0.46f), 0.086f, 0.016f, 0.010f, false, 0.65f),
+                // --- Tier 4 (18): Smooth behind-ear & neck-hugging rear drape (clears ear pocket while closing neck gaps!) ---
+                WispSpec(floatArrayOf(-0.46f, 0.30f, -0.20f), floatArrayOf(-0.68f, -0.34f, -0.22f), floatArrayOf(-0.66f, -1.20f, -0.28f), 0.098f, 0.019f, 0.008f, true, 0.14f),
+                WispSpec(floatArrayOf(-0.44f, 0.16f, -0.28f), floatArrayOf(-0.67f, -0.50f, -0.32f), floatArrayOf(-0.68f, -1.28f, -0.38f), 0.102f, 0.019f, 0.008f, true, 0.38f),
+                WispSpec(floatArrayOf(-0.34f, 0.02f, -0.44f), floatArrayOf(-0.60f, -0.62f, -0.46f), floatArrayOf(-0.66f, -1.34f, -0.48f), 0.100f, 0.019f, 0.008f, true, 0.22f),
+                WispSpec(floatArrayOf(-0.42f, 0.48f, -0.18f), floatArrayOf(-0.67f, -0.20f, -0.22f), floatArrayOf(-0.64f, -1.12f, -0.26f), 0.094f, 0.018f, 0.008f, true, 0.55f),
+                WispSpec(floatArrayOf(-0.44f, 0.56f, -0.18f), floatArrayOf(-0.69f, -0.14f, -0.22f), floatArrayOf(-0.68f, -1.00f, -0.26f), 0.094f, 0.019f, 0.008f, true, 0.43f),
+                WispSpec(floatArrayOf(-0.36f, 0.36f, -0.34f), floatArrayOf(-0.66f, -0.36f, -0.38f), floatArrayOf(-0.68f, -1.12f, -0.42f), 0.098f, 0.019f, 0.008f, true, 0.77f),
+                WispSpec(floatArrayOf(-0.20f, 0.24f, -0.48f), floatArrayOf(-0.50f, -0.48f, -0.52f), floatArrayOf(-0.58f, -1.20f, -0.54f), 0.096f, 0.018f, 0.008f, true, 0.31f),
+                WispSpec(floatArrayOf(-0.48f, -0.12f, -0.20f), floatArrayOf(-0.68f, -0.68f, -0.24f), floatArrayOf(-0.70f, -1.30f, -0.30f), 0.080f, 0.015f, 0.008f, true, 0.87f),
+                WispSpec(floatArrayOf(-0.40f, -0.10f, -0.36f), floatArrayOf(-0.64f, -0.74f, -0.42f), floatArrayOf(-0.70f, -1.38f, -0.44f), 0.082f, 0.015f, 0.008f, true, 0.65f),
 
-                WispSpec(floatArrayOf(0.48f, 0.30f, -0.24f), floatArrayOf(0.78f, -0.34f, -0.26f), floatArrayOf(0.80f, -1.26f, -0.32f), 0.106f, 0.022f, 0.010f, true, 0.21f),
-                WispSpec(floatArrayOf(0.44f, 0.16f, -0.32f), floatArrayOf(0.76f, -0.52f, -0.38f), floatArrayOf(0.82f, -1.34f, -0.44f), 0.110f, 0.022f, 0.010f, true, 0.54f),
-                WispSpec(floatArrayOf(0.34f, 0.02f, -0.46f), floatArrayOf(0.66f, -0.64f, -0.50f), floatArrayOf(0.78f, -1.40f, -0.52f), 0.108f, 0.021f, 0.010f, true, 0.30f),
-                WispSpec(floatArrayOf(0.42f, 0.48f, -0.24f), floatArrayOf(0.76f, -0.20f, -0.26f), floatArrayOf(0.78f, -1.18f, -0.28f), 0.100f, 0.021f, 0.010f, true, 0.62f),
-                WispSpec(floatArrayOf(0.46f, 0.56f, -0.22f), floatArrayOf(0.80f, -0.14f, -0.26f), floatArrayOf(0.82f, -1.06f, -0.30f), 0.102f, 0.022f, 0.010f, true, 0.49f),
-                WispSpec(floatArrayOf(0.36f, 0.36f, -0.36f), floatArrayOf(0.74f, -0.36f, -0.40f), floatArrayOf(0.80f, -1.18f, -0.44f), 0.104f, 0.022f, 0.010f, true, 0.85f),
-                WispSpec(floatArrayOf(0.20f, 0.24f, -0.48f), floatArrayOf(0.54f, -0.48f, -0.52f), floatArrayOf(0.64f, -1.26f, -0.54f), 0.100f, 0.020f, 0.010f, true, 0.36f),
-                WispSpec(floatArrayOf(0.50f, -0.12f, -0.24f), floatArrayOf(0.78f, -0.72f, -0.28f), floatArrayOf(0.84f, -1.38f, -0.34f), 0.084f, 0.016f, 0.010f, false, 0.93f),
-                WispSpec(floatArrayOf(0.40f, -0.10f, -0.38f), floatArrayOf(0.70f, -0.76f, -0.44f), floatArrayOf(0.82f, -1.46f, -0.46f), 0.086f, 0.016f, 0.010f, false, 0.48f),
+                WispSpec(floatArrayOf(0.46f, 0.30f, -0.20f), floatArrayOf(0.68f, -0.34f, -0.22f), floatArrayOf(0.66f, -1.22f, -0.28f), 0.098f, 0.019f, 0.008f, true, 0.21f),
+                WispSpec(floatArrayOf(0.44f, 0.16f, -0.28f), floatArrayOf(0.67f, -0.50f, -0.32f), floatArrayOf(0.68f, -1.30f, -0.38f), 0.102f, 0.019f, 0.008f, true, 0.54f),
+                WispSpec(floatArrayOf(0.34f, 0.02f, -0.44f), floatArrayOf(0.60f, -0.62f, -0.46f), floatArrayOf(0.66f, -1.36f, -0.48f), 0.100f, 0.019f, 0.008f, true, 0.30f),
+                WispSpec(floatArrayOf(0.42f, 0.48f, -0.18f), floatArrayOf(0.67f, -0.20f, -0.22f), floatArrayOf(0.64f, -1.14f, -0.26f), 0.094f, 0.018f, 0.008f, true, 0.62f),
+                WispSpec(floatArrayOf(0.44f, 0.56f, -0.18f), floatArrayOf(0.69f, -0.14f, -0.22f), floatArrayOf(0.68f, -1.02f, -0.26f), 0.094f, 0.019f, 0.008f, true, 0.49f),
+                WispSpec(floatArrayOf(0.36f, 0.36f, -0.34f), floatArrayOf(0.66f, -0.36f, -0.38f), floatArrayOf(0.68f, -1.14f, -0.42f), 0.098f, 0.019f, 0.008f, true, 0.85f),
+                WispSpec(floatArrayOf(0.20f, 0.24f, -0.48f), floatArrayOf(0.50f, -0.48f, -0.52f), floatArrayOf(0.58f, -1.22f, -0.54f), 0.096f, 0.018f, 0.008f, true, 0.36f),
+                WispSpec(floatArrayOf(0.48f, -0.12f, -0.20f), floatArrayOf(0.68f, -0.68f, -0.24f), floatArrayOf(0.70f, -1.32f, -0.30f), 0.080f, 0.015f, 0.008f, true, 0.93f),
+                WispSpec(floatArrayOf(0.40f, -0.10f, -0.36f), floatArrayOf(0.64f, -0.74f, -0.42f), floatArrayOf(0.70f, -1.40f, -0.44f), 0.082f, 0.015f, 0.008f, true, 0.48f),
 
-                // --- Tier 5 (8): Soft outer-contour softening flyaways keeping ear pocket spotless ---
-                WispSpec(floatArrayOf(0.16f, 1.08f, 0.15f), floatArrayOf(-0.26f, 1.03f, 0.40f), floatArrayOf(-0.62f, 0.56f, 0.42f), 0.048f, 0.011f, 0.008f, false, 0.26f),
-                WispSpec(floatArrayOf(0.22f, 1.07f, 0.06f), floatArrayOf(0.52f, 0.88f, 0.32f), floatArrayOf(0.74f, 0.38f, 0.28f), 0.048f, 0.011f, 0.008f, false, 0.41f),
-                WispSpec(floatArrayOf(-0.34f, 0.72f, 0.30f), floatArrayOf(-0.74f, -0.02f, 0.26f), floatArrayOf(-0.66f, -0.92f, 0.16f), 0.046f, 0.010f, 0.009f, false, 0.12f),
-                WispSpec(floatArrayOf(0.34f, 0.72f, 0.30f), floatArrayOf(0.74f, -0.02f, 0.26f), floatArrayOf(0.66f, -0.92f, 0.16f), 0.046f, 0.010f, 0.009f, false, 0.59f),
-                WispSpec(floatArrayOf(-0.50f, 0.14f, -0.24f), floatArrayOf(-0.82f, -0.48f, -0.26f), floatArrayOf(-0.86f, -1.22f, -0.30f), 0.050f, 0.011f, 0.010f, false, 0.34f),
-                WispSpec(floatArrayOf(0.50f, 0.14f, -0.24f), floatArrayOf(0.82f, -0.48f, -0.26f), floatArrayOf(0.86f, -1.22f, -0.30f), 0.050f, 0.011f, 0.010f, false, 0.77f),
-                WispSpec(floatArrayOf(-0.36f, 0.32f, 0.32f), floatArrayOf(-0.70f, -0.24f, 0.28f), floatArrayOf(-0.50f, -0.84f, 0.26f), 0.042f, 0.009f, 0.010f, false, 0.51f),
-                WispSpec(floatArrayOf(0.36f, 0.32f, 0.32f), floatArrayOf(0.70f, -0.24f, 0.28f), floatArrayOf(0.50f, -0.84f, 0.26f), 0.042f, 0.009f, 0.010f, false, 0.87f)
+                // --- Tier 5 (8): Soft outer-contour softening flyaways hugging cheeks & crown naturally ---
+                WispSpec(floatArrayOf(0.16f, 1.08f, 0.15f), floatArrayOf(-0.24f, 1.03f, 0.38f), floatArrayOf(-0.56f, 0.54f, 0.38f), 0.044f, 0.010f, 0.006f, false, 0.26f),
+                WispSpec(floatArrayOf(0.22f, 1.07f, 0.06f), floatArrayOf(0.48f, 0.88f, 0.30f), floatArrayOf(0.64f, 0.36f, 0.24f), 0.044f, 0.010f, 0.006f, false, 0.41f),
+                WispSpec(floatArrayOf(-0.32f, 0.72f, 0.28f), floatArrayOf(-0.64f, -0.02f, 0.24f), floatArrayOf(-0.54f, -0.90f, 0.16f), 0.042f, 0.009f, 0.007f, false, 0.12f),
+                WispSpec(floatArrayOf(0.32f, 0.72f, 0.28f), floatArrayOf(0.64f, -0.02f, 0.24f), floatArrayOf(0.54f, -0.90f, 0.16f), 0.042f, 0.009f, 0.007f, false, 0.59f),
+                WispSpec(floatArrayOf(-0.46f, 0.14f, -0.20f), floatArrayOf(-0.69f, -0.48f, -0.24f), floatArrayOf(-0.72f, -1.20f, -0.28f), 0.046f, 0.010f, 0.008f, false, 0.34f),
+                WispSpec(floatArrayOf(0.46f, 0.14f, -0.20f), floatArrayOf(0.69f, -0.48f, -0.24f), floatArrayOf(0.72f, -1.20f, -0.28f), 0.046f, 0.010f, 0.008f, false, 0.77f),
+                WispSpec(floatArrayOf(-0.34f, 0.32f, 0.30f), floatArrayOf(-0.61f, -0.24f, 0.26f), floatArrayOf(-0.46f, -0.82f, 0.24f), 0.040f, 0.009f, 0.008f, false, 0.51f),
+                WispSpec(floatArrayOf(0.34f, 0.32f, 0.30f), floatArrayOf(0.61f, -0.24f, 0.26f), floatArrayOf(0.46f, -0.82f, 0.24f), 0.040f, 0.009f, 0.008f, false, 0.87f)
             )
         } else {
             listOf(
@@ -3299,7 +3301,11 @@ internal object BlossomUpperBodyBuilder {
                 // Sculpted silhouette taper: grounded root, lush 3D mid-shaft volume, feathery tapered tips
                 val rootEnv = (if (wisp.isVolumetricLock) 0.68f else 0.56f) +
                     (if (wisp.isVolumetricLock) 0.32f else 0.44f) * smoothStep(0.0f, 0.18f, t)
-                val tipEnv = 1f - (if (wisp.isVolumetricLock) 0.66f else 0.80f) * smoothStep(0.62f, 1.0f, t)
+                val tipEnv = if (v84ReferenceFraming) {
+                    1f - (if (wisp.isVolumetricLock) 0.86f else 0.88f) * smoothStep(0.56f, 1.0f, t)
+                } else {
+                    1f - (if (wisp.isVolumetricLock) 0.66f else 0.80f) * smoothStep(0.62f, 1.0f, t)
+                }
                 val curW = wisp.halfW * rootEnv * (0.88f + 0.18f * sWaveEnv) * tipEnv
                 val curLoft = wisp.archLoft * (0.20f + 0.80f * sWaveEnv) *
                     (if (v84ReferenceFraming) (1f - 0.65f * smoothStep(0.75f, 1.0f, t)) else 1f)
@@ -3455,7 +3461,7 @@ internal object BlossomUpperBodyBuilder {
             else -> 0.136f + (if (v83Lash) 0.0150f else if (betaV82EyelidEyeIntegration) 0.017f else 0.024f)
         }
 
-        val clampedU = if (v84Lash) eyeU.coerceIn(-0.86f, 0.91f) else eyeU.coerceIn(-0.98f, 0.98f)
+        val clampedU = if (v84Lash) eyeU.coerceIn(-0.84f, 0.84f) else eyeU.coerceIn(-0.98f, 0.98f)
         val upperLidY = if (v84Lash) {
             BlossomCraniofacialV84Builder.evaluateV84UpperCutY(clampedU)
         } else {
@@ -3496,7 +3502,7 @@ internal object BlossomUpperBodyBuilder {
 
         // Delicate, softly feathered feminine lashes framing upper almond curve (zero stiff spikes from below!)
         val edgeEnv = if (v84Lash) {
-            smoothStep(-0.86f, -0.28f, clampedU) * (1f - smoothStep(0.74f, 0.91f, clampedU))
+            smoothStep(-0.84f, -0.28f, clampedU) * (1f - smoothStep(0.66f, 0.84f, clampedU))
         } else {
             smoothStep(-0.88f, -0.30f, clampedU) * (1f - smoothStep(0.78f, 0.98f, clampedU))
         }
@@ -3658,8 +3664,8 @@ internal object BlossomUpperBodyBuilder {
         var idxOut = 0
         for ((stripIdx, cfg) in strips.withIndex()) {
             val baseVert = stripIdx * vertsPerStrip
-            val uMin = if (v84Lash) (if (cfg.isUpper) -0.84f else -0.76f) else (if (cfg.isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-            val uMax = if (v84Lash) (if (cfg.isUpper) 0.91f else 0.84f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+            val uMin = if (v84Lash) (if (cfg.isUpper) -0.82f else -0.74f) else (if (cfg.isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
+            val uMax = if (v84Lash) (if (cfg.isUpper) 0.84f else 0.78f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
             val localGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
             val rawRootZ = FloatArray(LASH_COLS)
@@ -4921,8 +4927,8 @@ internal object BlossomUpperBodyBuilder {
                 val side = if (stripIdx == 1 || stripIdx == 3) 1f else -1f
                 val isUpper = stripIdx < 2
                 val v84LashRig = useV84Face && !useV4Eyes
-                val uMin = if (v84LashRig) (if (isUpper) -0.84f else -0.76f) else (if (isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-                val uMax = if (v84LashRig) (if (isUpper) 0.91f else 0.84f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+                val uMin = if (v84LashRig) (if (isUpper) -0.82f else -0.74f) else (if (isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
+                val uMax = if (v84LashRig) (if (isUpper) 0.84f else 0.78f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
                 val closedGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
                 for (c in 0 until LASH_COLS) {
