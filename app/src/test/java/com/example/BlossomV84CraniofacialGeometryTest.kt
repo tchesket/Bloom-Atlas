@@ -441,8 +441,8 @@ class BlossomV84CraniofacialGeometryTest {
             // Frontal facial silhouette taper (lz > 0.14 excludes lateral ear tragus): cheeks -> jaw -> chin
             if (lz > 0.14f) {
                 if (ly in -0.18f..0.02f) maxCheekW = max(maxCheekW, ax)
-                if (ly in -0.52f..-0.36f) maxJawW = max(maxJawW, ax)
-                if (ly in -0.66f..-0.54f && lz > 0.16f) maxChinBandW = max(maxChinBandW, ax)
+                if (ly in -0.57f..-0.41f) maxJawW = max(maxJawW, ax)
+                if (ly in -0.71f..-0.59f && lz > 0.16f) maxChinBandW = max(maxChinBandW, ax)
             }
 
             // Midline sagittal profile
@@ -452,17 +452,17 @@ class BlossomV84CraniofacialGeometryTest {
                     nasionN++
                 }
                 if (ly in -0.09f..-0.02f) midBridgeZMax = max(midBridgeZMax, lz)
-                if (ly in -0.220f..-0.165f) tipZMax = max(tipZMax, lz)
-                if (ly in -0.408f..-0.360f) upperLipZMax = max(upperLipZMax, lz)
-                if (ly in -0.490f..-0.432f) lowerLipZMax = max(lowerLipZMax, lz)
-                if (ly in -0.660f..-0.560f) chinFrontZMax = max(chinFrontZMax, lz)
+                if (ly in -0.235f..-0.180f) tipZMax = max(tipZMax, lz)
+                if (ly in -0.455f..-0.410f) upperLipZMax = max(upperLipZMax, lz)
+                if (ly in -0.535f..-0.475f) lowerLipZMax = max(lowerLipZMax, lz)
+                if (ly in -0.710f..-0.610f) chinFrontZMax = max(chinFrontZMax, lz)
             }
 
             // Nostril cavity vs alar rim
-            if (abs(ax - 0.038f) < 0.018f && abs(ly + 0.224f) < 0.018f && lz > 0.50f) {
+            if (abs(ax - 0.038f) < 0.018f && abs(ly + 0.244f) < 0.020f && lz > 0.50f) {
                 nostrilZMin = min(nostrilZMin, lz)
             }
-            if (abs(ax - 0.068f) < 0.020f && abs(ly + 0.206f) < 0.018f && lz > 0.50f) {
+            if (abs(ax - 0.068f) < 0.022f && abs(ly + 0.236f) < 0.020f && lz > 0.50f) {
                 alarZMax = max(alarZMax, lz)
             }
 
@@ -778,11 +778,11 @@ class BlossomV84CraniofacialGeometryTest {
         assertFiniteWithUnitNormals(scene.blossomHeadMesh, "v84 tilted/turned head")
         val data = extractFloatSnapshot(scene.blossomHeadMesh)
 
-        // Sample right-side neck cylinder silhouette across full cervical column y = 5.32..5.72
-        // (below the tilted right jawline/chin which descends to ~5.76 at pitch=-0.65, turn=0.55)
+        // Sample right-side neck cylinder silhouette across full cervical column y = 5.32..5.64
+        // (strictly below the lengthened tilted right jawline/chin at pitch=-0.65, turn=0.55)
         val slices = 6
         val yLo = 5.32f
-        val yHi = 5.72f
+        val yHi = 5.64f
         val maxXPerSlice = FloatArray(slices) { Float.NEGATIVE_INFINITY }
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
@@ -820,7 +820,7 @@ class BlossomV84CraniofacialGeometryTest {
                 val b = i * stride
                 val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
                 val mucosa = headData[b + 6]
-                if (abs(lp[0]) < 0.09f && lp[1] in -0.345f..-0.245f && lp[2] > 0.55f) {
+                if (abs(lp[0]) < 0.09f && lp[1] in -0.395f..-0.295f && lp[2] > 0.55f) {
                     if (mucosa < 0.05f) {
                         minExteriorPhiltrumZ = min(minExteriorPhiltrumZ, lp[2])
                         philtrumCount++
@@ -869,7 +869,7 @@ class BlossomV84CraniofacialGeometryTest {
             val b = i * stride
             val part = openMouthData[b + 9]
             val lp = BlossomUpperBodyBuilder.headWorldToLocal(openMouthData[b], openMouthData[b + 1], openMouthData[b + 2])
-            if (part in 0.7f..1.3f && lp[1] > -0.45f) { // Upper dental arch
+            if (part in 0.7f..1.3f && lp[1] > -0.50f) { // Upper dental arch
                 val vCrown = openMouthData[b + 6]
                 val embrasure = openMouthData[b + 7]
                 if (abs(lp[0]) < 0.032f && vCrown > 0.75f) {

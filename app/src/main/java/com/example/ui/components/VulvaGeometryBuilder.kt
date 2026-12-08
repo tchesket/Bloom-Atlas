@@ -1196,7 +1196,8 @@ class VulvaAnatomySceneMesh {
 
                     val rebuiltEyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(
                         betaV4EyesAndEyelids = state.betaV4EyesAndEyelids,
-                        betaV5PortraitFace = state.betaV5PortraitFace
+                        betaV5PortraitFace = state.betaV5PortraitFace,
+                        betaV84CraniofacialSdf = useV84Head
                     )
                     System.arraycopy(rebuiltEyes.vertexData, 0, blossomEyesMesh.vertexData, 0, blossomEyesMesh.vertexData.size)
                     blossomEyesMesh.commitVertices()
