@@ -63,6 +63,28 @@ internal object BlossomCraniofacialV84Builder {
     internal const val LIP_PART_CENTER_Y = -0.414f
     internal const val V84_JAW_OPEN_MAX_RAD = 0.215f
 
+    /**
+     * Dedicated v84 tapered almond eyelid aperture curves matching the four-panel reference:
+     * Unlike v83's sqrt(1-u^2) oval (which stays vertically wide out to u=0.92 and leaves a flat
+     * tan outer extension), the lateral taper uses exponent 1.06 and closes cleanly to gap=0 at
+     * u=+0.94 so upper & lower lids converge into a sleek feminine almond outer corner.
+     */
+    internal fun evaluateV84UpperCutY(eyeU: Float): Float {
+        val uNorm = (eyeU / 0.94f).coerceIn(-1f, 1f)
+        val s = (1f - uNorm * uNorm).coerceAtLeast(0f)
+        val taperH = Math.pow(s.toDouble(), if (uNorm >= 0f) 1.06 else 0.82).toFloat()
+        val canthalTilt = 0.0092f * uNorm
+        return 0.0365f + canthalTilt + (0.0485f + 0.0055f * uNorm) * taperH
+    }
+
+    internal fun evaluateV84LowerCutY(eyeU: Float): Float {
+        val uNorm = (eyeU / 0.94f).coerceIn(-1f, 1f)
+        val s = (1f - uNorm * uNorm).coerceAtLeast(0f)
+        val taperH = Math.pow(s.toDouble(), if (uNorm >= 0f) 1.06 else 0.82).toFloat()
+        val canthalTilt = 0.0092f * uNorm
+        return 0.0365f + canthalTilt - (0.0242f - 0.0035f * uNorm) * taperH
+    }
+
     // Anatomical topology vertex tags preserved through Catmull-Clark subdivision
     internal const val TAG_GENERAL = 0
     internal const val TAG_NECK_STITCH = 1
@@ -308,59 +330,64 @@ internal object BlossomCraniofacialV84Builder {
             dHead += 0.0085f * orbitSoftRecess
 
             val eyeU = ((ax - EYE_CENTER_X) / EYE_HALF_W).coerceIn(-1.45f, 1.45f)
-            val clampedU = eyeU.coerceIn(-1f, 1f)
-            val upperLidY = BlossomUpperBodyBuilder.evaluateUpperLidY(clampedU, betaV83AnatomicalFaceSculpt = true)
-            val lowerLidY = BlossomUpperBodyBuilder.evaluateLowerLidY(clampedU, betaV83AnatomicalFaceSculpt = true)
-            // Serene relaxed almond gaze matching Reference Panels 1 & 2 (upper lid softly veils top edge of iris)
-            val lidSpanInner = smoothStep(0.90f, 0.26f, abs(eyeU))
-            val upperCutY = upperLidY - 0.0072f * lidSpanInner
-            val lowerCutY = lowerLidY + 0.0038f * lidSpanInner
+            val upperCutY = evaluateV84UpperCutY(eyeU)
+            val lowerCutY = evaluateV84LowerCutY(eyeU)
 
             // Soft medial canthal / nasal-orbital hollow & delicate tear-duct bay transition
-            val medialSoftHollow = exp(-(((ax - 0.108f) / 0.044f).let { it * it } + ((ly - 0.042f) / 0.046f).let { it * it })) *
-                smoothStep(0.52f, 0.66f, lz) * smoothStep(EYE_RADIUS + 0.008f, EYE_RADIUS + 0.030f, distEye)
-            dHead += 0.0060f * medialSoftHollow
+            // (Kept shallow & above ly > -0.012 so low-angle views show a smooth medial contour, zero cave!)
+            val medialSoftHollow = exp(-(((ax - 0.110f) / 0.042f).let { it * it } + ((ly - 0.048f) / 0.040f).let { it * it })) *
+                smoothStep(0.52f, 0.66f, lz) * smoothStep(-0.012f, 0.028f, ly) *
+                smoothStep(EYE_RADIUS + 0.008f, EYE_RADIUS + 0.030f, distEye)
+            dHead += 0.0028f * medialSoftHollow
 
-            // 2C. UNCONDITIONAL smooth-union 3D eyelid tissue shell wrapping completely over the
-            //     eyeball sphere, with extra-soft inferior blend (k -> 0.098f below lower lid) so
-            //     the lower eyelid melts seamlessly into the youthful anterior cheek with ZERO dark under-eye ring!
+            // 2C. UNCONDITIONAL smooth-union 3D eyelid tissue shell wrapping over the eyeball sphere,
+            //     tapering smoothly laterally into the temporal cheek past eyeU > 0.45 so ZERO flat tan
+            //     extension protrudes past the tapered almond outer corner!
             val belowLower = smoothStep(lowerCutY - 0.004f, lowerCutY - 0.048f, ly)
-            val lidShellR = EYE_RADIUS + 0.0170f - 0.0028f * belowLower
+            val lateralRimTaper = smoothStep(1.00f, 0.42f, eyeU)
+            val lidShellR = EYE_RADIUS + (0.0045f + 0.0110f * lateralRimTaper) - 0.0028f * belowLower
             val dLidDome = distEye - lidShellR
-            val kLidBlend = 0.058f + 0.040f * smoothStep(0.025f, -0.055f, ly)
+            val kLidBlend = 0.056f + 0.040f * smoothStep(0.025f, -0.055f, ly) + 0.032f * (1f - lateralRimTaper)
             dHead = smin(dHead, dLidDome, kLidBlend)
 
-            // Crisp yet soft natural double-eyelid supratarsal crease fold (tapers cleanly before outer corner!)
-            val creaseY = upperCutY + 0.0265f
-            val creaseEnv = exp(-((ly - creaseY) / 0.0120f).let { it * it }) *
-                smoothStep(0.82f, 0.34f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
-            dHead += 0.0042f * creaseEnv
+            // Crisp yet soft natural double-eyelid supratarsal crease fold (tapers cleanly into tapered outer corner!)
+            val creaseY = upperCutY + 0.0255f
+            val creaseEnv = exp(-((ly - creaseY) / 0.0115f).let { it * it }) *
+                smoothStep(0.76f, 0.28f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
+            dHead += 0.0040f * creaseEnv
 
             // Soft preseptal lid cushion right above the supratarsal fold (gives real 3D double-lid depth!)
-            val hoodY = upperCutY + 0.047f
+            val hoodY = upperCutY + 0.046f
             val hoodEnv = exp(-((ly - hoodY) / 0.022f).let { it * it }) *
-                smoothStep(0.86f, 0.30f, abs(eyeU)) * smoothStep(0.48f, 0.62f, lz)
-            dHead -= 0.0028f * hoodEnv
+                smoothStep(0.78f, 0.28f, abs(eyeU)) * smoothStep(0.48f, 0.62f, lz)
+            dHead -= 0.0026f * hoodEnv
 
-            // True 3D rolled upper & lower tarsal eyelid margins hugging the eyeball (eliminates flat cutout edge!)
-            val lidSpanRoll = smoothStep(0.82f, 0.38f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
-            val upperTarsalRoll = exp(-((ly - (upperCutY + 0.0062f)) / 0.0102f).let { it * it }) * lidSpanRoll
-            val lowerTarsalRoll = exp(-((ly - (lowerCutY - 0.0055f)) / 0.0102f).let { it * it }) * lidSpanRoll
-            dHead -= 0.0038f * upperTarsalRoll + 0.0018f * lowerTarsalRoll
+            // True 3D rolled upper & lower tarsal eyelid margins hugging the eyeball (taper cleanly into both canthi!)
+            val lidSpanRoll = smoothStep(0.76f, 0.30f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
+            val upperTarsalRoll = exp(-((ly - (upperCutY + 0.0056f)) / 0.0094f).let { it * it }) * lidSpanRoll
+            val lowerTarsalRoll = exp(-((ly - (lowerCutY - 0.0050f)) / 0.0094f).let { it * it }) * lidSpanRoll
+            dHead -= 0.0032f * upperTarsalRoll + 0.0014f * lowerTarsalRoll
 
-            // 2D. C2-smooth rolled eyeball-conforming almond palpebral fissure aperture:
-            //     Gap-gated smoothly to 0 before the lateral canthus (`eyeU -> 0.82`, `lidGap -> 0.005`)
-            //     so ZERO horizontal pinch/notch ever extends past the outer corner in open OR closed poses!
+            // 2D. C2-smooth tapered almond palpebral fissure aperture:
+            //     - upperCutY & lowerCutY converge cleanly to gap=0 at eyeU=+0.94 with proportional edge
+            //       softness so the outer corner tapers to a crisp feminine almond point (ZERO flat tan extension!).
+            //     - Shallows the orbital socket recess smoothly toward BOTH medial (caruncle) and lateral corners
+            //       so low-angle views NEVER expose a deep dark inner-corner pocket!
             val lidGap = (upperCutY - lowerCutY).coerceAtLeast(0f)
-            val gapGate = smoothStep(0.005f, 0.019f, lidGap)
-            val horizAp = smoothStep(-0.96f, -0.66f, eyeU) * smoothStep(0.82f, 0.46f, eyeU) * gapGate
-            val insideUpper = smoothStep(upperCutY + 0.0095f, upperCutY - 0.0095f, ly)
-            val insideLower = smoothStep(lowerCutY - 0.0090f, lowerCutY + 0.0095f, ly)
+            val gapGate = smoothStep(0.0015f, 0.0105f, lidGap)
+            val edgeSoft = 0.0040f + 0.0042f * smoothStep(0.004f, 0.028f, lidGap)
+            val horizAp = smoothStep(-0.96f, -0.74f, eyeU) * smoothStep(0.96f, 0.72f, eyeU) * gapGate
+            val insideUpper = smoothStep(upperCutY + edgeSoft, upperCutY - edgeSoft, ly)
+            val insideLower = smoothStep(lowerCutY - edgeSoft, lowerCutY + edgeSoft, ly)
             val insideAp = horizAp * insideUpper * insideLower * smoothStep(0.46f, 0.60f, lz)
             if (insideAp > 0.0005f) {
-                val dSocketTarget = distEye - (EYE_RADIUS - 0.0145f)
+                val medialShallow = smoothStep(-0.46f, -0.88f, eyeU)
+                val lateralShallow = smoothStep(0.54f, 0.90f, eyeU)
+                val cornerShallow = max(medialShallow, lateralShallow)
+                val socketRadiusOffset = -0.0124f * (1f - cornerShallow) + 0.0030f * cornerShallow
+                val dSocketTarget = distEye - (EYE_RADIUS + socketRadiusOffset)
                 val blendedSocket = dHead + (dSocketTarget - dHead) * insideAp
-                dHead = smax(dHead, blendedSocket, 0.0074f)
+                dHead = smax(dHead, blendedSocket, 0.0064f)
             }
         }
 
@@ -937,8 +964,8 @@ internal object BlossomCraniofacialV84Builder {
                     val eyeU = if (side > 0f) uRaw else -uRaw
                     val sc = ringScales[ring]
                     val lx = side * (EYE_CENTER_X + eyeU * EYE_HALF_W * sc)
-                    val uY = BlossomUpperBodyBuilder.evaluateUpperLidY(eyeU, betaV83AnatomicalFaceSculpt = true)
-                    val lY = BlossomUpperBodyBuilder.evaluateLowerLidY(eyeU, betaV83AnatomicalFaceSculpt = true)
+                    val uY = evaluateV84UpperCutY(eyeU)
+                    val lY = evaluateV84LowerCutY(eyeU)
                     val midY = 0.5f * (uY + lY)
                     val halfH = 0.5f * (uY - lY)
                     val ly = when {
@@ -953,8 +980,8 @@ internal object BlossomCraniofacialV84Builder {
                     val uRaw = -0.34f + (ix - 1).toFloat() * 0.68f // ix=1 -> -0.34, ix=2 -> +0.34
                     val eyeU = if (side > 0f) uRaw else -uRaw
                     val lx = side * (EYE_CENTER_X + eyeU * EYE_HALF_W * 0.60f)
-                    val uY = BlossomUpperBodyBuilder.evaluateUpperLidY(eyeU, betaV83AnatomicalFaceSculpt = true)
-                    val lY = BlossomUpperBodyBuilder.evaluateLowerLidY(eyeU, betaV83AnatomicalFaceSculpt = true)
+                    val uY = evaluateV84UpperCutY(eyeU)
+                    val lY = evaluateV84LowerCutY(eyeU)
                     val ly = 0.5f * (uY + lY)
                     val lz = evalBaseFeatureZ(lx, ly)
                     floatArrayOf(lx, ly, lz)
