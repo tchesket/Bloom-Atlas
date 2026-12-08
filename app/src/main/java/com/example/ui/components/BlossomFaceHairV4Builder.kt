@@ -659,8 +659,7 @@ object BlossomFaceHairV4Builder {
         )
         val seamY = lowerY + 0.002f
 
-        val eyeHalfW = if (v83Anatomical) BlossomUpperBodyBuilder.V83_EYE_HALF_W else 0.126f
-        val lx = side * (V4_EYE_CENTER_X + clampedU * eyeHalfW)
+        val lx = side * (V4_EYE_CENTER_X + clampedU * 0.126f)
         val cornerTaper = smoothStep(maxU + 0.01f, 0.72f, abs(clampedU))
 
         // Vertical offset across eyelid thickness from inner waterline (v=0) -> outer lid fold (v=1)
@@ -1019,8 +1018,8 @@ object BlossomFaceHairV4Builder {
         val lowerCols = 32; val lowerRows = 8
         val tongueCols = 20; val tongueRows = 14
         val useV82Mouth = v82IntegratedMouth || v83AlignedMouth
-        val yShift = if (v83AlignedMouth) 0.006f else 0f
-        val xArchScale = if (v83AlignedMouth) 0.96f else 1.0f
+        val yShift = 0f
+        val xArchScale = if (v83AlignedMouth) 0.94f else 1.0f
         // v82/v83 Integrated Mouth seating: places upper teeth (lz ~ 0.638), moist 3D tongue (lz ~ 0.568),
         // and warm dark oral vault (lz ~ 0.395..0.490) cleanly inside the deepened oral cavity with ZERO corner poke-through!
         val zShift = if (useV82Mouth) 0.042f else if (classicPlacement) 0.036f else 0f

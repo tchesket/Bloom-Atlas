@@ -199,6 +199,8 @@ data class VulvaDeformationState(
     val betaV82OpenMouthAndSkin: Boolean = false,
     // v83.0 Major Procedural Anatomical Facial Sculpt Overhaul (hair 100% untouched; default false for baseline test bit-identity, ON in UI session)
     val betaV83AnatomicalFaceSculpt: Boolean = false,
+    // v84.0 Milestone 1: Unified 3D Craniofacial-Cervical SDF & Feature-Conforming Quad-Loop Topology (hair untouched; OFF = v83 fallback)
+    val betaV84CraniofacialSdf: Boolean = false,
     // v33.0 Dynamic physiological arousal wetness (0..1; ramps in pre-event, peaks at 1.0, decays over ~30s)
     val arousalWetness: Float = 0f,
     // v33.0 2-bone leg IK tremor & planted-heel contact signals (0f / false at rest)
@@ -550,6 +552,10 @@ class VulvaAnatomySceneMesh {
     private var lastBetaV82EyelidEyeIntegration = false
     private var lastBetaV82OpenMouthAndSkin = false
     private var lastBetaV83AnatomicalFaceSculpt = false
+    private var lastBetaV84CraniofacialSdf = false
+    private var v84BodyNeckStitchCache: BlossomCraniofacialV84Builder.BodyNeckStitchCache? = null
+    private var v84HeadResult: BlossomCraniofacialV84Builder.HeadV84Result? = null
+    private var v84HeadRestVertexData: FloatArray? = null
     private var lastGlansArousalSwell = Float.NaN
     private var lastGlansEngorgement = Float.NaN
     private var lastAppliedBetaRealismRelaxedHands: Boolean? = null
@@ -1064,11 +1070,16 @@ class VulvaAnatomySceneMesh {
                 state.betaV82FacialSculptAndNose != lastBetaV82FacialSculptAndNose ||
                 state.betaV82EyelidEyeIntegration != lastBetaV82EyelidEyeIntegration ||
                 state.betaV82OpenMouthAndSkin != lastBetaV82OpenMouthAndSkin ||
-                state.betaV83AnatomicalFaceSculpt != lastBetaV83AnatomicalFaceSculpt
+                state.betaV83AnatomicalFaceSculpt != lastBetaV83AnatomicalFaceSculpt ||
+                state.betaV84CraniofacialSdf != lastBetaV84CraniofacialSdf
+            val useV84Head = state.betaV84CraniofacialSdf && !state.betaV5PortraitFace
+            val lastUsedV84Head = lastBetaV84CraniofacialSdf && !lastBetaV5PortraitFace
+            val useV83HairFraming = state.betaV83AnatomicalFaceSculpt || useV84Head
+            val lastUsedV83HairFraming = lastBetaV83AnatomicalFaceSculpt || lastUsedV84Head
             val v4HairChanged = state.betaV4SculptedHair != lastBetaV4SculptedHair ||
                 state.betaV5NaturalHair != lastBetaV5NaturalHair ||
-                state.betaV83AnatomicalFaceSculpt != lastBetaV83AnatomicalFaceSculpt ||
-                (state.betaV83AnatomicalFaceSculpt && !state.betaV4SculptedHair && !state.betaV5NaturalHair && state.betaSoftHair != lastBetaSoftHair)
+                useV83HairFraming != lastUsedV83HairFraming ||
+                (useV83HairFraming && !state.betaV4SculptedHair && !state.betaV5NaturalHair && state.betaSoftHair != lastBetaSoftHair)
             if (v4HeadMeshChanged || v4HairChanged) {
                 // CRITICAL: Always restore EVERY currently active mesh (neck, head, eyes, hair, wisps,
                 // lashes, eyelid rims, mouth interior) to exact unposed bind-pose BEFORE rebuilding or
@@ -1076,10 +1087,10 @@ class VulvaAnatomySceneMesh {
                 // vertices as the new rest pose and double-rotates hair/head through each other!
                 val lastHadEyelidRims = lastBetaV4EyesAndEyelids || lastBetaV5PortraitFace ||
                     lastBetaV81EyelidAndEyeRealism || lastBetaV82EyelidEyeIntegration ||
-                    lastBetaV83AnatomicalFaceSculpt
+                    lastBetaV83AnatomicalFaceSculpt || lastBetaV84CraniofacialSdf
                 val lastHadMouthInterior = lastBetaV4MouthAndJaw || lastBetaV5PortraitFace ||
                     lastBetaV81NoseAndLipMouth || lastBetaV82OpenMouthAndSkin ||
-                    lastBetaV83AnatomicalFaceSculpt
+                    lastBetaV83AnatomicalFaceSculpt || lastBetaV84CraniofacialSdf
                 BlossomUpperBodyBuilder.applyHeadTurn(
                     bodyMesh = blossomBodyMesh,
                     headMesh = blossomHeadMesh,
@@ -1107,8 +1118,8 @@ class VulvaAnatomySceneMesh {
                     softRestingEyes = false,
                     commitBody = true
                 )
-                // Restore un-modified neck vertices before rebuilding HeadNeckHairBetaCache if neck seam beta was active
-                if (v4HeadMeshChanged && lastBetaSmoothNeckSeam) {
+                // Restore un-modified neck vertices before rebuilding HeadNeckHairBetaCache if neck seam beta or v84 stitch was active
+                if (v4HeadMeshChanged && lastBetaSmoothNeckSeam && !lastUsedV84Head) {
                     val stride = DynamicGlMesh.FLOATS_PER_VERTEX
                     val bData = blossomBodyMesh.vertexData
                     val srcNeck = blossomHeadNeckHairBetaCache.baseNeckBodyData
@@ -1117,26 +1128,56 @@ class VulvaAnatomySceneMesh {
                     }
                     blossomBodyMesh.commitVertices()
                 }
+                if (v4HeadMeshChanged && lastUsedV84Head && !useV84Head) {
+                    v84BodyNeckStitchCache?.let { stitchCache ->
+                        BlossomCraniofacialV84Builder.applyBodyNeckStitch(
+                            bodyMesh = blossomBodyMesh,
+                            cache = stitchCache,
+                            enabled = false
+                        )
+                    }
+                }
                 if (v4HeadMeshChanged) {
-                    val rebuiltHead = BlossomUpperBodyBuilder.buildBlossomHeadMesh(
-                        buildIndices = ::buildGridIndices,
-                        computeNormals = ::computeGridNormals,
-                        betaV4FacialStructure = state.betaV4FacialStructure,
-                        betaV4EyesAndEyelids = state.betaV4EyesAndEyelids,
-                        betaV4MouthAndJaw = state.betaV4MouthAndJaw,
-                        betaV5PortraitFace = state.betaV5PortraitFace,
-                        betaClassicFacePolish = state.betaClassicFacePolish,
-                        betaV81EyelidAndEyeRealism = state.betaV81EyelidAndEyeRealism,
-                        betaV81NoseAndLipMouth = state.betaV81NoseAndLipMouth,
-                        betaV81FacialContourAndSkin = state.betaV81FacialContourAndSkin,
-                        betaV82FacialSculptAndNose = state.betaV82FacialSculptAndNose,
-                        betaV82EyelidEyeIntegration = state.betaV82EyelidEyeIntegration,
-                        betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt
-                    )
-                    if (rebuiltHead.vertexCount == blossomHeadMesh.vertexCount) {
+                    val rebuiltHead = if (useV84Head) {
+                        if (v84BodyNeckStitchCache == null) {
+                            v84BodyNeckStitchCache = BlossomCraniofacialV84Builder.buildBodyNeckStitchCache(blossomBodyMesh)
+                        }
+                        if (v84HeadResult == null) {
+                            val built = BlossomCraniofacialV84Builder.buildV84HeadMesh(v84BodyNeckStitchCache)
+                            v84HeadResult = built
+                            v84HeadRestVertexData = built.mesh.vertexData.copyOf()
+                        } else {
+                            val cachedMesh = v84HeadResult!!.mesh
+                            System.arraycopy(v84HeadRestVertexData!!, 0, cachedMesh.vertexData, 0, cachedMesh.vertexData.size)
+                            cachedMesh.commitVertices()
+                        }
+                        BlossomCraniofacialV84Builder.applyBodyNeckStitch(
+                            bodyMesh = blossomBodyMesh,
+                            cache = v84BodyNeckStitchCache!!,
+                            enabled = true
+                        )
+                        v84HeadResult!!.mesh
+                    } else {
+                        BlossomUpperBodyBuilder.buildBlossomHeadMesh(
+                            buildIndices = ::buildGridIndices,
+                            computeNormals = ::computeGridNormals,
+                            betaV4FacialStructure = state.betaV4FacialStructure,
+                            betaV4EyesAndEyelids = state.betaV4EyesAndEyelids,
+                            betaV4MouthAndJaw = state.betaV4MouthAndJaw,
+                            betaV5PortraitFace = state.betaV5PortraitFace,
+                            betaClassicFacePolish = state.betaClassicFacePolish,
+                            betaV81EyelidAndEyeRealism = state.betaV81EyelidAndEyeRealism,
+                            betaV81NoseAndLipMouth = state.betaV81NoseAndLipMouth,
+                            betaV81FacialContourAndSkin = state.betaV81FacialContourAndSkin,
+                            betaV82FacialSculptAndNose = state.betaV82FacialSculptAndNose,
+                            betaV82EyelidEyeIntegration = state.betaV82EyelidEyeIntegration,
+                            betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt
+                        )
+                    }
+                    if (rebuiltHead !== blossomHeadMesh && rebuiltHead.vertexCount == blossomHeadMesh.vertexCount && !useV84Head && !lastUsedV84Head) {
                         System.arraycopy(rebuiltHead.vertexData, 0, blossomHeadMesh.vertexData, 0, blossomHeadMesh.vertexData.size)
                         blossomHeadMesh.commitVertices()
-                    } else {
+                    } else if (rebuiltHead !== blossomHeadMesh) {
                         blossomHeadMesh = rebuiltHead
                         blossomSkinMeshes = listOf(
                             glansMesh,
@@ -1163,7 +1204,7 @@ class VulvaAnatomySceneMesh {
                         betaV4EyesAndEyelids = state.betaV4EyesAndEyelids,
                         betaV5PortraitFace = state.betaV5PortraitFace,
                         betaV82EyelidEyeIntegration = state.betaV82EyelidEyeIntegration,
-                        betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt
+                        betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt || useV84Head
                     )
                     System.arraycopy(rebuiltLashes.vertexData, 0, blossomEyelashesMesh.vertexData, 0, blossomEyelashesMesh.vertexData.size)
                     blossomEyelashesMesh.commitVertices()
@@ -1179,7 +1220,7 @@ class VulvaAnatomySceneMesh {
                         blossomMouthInteriorMesh = v5MouthInteriorResult!!.mesh
                         blossomMouthInteriorJawWeights = v5MouthInteriorResult!!.jawWeights
                     } else {
-                        if (state.betaV83AnatomicalFaceSculpt && !state.betaV4EyesAndEyelids) {
+                        if ((state.betaV83AnatomicalFaceSculpt || useV84Head) && !state.betaV4EyesAndEyelids) {
                             if (v83EyelidRimsMesh == null) {
                                 v83EyelidRimsMesh = BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh(
                                     eyeCenterZ = BlossomFaceHairV4Builder.CLASSIC_EYE_CENTER_Z,
@@ -1212,7 +1253,7 @@ class VulvaAnatomySceneMesh {
                         } else {
                             blossomEyelidRimsMesh = v4EyelidRimsMesh
                         }
-                        if (state.betaV83AnatomicalFaceSculpt) {
+                        if (state.betaV83AnatomicalFaceSculpt || useV84Head) {
                             if (v83MouthInteriorResult == null) {
                                 v83MouthInteriorResult = BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh(
                                     classicPlacement = true,
@@ -1266,7 +1307,7 @@ class VulvaAnatomySceneMesh {
                         }
                         blossomHairMesh = v4HairMesh!!
                         blossomHairWispsMesh = v4HairWispsMesh!!
-                    } else if (state.betaV83AnatomicalFaceSculpt) {
+                    } else if (useV83HairFraming) {
                         if (v83HairMesh == null || v83HairMeshSoftFlag != state.betaSoftHair) {
                             v83HairMesh = BlossomUpperBodyBuilder.buildBlossomHairMesh(
                                 betaSoftHair = state.betaSoftHair,
@@ -1291,10 +1332,10 @@ class VulvaAnatomySceneMesh {
 
                 val nextHasEyelidRims = state.betaV4EyesAndEyelids || state.betaV5PortraitFace ||
                     state.betaV81EyelidAndEyeRealism || state.betaV82EyelidEyeIntegration ||
-                    state.betaV83AnatomicalFaceSculpt
+                    state.betaV83AnatomicalFaceSculpt || useV84Head
                 val nextHasMouthInterior = state.betaV4MouthAndJaw || state.betaV5PortraitFace ||
                     state.betaV81NoseAndLipMouth || state.betaV82OpenMouthAndSkin ||
-                    state.betaV83AnatomicalFaceSculpt
+                    state.betaV83AnatomicalFaceSculpt || useV84Head
                 blossomHeadRigCache = BlossomUpperBodyBuilder.buildHeadRigCache(
                     bodyMesh = blossomBodyMesh,
                     headMesh = blossomHeadMesh,
@@ -1310,6 +1351,8 @@ class VulvaAnatomySceneMesh {
                     betaV82EyelidEyeIntegration = state.betaV82EyelidEyeIntegration,
                     betaV82OpenMouthAndSkin = state.betaV82OpenMouthAndSkin,
                     betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt,
+                    betaV84CraniofacialSdf = useV84Head,
+                    v84HeadCervicalWeights = if (useV84Head) v84HeadResult!!.cervicalRotWeights else FloatArray(0),
                     eyelidRimsMesh = if (nextHasEyelidRims) blossomEyelidRimsMesh else null,
                     mouthInteriorMesh = if (nextHasMouthInterior) blossomMouthInteriorMesh else null,
                     mouthInteriorJawWeights = blossomMouthInteriorJawWeights
@@ -1325,20 +1368,21 @@ class VulvaAnatomySceneMesh {
                         System.arraycopy(savedBaseHair, 0, it.baseHairVertexData, 0, savedBaseHair.size)
                         it.betaHairVertexData = savedBetaHair
                     }
-                    if (state.betaSmoothNeckSeam) {
+                    if (state.betaSmoothNeckSeam && !useV84Head) {
                         BlossomUpperBodyBuilder.applyNeckSeamBeta(
                             bodyMesh = blossomBodyMesh,
                             headMesh = blossomHeadMesh,
                             headRigCache = blossomHeadRigCache,
                             betaCache = blossomHeadNeckHairBetaCache,
                             enabled = true,
-                            betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt
+                            betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt,
+                            betaV84CraniofacialSdf = false
                         )
                     }
                     lastBetaSmoothNeckSeam = state.betaSmoothNeckSeam
                 }
                 if (v4HairChanged && !state.betaV4SculptedHair && !state.betaV5NaturalHair) {
-                    if (!state.betaV83AnatomicalFaceSculpt) {
+                    if (!useV83HairFraming) {
                         BlossomUpperBodyBuilder.applyHairBeta(
                             hairMesh = baselineHairMesh,
                             headRigCache = blossomHeadRigCache,
@@ -1362,6 +1406,7 @@ class VulvaAnatomySceneMesh {
                 lastBetaV82EyelidEyeIntegration = state.betaV82EyelidEyeIntegration
                 lastBetaV82OpenMouthAndSkin = state.betaV82OpenMouthAndSkin
                 lastBetaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt
+                lastBetaV84CraniofacialSdf = state.betaV84CraniofacialSdf
                 lastAppliedHeadTurn = Float.NaN
             }
 
@@ -1372,13 +1417,14 @@ class VulvaAnatomySceneMesh {
                     headRigCache = blossomHeadRigCache,
                     betaCache = blossomHeadNeckHairBetaCache,
                     enabled = state.betaSmoothNeckSeam,
-                    betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt
+                    betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt,
+                    betaV84CraniofacialSdf = state.betaV84CraniofacialSdf && !state.betaV5PortraitFace
                 )
                 lastBetaSmoothNeckSeam = state.betaSmoothNeckSeam
                 lastAppliedHeadTurn = Float.NaN
             }
             if (state.betaSoftHair != lastBetaSoftHair) {
-                if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !state.betaV83AnatomicalFaceSculpt) {
+                if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV83HairFraming) {
                     BlossomUpperBodyBuilder.applyHairBeta(
                         hairMesh = baselineHairMesh,
                         headRigCache = blossomHeadRigCache,
@@ -2011,8 +2057,8 @@ class VulvaAnatomySceneMesh {
                     mouthOpen = state.mouthOpen,
                     hairWispsMesh = blossomHairWispsMesh,
                     eyelashesMesh = blossomEyelashesMesh,
-                    eyelidRimsMesh = if (state.betaV4EyesAndEyelids || state.betaV5PortraitFace || state.betaV81EyelidAndEyeRealism || state.betaV82EyelidEyeIntegration || state.betaV83AnatomicalFaceSculpt) blossomEyelidRimsMesh else null,
-                    mouthInteriorMesh = if (state.betaV4MouthAndJaw || state.betaV5PortraitFace || state.betaV81NoseAndLipMouth || state.betaV82OpenMouthAndSkin || state.betaV83AnatomicalFaceSculpt) blossomMouthInteriorMesh else null,
+                    eyelidRimsMesh = if (state.betaV4EyesAndEyelids || state.betaV5PortraitFace || state.betaV81EyelidAndEyeRealism || state.betaV82EyelidEyeIntegration || state.betaV83AnatomicalFaceSculpt || state.betaV84CraniofacialSdf) blossomEyelidRimsMesh else null,
+                    mouthInteriorMesh = if (state.betaV4MouthAndJaw || state.betaV5PortraitFace || state.betaV81NoseAndLipMouth || state.betaV82OpenMouthAndSkin || state.betaV83AnatomicalFaceSculpt || state.betaV84CraniofacialSdf) blossomMouthInteriorMesh else null,
                     softRestingEyes = state.betaRealismSoftRestingEyes,
                     commitBody = false
                 )

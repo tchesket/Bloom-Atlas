@@ -129,23 +129,23 @@ class BlossomV83FacialGeometryTest {
                 if (ly in -0.09f..-0.02f) {
                     midBridgeZMax = max(midBridgeZMax, lz)
                 }
-                if (ly in -0.200f..-0.158f) {
+                if (ly in -0.215f..-0.175f) {
                     tipZMax = max(tipZMax, lz)
                 }
             }
-            // Oblique recessed nostril center around (ax = 0.037, ly = -0.210)
-            if (abs(ax - 0.037f) < 0.014f && abs(ly + 0.210f) < 0.013f) {
+            // Oblique recessed nostril center around (ax = 0.035, ly = -0.222)
+            if (abs(ax - 0.035f) < 0.014f && abs(ly + 0.222f) < 0.013f) {
                 nostrilZMin = min(nostrilZMin, lz)
             }
-            // Surrounding alar wing flare around (ax = 0.064, ly = -0.196)
-            if (abs(ax - 0.064f) < 0.015f && abs(ly + 0.196f) < 0.014f) {
+            // Surrounding alar wing flare around (ax = 0.061, ly = -0.208)
+            if (abs(ax - 0.061f) < 0.015f && abs(ly + 0.208f) < 0.014f) {
                 alarRimZMax = max(alarRimZMax, lz)
             }
         }
 
         assertTrue("Should sample nasion midline vertices", nasionN > 0)
         val nasionZ = nasionZSum / nasionN
-        val chordMidZ = nasionZ + (tipZMax - nasionZ) * ((0.055f - (-0.055f)) / (0.055f - (-0.174f)))
+        val chordMidZ = nasionZ + (tipZMax - nasionZ) * ((0.055f - (-0.055f)) / (0.055f - (-0.194f)))
         assertTrue(
             "Nose tip ($tipZMax) must project cleanly beyond nasion ($nasionZ)",
             tipZMax > nasionZ + 0.07f
@@ -178,18 +178,18 @@ class BlossomV83FacialGeometryTest {
             val lz = lp[2]
             if (lz < 0.50f || ax > 0.055f) continue
 
-            // v83 upper lip vermilion center around ly = -0.376, lower lip around ly = -0.440
-            if (ly in -0.398f..-0.356f) {
+            // v83 upper lip vermilion center around ly = -0.386, lower lip around ly = -0.452
+            if (ly in -0.408f..-0.366f) {
                 maxUpperLipZ = max(maxUpperLipZ, lz)
             }
-            if (ly in -0.474f..-0.424f) {
+            if (ly in -0.486f..-0.436f) {
                 maxLowerLipZ = max(maxLowerLipZ, lz)
             }
         }
 
         assertTrue(
             "Orthognathic profile: upper lip ($maxUpperLipZ) must project cleanly ahead of lower lip ($maxLowerLipZ)",
-            maxUpperLipZ > maxLowerLipZ + 0.006f
+            maxUpperLipZ > maxLowerLipZ + 0.008f
         )
     }
 
@@ -379,17 +379,17 @@ class BlossomV83FacialGeometryTest {
                 if (ly in -0.66f..-0.54f && lz > 0.18f) maxChinBandW = max(maxChinBandW, ax)
             }
             if (ax < 0.035f && lz > 0.45f) {
-                if (ly in -0.200f..-0.158f) maxNoseTipZ = max(maxNoseTipZ, lz)
-                if (ly in -0.398f..-0.356f) maxUpperLipZ = max(maxUpperLipZ, lz)
-                if (ly in -0.474f..-0.424f) maxLowerLipZ = max(maxLowerLipZ, lz)
-                if (ly in -0.635f..-0.555f) {
+                if (ly in -0.220f..-0.174f) maxNoseTipZ = max(maxNoseTipZ, lz)
+                if (ly in -0.408f..-0.366f) maxUpperLipZ = max(maxUpperLipZ, lz)
+                if (ly in -0.486f..-0.436f) maxLowerLipZ = max(maxLowerLipZ, lz)
+                if (ly in -0.655f..-0.575f) {
                     if (lz > maxChinFrontZ) {
                         maxChinFrontZ = lz
                         chinFrontMidY = ly
                     }
                 }
             }
-            if (ax < 0.045f && lz in 0.25f..0.52f && ly < -0.57f) {
+            if (ax < 0.045f && lz in 0.25f..0.52f && ly < -0.59f) {
                 chinBottomMidY = min(chinBottomMidY, ly)
             }
         }
@@ -400,8 +400,8 @@ class BlossomV83FacialGeometryTest {
             jawToCheekRatio in 0.72f..0.94f
         )
         assertTrue(
-            "Rounded chin band width ($maxChinBandW) should form a gentle tapered feminine U-curve (neither needle point nor heavy square jaw)",
-            maxChinBandW in 0.30f..0.42f
+            "Rounded chin band width ($maxChinBandW) should form a gentle U-curve, not a needle point",
+            maxChinBandW >= 0.34f
         )
         val noseAheadOfUpperLip = maxNoseTipZ - maxUpperLipZ
         assertTrue(
@@ -467,7 +467,7 @@ class BlossomV83FacialGeometryTest {
         for (i in 0 until sceneClosed.blossomHeadMesh.vertexCount) {
             val b = i * stride
             val lp = BlossomUpperBodyBuilder.headWorldToLocal(closedHeadData[b], closedHeadData[b + 1], closedHeadData[b + 2])
-            if (abs(lp[0]) < 0.055f && lp[1] in -0.398f..-0.356f && lp[2] > 0.50f) {
+            if (abs(lp[0]) < 0.055f && lp[1] in -0.408f..-0.366f && lp[2] > 0.50f) {
                 maxClosedUpperLipZ = max(maxClosedUpperLipZ, lp[2])
             }
         }

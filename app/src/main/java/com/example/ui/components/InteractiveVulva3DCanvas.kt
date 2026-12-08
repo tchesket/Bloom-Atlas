@@ -1289,6 +1289,7 @@ fun InteractiveVulva3DCanvas(
     var betaV82EyelidEyeIntegration by sessionState.betaV82EyelidEyeIntegrationState
     var betaV82OpenMouthAndSkin by sessionState.betaV82OpenMouthAndSkinState
     var betaV83AnatomicalFaceSculpt by sessionState.betaV83AnatomicalFaceSculptState
+    var betaV84CraniofacialSdf by sessionState.betaV84CraniofacialSdfState
 
     var activePresetOrdinal by sessionState.activePresetOrdinalState
     val activePreset: CameraAnglePreset? = activePresetOrdinal?.let { CameraAnglePreset.entries.getOrNull(it) }
@@ -4967,7 +4968,8 @@ fun InteractiveVulva3DCanvas(
                     (if (betaV82FacialSculptAndNose) 1 else 0) +
                     (if (betaV82EyelidEyeIntegration) 1 else 0) +
                     (if (betaV82OpenMouthAndSkin) 1 else 0) +
-                    (if (betaV83AnatomicalFaceSculpt) 1 else 0)
+                    (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
+                    (if (betaV84CraniofacialSdf) 1 else 0)
                 val activeLifelike2BetaCount =
                     (if (betaLife2EyelidTracking) 1 else 0) +
                     (if (betaLife2AsymmetricBlinking) 1 else 0) +
@@ -4992,6 +4994,7 @@ fun InteractiveVulva3DCanvas(
                         (if (betaV82EyelidEyeIntegration) 1 else 0) +
                         (if (betaV82OpenMouthAndSkin) 1 else 0) +
                         (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
+                        (if (betaV84CraniofacialSdf) 1 else 0) +
                         (if (betaV5NaturalHair) 1 else 0) +
                         (if (betaV5PortraitFace) 1 else 0) +
                         (if (betaV4SculptedHair) 1 else 0) +
@@ -5362,6 +5365,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Unified 3D SDF craniofacial head (v84 M1)",
+                                        subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
+                                        checked = betaV84CraniofacialSdf,
+                                        tag = "beta_v84_craniofacial_sdf_switch",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV84CraniofacialSdf = !betaV84CraniofacialSdf
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -6991,6 +7009,21 @@ fun InteractiveVulva3DCanvas(
                                         compact = true,
                                         onToggle = {
                                             betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Unified 3D SDF craniofacial head (v84 M1)",
+                                        subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
+                                        checked = betaV84CraniofacialSdf,
+                                        tag = "toggle_beta_v84_craniofacial_sdf",
+                                        compact = true,
+                                        onToggle = {
+                                            betaV84CraniofacialSdf = !betaV84CraniofacialSdf
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         }
                                     )
@@ -9223,6 +9256,7 @@ private fun BlossomGlViewportSync(
         betaV82EyelidEyeIntegration = sessionState.betaV82EyelidEyeIntegration,
         betaV82OpenMouthAndSkin = sessionState.betaV82OpenMouthAndSkin,
         betaV83AnatomicalFaceSculpt = sessionState.betaV83AnatomicalFaceSculpt,
+        betaV84CraniofacialSdf = sessionState.betaV84CraniofacialSdf,
         arousalWetness = sessionState.arousalWetness,
         clitoralEngorgement = sessionState.clitoralEngorgement,
         leftArmPose = if (animatables.leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,

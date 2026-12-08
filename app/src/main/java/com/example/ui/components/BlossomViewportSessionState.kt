@@ -536,9 +536,13 @@ class BlossomViewportSessionState {
     internal val betaV82OpenMouthAndSkinState = mutableStateOf(true)
     var betaV82OpenMouthAndSkin: Boolean by betaV82OpenMouthAndSkinState
 
-    // v83.0 Major Procedural Anatomical Facial Sculpt Overhaul (ON by default in UI; hair untouched; toggle OFF for v82 A/B)
+    // v83.0 Major Procedural Anatomical Facial Sculpt Overhaul (ON by default in UI as selectable fallback beneath v84)
     internal val betaV83AnatomicalFaceSculptState = mutableStateOf(true)
     var betaV83AnatomicalFaceSculpt: Boolean by betaV83AnatomicalFaceSculptState
+
+    // v84.0 Milestone 1: Unified 3D Craniofacial-Cervical SDF & Feature-Conforming Quad-Loop Topology (ON by default; toggle OFF for v83 A/B)
+    internal val betaV84CraniofacialSdfState = mutableStateOf(true)
+    var betaV84CraniofacialSdf: Boolean by betaV84CraniofacialSdfState
 
     /** Effective vulva elastic resistance (0f when toggled OFF while preserving last slider value). */
     val effectiveVulvaElasticity: Float
@@ -643,6 +647,7 @@ class BlossomViewportSessionState {
         betaV82EyelidEyeIntegration = false
         betaV82OpenMouthAndSkin = false
         betaV83AnatomicalFaceSculpt = false
+        betaV84CraniofacialSdf = false
     }
 
     // --- Live touch telemetry for Talk to Blossom (Alpha) body-state awareness ---
