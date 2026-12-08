@@ -431,8 +431,8 @@ class BlossomV84CraniofacialGeometryTest {
             val lz = lp[2]
             val ao = data[b + 8]
 
-            // Frontal silhouette taper: cheeks -> jaw -> chin
-            if (lz > 0.06f) {
+            // Frontal facial silhouette taper (lz > 0.14 excludes lateral ear tragus): cheeks -> jaw -> chin
+            if (lz > 0.14f) {
                 if (ly in -0.18f..0.02f) maxCheekW = max(maxCheekW, ax)
                 if (ly in -0.52f..-0.36f) maxJawW = max(maxJawW, ax)
                 if (ly in -0.66f..-0.54f && lz > 0.16f) maxChinBandW = max(maxChinBandW, ax)
@@ -470,14 +470,15 @@ class BlossomV84CraniofacialGeometryTest {
         val nasionZ = nasionZSum / nasionN
         val chordMidZ = nasionZ + (tipZMax - nasionZ) * ((0.055f - (-0.055f)) / (0.055f - (-0.194f)))
 
-        // Heart-oval taper matching reference (cheeks > jaw > chin; soft feminine oval without blocky slab)
+        // Heart-oval taper matching reference (cheeks > jaw > chin; soft feminine oval without broad blocky jaw)
         val jawToCheekRatio = maxJawW / maxCheekW
         assertTrue(
             "Heart-oval taper: cheek ($maxCheekW) > jaw ($maxJawW) > chin ($maxChinBandW), ratio=$jawToCheekRatio",
-            maxCheekW > maxJawW && maxJawW > maxChinBandW && jawToCheekRatio in 0.72f..0.91f
+            maxCheekW in 0.48f..0.58f && maxJawW <= 0.475f && maxCheekW > maxJawW && maxJawW > maxChinBandW && jawToCheekRatio in 0.70f..0.86f
         )
 
-        // Delicate straight-to-subtly-concave nasal profile
+        // Delicate petite straight-to-subtly-concave nasal profile
+        assertTrue("Nose tip ($tipZMax) must be petite and refined (0.805..0.865)", tipZMax in 0.805f..0.865f)
         assertTrue("Nose tip ($tipZMax) must project beyond nasion ($nasionZ)", tipZMax > nasionZ + 0.075f)
         assertTrue(
             "Nasal bridge ($midBridgeZMax) must stay straight/gently concave relative to nasion-tip chord ($chordMidZ)",
@@ -488,19 +489,83 @@ class BlossomV84CraniofacialGeometryTest {
             nostrilZMin < alarZMax - 0.008f
         )
 
-        // Orthognathic lip & chin sagittal hierarchy
+        // Orthognathic lip & recessed petite chin sagittal hierarchy
         assertTrue(
             "Upper lip ($upperLipZMax) must project slightly ahead of lower lip ($lowerLipZMax)",
             upperLipZMax > lowerLipZMax + 0.004f
         )
         assertTrue(
-            "Petite rounded chin ($chinFrontZMax) must sit softly behind/inline with lower lip ($lowerLipZMax)",
-            chinFrontZMax <= lowerLipZMax + 0.018f
+            "Petite rounded chin ($chinFrontZMax) must recess cleanly behind lower lip ($lowerLipZMax)",
+            chinFrontZMax < lowerLipZMax - 0.010f
         )
 
         // Clean bright AO around chin/jaw underside
         assertTrue("Must sample chin/jaw underside AO", chinJawAoCount > 40)
         assertTrue("Chin/jaw underside AO ($minChinJawAo) must remain bright (>= 0.85f)", minChinJawAo >= 0.85f)
+    }
+
+    @Test
+    fun v84EyeballsStrictlyContainedOutsideAlmondApertureAndExposedInside() {
+        val eyeCx = BlossomCraniofacialV84Builder.EYE_CENTER_X
+        val eyeCy = BlossomCraniofacialV84Builder.EYE_CENTER_Y
+        val eyeCz = BlossomCraniofacialV84Builder.EYE_CENTER_Z
+        val eyeR = BlossomCraniofacialV84Builder.EYE_RADIUS
+        val eyeHalfW = BlossomCraniofacialV84Builder.EYE_HALF_W
+
+        var outsideChecked = 0
+        var insideChecked = 0
+        var worstOutsideSdf = Float.NEGATIVE_INFINITY
+        var worstOutsideInfo = ""
+        var minInsideSdf = Float.POSITIVE_INFINITY
+
+        // Sample dense anterior hemisphere of the right eyeball (and symmetric left eyeball)
+        for (iy in -24..24) {
+            val ny = iy / 24f * 0.92f
+            for (ix in -24..24) {
+                val nx = ix / 24f * 0.92f
+                val r2 = nx * nx + ny * ny
+                if (r2 >= 0.92f * 0.92f) continue
+                val nz = sqrt(1f - r2)
+                if (nz < 0.35f) continue
+
+                val lx = eyeCx + nx * eyeR
+                val ly = eyeCy + ny * eyeR
+                val lz = eyeCz + nz * eyeR
+                val eyeU = (lx - eyeCx) / eyeHalfW
+                val clampedU = eyeU.coerceIn(-1f, 1f)
+                val upperLidY = BlossomUpperBodyBuilder.evaluateUpperLidY(clampedU, betaV83AnatomicalFaceSculpt = true)
+                val lowerLidY = BlossomUpperBodyBuilder.evaluateLowerLidY(clampedU, betaV83AnatomicalFaceSculpt = true)
+
+                val dR = BlossomCraniofacialV84Builder.evalHeadLocalSdf(lx, ly, lz)
+                val dL = BlossomCraniofacialV84Builder.evalHeadLocalSdf(-lx, ly, lz)
+                assertEquals("Eyeball SDF coverage must be symmetric L/R", dR, dL, 1e-5f)
+
+                val clearlyOutside = abs(eyeU) > 1.02f || ly > upperLidY + 0.016f || ly < lowerLidY - 0.015f
+                val clearlyInside = abs(eyeU) < 0.45f && ly < upperLidY - 0.016f && ly > lowerLidY + 0.016f
+
+                if (clearlyOutside) {
+                    outsideChecked++
+                    if (dR > worstOutsideSdf) {
+                        worstOutsideSdf = dR
+                        worstOutsideInfo = "local=($lx,$ly,$lz) eyeU=$eyeU upper=$upperLidY lower=$lowerLidY d=$dR"
+                    }
+                } else if (clearlyInside) {
+                    insideChecked++
+                    minInsideSdf = min(minInsideSdf, dR)
+                }
+            }
+        }
+
+        assertTrue("Must sample >= 200 exterior eyeball points (got $outsideChecked)", outsideChecked >= 200)
+        assertTrue("Must sample >= 30 interior iris/pupil points (got $insideChecked)", insideChecked >= 30)
+        assertTrue(
+            "ZERO sclera penetration allowed outside almond fissure (worst d=$worstOutsideSdf, $worstOutsideInfo must be <= -0.008f)",
+            worstOutsideSdf <= -0.008f
+        )
+        assertTrue(
+            "Iris & central sclera must be cleanly exposed inside almond fissure (min d=$minInsideSdf must be >= 0.004f)",
+            minInsideSdf >= 0.004f
+        )
     }
 
     @Test
