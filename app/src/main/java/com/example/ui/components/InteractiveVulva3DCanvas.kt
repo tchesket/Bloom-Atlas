@@ -4716,7 +4716,7 @@ fun InteractiveVulva3DCanvas(
                                         if (dHeadTurn != 0f || dHeadPitch != 0f) {
                                             lastManualHeadDragMs = System.currentTimeMillis()
                                             val nextHead = (headTurn.value + dHeadTurn).coerceIn(-1f, 1f)
-                                            val nextPitch = (headPitch.value + dHeadPitch).coerceIn(0f, 1f)
+                                            val nextPitch = (headPitch.value + dHeadPitch).coerceIn(-0.42f, 1f)
                                             coroutineScope.launch {
                                                 headTurn.snapTo(nextHead)
                                                 headPitch.snapTo(nextPitch)

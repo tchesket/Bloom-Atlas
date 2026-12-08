@@ -42,7 +42,7 @@ object BlossomFaceHairV4Builder {
     internal const val JAW_PIVOT_Z = 0.08f
     internal const val JAW_OPEN_MAX_RAD = 0.235f // ~13.5 deg V4/v81 hinged downward jaw opening
     internal const val V82_JAW_OPEN_MAX_RAD = 0.148f // ~8.5 deg natural anatomical oval jaw opening (zero chin/neck clipping!)
-    internal const val V83_JAW_OPEN_MAX_RAD = 0.215f // ~12.3 deg true TMJ hinged oval opening matching reference bottom-right
+    internal const val V83_JAW_OPEN_MAX_RAD = 0.194f // ~11.1 deg true TMJ hinged oval opening matching reference bottom-right
 
     // Parametric 3D eyelid rim resolution
     internal const val LID_RIM_COLS = 44
@@ -659,15 +659,16 @@ object BlossomFaceHairV4Builder {
         )
         val seamY = lowerY + 0.002f
 
-        val lx = side * (V4_EYE_CENTER_X + clampedU * 0.126f)
+        val eyeHalfW = if (v83Anatomical) BlossomUpperBodyBuilder.V83_EYE_HALF_W else 0.126f
+        val lx = side * (V4_EYE_CENTER_X + clampedU * eyeHalfW)
         val cornerTaper = smoothStep(maxU + 0.01f, 0.72f, abs(clampedU))
 
         // Vertical offset across eyelid thickness from inner waterline (v=0) -> outer lid fold (v=1)
         val thickSpan = if (v83Anatomical) {
             if (isUpper) {
-                if (closedPose) 0.022f else 0.024f
+                if (closedPose) 0.022f else 0.022f
             } else {
-                0.018f
+                0.014f
             } * (0.36f + 0.64f * cornerTaper)
         } else if (v82Seamless) {
             if (isUpper) {
@@ -690,7 +691,9 @@ object BlossomFaceHairV4Builder {
         }
 
         val baseMarginY = if (isUpper) {
-            if (closedPose) seamY + 0.0005f else upperY
+            if (closedPose) {
+                if (v83Anatomical) seamY - 0.0025f else seamY + 0.0005f
+            } else upperY
         } else {
             lowerY
         }
@@ -719,10 +722,10 @@ object BlossomFaceHairV4Builder {
         // v=0.68 -> smooth eyelid cushion
         // v=1.00 -> feathers seamlessly beneath surrounding orbital lid skin (strictly outside eyeball sphere!)
         val lipBump = sin(smoothStep(0.0f, 0.88f, v) * PI.toFloat()) *
-            (if (v83Anatomical) (if (isUpper) 0.0042f else 0.0026f) else if (v82Seamless) 0.0092f else if (v81RefinedWrap) 0.0155f else 0.014f) *
+            (if (v83Anatomical) (if (isUpper) 0.0038f else 0.0012f) else if (v82Seamless) 0.0092f else if (v81RefinedWrap) 0.0155f else 0.014f) *
             (if (v83Anatomical) (0.38f + 0.62f * cornerTaper) else if (v82Seamless) (0.36f + 0.64f * cornerTaper) else (0.48f + 0.52f * cornerTaper))
         val edgeRecess = if (v83Anatomical) {
-            -0.0065f * (1f - smoothStep(0.0f, 0.24f, v)) - 0.0135f * smoothStep(0.56f, 1.0f, v)
+            -0.0065f * (1f - smoothStep(0.0f, 0.24f, v)) - 0.0124f * smoothStep(0.52f, 1.0f, v)
         } else if (v82Seamless) {
             -0.0105f * (1f - smoothStep(0.0f, 0.24f, v)) - 0.0168f * smoothStep(0.64f, 1.0f, v)
         } else if (v81RefinedWrap) {
@@ -731,7 +734,7 @@ object BlossomFaceHairV4Builder {
             -0.014f * (1f - smoothStep(0.0f, 0.24f, v)) - 0.011f * smoothStep(0.74f, 1.0f, v)
         }
         val lz = baseSphZ + lipBump + edgeRecess - (
-            if (v83Anatomical) (if (isUpper) 0.0005f else 0.0018f)
+            if (v83Anatomical) (if (isUpper) 0.0005f else 0.0014f)
             else if (v82Seamless) (if (isUpper) 0.0010f else 0.0032f)
             else (if (isUpper) 0.002f else 0.004f)
             )
@@ -834,9 +837,9 @@ object BlossomFaceHairV4Builder {
                     }
                     if (v83Anatomical) {
                         // Soften harsh upward/downward rim normal tilt so the lower eyelid merges seamlessly into cheek skin (ZERO pale outline ring!)
-                        nx = nx * 0.72f + cfg.side * 0.06f
-                        ny = ny * (if (cfg.isUpper) 0.62f else 0.42f)
-                        nz = nz * 0.72f + 0.34f
+                        nx = nx * 0.68f + cfg.side * 0.06f
+                        ny = ny * (if (cfg.isUpper) 0.58f else 0.32f)
+                        nz = nz * 0.68f + 0.38f
                     }
                     val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                     nx /= nLen; ny /= nLen; nz /= nLen
@@ -862,21 +865,21 @@ object BlossomFaceHairV4Builder {
                         0f
                     }
                     val mucosa = if (v83Anatomical) {
-                        (innerWaterline * 0.07f + caruncle * 0.18f).coerceIn(0f, 0.20f)
+                        (innerWaterline * (if (cfg.isUpper) 0.06f else 0.04f) + caruncle * 0.16f).coerceIn(0f, 0.18f)
                     } else if (v82Seamless) {
                         (innerWaterline * 0.16f + caruncle * 0.28f).coerceIn(0f, 0.34f)
                     } else {
                         (innerWaterline * (if (v81RefinedWrap) 0.48f else 0.52f) + caruncle * 0.44f).coerceIn(0f, 0.64f)
                     }
                     val wetness = if (v83Anatomical) {
-                        (0.016f + innerWaterline * 0.022f + caruncle * 0.032f).coerceIn(0.015f, 0.056f)
+                        (0.015f + innerWaterline * (if (cfg.isUpper) 0.020f else 0.014f) + caruncle * 0.028f).coerceIn(0.014f, 0.050f)
                     } else if (v82Seamless) {
                         (0.026f + innerWaterline * 0.052f + caruncle * 0.060f).coerceIn(0.024f, 0.095f)
                     } else {
                         (0.032f + innerWaterline * 0.24f + caruncle * 0.18f).coerceIn(0.028f, 0.32f)
                     }
                     val ao = if (v83Anatomical) {
-                        (0.93f - innerWaterline * 0.16f - upperTightline * 0.58f).coerceIn(0.26f, 0.96f)
+                        ((if (cfg.isUpper) 0.93f else 0.96f) - innerWaterline * (if (cfg.isUpper) 0.16f else 0.10f) - upperTightline * 0.58f).coerceIn(0.26f, 0.98f)
                     } else if (v82Seamless) {
                         (0.96f - innerWaterline * 0.12f - upperTightline * 0.46f).coerceIn(0.36f, 1.0f)
                     } else {
@@ -1016,8 +1019,8 @@ object BlossomFaceHairV4Builder {
         val lowerCols = 32; val lowerRows = 8
         val tongueCols = 20; val tongueRows = 14
         val useV82Mouth = v82IntegratedMouth || v83AlignedMouth
-        val yShift = 0f
-        val xArchScale = if (v83AlignedMouth) 0.94f else 1.0f
+        val yShift = if (v83AlignedMouth) 0.006f else 0f
+        val xArchScale = if (v83AlignedMouth) 0.96f else 1.0f
         // v82/v83 Integrated Mouth seating: places upper teeth (lz ~ 0.638), moist 3D tongue (lz ~ 0.568),
         // and warm dark oral vault (lz ~ 0.395..0.490) cleanly inside the deepened oral cavity with ZERO corner poke-through!
         val zShift = if (useV82Mouth) 0.042f else if (classicPlacement) 0.036f else 0f
@@ -1129,9 +1132,9 @@ object BlossomFaceHairV4Builder {
                 val xNorm = u * 2f - 1f
                 val rad2 = (xNorm * xNorm + yNorm * yNorm).coerceAtMost(1.4f)
                 val ovalXMod = if (v83AlignedMouth) (0.64f + 0.36f * cos(yNorm * 1.25f)) else 1.0f
-                val lx = xNorm * (if (v83AlignedMouth) 0.124f else if (useV82Mouth) 0.168f else 0.190f) * xArchScale * ovalXMod
-                val ly = (if (v83AlignedMouth) -0.456f else if (useV82Mouth) -0.458f else -0.455f) + yShift +
-                    yNorm * (if (v83AlignedMouth) 0.080f else if (useV82Mouth) 0.110f else 0.118f)
+                val lx = xNorm * (if (v83AlignedMouth) 0.130f else if (useV82Mouth) 0.168f else 0.190f) * xArchScale * ovalXMod
+                val ly = (if (v83AlignedMouth) -0.466f else if (useV82Mouth) -0.458f else -0.455f) + yShift +
+                    yNorm * (if (v83AlignedMouth) 0.092f else if (useV82Mouth) 0.110f else 0.118f)
                 val lz = (if (v83AlignedMouth) 0.305f else if (useV82Mouth) 0.415f else 0.305f) + zShift +
                     (if (v83AlignedMouth) 0.095f else if (useV82Mouth) 0.135f else 0.240f) * smoothStep(0.20f, 1.15f, sqrt(rad2))
                 vaultGrid[r][c] = floatArrayOf(lx, ly, lz)
@@ -1167,18 +1170,18 @@ object BlossomFaceHairV4Builder {
                 // v83 uses subtle, refined porcelain-smooth embrasures (eliminating chunky ribbed piano-key ridges!)
                 val interdentalGroove = (if (v83AlignedMouth) -0.0024f else -0.0058f) * smoothStep(if (v83AlignedMouth) 0.66f else 0.62f, 1.0f, inTooth) * toothCrownW
                 // Subtle natural central incisor prominence & rounded biting edge curve
-                val centralBoost = (if (v83AlignedMouth) 0.0035f else 0.0045f) * exp(-((uS / 0.24f).let { it * it })) * smoothStep(0.55f, 1.0f, v)
+                val centralBoost = (if (v83AlignedMouth) 0.0040f else 0.0045f) * exp(-((uS / 0.24f).let { it * it })) * smoothStep(0.55f, 1.0f, v)
                 val toothConvexZ = (if (v83AlignedMouth) 0.0030f else 0.0042f) * (1f - inTooth * inTooth) * sin(smoothStep(0.22f, 1.0f, v) * PI.toFloat())
                 val tipTuckZ = (if (v83AlignedMouth) -0.0052f else -0.0065f) * smoothStep(0.76f, 1.0f, v)
 
                 val lx = sin(archAng) * archRx
-                // v83 seats upper dental arch strictly BEHIND the plump upper lip (max lz ~ 0.579 << upper lip lz ~ 0.665!)
-                val baseLz = (if (v83AlignedMouth) 0.408f else 0.452f) + zShift + cos(archAng) * (if (v83AlignedMouth) 0.126f else archRz)
+                // v83 seats upper dental arch strictly BEHIND the plump upper lip (max lz ~ 0.586 << upper lip lz ~ 0.668!)
+                val baseLz = (if (v83AlignedMouth) 0.418f else 0.452f) + zShift + cos(archAng) * (if (v83AlignedMouth) 0.126f else archRz)
                 val lz = baseLz + toothConvexZ + interdentalGroove + tipTuckZ
 
                 // v83 hides upper gums cleanly under the lifted upper lip so ONLY neat white incisal tips peek when open!
-                val gumTopY = (if (v83AlignedMouth) -0.360f else if (useV82Mouth) -0.386f else -0.378f) + yShift + 0.010f * uS * uS
-                val toothLen = (if (v83AlignedMouth) 0.062f else if (useV82Mouth) 0.058f else 0.056f) + centralBoost - 0.009f * uS * uS -
+                val gumTopY = (if (v83AlignedMouth) -0.366f else if (useV82Mouth) -0.386f else -0.378f) + yShift + (if (v83AlignedMouth) 0.008f else 0.010f) * uS * uS
+                val toothLen = (if (v83AlignedMouth) 0.064f else if (useV82Mouth) 0.058f else 0.056f) + centralBoost - 0.009f * uS * uS -
                     (if (v83AlignedMouth) 0.0025f else 0.004f) * smoothStep(0.72f, 1.0f, inTooth) * smoothStep(0.70f, 1.0f, v)
                 val ly = gumTopY - v * toothLen
 
@@ -1243,11 +1246,11 @@ object BlossomFaceHairV4Builder {
         val tongueM2 = Array(tongueRows) { FloatArray(tongueCols) } // AO
         for (r in 0 until tongueRows) {
             val tLen = r.toFloat() / (tongueRows - 1) // 0=deep posterior base -> 1=rounded anterior tip
-            val halfW = (if (v83AlignedMouth) 0.116f else if (useV82Mouth) 0.120f else 0.116f) * xArchScale * (1f - (if (v83AlignedMouth) 0.44f else 0.50f) * smoothStep(0.42f, 1.0f, tLen)) *
-                (0.80f + 0.20f * sin(tLen * PI.toFloat()))
-            // v83 seats tongue cleanly behind lower lip & upper teeth (max lz ~ 0.512 rest, ~0.465 open << open lower lip 0.615!)
-            val centerZ = (if (v83AlignedMouth) 0.304f else if (useV82Mouth) 0.368f else 0.340f) + zShift + tLen * (if (v83AlignedMouth) 0.166f else if (useV82Mouth) 0.205f else 0.218f)
-            val centerY = (if (v83AlignedMouth) -0.468f else if (useV82Mouth) -0.448f else -0.452f) + yShift - (if (v83AlignedMouth) 0.018f else 0.014f) * smoothStep(0.42f, 1.0f, tLen)
+            val halfW = (if (v83AlignedMouth) 0.124f else if (useV82Mouth) 0.120f else 0.116f) * xArchScale * (1f - (if (v83AlignedMouth) 0.40f else 0.50f) * smoothStep(0.42f, 1.0f, tLen)) *
+                (0.82f + 0.18f * sin(tLen * PI.toFloat()))
+            // v83 seats tongue cleanly behind lower lip & upper teeth (max lz ~ 0.488 open << open lower lip 0.635!)
+            val centerZ = (if (v83AlignedMouth) 0.318f else if (useV82Mouth) 0.368f else 0.340f) + zShift + tLen * (if (v83AlignedMouth) 0.170f else if (useV82Mouth) 0.205f else 0.218f)
+            val centerY = (if (v83AlignedMouth) -0.472f else if (useV82Mouth) -0.448f else -0.452f) + yShift - (if (v83AlignedMouth) 0.014f else 0.014f) * smoothStep(0.42f, 1.0f, tLen)
             for (c in 0 until tongueCols) {
                 val u = c.toFloat() / (tongueCols - 1)
                 val uS = u * 2f - 1f // -1..+1 across width
@@ -1266,7 +1269,7 @@ object BlossomFaceHairV4Builder {
                 tongueM2[r][c] = (depthAo * sulcusAo * (0.78f + 0.22f * dome)).coerceIn(0.36f, 0.96f)
             }
         }
-        val tongueJawW = if (v83AlignedMouth) 0.84f else if (useV82Mouth) 0.78f else 0.88f
+        val tongueJawW = if (v83AlignedMouth) 0.80f else if (useV82Mouth) 0.78f else 0.88f
         emitPart(vVault + vUpper + vLower, tongueCols, tongueRows, tongueGrid, tongueM0, tongueM1, tongueM2, 2.0f, tongueJawW, floatArrayOf(0f, 0.85f, 0.52f))
 
         mesh.setIndices(indices)
@@ -1304,8 +1307,8 @@ object BlossomFaceHairV4Builder {
                 // Seat v83 tongue naturally on the lower oral floor strictly behind open lower lip with warm shadow gap below upper teeth!
                 if (src[s + 9] > 1.5f) {
                     if (v83AlignedMouth) {
-                        rp[1] += 0.026f
-                        rp[2] += 0.012f
+                        rp[1] += 0.010f
+                        rp[2] += 0.022f
                     } else if (v82IntegratedMouth) {
                         rp[1] += 0.010f
                         rp[2] += 0.014f

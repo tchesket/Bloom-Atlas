@@ -3,6 +3,7 @@ package com.example.ui.components
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.nio.IntBuffer
 import java.nio.ShortBuffer
 import kotlin.math.PI
 import kotlin.math.abs
@@ -270,13 +271,21 @@ class DynamicGlMesh(
     val vertexCount: Int,
     val indexCount: Int
 ) {
+    val usesIntIndices: Boolean = vertexCount > 65535
     val vertexData: FloatArray = FloatArray(vertexCount * FLOATS_PER_VERTEX)
     val vertexBuffer: FloatBuffer = ByteBuffer.allocateDirect(vertexData.size * 4)
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
-    val indexBuffer: ShortBuffer = ByteBuffer.allocateDirect(indexCount * 2)
+    val indexBuffer: ShortBuffer = ByteBuffer.allocateDirect(if (usesIntIndices) 0 else indexCount * 2)
         .order(ByteOrder.nativeOrder())
         .asShortBuffer()
+    val intIndexBuffer: IntBuffer? = if (usesIntIndices) {
+        ByteBuffer.allocateDirect(indexCount * 4)
+            .order(ByteOrder.nativeOrder())
+            .asIntBuffer()
+    } else {
+        null
+    }
 
     // Version counters for GPU VBO/IBO dirty uploads + world-space AABB for exact conservative frustum culling
     @Volatile
@@ -337,6 +346,14 @@ class DynamicGlMesh(
         indexBuffer.position(0)
         indexBuffer.put(indices)
         indexBuffer.position(0)
+        indexVersion++
+    }
+
+    fun setIntIndices(indices: IntArray) {
+        val ib = requireNotNull(intIndexBuffer) { "DynamicGlMesh($vertexCount) does not use 32-bit int indices" }
+        ib.position(0)
+        ib.put(indices)
+        ib.position(0)
         indexVersion++
     }
 
@@ -551,6 +568,9 @@ class VulvaAnatomySceneMesh {
     private var v4HairWispsMesh: DynamicGlMesh? = null
     private var v5HairMesh: DynamicGlMesh? = null
     private var v5HairWispsMesh: DynamicGlMesh? = null
+    private var v83HairMesh: DynamicGlMesh? = null
+    private var v83HairMeshSoftFlag: Boolean = false
+    private var v83HairWispsMesh: DynamicGlMesh? = null
     var blossomHairMesh: DynamicGlMesh
         private set
     var blossomHairWispsMesh: DynamicGlMesh
@@ -1046,7 +1066,9 @@ class VulvaAnatomySceneMesh {
                 state.betaV82OpenMouthAndSkin != lastBetaV82OpenMouthAndSkin ||
                 state.betaV83AnatomicalFaceSculpt != lastBetaV83AnatomicalFaceSculpt
             val v4HairChanged = state.betaV4SculptedHair != lastBetaV4SculptedHair ||
-                state.betaV5NaturalHair != lastBetaV5NaturalHair
+                state.betaV5NaturalHair != lastBetaV5NaturalHair ||
+                state.betaV83AnatomicalFaceSculpt != lastBetaV83AnatomicalFaceSculpt ||
+                (state.betaV83AnatomicalFaceSculpt && !state.betaV4SculptedHair && !state.betaV5NaturalHair && state.betaSoftHair != lastBetaSoftHair)
             if (v4HeadMeshChanged || v4HairChanged) {
                 // CRITICAL: Always restore EVERY currently active mesh (neck, head, eyes, hair, wisps,
                 // lashes, eyelid rims, mouth interior) to exact unposed bind-pose BEFORE rebuilding or
@@ -1244,6 +1266,21 @@ class VulvaAnatomySceneMesh {
                         }
                         blossomHairMesh = v4HairMesh!!
                         blossomHairWispsMesh = v4HairWispsMesh!!
+                    } else if (state.betaV83AnatomicalFaceSculpt) {
+                        if (v83HairMesh == null || v83HairMeshSoftFlag != state.betaSoftHair) {
+                            v83HairMesh = BlossomUpperBodyBuilder.buildBlossomHairMesh(
+                                betaSoftHair = state.betaSoftHair,
+                                v83CleanFraming = true
+                            )
+                            v83HairMeshSoftFlag = state.betaSoftHair
+                        }
+                        if (v83HairWispsMesh == null) {
+                            v83HairWispsMesh = BlossomUpperBodyBuilder.buildBlossomHairWispsMesh(
+                                v83CleanFraming = true
+                            )
+                        }
+                        blossomHairMesh = v83HairMesh!!
+                        blossomHairWispsMesh = v83HairWispsMesh!!
                     } else {
                         blossomHairMesh = baselineHairMesh
                         blossomHairWispsMesh = baselineHairWispsMesh
@@ -1301,12 +1338,14 @@ class VulvaAnatomySceneMesh {
                     lastBetaSmoothNeckSeam = state.betaSmoothNeckSeam
                 }
                 if (v4HairChanged && !state.betaV4SculptedHair && !state.betaV5NaturalHair) {
-                    BlossomUpperBodyBuilder.applyHairBeta(
-                        hairMesh = baselineHairMesh,
-                        headRigCache = blossomHeadRigCache,
-                        betaCache = blossomHeadNeckHairBetaCache,
-                        enabled = state.betaSoftHair
-                    )
+                    if (!state.betaV83AnatomicalFaceSculpt) {
+                        BlossomUpperBodyBuilder.applyHairBeta(
+                            hairMesh = baselineHairMesh,
+                            headRigCache = blossomHeadRigCache,
+                            betaCache = blossomHeadNeckHairBetaCache,
+                            enabled = state.betaSoftHair
+                        )
+                    }
                     lastBetaSoftHair = state.betaSoftHair
                 }
                 lastBetaV4SculptedHair = state.betaV4SculptedHair
@@ -1339,7 +1378,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedHeadTurn = Float.NaN
             }
             if (state.betaSoftHair != lastBetaSoftHair) {
-                if (!state.betaV4SculptedHair && !state.betaV5NaturalHair) {
+                if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !state.betaV83AnatomicalFaceSculpt) {
                     BlossomUpperBodyBuilder.applyHairBeta(
                         hairMesh = baselineHairMesh,
                         headRigCache = blossomHeadRigCache,

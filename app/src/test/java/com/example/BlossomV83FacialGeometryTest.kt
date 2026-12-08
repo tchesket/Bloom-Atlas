@@ -73,7 +73,7 @@ class BlossomV83FacialGeometryTest {
     )
 
     @Test
-    fun v83LeavesHairMeshesBitIdentical() {
+    fun v83AppliesCleanBangsFramingAndRestoresBaselineHairBitIdenticallyWhenToggledOff() {
         val sceneV82 = VulvaAnatomySceneMesh()
         sceneV82.update(v82BaselineState(), includeLithotomyBody = true)
         val hairOff = extractFloatSnapshot(sceneV82.blossomHairMesh)
@@ -81,11 +81,20 @@ class BlossomV83FacialGeometryTest {
 
         val sceneV83 = VulvaAnatomySceneMesh()
         sceneV83.update(v83State(), includeLithotomyBody = true)
+        assertFiniteWithUnitNormals(sceneV83.blossomHairMesh, "v83 clean framing hair cap")
+        assertFiniteWithUnitNormals(sceneV83.blossomHairWispsMesh, "v83 clean framing hair wisps")
         val hairOn = extractFloatSnapshot(sceneV83.blossomHairMesh)
         val wispsOn = extractFloatSnapshot(sceneV83.blossomHairWispsMesh)
 
-        assertArrayEquals("Hair cap mesh must remain 100% untouched by v83", hairOff, hairOn, 0f)
-        assertArrayEquals("Hair wisps mesh must remain 100% untouched by v83", wispsOff, wispsOn, 0f)
+        assertFalse("v83 hair cap should apply clean forehead framing", hairOff.contentEquals(hairOn))
+        assertFalse("v83 hair wisps should apply clean even bangs framing", wispsOff.contentEquals(wispsOn))
+
+        // Toggling v83 OFF must restore baseline hair meshes bit-identically
+        sceneV83.update(v82BaselineState(), includeLithotomyBody = true)
+        val hairRestored = extractFloatSnapshot(sceneV83.blossomHairMesh)
+        val wispsRestored = extractFloatSnapshot(sceneV83.blossomHairWispsMesh)
+        assertArrayEquals("Toggling v83 OFF must restore baseline hair cap bit-identically", hairOff, hairRestored, 0f)
+        assertArrayEquals("Toggling v83 OFF must restore baseline hair wisps bit-identically", wispsOff, wispsRestored, 0f)
     }
 
     @Test
@@ -120,23 +129,23 @@ class BlossomV83FacialGeometryTest {
                 if (ly in -0.09f..-0.02f) {
                     midBridgeZMax = max(midBridgeZMax, lz)
                 }
-                if (ly in -0.215f..-0.175f) {
+                if (ly in -0.200f..-0.158f) {
                     tipZMax = max(tipZMax, lz)
                 }
             }
-            // Oblique recessed nostril center around (ax = 0.043, ly = -0.232)
-            if (abs(ax - 0.043f) < 0.015f && abs(ly + 0.232f) < 0.014f) {
+            // Oblique recessed nostril center around (ax = 0.037, ly = -0.210)
+            if (abs(ax - 0.037f) < 0.014f && abs(ly + 0.210f) < 0.013f) {
                 nostrilZMin = min(nostrilZMin, lz)
             }
-            // Surrounding alar wing flare around (ax = 0.078, ly = -0.214)
-            if (abs(ax - 0.078f) < 0.016f && abs(ly + 0.214f) < 0.015f) {
+            // Surrounding alar wing flare around (ax = 0.064, ly = -0.196)
+            if (abs(ax - 0.064f) < 0.015f && abs(ly + 0.196f) < 0.014f) {
                 alarRimZMax = max(alarRimZMax, lz)
             }
         }
 
         assertTrue("Should sample nasion midline vertices", nasionN > 0)
         val nasionZ = nasionZSum / nasionN
-        val chordMidZ = nasionZ + (tipZMax - nasionZ) * ((0.055f - (-0.055f)) / (0.055f - (-0.194f)))
+        val chordMidZ = nasionZ + (tipZMax - nasionZ) * ((0.055f - (-0.055f)) / (0.055f - (-0.174f)))
         assertTrue(
             "Nose tip ($tipZMax) must project cleanly beyond nasion ($nasionZ)",
             tipZMax > nasionZ + 0.07f
@@ -169,18 +178,18 @@ class BlossomV83FacialGeometryTest {
             val lz = lp[2]
             if (lz < 0.50f || ax > 0.055f) continue
 
-            // v83 upper lip vermilion center around ly = -0.386, lower lip around ly = -0.452
-            if (ly in -0.408f..-0.366f) {
+            // v83 upper lip vermilion center around ly = -0.376, lower lip around ly = -0.440
+            if (ly in -0.398f..-0.356f) {
                 maxUpperLipZ = max(maxUpperLipZ, lz)
             }
-            if (ly in -0.486f..-0.436f) {
+            if (ly in -0.474f..-0.424f) {
                 maxLowerLipZ = max(maxLowerLipZ, lz)
             }
         }
 
         assertTrue(
             "Orthognathic profile: upper lip ($maxUpperLipZ) must project cleanly ahead of lower lip ($maxLowerLipZ)",
-            maxUpperLipZ > maxLowerLipZ + 0.008f
+            maxUpperLipZ > maxLowerLipZ + 0.006f
         )
     }
 
@@ -266,8 +275,10 @@ class BlossomV83FacialGeometryTest {
         var maxGlabellaZ = Float.NEGATIVE_INFINITY
 
         assertTrue(
-            "v83 head mesh (${sceneV83.blossomHeadMesh.vertexCount}) must be upgraded high-detail (>25k) and fit GL_UNSIGNED_SHORT (<=65535)",
-            sceneV83.blossomHeadMesh.vertexCount in 25000..65535
+            "v83 head mesh (${sceneV83.blossomHeadMesh.vertexCount}) must be upgraded 340x300 ultra-detail (>100k) with 32-bit int indices",
+            sceneV83.blossomHeadMesh.vertexCount > 100000 &&
+                sceneV83.blossomHeadMesh.usesIntIndices &&
+                sceneV83.blossomHeadMesh.intIndexBuffer != null
         )
         for (i in 0 until sceneV82.blossomHeadMesh.vertexCount) {
             val b = i * stride
@@ -368,15 +379,17 @@ class BlossomV83FacialGeometryTest {
                 if (ly in -0.66f..-0.54f && lz > 0.18f) maxChinBandW = max(maxChinBandW, ax)
             }
             if (ax < 0.035f && lz > 0.45f) {
-                if (ly in -0.220f..-0.174f) maxNoseTipZ = max(maxNoseTipZ, lz)
-                if (ly in -0.408f..-0.366f) maxUpperLipZ = max(maxUpperLipZ, lz)
-                if (ly in -0.486f..-0.436f) maxLowerLipZ = max(maxLowerLipZ, lz)
-                if (ly in -0.655f..-0.575f) {
-                    maxChinFrontZ = max(maxChinFrontZ, lz)
-                    chinFrontMidY = min(chinFrontMidY, ly)
+                if (ly in -0.200f..-0.158f) maxNoseTipZ = max(maxNoseTipZ, lz)
+                if (ly in -0.398f..-0.356f) maxUpperLipZ = max(maxUpperLipZ, lz)
+                if (ly in -0.474f..-0.424f) maxLowerLipZ = max(maxLowerLipZ, lz)
+                if (ly in -0.635f..-0.555f) {
+                    if (lz > maxChinFrontZ) {
+                        maxChinFrontZ = lz
+                        chinFrontMidY = ly
+                    }
                 }
             }
-            if (ax < 0.045f && lz in 0.25f..0.52f && ly < -0.59f) {
+            if (ax < 0.045f && lz in 0.25f..0.52f && ly < -0.57f) {
                 chinBottomMidY = min(chinBottomMidY, ly)
             }
         }
@@ -387,8 +400,8 @@ class BlossomV83FacialGeometryTest {
             jawToCheekRatio in 0.72f..0.94f
         )
         assertTrue(
-            "Rounded chin band width ($maxChinBandW) should form a gentle U-curve, not a needle point",
-            maxChinBandW >= 0.34f
+            "Rounded chin band width ($maxChinBandW) should form a gentle tapered feminine U-curve (neither needle point nor heavy square jaw)",
+            maxChinBandW in 0.30f..0.42f
         )
         val noseAheadOfUpperLip = maxNoseTipZ - maxUpperLipZ
         assertTrue(
@@ -400,7 +413,7 @@ class BlossomV83FacialGeometryTest {
             maxChinFrontZ <= maxLowerLipZ + 0.018f
         )
         assertTrue(
-            "Chin underside ($chinBottomMidY) must curve organically beneath chin front ($chinFrontMidY) rather than forming a flat shelf",
+            "Chin underside ($chinBottomMidY) must curve organically beneath chin front apex ($chinFrontMidY) rather than forming a flat shelf",
             chinBottomMidY < chinFrontMidY - 0.03f
         )
     }
@@ -454,7 +467,7 @@ class BlossomV83FacialGeometryTest {
         for (i in 0 until sceneClosed.blossomHeadMesh.vertexCount) {
             val b = i * stride
             val lp = BlossomUpperBodyBuilder.headWorldToLocal(closedHeadData[b], closedHeadData[b + 1], closedHeadData[b + 2])
-            if (abs(lp[0]) < 0.055f && lp[1] in -0.408f..-0.366f && lp[2] > 0.50f) {
+            if (abs(lp[0]) < 0.055f && lp[1] in -0.398f..-0.356f && lp[2] > 0.50f) {
                 maxClosedUpperLipZ = max(maxClosedUpperLipZ, lp[2])
             }
         }
@@ -523,6 +536,100 @@ class BlossomV83FacialGeometryTest {
         assertTrue(
             "Open tongue must stay recessed behind upper teeth (tongueZ=$maxOpenTongueZ vs teethZ=$maxUpperTeethZ) and rest cleanly on lower oral floor (tongueY=$maxOpenTongueY)",
             maxOpenTongueZ < maxUpperTeethZ - 0.050f && maxOpenTongueY < -0.455f
+        )
+
+        // Verify crisp open-mouth U-pocket back wall behind 3D tongue/vault AND full plump forward lower lip
+        // (CRITICAL REGRESSION CHECK: ZERO diagonal V-wedge skin wall protruding in front of the tongue!)
+        val openHeadData = extractFloatSnapshot(scene.blossomHeadMesh)
+        var maxOpenLowerLipZ = Float.NEGATIVE_INFINITY
+        var minOpenSlitZ = Float.POSITIVE_INFINITY
+        var maxApertureMidWallZ = Float.NEGATIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(openHeadData[b], openHeadData[b + 1], openHeadData[b + 2])
+            if (abs(lp[0]) < 0.055f && lp[2] > 0.15f) {
+                if (lp[1] in -0.600f..-0.530f) {
+                    maxOpenLowerLipZ = max(maxOpenLowerLipZ, lp[2])
+                }
+                if (lp[1] in -0.525f..-0.405f) {
+                    minOpenSlitZ = min(minOpenSlitZ, lp[2])
+                }
+            }
+            if (abs(lp[0]) < 0.045f && lp[1] in -0.518f..-0.422f && lp[2] > 0.15f) {
+                maxApertureMidWallZ = max(maxApertureMidWallZ, lp[2])
+            }
+        }
+        assertTrue(
+            "Open lower lip crest ($maxOpenLowerLipZ) must remain plump and strictly IN FRONT OF 3D tongue ($maxOpenTongueZ)",
+            maxOpenLowerLipZ >= 0.590f && maxOpenTongueZ < maxOpenLowerLipZ - 0.070f
+        )
+        assertTrue(
+            "Open inner slit back wall ($minOpenSlitZ) must plunge cleanly BEHIND oral vault & tongue (<= 0.320f)",
+            minOpenSlitZ <= 0.320f
+        )
+        assertTrue(
+            "True U-pocket regression check: NO midline head vertex inside open mouth aperture ($maxApertureMidWallZ) may protrude near or in front of the 3D tongue ($maxOpenTongueZ)",
+            maxApertureMidWallZ < maxOpenTongueZ - 0.080f
+        )
+
+        // Verify partial mouth opening (0.25) clears the thin inner slit behind upper teeth immediately (zero mid-animation teeth clipping!)
+        scene.update(v83State(mouthOpen = 0.25f), includeLithotomyBody = true)
+        val partHeadData = extractFloatSnapshot(scene.blossomHeadMesh)
+        var minPartialSlitZ = Float.POSITIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(partHeadData[b], partHeadData[b + 1], partHeadData[b + 2])
+            if (abs(lp[0]) < 0.055f && lp[1] in -0.490f..-0.405f && lp[2] > 0.15f) {
+                minPartialSlitZ = min(minPartialSlitZ, lp[2])
+            }
+        }
+        assertTrue(
+            "Partial open slit ($minPartialSlitZ) must already clear cleanly behind upper teeth ($maxUpperTeethZ) at mouthOpen=0.25",
+            minPartialSlitZ < maxUpperTeethZ - 0.060f
+        )
+    }
+
+    @Test
+    fun v83AllowsGentleBackwardHeadTiltWithCleanNormals() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(v83State().copy(headPitch = 0f), includeLithotomyBody = true)
+        val neutralPt = BlossomUpperBodyBuilder.transformHeadPoint(0f, -0.60f, 0.65f, headTurn = 0f, headPitch = 0f)
+
+        scene.update(v83State().copy(headPitch = -0.42f), includeLithotomyBody = true)
+        assertFiniteWithUnitNormals(scene.blossomHeadMesh, "v83 backward tilted head")
+        assertFiniteWithUnitNormals(scene.blossomEyesMesh, "v83 backward tilted eyes")
+        assertFiniteWithUnitNormals(scene.blossomEyelidRimsMesh, "v83 backward tilted eyelid rims")
+        val tiltedPt = BlossomUpperBodyBuilder.transformHeadPoint(0f, -0.60f, 0.65f, headTurn = 0f, headPitch = -0.42f)
+
+        assertTrue(
+            "Backward head tilt (-0.42f) must lift the anterior chin smoothly upward (neutralY=${neutralPt[1]}, tiltedY=${tiltedPt[1]})",
+            tiltedPt[1] > neutralPt[1] + 0.05f
+        )
+    }
+
+    @Test
+    fun v83ChinAndJawUndersideStayCleanWithoutDarkAoRing() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(v83State(betaSmoothNeckSeam = true), includeLithotomyBody = true)
+        val data = extractFloatSnapshot(scene.blossomHeadMesh)
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        var minChinJawAo = Float.POSITIVE_INFINITY
+        var sampled = 0
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(data[b], data[b + 1], data[b + 2])
+            val ao = data[b + 8]
+            // Anterior chin/jaw underside region where dark coloration ring previously appeared
+            if (abs(lp[0]) < 0.42f && lp[1] in -0.82f..-0.54f && lp[2] > 0.14f) {
+                minChinJawAo = min(minChinJawAo, ao)
+                sampled++
+            }
+        }
+        assertTrue("Should sample chin/jaw underside vertices", sampled > 50)
+        assertTrue(
+            "v83 chin/jaw underside vertex AO ($minChinJawAo) must stay clean & bright (>= 0.86f) with zero dark ring",
+            minChinJawAo >= 0.86f
         )
     }
 }

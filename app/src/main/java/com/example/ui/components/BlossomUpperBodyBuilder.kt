@@ -1600,8 +1600,8 @@ internal object BlossomUpperBodyBuilder {
     // -------------------------------------------------------------------------
     internal const val HEAD_COLS = 120
     internal const val HEAD_ROWS = 108
-    internal const val V83_HEAD_COLS = 180
-    internal const val V83_HEAD_ROWS = 160
+    internal const val V83_HEAD_COLS = 340
+    internal const val V83_HEAD_ROWS = 300
     internal const val EAR_COLS = 28
     internal const val EAR_ROWS = 24
 
@@ -1660,9 +1660,30 @@ internal object BlossomUpperBodyBuilder {
         val totalVerts = headVerts + vertsPerEar * 2
         val totalIndices = headTriIndices + trisPerEar * 2
         val mesh = DynamicGlMesh(totalVerts, totalIndices)
-        val combinedIndices = ShortArray(totalIndices)
-        val headIndices = buildIndices(cols, rows)
-        System.arraycopy(headIndices, 0, combinedIndices, 0, headIndices.size)
+        val combinedShortIndices = if (!mesh.usesIntIndices) ShortArray(totalIndices) else null
+        val combinedIntIndices = if (mesh.usesIntIndices) IntArray(totalIndices) else null
+        if (combinedIntIndices != null) {
+            var k = 0
+            for (r in 0 until rows - 1) {
+                val rowBase = r * cols
+                val nextRowBase = (r + 1) * cols
+                for (c in 0 until cols - 1) {
+                    val i0 = rowBase + c
+                    val i1 = i0 + 1
+                    val i2 = nextRowBase + c
+                    val i3 = i2 + 1
+                    combinedIntIndices[k++] = i0
+                    combinedIntIndices[k++] = i1
+                    combinedIntIndices[k++] = i2
+                    combinedIntIndices[k++] = i1
+                    combinedIntIndices[k++] = i3
+                    combinedIntIndices[k++] = i2
+                }
+            }
+        } else {
+            val headIndices = buildIndices(cols, rows)
+            System.arraycopy(headIndices, 0, combinedShortIndices!!, 0, headIndices.size)
+        }
 
         val data = mesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -1693,26 +1714,29 @@ internal object BlossomUpperBodyBuilder {
                 val frontFace = smoothStep(-0.12f, 0.48f, cosP)
 
                 val lowerFaceT = if (v83Face) smoothStep(0.08f, -0.80f, rawY) else smoothStep(0.08f, -0.78f, rawY)
-                // v83 sculpts a true natural human feminine oval: trims excessive upper-cheek alien width strictly on the
-                // anterior face (keeping rear cranium/ears/hair 100% flush!) while preserving soft full youthful lower cheeks & rounded U-chin
-                val jawAngleAmp = if (betaV5PortraitFace) 0.018f else if (v83Face) 0.026f else if (v82Sculpt) 0.024f else 0.056f
+                // v83 sculpts a soft, natural feminine oval matching the 4-panel reference portrait:
+                // eliminates boxy/slab-like lower jaw & hanging lateral jowls while preserving rounded cheek fullness
+                // and a light, softly tapered chin flowing cleanly into the neck from every angle.
+                val jawAngleAmp = if (betaV5PortraitFace) 0.018f else if (v83Face) 0.002f else if (v82Sculpt) 0.024f else 0.056f
                 val jawAngle = 1f + jawAngleAmp * exp(-((rawY + 0.44f) / 0.24f).let { it * it }) *
                     smoothStep(if (v83Face) 0.34f else 0.38f, 0.86f, abs(sinP)) * smoothStep(-0.32f, 0.34f, cosP)
                 val jawTaper = if (v83Face) {
-                    val taperCurve = lowerFaceT * lowerFaceT
-                    1f - 0.258f * taperCurve * (0.48f + 0.52f * frontFace)
+                    // Graceful, light feminine cheek-to-jaw-to-chin taper (eliminates blocky lower-face slab without pinching chin)
+                    val taperCurve = lowerFaceT * (0.38f + 0.62f * lowerFaceT)
+                    1f - 0.316f * taperCurve * (0.44f + 0.56f * frontFace)
                 } else {
                     val jawTaperAmp = if (betaV5PortraitFace) 0.332f else if (v82Sculpt) 0.314f else 0.278f
                     1f - jawTaperAmp * lowerFaceT * lowerFaceT * (0.46f + 0.54f * frontFace)
                 }
-                val chinRound = 1f - (if (betaV5PortraitFace) 0.055f else if (v83Face) 0.016f else if (v82Sculpt) 0.058f else 0.072f) *
-                    smoothStep(if (v83Face) -0.64f else -0.54f, if (v83Face) -0.88f else -0.84f, rawY) * frontFace
+                val chinRound = 1f - (if (betaV5PortraitFace) 0.055f else if (v83Face) 0.048f else if (v82Sculpt) 0.058f else 0.072f) *
+                    smoothStep(if (v83Face) -0.56f else -0.54f, if (v83Face) -0.84f else -0.84f, rawY) * frontFace
                 val templeHollow = 1f - (if (v83Face) 0.020f else 0.032f) * exp(-((rawY - 0.22f) / 0.30f).let { it * it }) * smoothStep(0.40f, 0.88f, abs(sinP))
                 val alienMidfaceTrim = if (v83Face) {
-                    1f - 0.044f * smoothStep(-0.18f, 0.36f, cosP) * smoothBell(rawY, -0.34f, 0.24f, 0.24f)
+                    1f - 0.036f * smoothStep(-0.18f, 0.36f, cosP) * smoothBell(rawY, -0.36f, 0.16f, 0.24f)
                 } else 1f
                 val cheekPlaneSlim = if (v83Face) {
-                    1f - 0.012f * exp(-((rawY + 0.28f) / 0.28f).let { it * it }) * smoothStep(0.42f, 0.88f, abs(sinP)) * smoothStep(-0.08f, 0.42f, cosP)
+                    // Focus sleek lower-jaw slimming strictly below the rounded cheek apple so cheeks stay soft & youthful
+                    1f - 0.054f * exp(-((rawY + 0.44f) / 0.25f).let { it * it }) * smoothStep(0.32f, 0.86f, abs(sinP)) * smoothStep(-0.20f, 0.44f, cosP)
                 } else if (betaV5PortraitFace) {
                     1f - 0.032f * exp(-((rawY + 0.16f) / 0.24f).let { it * it }) * smoothStep(0.46f, 0.90f, abs(sinP)) * frontFace
                 } else if (v82Sculpt) {
@@ -1720,15 +1744,23 @@ internal object BlossomUpperBodyBuilder {
                 } else {
                     1f - 0.022f * exp(-((rawY + 0.06f) / 0.24f).let { it * it }) * smoothStep(0.48f, 0.90f, abs(sinP)) * frontFace
                 }
+                val subJawTuck = if (v83Face) {
+                    // Smoothly tucks lateral/rear submandibular corners inward toward the neck (eliminates low-angle hanging pouches without pinching anterior chin!)
+                    1f - 0.088f * smoothStep(0.70f * PI.toFloat(), 0.86f * PI.toFloat(), theta) *
+                        smoothStep(0.36f, 0.86f, abs(sinP)) * smoothStep(-0.46f, 0.32f, cosP)
+                } else 1f
                 val craniumBackFull = 1f + 0.07f * exp(-((rawY - 0.16f) / 0.48f).let { it * it }) * smoothStep(0.10f, 0.80f, -cosP)
 
-                var lx = sinT * sinP * 0.624f * jawAngle * jawTaper * chinRound * templeHollow * alienMidfaceTrim * cheekPlaneSlim
+                var lx = sinT * sinP * 0.624f * jawAngle * jawTaper * chinRound * templeHollow * alienMidfaceTrim * cheekPlaneSlim * subJawTuck
                 var ly = if (v83Face) {
-                    // v83 lifts the under-chin smoothly without squashing the chin bottom flat (eliminates pointy chin corner & straight shelf!)
-                    val chinFloorT = smoothStep(-0.62f, -0.90f, rawY)
-                    val organicSubmentalLift = 0.028f * smoothStep(0.76f * PI.toFloat(), 0.90f * PI.toFloat(), theta) *
-                        (1f - smoothStep(0.48f, 0.90f, cosP) * (1f - smoothStep(0.80f * PI.toFloat(), 0.90f * PI.toFloat(), theta)))
-                    rawY + 0.086f * chinFloorT * chinFloorT + organicSubmentalLift
+                    // v83 lifts the entire submental floor & lateral/posterior jawline smoothly upward into a sleek feminine
+                    // jaw-to-neck sweep (eliminates the heavy flat underside slab & hard rear jaw wedge in profile & low angles!)
+                    val chinFloorT = smoothStep(-0.52f, -0.86f, rawY)
+                    val lateralJawSweep = 0.072f * smoothStep(0.24f, 0.84f, abs(sinP)) * smoothStep(-0.46f, 0.52f, cosP) *
+                        smoothStep(-0.24f, -0.72f, rawY)
+                    val organicSubmentalLift = 0.078f * smoothStep(0.695f * PI.toFloat(), 0.875f * PI.toFloat(), theta) *
+                        (1f - smoothStep(0.56f, 0.92f, cosP) * (1f - smoothStep(0.765f * PI.toFloat(), 0.875f * PI.toFloat(), theta)))
+                    rawY + 0.142f * chinFloorT * chinFloorT + lateralJawSweep + organicSubmentalLift
                 } else {
                     rawY
                 }
@@ -1740,20 +1772,20 @@ internal object BlossomUpperBodyBuilder {
                     val antPlaneW = smoothStep(0.04f, 0.60f, cosP)
                     if (v83Face) {
                         // v83 reference side-profile scaffold:
-                        //  - Forward-sloping softly convex forehead & brow overhang seating eyes naturally deep inside orbits
-                        //  - Smooth broad maxillary arch evenly supporting soft pillowy upper & lower lips (ZERO beak!)
-                        //  - Continuous rounded C-curve feminine chin flowing organically into soft submental throat (ZERO pointy corner!)
-                        val foreheadPlane = 0.036f * smoothBell(ly, 0.09f, 0.68f, 0.16f) * cosP * cosP
-                        val maxillaArchZ = 0.052f * exp(-((axPre / 0.305f).let { it * it } + ((ly + 0.402f) / 0.175f).let { it * it })) * antPlaneW
-                        val chinOrthoZ = 0.124f * smoothStep(-0.44f, -0.66f, rawY) *
-                            (1f - smoothStep(-0.66f, -0.89f, rawY)) * exp(-((axPre / 0.295f).let { it * it })) * antPlaneW
-                        val jawLineY = -0.64f + 0.23f * smoothStep(0.08f, 0.46f, axPre)
-                        val mandibleBody = 0.018f * exp(-((ly - jawLineY) / 0.112f).let { it * it }) *
-                            smoothStep(0.58f, 0.12f, axPre) * smoothStep(-0.10f, 0.42f, cosP)
-                        val malarArch = 0.028f * exp(-(((axPre - 0.286f) / 0.185f).let { it * it } + ((ly + 0.050f) / 0.155f).let { it * it })) *
-                            smoothStep(0.06f, 0.54f, cosP)
-                        lx += (if (sinP >= 0f) 1f else -1f) * (mandibleBody * 0.14f)
-                        lz += foreheadPlane + maxillaArchZ + chinOrthoZ + mandibleBody * 0.72f + malarArch * 0.92f
+                        //  - Soft convex feminine forehead dome flowing seamlessly into brow & nasal root (ZERO flat vertical wall!)
+                        //  - Soft youthful anterior malar cheek apples supporting smooth 3/4 silhouette
+                        //  - Petite, lightly rounded chin terminating cleanly into a graceful jaw-to-neck curve
+                        val foreheadPlane = 0.030f * exp(-((ly - 0.42f) / 0.28f).let { it * it }) * smoothStep(-0.02f, 0.26f, ly) * cosP * cosP
+                        val maxillaArchZ = 0.050f * exp(-((axPre / 0.290f).let { it * it } + ((ly + 0.392f) / 0.172f).let { it * it })) * antPlaneW
+                        val chinOrthoZ = 0.086f * smoothStep(-0.42f, -0.58f, rawY) *
+                            (1f - smoothStep(-0.58f, -0.76f, rawY)) * exp(-((axPre / 0.184f).let { it * it })) * antPlaneW
+                        val jawLineY = -0.565f + 0.320f * smoothStep(0.06f, 0.42f, axPre)
+                        val mandibleBody = 0.007f * exp(-((ly - jawLineY) / 0.128f).let { it * it }) *
+                            smoothStep(0.50f, 0.10f, axPre) * smoothStep(-0.12f, 0.44f, cosP)
+                        val malarArch = 0.044f * exp(-(((axPre - 0.252f) / 0.185f).let { it * it } + ((ly + 0.072f) / 0.162f).let { it * it })) *
+                            smoothStep(0.04f, 0.56f, cosP)
+                        lx += (if (sinP >= 0f) 1f else -1f) * (mandibleBody * 0.04f)
+                        lz += foreheadPlane + maxillaArchZ + chinOrthoZ + mandibleBody * 0.48f + malarArch * 0.96f
                     } else {
                         // v82 gently softens forehead profile curve while preserving Classic head height & bangs fit
                         val foreheadPlane = (if (betaV5PortraitFace) 0.024f else if (v82Sculpt) 0.006f else -0.018f) * smoothStep(0.24f, 0.72f, ly) * cosP * cosP
@@ -1791,8 +1823,8 @@ internal object BlossomUpperBodyBuilder {
 
                 // Smooth C2 submental floor mask easing gradually beneath chin pogonion into the neck cylinder (zero flat shelf or double-chin!)
                 val submentalT = if (v83Face) {
-                    val subLin = smoothStep(0.790f * PI.toFloat(), 0.962f * PI.toFloat(), theta)
-                    subLin * (0.45f + 0.55f * subLin)
+                    val subLin = smoothStep(0.735f * PI.toFloat(), 0.945f * PI.toFloat(), theta)
+                    subLin * (0.38f + 0.62f * subLin)
                 } else {
                     val subStart = if (betaV5PortraitFace) 0.812f * PI.toFloat() else if (v82Sculpt) 0.796f * PI.toFloat() else if (v81Contour) 0.818f * PI.toFloat() else 0.835f * PI.toFloat()
                     val submentalLin = smoothStep(subStart, 0.985f * PI.toFloat(), theta)
@@ -1809,22 +1841,25 @@ internal object BlossomUpperBodyBuilder {
                 if (cosP > 0.12f && submentalT < 0.45f) {
                     val fW = smoothStep(0.12f, 0.52f, cosP) * (1f - submentalT)
 
-                    // 1. Youthful Feminine 3D Facial Planes (v83: soft rounded oval cheeks, smooth brow/forehead, gently rounded U-chin)
-                    val zygomaCheek = (if (v83Face) 0.032f else if (betaV5PortraitFace) 0.047f else if (v82Sculpt) 0.044f else if (betaV4FacialStructure) 0.050f else if (v81Contour) 0.048f else 0.043f) *
-                        exp(-(((ax - (if (v83Face) 0.296f else if (betaV5PortraitFace) 0.324f else if (v82Sculpt) 0.315f else 0.334f)) / (if (v83Face) 0.175f else 0.144f)).let { it * it } +
-                            ((ly + (if (v83Face) 0.056f else if (betaV5PortraitFace) 0.054f else if (v82Sculpt) 0.045f else 0.064f)) / (if (v83Face) 0.146f else 0.118f)).let { it * it }))
-                    val malarLightShelf = (if (v83Face) 0.0100f else if (betaV5PortraitFace) 0.0165f else if (v82Sculpt) 0.0155f else if (betaV4FacialStructure) 0.0175f else if (v81Contour) 0.0160f else 0.0125f) *
-                        exp(-(((ax - (if (v83Face) 0.264f else if (v82Sculpt) 0.270f else 0.282f)) / (if (v83Face) 0.138f else 0.110f)).let { it * it } +
-                            ((ly + (if (v83Face) 0.054f else if (v82Sculpt) 0.048f else 0.058f)) / (if (v83Face) 0.095f else 0.072f)).let { it * it }))
-                    val subMalarRoll = (if (v83Face) -0.0045f else if (betaV5PortraitFace) -0.0110f else if (v82Sculpt) -0.0095f else if (betaV4FacialStructure) -0.0082f else if (v81Contour) -0.0078f else -0.0056f) *
-                        exp(-(((ax - 0.386f) / (if (v83Face) 0.145f else 0.112f)).let { it * it } + ((ly + 0.200f) / (if (v83Face) 0.130f else 0.106f)).let { it * it }))
-                    val cheekSoftFull = (if (v83Face) 0.0165f else if (betaV5PortraitFace) 0.010f else if (v82Sculpt) 0.014f else if (v81Contour) 0.020f else 0.023f) *
-                        exp(-(((ax - (if (v83Face) 0.248f else 0.258f)) / (if (v83Face) 0.168f else 0.144f)).let { it * it } + ((ly + (if (v83Face) 0.248f else 0.232f)) / (if (v83Face) 0.156f else 0.136f)).let { it * it }))
-                    val buccalSoftHollow = (if (v83Face) -0.0038f else if (betaV5PortraitFace) -0.0130f else if (v82Sculpt) -0.0098f else if (betaV4FacialStructure) -0.0085f else if (v81Contour) -0.0072f else -0.0058f) *
-                        exp(-(((ax - 0.312f) / (if (v83Face) 0.152f else 0.122f)).let { it * it } + ((ly + 0.355f) / (if (v83Face) 0.142f else 0.118f)).let { it * it }))
+                    // 1. Youthful Feminine 3D Facial Planes (v83: soft rounded anterior malar cheek apples, smooth cheek-to-jaw flow, light petite chin)
+                    val zygomaCheek = (if (v83Face) 0.044f else if (betaV5PortraitFace) 0.047f else if (v82Sculpt) 0.044f else if (betaV4FacialStructure) 0.050f else if (v81Contour) 0.048f else 0.043f) *
+                        exp(-(((ax - (if (v83Face) 0.272f else if (betaV5PortraitFace) 0.324f else if (v82Sculpt) 0.315f else 0.334f)) / (if (v83Face) 0.184f else 0.144f)).let { it * it } +
+                            ((ly + (if (v83Face) 0.068f else if (betaV5PortraitFace) 0.054f else if (v82Sculpt) 0.045f else 0.064f)) / (if (v83Face) 0.158f else 0.118f)).let { it * it }))
+                    val anteriorCheekApple = if (v83Face) {
+                        0.0280f * exp(-(((ax - 0.206f) / 0.142f).let { it * it } + ((ly + 0.122f) / 0.128f).let { it * it }))
+                    } else 0f
+                    val malarLightShelf = (if (v83Face) 0.0140f else if (betaV5PortraitFace) 0.0165f else if (v82Sculpt) 0.0155f else if (betaV4FacialStructure) 0.0175f else if (v81Contour) 0.0160f else 0.0125f) *
+                        exp(-(((ax - (if (v83Face) 0.246f else if (v82Sculpt) 0.270f else 0.282f)) / (if (v83Face) 0.144f else 0.110f)).let { it * it } +
+                            ((ly + (if (v83Face) 0.072f else if (v82Sculpt) 0.048f else 0.058f)) / (if (v83Face) 0.104f else 0.072f)).let { it * it }))
+                    val subMalarRoll = (if (v83Face) -0.0038f else if (betaV5PortraitFace) -0.0110f else if (v82Sculpt) -0.0095f else if (betaV4FacialStructure) -0.0082f else if (v81Contour) -0.0078f else -0.0056f) *
+                        exp(-(((ax - (if (v83Face) 0.354f else 0.386f)) / (if (v83Face) 0.152f else 0.112f)).let { it * it } + ((ly + (if (v83Face) 0.232f else 0.200f)) / (if (v83Face) 0.142f else 0.106f)).let { it * it }))
+                    val cheekSoftFull = (if (v83Face) 0.0240f else if (betaV5PortraitFace) 0.010f else if (v82Sculpt) 0.014f else if (v81Contour) 0.020f else 0.023f) *
+                        exp(-(((ax - (if (v83Face) 0.238f else 0.258f)) / (if (v83Face) 0.168f else 0.144f)).let { it * it } + ((ly + (if (v83Face) 0.232f else 0.232f)) / (if (v83Face) 0.158f else 0.136f)).let { it * it }))
+                    val buccalSoftHollow = (if (v83Face) -0.0028f else if (betaV5PortraitFace) -0.0130f else if (v82Sculpt) -0.0098f else if (betaV4FacialStructure) -0.0085f else if (v81Contour) -0.0072f else -0.0058f) *
+                        exp(-(((ax - 0.304f) / (if (v83Face) 0.156f else 0.122f)).let { it * it } + ((ly + 0.365f) / (if (v83Face) 0.148f else 0.118f)).let { it * it }))
                     val chinForm = if (v83Face) {
-                        // Softly rounded feminine U-chin with broad gentle curvature (ZERO pointy corner!)
-                        0.036f * exp(-((ax / 0.172f).let { it * it } + ((ly + 0.605f) / 0.104f).let { it * it }))
+                        // Petite, lightly rounded feminine chin matching the 4-panel reference portrait (zero heavy square chin)
+                        0.032f * exp(-((ax / 0.112f).let { it * it } + ((ly + 0.574f) / 0.078f).let { it * it }))
                     } else if (betaV5PortraitFace) {
                         0.072f * exp(-((ax / 0.125f).let { it * it } + ((ly + 0.665f) / 0.088f).let { it * it }))
                     } else if (v82Sculpt) {
@@ -1833,45 +1868,46 @@ internal object BlossomUpperBodyBuilder {
                         (if (betaV4FacialStructure) 0.057f else if (v81Contour) 0.056f else 0.053f) *
                             exp(-((ax / (if (v81Contour) 0.154f else 0.162f)).let { it * it } + ((ly + (if (v81Contour) 0.684f else 0.690f)) / 0.092f).let { it * it }))
                     }
-                    val jawRimDef = (if (v83Face) 0.022f else if (betaV5PortraitFace) 0.014f else if (v82Sculpt) 0.020f else if (betaV4FacialStructure) 0.034f else if (v81Contour) 0.032f else 0.029f) *
-                        exp(-(((ax - (if (v83Face) 0.244f else 0.248f)) / (if (v83Face) 0.158f else 0.130f)).let { it * it } + ((ly + (if (v83Face) 0.556f else 0.586f)) / (if (v83Face) 0.104f else 0.080f)).let { it * it }))
+                    val jawRimDef = (if (v83Face) 0.0055f else if (betaV5PortraitFace) 0.014f else if (v82Sculpt) 0.020f else if (betaV4FacialStructure) 0.034f else if (v81Contour) 0.032f else 0.029f) *
+                        exp(-(((ax - (if (v83Face) 0.210f else 0.248f)) / (if (v83Face) 0.156f else 0.130f)).let { it * it } + ((ly + (if (v83Face) 0.518f else 0.586f)) / (if (v83Face) 0.112f else 0.080f)).let { it * it }))
                     val browArchY = evaluateBrowArchY(ax, betaV5PortraitFace = betaV5PortraitFace, betaV83AnatomicalFaceSculpt = v83Face)
-                    val browBone = (if (v83Face) 0.025f else if (betaV5PortraitFace) 0.028f else if (v82Sculpt) 0.032f else if (betaV4FacialStructure) 0.038f else if (v81Contour) 0.037f else 0.035f) *
-                        exp(-(((ax - 0.260f) / (if (v83Face) 0.220f else 0.200f)).let { it * it } + ((ly - browArchY) / (if (v83Face) 0.086f else 0.064f)).let { it * it }))
-                    val orbitalRimSup = (if (v83Face) 0.0105f else if (betaV5PortraitFace) 0.0085f else if (v82Sculpt) 0.0110f else if (betaV4FacialStructure) 0.0130f else if (v81Contour) 0.0125f else 0.0095f) *
-                        exp(-(((ax - 0.268f) / 0.158f).let { it * it } + ((ly - (browArchY - 0.026f)) / (if (v83Face) 0.048f else 0.035f)).let { it * it }))
-                    val glabellaBridge = (if (v83Face) 0.022f else if (betaV5PortraitFace) 0.016f else 0.020f) *
-                        exp(-((ax / (if (v83Face) 0.112f else 0.088f)).let { it * it } + ((ly - (if (v83Face) 0.146f else 0.138f)) / (if (v83Face) 0.084f else 0.064f)).let { it * it }))
-                    val tearTrough = (if (v83Face) -0.0038f else if (betaV5PortraitFace) -0.0065f else if (v82Sculpt) -0.0065f else if (betaV4FacialStructure) -0.0088f else if (v81Contour) -0.0085f else -0.0110f) *
-                        exp(-(((ax - 0.244f) / 0.132f).let { it * it } + ((ly + 0.058f) / 0.046f).let { it * it }))
-                    val nasolabialSoft = (if (v83Face) 0.0030f else if (betaV5PortraitFace) 0.0045f else if (v82Sculpt) 0.0052f else if (betaV4FacialStructure) 0.0080f else if (v81Contour) 0.0078f else 0.0098f) *
-                        exp(-(((ax - 0.194f) / 0.095f).let { it * it } + ((ly + 0.318f) / 0.118f).let { it * it }))
-                    dzFace += (zygomaCheek + malarLightShelf + subMalarRoll + cheekSoftFull + buccalSoftHollow +
+                    val browBone = (if (v83Face) 0.0110f else if (betaV5PortraitFace) 0.028f else if (v82Sculpt) 0.032f else if (betaV4FacialStructure) 0.038f else if (v81Contour) 0.037f else 0.035f) *
+                        exp(-(((ax - 0.256f) / (if (v83Face) 0.215f else 0.200f)).let { it * it } + ((ly - browArchY) / (if (v83Face) 0.094f else 0.064f)).let { it * it }))
+                    val orbitalRimSup = (if (v83Face) 0.0045f else if (betaV5PortraitFace) 0.0085f else if (v82Sculpt) 0.0110f else if (betaV4FacialStructure) 0.0130f else if (v81Contour) 0.0125f else 0.0095f) *
+                        exp(-(((ax - 0.264f) / 0.160f).let { it * it } + ((ly - (browArchY - 0.024f)) / (if (v83Face) 0.056f else 0.035f)).let { it * it }))
+                    val glabellaBridge = (if (v83Face) 0.0115f else if (betaV5PortraitFace) 0.016f else 0.020f) *
+                        exp(-((ax / (if (v83Face) 0.114f else 0.088f)).let { it * it } + ((ly - (if (v83Face) 0.146f else 0.138f)) / (if (v83Face) 0.092f else 0.064f)).let { it * it }))
+                    val tearTrough = (if (v83Face) -0.0022f else if (betaV5PortraitFace) -0.0065f else if (v82Sculpt) -0.0065f else if (betaV4FacialStructure) -0.0088f else if (v81Contour) -0.0085f else -0.0110f) *
+                        exp(-(((ax - 0.244f) / 0.136f).let { it * it } + ((ly + 0.058f) / 0.050f).let { it * it }))
+                    val nasolabialSoft = (if (v83Face) 0.0045f else if (betaV5PortraitFace) 0.0045f else if (v82Sculpt) 0.0052f else if (betaV4FacialStructure) 0.0080f else if (v81Contour) 0.0078f else 0.0098f) *
+                        exp(-(((ax - 0.180f) / 0.104f).let { it * it } + ((ly + 0.296f) / 0.122f).let { it * it }))
+                    dzFace += (zygomaCheek + anteriorCheekApple + malarLightShelf + subMalarRoll + cheekSoftFull + buccalSoftHollow +
                         chinForm + jawRimDef + browBone + orbitalRimSup + glabellaBridge + tearTrough + nasolabialSoft) * fW
 
                     // 2. Seated Almond Eyes with Clean Silky Eyelids & Seamless Continuous Canthus Corners
-                    val exEye = (ax - 0.256f) / 0.142f
-                    val eyEye = (ly - 0.036f) / 0.086f
+                    val exEye = (ax - 0.256f) / (if (v83Face) 0.155f else 0.142f)
+                    val eyEye = (ly - 0.036f) / (if (v83Face) 0.098f else 0.086f)
                     val orbitR2 = exEye * exEye * 0.54f + eyEye * eyEye * 0.48f
-                    val lateralOrbitGuard = if (useV4Eyes || polish || v81Eyes || v82Eyes) (1f - (if (v83Face) 0.58f else if (v82Eyes || v81Eyes) 0.48f else 0.42f) * smoothStep(0.31f, 0.42f, ax)) else 1f
-                    val orbitHollow = (if (v83Face) -0.064f else if (betaV5PortraitFace) -0.072f else if (v82Eyes) -0.076f else -0.082f) * exp(-orbitR2 * 1.48f) * lateralOrbitGuard
-                    // Forward lateral orbital rim wrap seats outer eye cleanly without hiding eye in side profile
+                    val lateralOrbitGuard = if (useV4Eyes || polish || v81Eyes || v82Eyes) (1f - (if (v83Face) 0.64f else if (v82Eyes || v81Eyes) 0.48f else 0.42f) * smoothStep(0.30f, 0.41f, ax)) else 1f
+                    val orbitHollow = (if (v83Face) -0.048f else if (betaV5PortraitFace) -0.072f else if (v82Eyes) -0.076f else -0.082f) * exp(-orbitR2 * 1.48f) * lateralOrbitGuard
+                    // Forward lateral orbital rim wrap seats outer eye cleanly without exposing excess lateral sclera in 3/4 views
                     val outerCanthusWrap = if (useV4Eyes || polish || v81Eyes || v82Eyes) {
-                        (if (v83Face) 0.026f else if (v82Eyes || v81Eyes) 0.038f else if (polish && !useV4Eyes) 0.032f else 0.036f) *
-                            exp(-(((ax - 0.394f) / 0.064f).let { it * it } + ((ly - 0.042f) / 0.066f).let { it * it }))
+                        (if (v83Face) 0.032f else if (v82Eyes || v81Eyes) 0.038f else if (polish && !useV4Eyes) 0.032f else 0.036f) *
+                            exp(-(((ax - (if (v83Face) 0.378f else 0.394f)) / 0.064f).let { it * it } + ((ly - 0.042f) / 0.068f).let { it * it }))
                     } else 0f
 
-                    val eyeU = ((ax - 0.256f) / 0.126f).coerceIn(-1.25f, 1.25f)
+                    val eyeHalfWHead = if (v83Face) V83_EYE_HALF_W else 0.126f
+                    val eyeU = ((ax - 0.256f) / eyeHalfWHead).coerceIn(-1.25f, 1.25f)
                     val upperLidY = evaluateUpperLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = v82Eyes, betaV83AnatomicalFaceSculpt = v83Face)
                     val lowerLidY = evaluateLowerLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = v82Eyes, betaV83AnatomicalFaceSculpt = v83Face)
                     val useSmoothAperture = useV4Eyes || v81Eyes || v82Eyes
                     val insideAperture = if (v83Face) {
-                        // Taper aperture pocket cleanly to ZERO before inner/outer canthus (0.84..0.96) so the
-                        // high-res 180x160 head skin forms 100% solid seamless eye corners (ZERO square outer notch!)
-                        val horizApW = 1f - smoothStep(0.84f, 0.96f, abs(eyeU))
+                        // Taper aperture pocket cleanly to ZERO before inner/outer canthus (0.80..0.94) so the
+                        // ultra-detail head skin forms 100% solid seamless almond eye corners (ZERO staring outer-sclera wedge!)
+                        val horizApW = 1f - smoothStep(0.80f, 0.94f, abs(eyeU))
                         if (horizApW > 0.001f) {
                             val apSoft = 0.0095f
-                            val apPad = 0.0040f
+                            val apPad = 0.0038f
                             smoothStep(lowerLidY - apPad - apSoft, lowerLidY - apPad + apSoft, ly) *
                                 (1f - smoothStep(upperLidY + apPad - apSoft, upperLidY + apPad + apSoft, ly)) * horizApW
                         } else 0f
@@ -1889,17 +1925,18 @@ internal object BlossomUpperBodyBuilder {
                         exp(-((ly - (upperLidY + 0.0075f)) / 0.0115f).let { it * it }) * lidSpanW
                     val lowerLidRim = (if (v83Face) 0.0f else if (betaV5PortraitFace) 0.0062f else if (v82Eyes) 0.0068f else if (v81Eyes) 0.0092f else 0.0110f) *
                         exp(-((ly - (lowerLidY - 0.0068f)) / 0.0105f).let { it * it }) * lidSpanW
-                    val upperLidFold = (if (v83Face) 0.0225f else if (betaV5PortraitFace) 0.032f else if (v82Eyes) 0.034f else if (v81Eyes) 0.038f else 0.043f) *
-                        exp(-((ly - (upperLidY + (if (v83Face) 0.0210f else 0.0180f))) / (if (v83Face) 0.0235f else 0.0168f)).let { it * it }) * smoothStep(1.05f, 0.52f, abs(eyeU))
-                    val upperCrease = (if (v83Face) -0.0185f else if (betaV5PortraitFace) -0.0205f else if (v82Eyes) -0.0220f else if (v81Eyes) -0.0255f else -0.0285f) *
-                        exp(-((ly - (upperLidY + (if (v83Face) 0.0335f else 0.0360f))) / (if (v83Face) 0.0135f else 0.0115f)).let { it * it }) *
-                        smoothStep(if (v83Face) 0.96f else 1.02f, if (v83Face) 0.34f else 0.46f, abs(eyeU))
-                    // Soft youthful lower tarsal cushion
-                    val lowerLidMargin = (if (v83Face) 0.0105f else if (betaV5PortraitFace) 0.0175f else if (v82Eyes) 0.0190f else if (v81Eyes) 0.0235f else 0.0265f) *
-                        exp(-((ly - (lowerLidY - (if (v83Face) 0.0180f else 0.0150f))) / (if (v83Face) 0.0220f else 0.0156f)).let { it * it }) * smoothStep(1.04f, 0.54f, abs(eyeU))
-                    // Defined medial inner-canthus (tear-duct / pink lacrimal caruncle) nook
-                    val innerCanthusMask = exp(-(((ax - 0.135f) / 0.021f).let { it * it } + ((ly - 0.030f) / 0.016f).let { it * it }))
-                    val innerCanthusPocket = (if (v83Face) -0.0085f else -0.0155f) * innerCanthusMask
+                    val upperLidFold = (if (v83Face) 0.0340f else if (betaV5PortraitFace) 0.032f else if (v82Eyes) 0.034f else if (v81Eyes) 0.038f else 0.043f) *
+                        exp(-((ly - (upperLidY + (if (v83Face) 0.0175f else 0.0180f))) / (if (v83Face) 0.0245f else 0.0168f)).let { it * it }) * smoothStep(1.05f, 0.46f, abs(eyeU))
+                    val upperCrease = (if (v83Face) -0.0145f else if (betaV5PortraitFace) -0.0205f else if (v82Eyes) -0.0220f else if (v81Eyes) -0.0255f else -0.0285f) *
+                        exp(-((ly - (upperLidY + (if (v83Face) 0.0275f else 0.0360f))) / (if (v83Face) 0.0115f else 0.0115f)).let { it * it }) *
+                        smoothStep(if (v83Face) 0.94f else 1.02f, if (v83Face) 0.34f else 0.46f, abs(eyeU))
+                    // Soft youthful lower tarsal cushion blending seamlessly into anterior malar cheek (eliminates lower-orbit ring!)
+                    val lowerLidMargin = (if (v83Face) 0.0145f else if (betaV5PortraitFace) 0.0175f else if (v82Eyes) 0.0190f else if (v81Eyes) 0.0235f else 0.0265f) *
+                        exp(-((ly - (lowerLidY - (if (v83Face) 0.0160f else 0.0150f))) / (if (v83Face) 0.0245f else 0.0156f)).let { it * it }) * smoothStep(1.04f, 0.50f, abs(eyeU))
+                    // Defined medial inner-canthus (tear-duct / pink lacrimal caruncle) nook aligned with eyeHalfWHead
+                    val innerCanthusAx = if (v83Face) 0.142f else 0.135f
+                    val innerCanthusMask = exp(-(((ax - innerCanthusAx) / 0.021f).let { it * it } + ((ly - 0.030f) / 0.016f).let { it * it }))
+                    val innerCanthusPocket = (if (v83Face) -0.0075f else -0.0155f) * innerCanthusMask
                     dzFace += (orbitHollow + outerCanthusWrap + apertureRecess + upperLidRim + lowerLidRim + upperLidFold +
                         upperCrease + lowerLidMargin + innerCanthusPocket) * fW
 
@@ -1912,40 +1949,41 @@ internal object BlossomUpperBodyBuilder {
                     val browMask = exp(-((ly - browArchY) / browThickness).let { it * it }) *
                         smoothStep(0.092f, 0.145f, ax) * (1f - smoothStep(0.405f, 0.474f, ax))
 
-                    // 3. Natural Petite Feminine Nose (v83: soft feminine nasion, smooth natural bridge width, softly rounded button tip!)
+                    // 3. Natural Petite Feminine Nose (v83: compact youthful length, subtle soft slope, rounded button tip & smooth cheek blend!)
                     val alarCreaseMask: Float
                     val nostrilAx: Float
                     val nostrilYCenter: Float
                     if (v83Face) {
-                        val nasionDip = -0.0175f * exp(-((ax / 0.076f).let { it * it } + ((ly - 0.072f) / 0.056f).let { it * it }))
-                        val tNose = ((0.072f - ly) / 0.268f).coerceIn(0f, 1f)
-                        val bridgeW = 0.045f + 0.020f * smoothStep(0.072f, -0.196f, ly)
-                        val bridgeSpan = smoothStep(0.118f, 0.052f, ly) * (1f - smoothStep(-0.178f, -0.260f, ly))
-                        // Smooth, gently sloping petite bridge (ZERO dorsal hump AND ZERO narrow sharp ridge!)
-                        val dorsalProfile = 0.016f + 0.050f * tNose * (0.86f + 0.14f * tNose)
+                        // v83 petite soft feminine nose matching Reference Top-Left & Bottom-Left:
+                        //  - Gentle nasion into a slightly shorter, subtly concave feminine dorsum
+                        //  - Soft, rounded button-teardrop tip (ZERO sharp beak!) with smooth sidewall-to-cheek blend
+                        //  - Soft rounded alar wings, gentle recessed nostrils & whisper-soft philtrum
+                        val nasionDip = -0.0110f * exp(-((ax / 0.072f).let { it * it } + ((ly - 0.068f) / 0.056f).let { it * it }))
+                        val tNose = ((0.068f - ly) / 0.242f).coerceIn(0f, 1f)
+                        val bridgeW = 0.036f + 0.015f * smoothStep(0.068f, -0.174f, ly)
+                        val bridgeSpan = smoothStep(0.112f, 0.044f, ly) * (1f - smoothStep(-0.160f, -0.232f, ly))
+                        val dorsalProfile = 0.018f + 0.036f * tNose * (0.76f + 0.24f * tNose)
                         val noseBridge = dorsalProfile * exp(-((ax / bridgeW).let { it * it })) * bridgeSpan
-                        val nasalSidewallBlend = 0.0110f * exp(-(((ax - 0.076f) / 0.068f).let { it * it })) * smoothBell(ly, -0.214f, 0.042f, 0.074f)
-                        // Petite, softly rounded feminine button tip + smooth rounded infratip cushion (ZERO pointy Pinocchio beak!)
-                        val noseTip = 0.039f * exp(-((ax / 0.076f).let { it * it } + ((ly + 0.196f) / 0.070f).let { it * it }))
-                        val infratipRound = 0.015f * exp(-((ax / 0.062f).let { it * it } + ((ly + 0.222f) / 0.032f).let { it * it }))
-                        val noseTipFacet = 0.0032f * exp(-(((ax - 0.024f) / 0.034f).let { it * it } + ((ly + 0.196f) / 0.036f).let { it * it }))
-                        // Delicate softly rounded 3D alar wings framing subtle oblique recessed nostrils
-                        val noseAla = 0.040f * exp(-(((ax - 0.075f) / 0.039f).let { it * it } + ((ly + 0.214f) / 0.036f).let { it * it }))
-                        alarCreaseMask = exp(-(((ax - 0.110f) / 0.022f).let { it * it } + ((ly + 0.214f) / 0.038f).let { it * it }))
-                        val alarCrease = -0.0105f * alarCreaseMask
-                        nostrilAx = 0.044f
-                        nostrilYCenter = 0.232f
+                        val nasalSidewallBlend = 0.0135f * exp(-(((ax - 0.062f) / 0.060f).let { it * it })) * smoothBell(ly, -0.192f, 0.042f, 0.072f)
+                        val noseTip = 0.032f * exp(-((ax / 0.064f).let { it * it } + ((ly + 0.174f) / 0.056f).let { it * it }))
+                        val infratipRound = 0.0195f * exp(-((ax / 0.054f).let { it * it } + ((ly + 0.194f) / 0.034f).let { it * it }))
+                        val noseTipFacet = 0.0028f * exp(-(((ax - 0.020f) / 0.028f).let { it * it } + ((ly + 0.174f) / 0.028f).let { it * it }))
+                        val noseAla = 0.032f * exp(-(((ax - 0.064f) / 0.034f).let { it * it } + ((ly + 0.196f) / 0.034f).let { it * it }))
+                        alarCreaseMask = exp(-(((ax - 0.094f) / 0.020f).let { it * it } + ((ly + 0.196f) / 0.034f).let { it * it }))
+                        val alarCrease = -0.0085f * alarCreaseMask
+                        nostrilAx = 0.037f
+                        nostrilYCenter = 0.210f
                         val ndx = ax - nostrilAx
                         val ndy = ly + nostrilYCenter
                         val nRotU = ndx * 0.883f - ndy * 0.469f
                         val nRotV = ndx * 0.469f + ndy * 0.883f
-                        val nostrilMask = exp(-((nRotU / 0.0190f).let { it * it } + (nRotV / 0.0120f).let { it * it }))
-                        val nostrilCut = -0.0280f * nostrilMask
-                        val columella = 0.0185f * exp(-((ax / 0.0220f).let { it * it } + ((ly + 0.236f) / 0.028f).let { it * it }))
-                        val infraTipUndercut = -0.0045f * exp(-((ax / 0.064f).let { it * it } + ((ly + 0.252f) / 0.026f).let { it * it }))
-                        val nostrilSill = 0.0085f * exp(-(((ax - nostrilAx) / 0.026f).let { it * it } + ((ly + 0.256f) / 0.016f).let { it * it }))
-                        val philtrumDimple = -0.0058f * exp(-((ax / 0.027f).let { it * it })) * smoothBell(ly, -0.362f, -0.266f, 0.028f)
-                        val philtralCols = 0.0048f * exp(-(((ax - 0.035f) / 0.019f).let { it * it })) * smoothBell(ly, -0.366f, -0.270f, 0.026f)
+                        val nostrilMask = exp(-((nRotU / 0.0155f).let { it * it } + (nRotV / 0.0095f).let { it * it }))
+                        val nostrilCut = -0.0245f * nostrilMask
+                        val columella = 0.0155f * exp(-((ax / 0.0200f).let { it * it } + ((ly + 0.210f) / 0.024f).let { it * it }))
+                        val infraTipUndercut = -0.0028f * exp(-((ax / 0.052f).let { it * it } + ((ly + 0.228f) / 0.024f).let { it * it }))
+                        val nostrilSill = 0.0068f * exp(-(((ax - nostrilAx) / 0.024f).let { it * it } + ((ly + 0.230f) / 0.015f).let { it * it }))
+                        val philtrumDimple = -0.0038f * exp(-((ax / 0.026f).let { it * it })) * smoothBell(ly, -0.344f, -0.244f, 0.030f)
+                        val philtralCols = 0.0028f * exp(-(((ax - 0.033f) / 0.018f).let { it * it })) * smoothBell(ly, -0.348f, -0.248f, 0.028f)
                         dzFace += (nasionDip + noseBridge + nasalSidewallBlend + noseTip + infratipRound + noseTipFacet + noseAla +
                             alarCrease + nostrilCut + columella + infraTipUndercut + nostrilSill + philtrumDimple + philtralCols) * fW
                     } else {
@@ -2046,43 +2084,43 @@ internal object BlossomUpperBodyBuilder {
                             alarCrease + nostrilCut + columella + infraTipUndercut + nostrilSill + philtrumDimple + philtralCols) * fW
                     }
 
-                    // 4. Soft Pillowy Neutral Rose-Mauve Lips (v83: rounded side-profile cushions, calm corners, gentle Cupid's bow!)
-                    val lipHalfW = if (v83Face) 0.158f else if (betaV5PortraitFace) 0.166f else if (v82Sculpt) 0.168f else if (polish || betaV4MouthAndJaw) 0.178f else 0.186f
+                    // 4. Soft Pillowy Neutral Rose-Mauve Lips (v83: slightly wider, balanced soft volume & gentler mentolabial curve!)
+                    val lipHalfW = if (v83Face) 0.168f else if (betaV5PortraitFace) 0.166f else if (v82Sculpt) 0.168f else if (polish || betaV4MouthAndJaw) 0.178f else 0.186f
                     val lipU = (ax / lipHalfW).coerceIn(0f, 1.35f)
                     val lipSpan = smoothStep(1.02f, 0.46f, lipU)
-                    val gentleCornerCurve = (if (v83Face) 0.0055f else if (betaV5PortraitFace) 0.0175f else if (v82Sculpt) 0.0155f else 0.0140f) * lipU * lipU
+                    val gentleCornerCurve = (if (v83Face) 0.0125f else if (betaV5PortraitFace) 0.0175f else if (v82Sculpt) 0.0155f else 0.0140f) * lipU * lipU
                     val cupidDip = if (v83Face) {
-                        -0.0065f * exp(-((ax / 0.025f).let { it * it })) +
-                            0.0085f * exp(-(((ax - 0.039f) / 0.026f).let { it * it }))
+                        -0.0072f * exp(-((ax / 0.024f).let { it * it })) +
+                            0.0098f * exp(-(((ax - 0.040f) / 0.025f).let { it * it }))
                     } else {
                         (if (betaV5PortraitFace) -0.0068f else if (v82Sculpt) -0.0066f else if (polish) -0.0062f else -0.0074f) * exp(-((ax / 0.028f).let { it * it })) +
                             (if (betaV5PortraitFace) 0.0082f else if (v82Sculpt) 0.0086f else if (polish) 0.0078f else 0.0092f) * exp(-(((ax - 0.042f) / 0.028f).let { it * it }))
                     }
-                    val lipPartY = (if (v83Face) -0.418f else -0.440f) + gentleCornerCurve
-                    val upperLipY = (if (v83Face) -0.386f else -0.408f) + cupidDip + gentleCornerCurve * 0.34f
-                    val lowerLipY = (if (v83Face) -0.452f else -0.474f) + gentleCornerCurve * 0.42f
+                    val lipPartY = (if (v83Face) -0.406f else -0.440f) + gentleCornerCurve
+                    val upperLipY = (if (v83Face) -0.376f else -0.408f) + cupidDip + gentleCornerCurve * 0.34f
+                    val lowerLipY = (if (v83Face) -0.440f else -0.474f) + gentleCornerCurve * 0.42f
 
-                    val upperLipVol = (if (v83Face) 0.034f else if (betaV5PortraitFace) 0.036f else if (v82Sculpt) 0.035f else if (polish) 0.032f else if (betaV4MouthAndJaw) 0.055f else 0.048f) *
-                        exp(-((ly - upperLipY) / (if (v83Face) 0.0325f else if (v82Sculpt || betaV5PortraitFace || betaV4MouthAndJaw || polish) 0.0225f else 0.0195f)).let { it * it }) * lipSpan
-                    val upperTubercle = (if (v83Face) 0.0088f else if (betaV5PortraitFace) 0.0135f else if (v82Sculpt) 0.0125f else if (polish) 0.0105f else if (betaV4MouthAndJaw) 0.0195f else 0.0165f) *
-                        exp(-((ax / (if (v83Face) 0.040f else 0.034f)).let { it * it } + ((ly + (if (v83Face) 0.398f else 0.422f)) / 0.0205f).let { it * it }))
-                    val upperSideLobes = (if (v83Face) 0.0065f else if (betaV5PortraitFace) 0.0068f else if (v82Sculpt) 0.0065f else if (polish) 0.0058f else if (betaV4MouthAndJaw) 0.0092f else 0.0076f) *
-                        exp(-(((ax - (if (v83Face) 0.058f else 0.064f)) / (if (v83Face) 0.040f else 0.038f)).let { it * it } + ((ly + (if (v83Face) 0.392f else 0.415f)) / 0.0215f).let { it * it }))
-                    val lowerLipVol = (if (v83Face) 0.035f else if (betaV5PortraitFace) 0.046f else if (v82Sculpt) 0.044f else if (polish) 0.042f else if (betaV4MouthAndJaw) 0.068f else 0.060f) *
-                        exp(-((ly - lowerLipY) / (if (v83Face) 0.0340f else if (v82Sculpt || betaV5PortraitFace || betaV4MouthAndJaw || polish) 0.0270f else 0.0240f)).let { it * it }) * smoothStep(0.94f, 0.36f, lipU)
-                    val lowerLipPillows = (if (v83Face) 0.0090f else if (betaV5PortraitFace) 0.0125f else if (v82Sculpt) 0.0130f else if (polish) 0.0105f else if (betaV4MouthAndJaw) 0.0175f else 0.0140f) *
-                        exp(-(((ax - (if (v83Face) 0.038f else 0.038f)) / (if (v83Face) 0.040f else 0.036f)).let { it * it } + ((ly + (if (v83Face) 0.450f else 0.472f)) / 0.0225f).let { it * it }))
-                    val upperVermilionRidge = (if (v83Face) 0.0022f else if (betaV5PortraitFace) 0.0070f else if (v82Sculpt) 0.0062f else if (polish) 0.0052f else if (betaV4MouthAndJaw) 0.0128f else 0.0112f) *
-                        exp(-((ly - (upperLipY + 0.0162f)) / 0.0092f).let { it * it }) * smoothStep(0.90f, 0.30f, lipU)
-                    val lowerVermilionRidge = (if (v83Face) 0.0018f else if (betaV5PortraitFace) 0.0052f else if (v82Sculpt) 0.0046f else if (polish) 0.0040f else if (betaV4MouthAndJaw) 0.0092f else 0.0076f) *
-                        exp(-((ly - (lowerLipY - 0.0205f)) / 0.0095f).let { it * it }) * smoothStep(0.84f, 0.26f, lipU)
-                    val lipPartGroove = (if (v83Face) -0.0155f else if (betaV5PortraitFace) -0.0225f else if (v82Sculpt) -0.0215f else if (polish) -0.0205f else if (betaV4MouthAndJaw) -0.0320f else -0.0275f) *
-                        exp(-((ly - lipPartY) / 0.0080f).let { it * it }) * smoothStep(0.96f, 0.46f, lipU)
-                    val cornerDimpleAx = if (v83Face) 0.156f else if (betaV5PortraitFace) 0.160f else if (v82Sculpt) 0.164f else if (polish || betaV4MouthAndJaw) 0.174f else 0.180f
-                    val cornerDimpleMask = exp(-(((ax - cornerDimpleAx) / 0.024f).let { it * it } + ((ly + (if (v83Face) 0.412f else 0.425f)) / 0.022f).let { it * it }))
-                    val cornerDimple = (if (v83Face) -0.0075f else if (betaV5PortraitFace) -0.0165f else if (v82Sculpt) -0.0160f else if (polish) -0.0155f else -0.0230f) * cornerDimpleMask
-                    val mentolabialMask = exp(-((ax / (if (v83Face) 0.138f else 0.118f)).let { it * it } + ((ly + (if (v83Face) 0.525f else 0.558f)) / (if (v83Face) 0.056f else 0.040f)).let { it * it }))
-                    val mentolabialDip = (if (v83Face) -0.0110f else if (betaV5PortraitFace) -0.0205f else if (v82Sculpt) -0.0185f else if (polish) -0.0200f else -0.0315f) * mentolabialMask
+                    val upperLipVol = (if (v83Face) 0.037f else if (betaV5PortraitFace) 0.036f else if (v82Sculpt) 0.035f else if (polish) 0.032f else if (betaV4MouthAndJaw) 0.055f else 0.048f) *
+                        exp(-((ly - upperLipY) / (if (v83Face) 0.0295f else if (v82Sculpt || betaV5PortraitFace || betaV4MouthAndJaw || polish) 0.0225f else 0.0195f)).let { it * it }) * lipSpan
+                    val upperTubercle = (if (v83Face) 0.0108f else if (betaV5PortraitFace) 0.0135f else if (v82Sculpt) 0.0125f else if (polish) 0.0105f else if (betaV4MouthAndJaw) 0.0195f else 0.0165f) *
+                        exp(-((ax / (if (v83Face) 0.037f else 0.034f)).let { it * it } + ((ly + (if (v83Face) 0.386f else 0.422f)) / 0.0195f).let { it * it }))
+                    val upperSideLobes = (if (v83Face) 0.0076f else if (betaV5PortraitFace) 0.0068f else if (v82Sculpt) 0.0065f else if (polish) 0.0058f else if (betaV4MouthAndJaw) 0.0092f else 0.0076f) *
+                        exp(-(((ax - (if (v83Face) 0.058f else 0.064f)) / (if (v83Face) 0.040f else 0.038f)).let { it * it } + ((ly + (if (v83Face) 0.380f else 0.415f)) / 0.0205f).let { it * it }))
+                    val lowerLipVol = (if (v83Face) 0.043f else if (betaV5PortraitFace) 0.046f else if (v82Sculpt) 0.044f else if (polish) 0.042f else if (betaV4MouthAndJaw) 0.068f else 0.060f) *
+                        exp(-((ly - lowerLipY) / (if (v83Face) 0.0295f else if (v82Sculpt || betaV5PortraitFace || betaV4MouthAndJaw || polish) 0.0270f else 0.0240f)).let { it * it }) * smoothStep(0.94f, 0.36f, lipU)
+                    val lowerLipPillows = (if (v83Face) 0.0130f else if (betaV5PortraitFace) 0.0125f else if (v82Sculpt) 0.0130f else if (polish) 0.0105f else if (betaV4MouthAndJaw) 0.0175f else 0.0140f) *
+                        exp(-(((ax - (if (v83Face) 0.036f else 0.038f)) / (if (v83Face) 0.038f else 0.036f)).let { it * it } + ((ly + (if (v83Face) 0.438f else 0.472f)) / 0.0215f).let { it * it }))
+                    val upperVermilionRidge = (if (v83Face) 0.0026f else if (betaV5PortraitFace) 0.0070f else if (v82Sculpt) 0.0062f else if (polish) 0.0052f else if (betaV4MouthAndJaw) 0.0128f else 0.0112f) *
+                        exp(-((ly - (upperLipY + 0.0155f)) / 0.0088f).let { it * it }) * smoothStep(0.90f, 0.30f, lipU)
+                    val lowerVermilionRidge = (if (v83Face) 0.0020f else if (betaV5PortraitFace) 0.0052f else if (v82Sculpt) 0.0046f else if (polish) 0.0040f else if (betaV4MouthAndJaw) 0.0092f else 0.0076f) *
+                        exp(-((ly - (lowerLipY - 0.0195f)) / 0.0092f).let { it * it }) * smoothStep(0.84f, 0.26f, lipU)
+                    val lipPartGroove = (if (v83Face) -0.0145f else if (betaV5PortraitFace) -0.0225f else if (v82Sculpt) -0.0215f else if (polish) -0.0205f else if (betaV4MouthAndJaw) -0.0320f else -0.0275f) *
+                        exp(-((ly - lipPartY) / 0.0078f).let { it * it }) * smoothStep(0.96f, 0.46f, lipU)
+                    val cornerDimpleAx = if (v83Face) 0.166f else if (betaV5PortraitFace) 0.160f else if (v82Sculpt) 0.164f else if (polish || betaV4MouthAndJaw) 0.174f else 0.180f
+                    val cornerDimpleMask = exp(-(((ax - cornerDimpleAx) / 0.024f).let { it * it } + ((ly + (if (v83Face) 0.396f else 0.425f)) / 0.022f).let { it * it }))
+                    val cornerDimple = (if (v83Face) -0.0078f else if (betaV5PortraitFace) -0.0165f else if (v82Sculpt) -0.0160f else if (polish) -0.0155f else -0.0230f) * cornerDimpleMask
+                    val mentolabialMask = exp(-((ax / (if (v83Face) 0.124f else 0.118f)).let { it * it } + ((ly + (if (v83Face) 0.506f else 0.558f)) / (if (v83Face) 0.052f else 0.040f)).let { it * it }))
+                    val mentolabialDip = (if (v83Face) -0.0092f else if (betaV5PortraitFace) -0.0205f else if (v82Sculpt) -0.0185f else if (polish) -0.0200f else -0.0315f) * mentolabialMask
                     dzFace += (upperLipVol + upperTubercle + upperSideLobes + lowerLipVol + lowerLipPillows +
                         upperVermilionRidge + lowerVermilionRidge + lipPartGroove + cornerDimple + mentolabialDip) * fW
 
@@ -2114,19 +2152,19 @@ internal object BlossomUpperBodyBuilder {
                         val ndy = ly + nostrilYCenter
                         val nRotU = ndx * 0.883f - ndy * 0.469f
                         val nRotV = ndx * 0.469f + ndy * 0.883f
-                        exp(-((nRotU / 0.019f).let { it * it } + (nRotV / 0.012f).let { it * it })) * 0.38f
+                        exp(-((nRotU / 0.019f).let { it * it } + (nRotV / 0.012f).let { it * it })) * 0.28f
                     } else {
                         exp(-(((ax - nostrilAx) / 0.021f).let { it * it } + ((ly + (if (v82Sculpt) 0.260f else if (betaV5PortraitFace) 0.258f else if (polish) 0.264f else 0.266f)) / 0.018f).let { it * it })) * (if (v82Sculpt) 0.44f else if (polish) 0.40f else 0.46f)
                     }
-                    val alarAo = alarCreaseMask * (if (v83Face) 0.16f else if (v82Sculpt) 0.20f else if (betaV5PortraitFace || polish) 0.18f else 0.26f)
-                    val underNoseAo = exp(-((ax / (if (v83Face) 0.062f else 0.068f)).let { it * it } + ((ly + (if (v83Face) 0.244f else 0.276f)) / 0.019f).let { it * it })) * (if (polish || v82Sculpt) 0.10f else 0.16f)
+                    val alarAo = alarCreaseMask * (if (v83Face) 0.12f else if (v82Sculpt) 0.20f else if (betaV5PortraitFace || polish) 0.18f else 0.26f)
+                    val underNoseAo = exp(-((ax / (if (v83Face) 0.062f else 0.068f)).let { it * it } + ((ly + (if (v83Face) 0.232f else 0.276f)) / 0.019f).let { it * it })) * (if (v83Face) 0.075f else if (polish || v82Sculpt) 0.10f else 0.16f)
                     val lipLineAo = exp(-((ly - lipPartY) / 0.0058f).let { it * it }) * lipSpan * (if (polish || v82Sculpt) 0.34f else if (betaV5PortraitFace) 0.48f else 0.58f)
-                    val cornerAo = cornerDimpleMask * (if (v83Face) 0.14f else if (betaV5PortraitFace || polish || v82Sculpt) 0.20f else 0.32f)
-                    val mentolabialAo = mentolabialMask * (if (v83Face) 0.09f else if (betaV5PortraitFace || polish || v82Sculpt) 0.12f else 0.19f)
+                    val cornerAo = cornerDimpleMask * (if (v83Face) 0.11f else if (betaV5PortraitFace || polish || v82Sculpt) 0.20f else 0.32f)
+                    val mentolabialAo = mentolabialMask * (if (v83Face) 0.065f else if (betaV5PortraitFace || polish || v82Sculpt) 0.12f else 0.19f)
                     val canthusAo = innerCanthusMask * 0.20f
-                    val creaseAo = exp(-((ly - (upperLidY + (if (v83Face) 0.0335f else 0.0360f))) / (if (v83Face) 0.0140f else 0.0115f)).let { it * it }) *
-                        smoothStep(if (v83Face) 0.98f else 1.00f, if (v83Face) 0.34f else 0.46f, abs(eyeU)) * (if (v83Face) 0.22f else if (v82Eyes) 0.24f else if (betaV5PortraitFace || polish) 0.28f else 0.38f)
-                    val orbitShadowAo = exp(-orbitR2 * 1.85f) * (if (v83Face) 0.08f else if (betaV5PortraitFace || polish || v82Eyes) 0.10f else 0.125f)
+                    val creaseAo = exp(-((ly - (upperLidY + (if (v83Face) 0.0265f else 0.0360f))) / (if (v83Face) 0.0105f else 0.0115f)).let { it * it }) *
+                        smoothStep(if (v83Face) 0.94f else 1.00f, if (v83Face) 0.34f else 0.46f, abs(eyeU)) * (if (v83Face) 0.13f else if (v82Eyes) 0.24f else if (betaV5PortraitFace || polish) 0.28f else 0.38f)
+                    val orbitShadowAo = exp(-orbitR2 * 1.85f) * (if (v83Face) 0.035f else if (betaV5PortraitFace || polish || v82Eyes) 0.10f else 0.125f)
                     // Classic HD polish renders silky feathered brows 100% per-pixel in Pass A (ZERO broken vertex-grid dots!)
                     val browDarkAo = if (polish || v82Eyes) 0f else browMask * (if (betaV5PortraitFace) 0.24f else 0.28f)
                     // In v83, the crisp dark lash tightline comes cleanly from the 44x6 parametric eyelid rim + 3D lashes (zero blurry head-grid smear!)
@@ -2168,8 +2206,10 @@ internal object BlossomUpperBodyBuilder {
                 }
 
                 // Soft natural ambient occlusion gently transitioning under the jaw onto the neck
+                // (v83 keeps chin & jawline AO bright and clean, avoiding any muddy dark under-chin band!)
                 if (submentalT > 0.001f) {
-                    faceAo *= (1f - 0.14f * submentalT)
+                    val subAoDip = if (v83Face) 0.025f * smoothStep(0.88f * PI.toFloat(), 0.98f * PI.toFloat(), theta) else 0.14f * submentalT
+                    faceAo *= (1f - subAoDip)
                 }
 
                 lz += dzFace
@@ -2181,14 +2221,14 @@ internal object BlossomUpperBodyBuilder {
                     val zNeckBase = BlossomBodyBuilder.mattressSurfaceZ(4.86f) + 0.58f
                     val zNeckTop = BlossomBodyBuilder.mattressSurfaceZ(5.78f) + 0.80f
                     val targetWy = if (v83Face) {
-                        5.68f - 0.24f * smoothStep(0.84f * PI.toFloat(), 0.996f * PI.toFloat(), theta)
+                        5.76f - 0.28f * smoothStep(0.845f * PI.toFloat(), 0.996f * PI.toFloat(), theta)
                     } else {
                         5.66f - 0.26f * smoothStep(0.86f * PI.toFloat(), 0.996f * PI.toFloat(), theta)
                     }
                     val neckT = ((targetWy - 4.84f) / 0.94f).coerceIn(0f, 1f)
                     val neckAxisZ = zNeckBase + (zNeckTop - zNeckBase) * neckT + 0.018f * sin(neckT * PI.toFloat())
                     val targetRad = if (v83Face) {
-                        0.302f - 0.120f * smoothStep(0.86f * PI.toFloat(), 0.996f * PI.toFloat(), theta)
+                        0.270f - 0.102f * smoothStep(0.855f * PI.toFloat(), 0.996f * PI.toFloat(), theta)
                     } else {
                         0.305f - 0.120f * smoothStep(0.875f * PI.toFloat(), 0.996f * PI.toFloat(), theta)
                     }
@@ -2234,10 +2274,10 @@ internal object BlossomUpperBodyBuilder {
                         val axS = abs(lp[0])
                         val lyS = lp[1]
                         // Gently attenuate smoothing inside eye aperture, nostril pits, lip parting crease & nose tip dome to preserve organic projection
-                        val nearEyeAp = exp(-(((axS - 0.256f) / 0.135f).let { it * it } + ((lyS - 0.038f) / 0.068f).let { it * it }))
-                        val nearNostril = exp(-(((axS - 0.044f) / 0.026f).let { it * it } + ((lyS + 0.232f) / 0.022f).let { it * it }))
-                        val nearNoseTip = 0.50f * exp(-((axS / 0.054f).let { it * it } + ((lyS + 0.194f) / 0.046f).let { it * it }))
-                        val nearLipPart = exp(-((axS / 0.155f).let { it * it } + ((lyS + 0.418f) / 0.016f).let { it * it }))
+                        val nearEyeAp = exp(-(((axS - 0.256f) / 0.124f).let { it * it } + ((lyS - 0.038f) / 0.064f).let { it * it }))
+                        val nearNostril = exp(-(((axS - 0.037f) / 0.024f).let { it * it } + ((lyS + 0.210f) / 0.020f).let { it * it }))
+                        val nearNoseTip = 0.52f * exp(-((axS / 0.052f).let { it * it } + ((lyS + 0.174f) / 0.046f).let { it * it }))
+                        val nearLipPart = exp(-((axS / 0.172f).let { it * it } + ((lyS + 0.406f) / 0.015f).let { it * it }))
                         val featureProtect = (1f - 0.78f * max(max(nearEyeAp, nearNostril), max(nearLipPart, nearNoseTip))).coerceIn(0.18f, 1f)
                         val w = 0.36f * rowMask * frontMask * featureProtect
 
@@ -2297,18 +2337,29 @@ internal object BlossomUpperBodyBuilder {
             val baseVert = headVerts + earIdx * vertsPerEar
             for (r in 0 until EAR_ROWS - 1) {
                 for (c in 0 until EAR_COLS - 1) {
-                    val i0 = (baseVert + r * EAR_COLS + c).toShort()
-                    val i1 = (baseVert + r * EAR_COLS + c + 1).toShort()
-                    val i2 = (baseVert + (r + 1) * EAR_COLS + c).toShort()
-                    val i3 = (baseVert + (r + 1) * EAR_COLS + c + 1).toShort()
-                    if (side > 0f) {
-                        // Right ear (+X): outward normal = dP/dr x dP/dc -> (i0, i2, i1), (i1, i2, i3)
-                        combinedIndices[idxOut++] = i0; combinedIndices[idxOut++] = i2; combinedIndices[idxOut++] = i1
-                        combinedIndices[idxOut++] = i1; combinedIndices[idxOut++] = i2; combinedIndices[idxOut++] = i3
+                    val i0 = baseVert + r * EAR_COLS + c
+                    val i1 = baseVert + r * EAR_COLS + c + 1
+                    val i2 = baseVert + (r + 1) * EAR_COLS + c
+                    val i3 = baseVert + (r + 1) * EAR_COLS + c + 1
+                    if (combinedIntIndices != null) {
+                        if (side > 0f) {
+                            combinedIntIndices[idxOut++] = i0; combinedIntIndices[idxOut++] = i2; combinedIntIndices[idxOut++] = i1
+                            combinedIntIndices[idxOut++] = i1; combinedIntIndices[idxOut++] = i2; combinedIntIndices[idxOut++] = i3
+                        } else {
+                            combinedIntIndices[idxOut++] = i0; combinedIntIndices[idxOut++] = i1; combinedIntIndices[idxOut++] = i2
+                            combinedIntIndices[idxOut++] = i1; combinedIntIndices[idxOut++] = i3; combinedIntIndices[idxOut++] = i2
+                        }
                     } else {
-                        // Left ear (-X): outward normal = dP/dc x dP/dr -> (i0, i1, i2), (i1, i3, i2)
-                        combinedIndices[idxOut++] = i0; combinedIndices[idxOut++] = i1; combinedIndices[idxOut++] = i2
-                        combinedIndices[idxOut++] = i1; combinedIndices[idxOut++] = i3; combinedIndices[idxOut++] = i2
+                        val s0 = i0.toShort(); val s1 = i1.toShort(); val s2 = i2.toShort(); val s3 = i3.toShort()
+                        if (side > 0f) {
+                            // Right ear (+X): outward normal = dP/dr x dP/dc -> (i0, i2, i1), (i1, i2, i3)
+                            combinedShortIndices!![idxOut++] = s0; combinedShortIndices[idxOut++] = s2; combinedShortIndices[idxOut++] = s1
+                            combinedShortIndices[idxOut++] = s1; combinedShortIndices[idxOut++] = s2; combinedShortIndices[idxOut++] = s3
+                        } else {
+                            // Left ear (-X): outward normal = dP/dc x dP/dr -> (i0, i1, i2), (i1, i3, i2)
+                            combinedShortIndices!![idxOut++] = s0; combinedShortIndices[idxOut++] = s1; combinedShortIndices[idxOut++] = s2
+                            combinedShortIndices[idxOut++] = s1; combinedShortIndices[idxOut++] = s3; combinedShortIndices[idxOut++] = s2
+                        }
                     }
                 }
             }
@@ -2456,7 +2507,11 @@ internal object BlossomUpperBodyBuilder {
             }
         }
 
-        mesh.setIndices(combinedIndices)
+        if (combinedIntIndices != null) {
+            mesh.setIntIndices(combinedIntIndices)
+        } else {
+            mesh.setIndices(combinedShortIndices!!)
+        }
         mesh.commitVertices()
         return mesh
     }
@@ -2551,7 +2606,10 @@ internal object BlossomUpperBodyBuilder {
     // -------------------------------------------------------------------------
     // 5. SOFT CHIN-TO-COLLARBONE LAYERED DARK-BROWN / SOFT-BLACK BOB (CAP + 30 LOCKS)
     // -------------------------------------------------------------------------
-    fun buildBlossomHairMesh(betaSoftHair: Boolean = false): DynamicGlMesh {
+    fun buildBlossomHairMesh(
+        betaSoftHair: Boolean = false,
+        v83CleanFraming: Boolean = false
+    ): DynamicGlMesh {
         val capCols = 72
         val capRows = 48
         val capVerts = capCols * capRows
@@ -2651,11 +2709,17 @@ internal object BlossomUpperBodyBuilder {
                 val trueNapeMask = smoothStep(0.62f, 1.00f, -cosP)
                 val lateralJawTrim = smoothStep(0.42f, 0.92f, abs(sinP)) * (1f - frontMask * 0.80f) * (1f - smoothStep(0.25f, 0.85f, -cosP))
                 val earArchRelief = smoothStep(0.72f, 0.96f, abs(sinP)) * exp(-((cosP + 0.06f) / 0.24f).let { it * it }) * (1f - trueNapeMask)
-                // v74.0 Softer natural feminine forehead hairline with organic feathering & fuller rounded crown volume
+                // v74.0 / v83 Soft natural feminine forehead hairline (v83 eliminates jagged center V-cutout!)
                 val partPeak = exp(-((sinP - 0.20f) / 0.34f).let { it * it }) * frontMask
                 val templeSweep = smoothStep(0.22f, 0.84f, abs(sinP - 0.14f)) * frontMask
                 val hairlineBreakup = (0.0075f * sin(phi * 11.0f + 0.6f) + 0.0044f * cos(phi * 23.0f - 0.9f)) * frontMask
-                val frontRecess = 0.206f + 0.022f * partPeak - 0.020f * templeSweep + hairlineBreakup
+                val frontRecess = if (v83CleanFraming) {
+                    0.186f + 0.006f * exp(-((sinP - 0.06f) / 0.44f).let { it * it }) * frontMask -
+                        0.018f * smoothStep(0.30f, 0.86f, abs(sinP)) * frontMask +
+                        (0.0022f * sin(phi * 13.0f + 0.4f)) * frontMask
+                } else {
+                    0.206f + 0.022f * partPeak - 0.020f * templeSweep + hairlineBreakup
+                }
                 val maxTheta = 0.585f * PI.toFloat() -
                     frontRecess * PI.toFloat() * frontMask -
                     0.072f * PI.toFloat() * lateralJawTrim -
@@ -2671,7 +2735,7 @@ internal object BlossomUpperBodyBuilder {
                 val crownVolume = 0.116f * (1f - smoothStep(0.24f, 0.88f, v)) + 0.046f * smoothStep(0.18f, 0.80f, v) + crownPartLift
                 // Taper hairline flush right onto the scalp at v -> 1 (zero lifted cap shelf!)
                 val edgeTaper = 1f - (0.96f + 0.035f * frontMask) * smoothStep(0.66f, 1.0f, v)
-                val strandRib = 0.0042f * sin(phi * 24f + v * 4.0f) + 0.0024f * cos(phi * 42f - v * 5.6f)
+                val strandRib = (0.0042f * sin(phi * 24f + v * 4.0f) + 0.0024f * cos(phi * 42f - v * 5.6f)) * (if (v83CleanFraming) 0.58f else 1f)
                 val loft = (crownVolume * edgeTaper + strandRib * (1f - smoothStep(0.72f, 1.0f, v))).coerceAtLeast(0.0008f)
 
                 val craniumBack = 1f + 0.095f * backMask * sinT
@@ -2833,7 +2897,7 @@ internal object BlossomUpperBodyBuilder {
     //     vMat.w encodes tierType + seed: [0..1) = airy wisp/flyaway,
     //     [1..2) = dense sculpted volumetric lock card with feathered needle tips.
     // -------------------------------------------------------------------------
-    fun buildBlossomHairWispsMesh(): DynamicGlMesh {
+    fun buildBlossomHairWispsMesh(v83CleanFraming: Boolean = false): DynamicGlMesh {
         data class WispSpec(
             val p0: FloatArray,
             val p1: FloatArray,
@@ -2844,6 +2908,76 @@ internal object BlossomUpperBodyBuilder {
             val isVolumetricLock: Boolean,
             val seed: Float
         )
+
+        val tier2Bangs = if (v83CleanFraming) {
+            // v83 Clean Soft Feathered Forehead Bangs matching the 4-panel reference portrait:
+            // continuous gentle arc across x = -0.48..+0.48 (y = 0.36..0.44 center -> 0.24..0.30 temples)
+            // completely eliminating the giant jagged mountain-peak cutout in the center forehead!
+            listOf(
+                // 10 evenly-spaced primary volumetric soft fringe locks spanning full forehead smoothly
+                WispSpec(floatArrayOf(0.02f, 0.91f, 0.45f), floatArrayOf(-0.02f, 0.66f, 0.70f), floatArrayOf(-0.04f, 0.40f, 0.72f), 0.116f, 0.021f, 0.006f, true, 0.11f),
+                WispSpec(floatArrayOf(0.08f, 0.91f, 0.45f), floatArrayOf(0.10f, 0.66f, 0.70f), floatArrayOf(0.10f, 0.39f, 0.71f), 0.114f, 0.021f, 0.006f, true, 0.42f),
+                WispSpec(floatArrayOf(-0.06f, 0.91f, 0.45f), floatArrayOf(-0.14f, 0.65f, 0.69f), floatArrayOf(-0.18f, 0.39f, 0.70f), 0.114f, 0.021f, 0.006f, true, 0.73f),
+                WispSpec(floatArrayOf(0.14f, 0.90f, 0.44f), floatArrayOf(0.22f, 0.64f, 0.67f), floatArrayOf(0.24f, 0.38f, 0.68f), 0.112f, 0.022f, 0.006f, true, 0.16f),
+                WispSpec(floatArrayOf(-0.12f, 0.90f, 0.44f), floatArrayOf(-0.26f, 0.63f, 0.66f), floatArrayOf(-0.32f, 0.37f, 0.65f), 0.112f, 0.022f, 0.007f, true, 0.23f),
+                WispSpec(floatArrayOf(0.20f, 0.89f, 0.43f), floatArrayOf(0.34f, 0.62f, 0.63f), floatArrayOf(0.38f, 0.35f, 0.61f), 0.110f, 0.022f, 0.007f, true, 0.67f),
+                WispSpec(floatArrayOf(-0.18f, 0.89f, 0.43f), floatArrayOf(-0.38f, 0.60f, 0.61f), floatArrayOf(-0.46f, 0.32f, 0.57f), 0.108f, 0.022f, 0.008f, true, 0.61f),
+                WispSpec(floatArrayOf(0.24f, 0.88f, 0.42f), floatArrayOf(0.46f, 0.56f, 0.56f), floatArrayOf(0.56f, 0.24f, 0.49f), 0.106f, 0.022f, 0.008f, true, 0.37f),
+                WispSpec(floatArrayOf(-0.24f, 0.87f, 0.42f), floatArrayOf(-0.48f, 0.54f, 0.54f), floatArrayOf(-0.62f, 0.18f, 0.45f), 0.104f, 0.022f, 0.008f, true, 0.85f),
+                WispSpec(floatArrayOf(0.28f, 0.86f, 0.41f), floatArrayOf(0.56f, 0.46f, 0.49f), floatArrayOf(0.70f, -0.02f, 0.36f), 0.096f, 0.020f, 0.008f, true, 0.49f),
+                // 8 soft overlapping wispy fringe layers feathering the bang tips cleanly
+                WispSpec(floatArrayOf(0.00f, 0.87f, 0.50f), floatArrayOf(0.03f, 0.60f, 0.72f), floatArrayOf(0.03f, 0.36f, 0.73f), 0.086f, 0.014f, 0.005f, false, 0.35f),
+                WispSpec(floatArrayOf(-0.08f, 0.87f, 0.50f), floatArrayOf(-0.10f, 0.60f, 0.71f), floatArrayOf(-0.11f, 0.37f, 0.72f), 0.084f, 0.014f, 0.005f, false, 0.59f),
+                WispSpec(floatArrayOf(0.10f, 0.87f, 0.49f), floatArrayOf(0.16f, 0.59f, 0.70f), floatArrayOf(0.17f, 0.36f, 0.70f), 0.084f, 0.014f, 0.005f, false, 0.81f),
+                WispSpec(floatArrayOf(-0.14f, 0.86f, 0.49f), floatArrayOf(-0.22f, 0.58f, 0.68f), floatArrayOf(-0.26f, 0.35f, 0.67f), 0.082f, 0.014f, 0.006f, false, 0.27f),
+                WispSpec(floatArrayOf(0.16f, 0.86f, 0.48f), floatArrayOf(0.28f, 0.58f, 0.66f), floatArrayOf(0.32f, 0.34f, 0.64f), 0.082f, 0.014f, 0.006f, false, 0.93f),
+                WispSpec(floatArrayOf(-0.20f, 0.85f, 0.48f), floatArrayOf(-0.34f, 0.56f, 0.63f), floatArrayOf(-0.40f, 0.31f, 0.60f), 0.078f, 0.013f, 0.006f, false, 0.48f),
+                WispSpec(floatArrayOf(0.22f, 0.85f, 0.47f), floatArrayOf(0.40f, 0.55f, 0.60f), floatArrayOf(0.46f, 0.30f, 0.56f), 0.078f, 0.013f, 0.006f, false, 0.53f),
+                WispSpec(floatArrayOf(0.05f, 0.86f, 0.51f), floatArrayOf(-0.04f, 0.60f, 0.72f), floatArrayOf(-0.04f, 0.37f, 0.73f), 0.082f, 0.013f, 0.005f, false, 0.31f),
+                // 8 soft temple-framing cheek wisps tucked neatly beside the face
+                WispSpec(floatArrayOf(-0.26f, 0.76f, 0.53f), floatArrayOf(-0.48f, 0.48f, 0.54f), floatArrayOf(-0.66f, 0.16f, 0.43f), 0.066f, 0.012f, 0.006f, false, 0.44f),
+                WispSpec(floatArrayOf(0.30f, 0.76f, 0.51f), floatArrayOf(0.50f, 0.48f, 0.51f), floatArrayOf(0.67f, 0.14f, 0.41f), 0.066f, 0.012f, 0.006f, false, 0.78f),
+                WispSpec(floatArrayOf(-0.44f, 0.60f, 0.38f), floatArrayOf(-0.66f, 0.24f, 0.39f), floatArrayOf(-0.71f, -0.14f, 0.34f), 0.062f, 0.012f, 0.007f, false, 0.82f),
+                WispSpec(floatArrayOf(-0.38f, 0.68f, 0.44f), floatArrayOf(-0.61f, 0.34f, 0.45f), floatArrayOf(-0.69f, 0.00f, 0.38f), 0.056f, 0.011f, 0.006f, false, 0.28f),
+                WispSpec(floatArrayOf(0.44f, 0.60f, 0.38f), floatArrayOf(0.66f, 0.24f, 0.39f), floatArrayOf(0.71f, -0.14f, 0.34f), 0.062f, 0.012f, 0.007f, false, 0.91f),
+                WispSpec(floatArrayOf(0.38f, 0.68f, 0.44f), floatArrayOf(0.61f, 0.34f, 0.45f), floatArrayOf(0.69f, 0.00f, 0.38f), 0.056f, 0.011f, 0.006f, false, 0.52f),
+                WispSpec(floatArrayOf(-0.32f, 0.72f, 0.45f), floatArrayOf(-0.59f, 0.28f, 0.45f), floatArrayOf(-0.67f, -0.30f, 0.35f), 0.060f, 0.012f, 0.007f, false, 0.64f),
+                WispSpec(floatArrayOf(0.32f, 0.72f, 0.45f), floatArrayOf(0.59f, 0.28f, 0.45f), floatArrayOf(0.67f, -0.30f, 0.35f), 0.060f, 0.012f, 0.007f, false, 0.19f)
+            )
+        } else {
+            listOf(
+                // --- Tier 2 (26): Lush Overlapping Forehead Curtain Bangs, Organic Hairline Feathering & Temple Wisps ---
+                // (Softly drapes across the entire forehead arc y=0.30..0.66 so ZERO sharp bald cutout line ever shows!)
+                WispSpec(floatArrayOf(0.18f, 0.90f, 0.44f), floatArrayOf(-0.06f, 0.64f, 0.69f), floatArrayOf(-0.38f, 0.32f, 0.64f), 0.118f, 0.026f, 0.012f, true, 0.11f),
+                WispSpec(floatArrayOf(0.12f, 0.92f, 0.44f), floatArrayOf(-0.24f, 0.58f, 0.65f), floatArrayOf(-0.58f, 0.18f, 0.50f), 0.116f, 0.026f, 0.014f, true, 0.23f),
+                WispSpec(floatArrayOf(0.16f, 0.88f, 0.47f), floatArrayOf(0.00f, 0.62f, 0.71f), floatArrayOf(-0.20f, 0.38f, 0.70f), 0.108f, 0.022f, 0.011f, true, 0.42f),
+                WispSpec(floatArrayOf(0.04f, 0.89f, 0.48f), floatArrayOf(-0.16f, 0.62f, 0.69f), floatArrayOf(-0.44f, 0.34f, 0.62f), 0.098f, 0.020f, 0.011f, true, 0.73f),
+                WispSpec(floatArrayOf(0.22f, 0.88f, 0.47f), floatArrayOf(0.08f, 0.63f, 0.71f), floatArrayOf(-0.06f, 0.40f, 0.71f), 0.096f, 0.019f, 0.010f, true, 0.16f),
+                WispSpec(floatArrayOf(0.20f, 0.90f, 0.45f), floatArrayOf(0.34f, 0.63f, 0.65f), floatArrayOf(0.56f, 0.32f, 0.54f), 0.112f, 0.025f, 0.012f, true, 0.67f),
+                WispSpec(floatArrayOf(0.24f, 0.89f, 0.43f), floatArrayOf(0.48f, 0.56f, 0.56f), floatArrayOf(0.68f, 0.12f, 0.42f), 0.110f, 0.025f, 0.014f, true, 0.37f),
+                WispSpec(floatArrayOf(0.28f, 0.86f, 0.43f), floatArrayOf(0.58f, 0.46f, 0.50f), floatArrayOf(0.73f, -0.08f, 0.36f), 0.096f, 0.022f, 0.012f, true, 0.49f),
+                WispSpec(floatArrayOf(0.18f, 0.88f, 0.48f), floatArrayOf(0.24f, 0.62f, 0.68f), floatArrayOf(0.44f, 0.38f, 0.61f), 0.102f, 0.021f, 0.010f, true, 0.85f),
+                WispSpec(floatArrayOf(-0.10f, 0.86f, 0.51f), floatArrayOf(-0.40f, 0.52f, 0.58f), floatArrayOf(-0.70f, 0.02f, 0.40f), 0.104f, 0.024f, 0.014f, true, 0.61f),
+                // Center & brow-grazing feathery side-swept fringe wisps (completely dissolves forehead hairline arc!)
+                WispSpec(floatArrayOf(0.14f, 0.85f, 0.51f), floatArrayOf(-0.08f, 0.56f, 0.72f), floatArrayOf(-0.30f, 0.28f, 0.66f), 0.078f, 0.015f, 0.012f, false, 0.35f),
+                WispSpec(floatArrayOf(0.19f, 0.84f, 0.51f), floatArrayOf(0.06f, 0.56f, 0.72f), floatArrayOf(-0.12f, 0.34f, 0.72f), 0.072f, 0.014f, 0.011f, false, 0.59f),
+                WispSpec(floatArrayOf(0.21f, 0.84f, 0.50f), floatArrayOf(0.26f, 0.56f, 0.68f), floatArrayOf(0.48f, 0.26f, 0.56f), 0.078f, 0.015f, 0.012f, false, 0.81f),
+                WispSpec(floatArrayOf(0.08f, 0.86f, 0.50f), floatArrayOf(-0.24f, 0.54f, 0.68f), floatArrayOf(-0.52f, 0.24f, 0.56f), 0.080f, 0.016f, 0.012f, false, 0.27f),
+                WispSpec(floatArrayOf(0.20f, 0.87f, 0.49f), floatArrayOf(0.14f, 0.60f, 0.71f), floatArrayOf(0.32f, 0.36f, 0.66f), 0.074f, 0.014f, 0.010f, false, 0.93f),
+                WispSpec(floatArrayOf(-0.02f, 0.85f, 0.52f), floatArrayOf(-0.18f, 0.56f, 0.70f), floatArrayOf(-0.42f, 0.30f, 0.62f), 0.068f, 0.013f, 0.011f, false, 0.48f),
+                WispSpec(floatArrayOf(-0.04f, 0.82f, 0.52f), floatArrayOf(-0.22f, 0.58f, 0.67f), floatArrayOf(-0.48f, 0.34f, 0.58f), 0.076f, 0.013f, 0.010f, false, 0.53f),
+                WispSpec(floatArrayOf(0.16f, 0.83f, 0.50f), floatArrayOf(0.28f, 0.60f, 0.66f), floatArrayOf(0.48f, 0.38f, 0.58f), 0.074f, 0.013f, 0.010f, false, 0.31f),
+                // Delicate feathered forehead-corner & temple baby hairs
+                WispSpec(floatArrayOf(-0.24f, 0.76f, 0.55f), floatArrayOf(-0.48f, 0.48f, 0.56f), floatArrayOf(-0.68f, 0.16f, 0.44f), 0.066f, 0.013f, 0.010f, false, 0.44f),
+                WispSpec(floatArrayOf(0.32f, 0.76f, 0.52f), floatArrayOf(0.52f, 0.48f, 0.52f), floatArrayOf(0.69f, 0.14f, 0.42f), 0.066f, 0.013f, 0.010f, false, 0.78f),
+                WispSpec(floatArrayOf(-0.44f, 0.60f, 0.38f), floatArrayOf(-0.67f, 0.24f, 0.40f), floatArrayOf(-0.72f, -0.14f, 0.34f), 0.062f, 0.012f, 0.011f, false, 0.82f),
+                WispSpec(floatArrayOf(-0.38f, 0.68f, 0.44f), floatArrayOf(-0.62f, 0.34f, 0.46f), floatArrayOf(-0.70f, 0.00f, 0.39f), 0.056f, 0.011f, 0.010f, false, 0.28f),
+                WispSpec(floatArrayOf(0.44f, 0.60f, 0.38f), floatArrayOf(0.67f, 0.24f, 0.40f), floatArrayOf(0.72f, -0.14f, 0.34f), 0.062f, 0.012f, 0.011f, false, 0.91f),
+                WispSpec(floatArrayOf(0.38f, 0.68f, 0.44f), floatArrayOf(0.62f, 0.34f, 0.46f), floatArrayOf(0.70f, 0.00f, 0.39f), 0.056f, 0.011f, 0.010f, false, 0.52f),
+                WispSpec(floatArrayOf(-0.32f, 0.72f, 0.46f), floatArrayOf(-0.60f, 0.28f, 0.46f), floatArrayOf(-0.68f, -0.30f, 0.36f), 0.060f, 0.012f, 0.012f, false, 0.64f),
+                WispSpec(floatArrayOf(0.32f, 0.72f, 0.46f), floatArrayOf(0.60f, 0.28f, 0.46f), floatArrayOf(0.68f, -0.30f, 0.36f), 0.060f, 0.012f, 0.012f, false, 0.19f)
+            )
+        }
 
         val wisps = listOf(
             // --- Tier 1 (16): Fuller Part-Line & Crown Root-Lift Volumetric Arches ---
@@ -2863,38 +2997,8 @@ internal object BlossomUpperBodyBuilder {
             WispSpec(floatArrayOf(0.04f, 1.11f, 0.04f), floatArrayOf(-0.46f, 0.96f, 0.24f), floatArrayOf(-0.80f, 0.20f, 0.18f), 0.120f, 0.036f, 0.016f, true, 0.72f),
             WispSpec(floatArrayOf(0.16f, 1.10f, 0.02f), floatArrayOf(0.54f, 0.92f, 0.24f), floatArrayOf(0.82f, 0.18f, 0.18f), 0.120f, 0.036f, 0.016f, true, 0.37f),
             WispSpec(floatArrayOf(-0.10f, 1.10f, -0.10f), floatArrayOf(-0.56f, 0.88f, 0.04f), floatArrayOf(-0.83f, 0.10f, -0.02f), 0.124f, 0.034f, 0.015f, true, 0.84f),
-            WispSpec(floatArrayOf(0.24f, 1.09f, -0.12f), floatArrayOf(0.62f, 0.84f, 0.02f), floatArrayOf(0.84f, 0.08f, -0.04f), 0.124f, 0.034f, 0.015f, true, 0.29f),
-
-            // --- Tier 2 (26): Lush Overlapping Forehead Curtain Bangs, Organic Hairline Feathering & Temple Wisps ---
-            // (Softly drapes across the entire forehead arc y=0.30..0.66 so ZERO sharp bald cutout line ever shows!)
-            WispSpec(floatArrayOf(0.18f, 0.90f, 0.44f), floatArrayOf(-0.06f, 0.64f, 0.69f), floatArrayOf(-0.38f, 0.32f, 0.64f), 0.118f, 0.026f, 0.012f, true, 0.11f),
-            WispSpec(floatArrayOf(0.12f, 0.92f, 0.44f), floatArrayOf(-0.24f, 0.58f, 0.65f), floatArrayOf(-0.58f, 0.18f, 0.50f), 0.116f, 0.026f, 0.014f, true, 0.23f),
-            WispSpec(floatArrayOf(0.16f, 0.88f, 0.47f), floatArrayOf(0.00f, 0.62f, 0.71f), floatArrayOf(-0.20f, 0.38f, 0.70f), 0.108f, 0.022f, 0.011f, true, 0.42f),
-            WispSpec(floatArrayOf(0.04f, 0.89f, 0.48f), floatArrayOf(-0.16f, 0.62f, 0.69f), floatArrayOf(-0.44f, 0.34f, 0.62f), 0.098f, 0.020f, 0.011f, true, 0.73f),
-            WispSpec(floatArrayOf(0.22f, 0.88f, 0.47f), floatArrayOf(0.08f, 0.63f, 0.71f), floatArrayOf(-0.06f, 0.40f, 0.71f), 0.096f, 0.019f, 0.010f, true, 0.16f),
-            WispSpec(floatArrayOf(0.20f, 0.90f, 0.45f), floatArrayOf(0.34f, 0.63f, 0.65f), floatArrayOf(0.56f, 0.32f, 0.54f), 0.112f, 0.025f, 0.012f, true, 0.67f),
-            WispSpec(floatArrayOf(0.24f, 0.89f, 0.43f), floatArrayOf(0.48f, 0.56f, 0.56f), floatArrayOf(0.68f, 0.12f, 0.42f), 0.110f, 0.025f, 0.014f, true, 0.37f),
-            WispSpec(floatArrayOf(0.28f, 0.86f, 0.43f), floatArrayOf(0.58f, 0.46f, 0.50f), floatArrayOf(0.73f, -0.08f, 0.36f), 0.096f, 0.022f, 0.012f, true, 0.49f),
-            WispSpec(floatArrayOf(0.18f, 0.88f, 0.48f), floatArrayOf(0.24f, 0.62f, 0.68f), floatArrayOf(0.44f, 0.38f, 0.61f), 0.102f, 0.021f, 0.010f, true, 0.85f),
-            WispSpec(floatArrayOf(-0.10f, 0.86f, 0.51f), floatArrayOf(-0.40f, 0.52f, 0.58f), floatArrayOf(-0.70f, 0.02f, 0.40f), 0.104f, 0.024f, 0.014f, true, 0.61f),
-            // Center & brow-grazing feathery side-swept fringe wisps (completely dissolves forehead hairline arc!)
-            WispSpec(floatArrayOf(0.14f, 0.85f, 0.51f), floatArrayOf(-0.08f, 0.56f, 0.72f), floatArrayOf(-0.30f, 0.28f, 0.66f), 0.078f, 0.015f, 0.012f, false, 0.35f),
-            WispSpec(floatArrayOf(0.19f, 0.84f, 0.51f), floatArrayOf(0.06f, 0.56f, 0.72f), floatArrayOf(-0.12f, 0.34f, 0.72f), 0.072f, 0.014f, 0.011f, false, 0.59f),
-            WispSpec(floatArrayOf(0.21f, 0.84f, 0.50f), floatArrayOf(0.26f, 0.56f, 0.68f), floatArrayOf(0.48f, 0.26f, 0.56f), 0.078f, 0.015f, 0.012f, false, 0.81f),
-            WispSpec(floatArrayOf(0.08f, 0.86f, 0.50f), floatArrayOf(-0.24f, 0.54f, 0.68f), floatArrayOf(-0.52f, 0.24f, 0.56f), 0.080f, 0.016f, 0.012f, false, 0.27f),
-            WispSpec(floatArrayOf(0.20f, 0.87f, 0.49f), floatArrayOf(0.14f, 0.60f, 0.71f), floatArrayOf(0.32f, 0.36f, 0.66f), 0.074f, 0.014f, 0.010f, false, 0.93f),
-            WispSpec(floatArrayOf(-0.02f, 0.85f, 0.52f), floatArrayOf(-0.18f, 0.56f, 0.70f), floatArrayOf(-0.42f, 0.30f, 0.62f), 0.068f, 0.013f, 0.011f, false, 0.48f),
-            WispSpec(floatArrayOf(-0.04f, 0.82f, 0.52f), floatArrayOf(-0.22f, 0.58f, 0.67f), floatArrayOf(-0.48f, 0.34f, 0.58f), 0.076f, 0.013f, 0.010f, false, 0.53f),
-            WispSpec(floatArrayOf(0.16f, 0.83f, 0.50f), floatArrayOf(0.28f, 0.60f, 0.66f), floatArrayOf(0.48f, 0.38f, 0.58f), 0.074f, 0.013f, 0.010f, false, 0.31f),
-            // Delicate feathered forehead-corner & temple baby hairs
-            WispSpec(floatArrayOf(-0.24f, 0.76f, 0.55f), floatArrayOf(-0.48f, 0.48f, 0.56f), floatArrayOf(-0.68f, 0.16f, 0.44f), 0.066f, 0.013f, 0.010f, false, 0.44f),
-            WispSpec(floatArrayOf(0.32f, 0.76f, 0.52f), floatArrayOf(0.52f, 0.48f, 0.52f), floatArrayOf(0.69f, 0.14f, 0.42f), 0.066f, 0.013f, 0.010f, false, 0.78f),
-            WispSpec(floatArrayOf(-0.44f, 0.60f, 0.38f), floatArrayOf(-0.67f, 0.24f, 0.40f), floatArrayOf(-0.72f, -0.14f, 0.34f), 0.062f, 0.012f, 0.011f, false, 0.82f),
-            WispSpec(floatArrayOf(-0.38f, 0.68f, 0.44f), floatArrayOf(-0.62f, 0.34f, 0.46f), floatArrayOf(-0.70f, 0.00f, 0.39f), 0.056f, 0.011f, 0.010f, false, 0.28f),
-            WispSpec(floatArrayOf(0.44f, 0.60f, 0.38f), floatArrayOf(0.67f, 0.24f, 0.40f), floatArrayOf(0.72f, -0.14f, 0.34f), 0.062f, 0.012f, 0.011f, false, 0.91f),
-            WispSpec(floatArrayOf(0.38f, 0.68f, 0.44f), floatArrayOf(0.62f, 0.34f, 0.46f), floatArrayOf(0.70f, 0.00f, 0.39f), 0.056f, 0.011f, 0.010f, false, 0.52f),
-            WispSpec(floatArrayOf(-0.32f, 0.72f, 0.46f), floatArrayOf(-0.60f, 0.28f, 0.46f), floatArrayOf(-0.68f, -0.30f, 0.36f), 0.060f, 0.012f, 0.012f, false, 0.64f),
-            WispSpec(floatArrayOf(0.32f, 0.72f, 0.46f), floatArrayOf(0.60f, 0.28f, 0.46f), floatArrayOf(0.68f, -0.30f, 0.36f), 0.060f, 0.012f, 0.012f, false, 0.19f),
+            WispSpec(floatArrayOf(0.24f, 1.09f, -0.12f), floatArrayOf(0.62f, 0.84f, 0.02f), floatArrayOf(0.84f, 0.08f, -0.04f), 0.124f, 0.034f, 0.015f, true, 0.29f)
+        ) + tier2Bangs + listOf(
 
             // --- Tier 3 (32): Multi-Depth Staggered Cheekbone, Jaw & Collarbone Volumetric Wave Layers ---
             // Left side (16): inner cheek-huggers, mid wavy bob layers & outer voluminous contour curls
@@ -3036,10 +3140,11 @@ internal object BlossomUpperBodyBuilder {
                 val by = tz * ox - tx * oz
                 val bz = tx * oy - ty * ox
 
-                // Organic multi-harmonic S-wave drape along each lock (strictly preserves outward CCW winding!)
+                // Organic multi-harmonic S-wave drape along each lock (softer & cleaner in v83!)
                 val sWaveEnv = sin(t * PI.toFloat())
-                val sWaveOffset = wisp.waveAmp * (sin(t * 5.0f + wavePhase) + 0.30f * cos(t * 8.4f - wavePhase * 0.7f)) * sWaveEnv
-                val sWaveLoft = wisp.waveAmp * 0.42f * cos(t * 4.2f + wavePhase * 1.3f) * sWaveEnv
+                val effWaveAmp = if (v83CleanFraming) wisp.waveAmp * 0.58f else wisp.waveAmp
+                val sWaveOffset = effWaveAmp * (sin(t * 5.0f + wavePhase) + 0.30f * cos(t * 8.4f - wavePhase * 0.7f)) * sWaveEnv
+                val sWaveLoft = effWaveAmp * 0.42f * cos(t * 4.2f + wavePhase * 1.3f) * sWaveEnv
 
                 // Sculpted silhouette taper: grounded root, lush 3D mid-shaft volume, feathery tapered tips
                 val rootEnv = (if (wisp.isVolumetricLock) 0.68f else 0.56f) +
@@ -3097,6 +3202,8 @@ internal object BlossomUpperBodyBuilder {
     private const val LASH_LOWER_U_MIN = -0.68f
     private const val LASH_LOWER_U_MAX = 0.82f
 
+    internal const val V83_EYE_HALF_W = 0.114f
+
     // Shared v73.0 almond-tapered eyelid & feminine eyebrow curves (100% locked across head, blink rig & 3D lashes!)
     private fun eyeAlmondSpan(eyeU: Float): Float {
         val u = eyeU.coerceIn(-1f, 1f)
@@ -3115,9 +3222,9 @@ internal object BlossomUpperBodyBuilder {
         }
         val u = eyeU.coerceIn(-1f, 1f)
         if (betaV83AnatomicalFaceSculpt) {
-            // Bright, alert, gently lifted almond eyes matching 4-panel reference portrait (upper lid grazes top ~12% of iris even with softRestingEyes!)
-            val canthalTilt = 0.0068f * u
-            val archH = 0.0565f + 0.0055f * u
+            // Soft, serene almond upper eyelid draping gently over top ~18% of iris matching Reference Top-Left & Top-Right
+            val canthalTilt = 0.0088f * u
+            val archH = 0.0490f - 0.0020f * u
             return 0.036f + canthalTilt + archH * eyeAlmondSpan(u)
         }
         val canthalTilt = (if (betaV82EyelidEyeIntegration) 0.0115f else 0.0065f) * u
@@ -3136,8 +3243,9 @@ internal object BlossomUpperBodyBuilder {
         }
         val u = eyeU.coerceIn(-1f, 1f)
         if (betaV83AnatomicalFaceSculpt) {
-            val canthalTilt = 0.0068f * u
-            val lowerDip = 0.0315f - 0.0030f * u
+            // Soft curved lower eyelid kissing bottom edge of iris naturally (eliminates wide staring sclera!)
+            val canthalTilt = 0.0088f * u
+            val lowerDip = 0.0255f - 0.0035f * u
             return 0.036f + canthalTilt - lowerDip * eyeAlmondSpan(u)
         }
         val canthalTilt = (if (betaV82EyelidEyeIntegration) 0.0115f else 0.0065f) * u
@@ -3153,8 +3261,8 @@ internal object BlossomUpperBodyBuilder {
         if (betaV5PortraitFace) {
             BlossomPortraitHeadV5Builder.evaluateBrowArchY(ax)
         } else if (betaV83AnatomicalFaceSculpt) {
-            // Longer, sleeker, gently arched feminine brow framing serene eyes closely like 4-panel reference portrait
-            0.156f + 0.026f * exp(-((ax - 0.318f) / 0.118f).let { it * it }) - 0.034f * smoothStep(0.355f, 0.490f, ax)
+            // Soft, gracefully arched feminine brow positioned cleanly above the eyes matching Reference Top-Left & Top-Right
+            0.156f + 0.028f * exp(-((ax - 0.292f) / 0.108f).let { it * it }) - 0.030f * smoothStep(0.325f, 0.455f, ax)
         } else {
             0.156f + 0.032f * exp(-((ax - 0.325f) / 0.105f).let { it * it }) - 0.044f * smoothStep(0.340f, 0.478f, ax)
         }
@@ -3192,7 +3300,7 @@ internal object BlossomUpperBodyBuilder {
         val lowerLidY = evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash)
         val seamY = lowerLidY + 0.002f
 
-        val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else 0.126f
+        val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (v83Lash) V83_EYE_HALF_W else 0.126f
         val baseLx = side * (eyeCenterXAbs + clampedU * eyeHalfW)
         val baseLy = if (isUpper) {
             if (closedPose) seamY + 0.001f else upperLidY + (if (v83Lash) 0.0010f else if (useV4Eyes) 0.0018f else 0.0028f)
@@ -3213,14 +3321,14 @@ internal object BlossomUpperBodyBuilder {
             }
         }
 
-        // Delicate, clearly visible feathered feminine lashes framing upper almond curve (zero stiff spikes!)
+        // Delicate, softly feathered feminine lashes framing upper almond curve (zero stiff spikes from below!)
         val edgeEnv = smoothStep(-0.88f, -0.30f, clampedU) * (1f - smoothStep(0.78f, 0.98f, clampedU))
-        val outerFlare = 0.72f + (if (betaV5PortraitFace) 0.54f else if (v83Lash) 0.48f else 0.40f) * smoothStep(-0.20f, 0.68f, clampedU)
+        val outerFlare = 0.72f + (if (betaV5PortraitFace) 0.54f else if (v83Lash) 0.44f else 0.40f) * smoothStep(-0.20f, 0.68f, clampedU)
         val lashLen = if (isUpper) {
             if (betaV5PortraitFace) {
                 0.0145f + 0.044f * edgeEnv * outerFlare
             } else if (v83Lash) {
-                0.0135f + 0.0315f * edgeEnv * outerFlare
+                0.0115f + 0.0265f * edgeEnv * outerFlare
             } else {
                 0.0125f + 0.034f * edgeEnv * outerFlare
             }
@@ -3228,7 +3336,7 @@ internal object BlossomUpperBodyBuilder {
             if (betaV5PortraitFace) {
                 0.0038f + 0.0072f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else if (v83Lash) {
-                0.0026f + 0.0046f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
+                0.0022f + 0.0038f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else {
                 0.0028f + 0.0052f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             }
@@ -3240,8 +3348,8 @@ internal object BlossomUpperBodyBuilder {
         val projZ: Float
         if (isUpper) {
             if (!closedPose) {
-                projZ = lashLen * (if (v83Lash) (0.88f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
-                curlY = lashLen * (if (v83Lash) (0.14f * t + 0.36f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
+                projZ = lashLen * (if (v83Lash) (0.90f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
+                curlY = lashLen * (if (v83Lash) (0.10f * t + 0.28f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
             } else {
                 projZ = lashLen * (0.90f * t - 0.10f * t * t)
                 curlY = -lashLen * (0.26f * t + 0.30f * t * t)
@@ -3374,7 +3482,7 @@ internal object BlossomUpperBodyBuilder {
                     evaluateLowerLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) - 0.0018f
                 }
                 val eyeCxAbs = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X else 0.256f
-                val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else 0.126f
+                val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (v83Lash) V83_EYE_HALF_W else 0.126f
                 val rootLx = cfg.side * (eyeCxAbs + eyeU * eyeHalfW)
                 rawRootZ[c] = sampleLidSurfaceZ(rootLx, lidY, cfg.side, cfg.isUpper)
             }
@@ -3526,7 +3634,8 @@ internal object BlossomUpperBodyBuilder {
         val eyelidRimsIsUpper: BooleanArray = BooleanArray(0),
         val mouthInteriorRestPosNorm: FloatArray = FloatArray(0),
         val mouthInteriorOpenPosNorm: FloatArray = FloatArray(0),
-        val useV5PortraitFace: Boolean = false
+        val useV5PortraitFace: Boolean = false,
+        val mouthOpenSlitDeltaPos: FloatArray = FloatArray(0)
     ) {
         // Reusable scratch buffers (eliminates per-frame copyOf() heap allocations on blinks/gaze/turns)
         internal val headWorkScratch = FloatArray(headRestPosNorm.size)
@@ -3699,7 +3808,7 @@ internal object BlossomUpperBodyBuilder {
 
             val side = if (lx >= 0f) 1f else -1f
             val ax = abs(lx)
-            val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else 0.126f
+            val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (useClassicV83Eyelids) V83_EYE_HALF_W else 0.126f
             val eyeU = (ax - eyeCenterXAbs) / eyeHalfW
             if (abs(eyeU) >= 1.08f) continue
 
@@ -3863,6 +3972,7 @@ internal object BlossomUpperBodyBuilder {
         var lipSoftCount = 0
         val mouthOpenIdxBuf = IntArray(headMesh.vertexCount)
         val mouthOpenDeltaBuf = FloatArray(headMesh.vertexCount * 6)
+        val mouthOpenSlitDeltaBuf = if (useV83Face) FloatArray(headMesh.vertexCount * 3) else FloatArray(0)
         val mouthOpenBaseMatBuf = FloatArray(headMesh.vertexCount * 3)
         val mouthOpenTargetMatBuf = FloatArray(headMesh.vertexCount * 3)
         var mouthOpenCount = 0
@@ -4077,41 +4187,44 @@ internal object BlossomUpperBodyBuilder {
                 // - Smooth cosine-oval oral opening with warm soft burgundy cavity (never pitch-black #000000!)
                 // - Full, plush upper & lower lip rolls preserved from both front and side profiles
                 if (ly in -0.84f..-0.29f && ax < 0.44f && lz > 0.14f) {
-                    val lipHalfW = 0.158f
+                    val lipHalfW = 0.168f
                     val lipU = (ax / lipHalfW).coerceIn(0f, 1.50f)
-                    val uOval = (ax / 0.160f).coerceIn(0f, 1f)
+                    val uOval = (ax / 0.164f).coerceIn(0f, 1f)
                     val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 1.05).toFloat()
-                    val lipPartY = -0.418f + 0.0055f * lipU * lipU
+                    val lipPartY = -0.406f + 0.0125f * lipU * lipU
                     val dyFromSlit = ly - lipPartY
                     // Anchor strictly at the posterior neck cylinder (lz < 0.24) & throat (wy < 5.46) so the ENTIRE anterior
                     // rounded chin tip rotates cleanly down & backward (-Z) with zero knife spike!
                     val neckFade = smoothStep(5.46f, 5.59f, wy) * smoothStep(0.18f, 0.42f, lz)
 
-                    // CRITICAL (v83 180x160): Keep the inward -Z oral cutout STRICTLY inside the razor-tight inner lip parting slit
-                    // (max half-height 0.019 instead of 0.040!) so 100% of the outer upper lip and outer lower lip remain plump,
-                    // full, and strictly IN FRONT of the recessed 3D upper teeth & moist pink tongue!
-                    val cavVertHalf = 0.008f + 0.011f * ovalArc
-                    val slitApertureW = exp(-((dyFromSlit / cavVertHalf).let { it * it })) *
-                        ovalArc * smoothStep(0.44f, 0.58f, lz) * neckFade
+                    // CRITICAL (v83 340x300): TRUE FLAT-BOTTOMED U-SHAPED ORAL CAVITY POCKET!
+                    // A flat-top plateau holds slitApertureW == 1.0 (lz ~= 0.24) across BOTH the upper-back and
+                    // lower-back corners while belowSlitW completes its 0->1 jaw drop STRICTLY INSIDE the flat plateau
+                    // (+0.0022..-0.0038). Thus the mesh forms a horizontal roof, a vertical back wall at lz ~= 0.24
+                    // all the way down to ly ~= -0.535, and a horizontal floor strictly BELOW the 3D tongue —
+                    // completely eliminating the diagonal V-wedge skin wall inside the open mouth!
+                    val plateauHalf = 0.0072f + 0.0024f * ovalArc
+                    val slitBand = 1f - smoothStep(plateauHalf * 0.72f, plateauHalf * 1.48f, abs(dyFromSlit))
+                    val slitApertureW = slitBand * ovalArc * smoothStep(0.44f, 0.58f, lz) * neckFade
 
                     // Soft natural upper-lip arch lift framing upper teeth tips cleanly from in front (ZERO teeth poke-through!)
-                    val upperLiftW = smoothStep(0.004f, 0.018f, dyFromSlit) *
+                    val upperLiftW = smoothStep(0.0075f, 0.0165f, dyFromSlit) *
                         exp(-(((dyFromSlit - 0.025f) / 0.030f).let { it * it })) * ovalArc *
                         smoothStep(0.42f, 0.56f, lz) * neckFade
 
-                    // True anatomical TMJ jaw hinge coupling lower lip + entire rounded chin & submental floor cleanly
-                    val belowSlitW = smoothStep(-0.003f, -0.018f, dyFromSlit)
-                    val jawOvalBell = exp(-((ax / 0.305f).let { it * it }))
+                    // True anatomical TMJ jaw hinge completing 0->1 STRICTLY inside the recessed slit plateau (+0.0022..-0.0038)
+                    val belowSlitW = smoothStep(0.0022f, -0.0038f, dyFromSlit)
+                    val jawOvalBell = exp(-((ax / 0.285f).let { it * it }))
                     val jawBottomFade = smoothStep(-0.84f, -0.71f, ly)
                     val jawWeight = (belowSlitW * jawOvalBell * jawBottomFade * neckFade).coerceIn(0f, 1f)
 
                     // Plush lower-lip roll staying full, thick, and strictly IN FRONT of recessed tongue around bottom of oval opening
-                    val lowerLipPillowW = smoothStep(-0.008f, -0.022f, dyFromSlit) *
-                        exp(-(((dyFromSlit + 0.036f) / 0.026f).let { it * it })) * ovalArc *
+                    val lowerLipPillowW = smoothStep(-0.0105f, -0.0175f, dyFromSlit) *
+                        exp(-(((dyFromSlit + 0.035f) / 0.024f).let { it * it })) * ovalArc *
                         smoothStep(0.42f, 0.56f, lz) * neckFade
 
                     // Subtle natural corner rounding into an expressive oval speech/gasp shape
-                    val cornerInW = exp(-(((ax - 0.156f) / 0.052f).let { it * it } + ((ly + 0.416f) / 0.056f).let { it * it })) *
+                    val cornerInW = exp(-(((ax - 0.166f) / 0.050f).let { it * it } + ((ly + 0.402f) / 0.054f).let { it * it })) *
                         smoothStep(0.40f, 0.56f, lz) * neckFade
 
                     val hinged = if (jawWeight > 0.001f) {
@@ -4126,20 +4239,26 @@ internal object BlossomUpperBodyBuilder {
                     val jawDlz = if (hinged != null) hinged[2] - lz else 0f
 
                     val dlxM = -side * 0.008f * cornerInW
-                    val dlyM = 0.024f * upperLiftW + jawDly - 0.006f * slitApertureW * smoothStep(0.004f, -0.010f, dyFromSlit)
-                    val dlzM = -0.320f * slitApertureW + jawDlz + 0.014f * upperLiftW + 0.024f * lowerLipPillowW
+                    val dlyM = 0.023f * upperLiftW + jawDly
+                    val dlzM = jawDlz + 0.014f * upperLiftW + 0.030f * lowerLipPillowW
+                    val slitDlz = -0.460f * slitApertureW
 
-                    if (abs(dlxM) + abs(dlyM) + abs(dlzM) > 1e-4f || slitApertureW > 0.04f) {
+                    if (abs(dlxM) + abs(dlyM) + abs(dlzM) + abs(slitDlz) > 1e-4f || slitApertureW > 0.04f) {
                         val dw = localDeltaToWorld(dlxM, dlyM, dlzM)
+                        val slitDw = localDeltaToWorld(0f, 0f, slitDlz)
                         val dnw = localDeltaToWorld(
                             -side * 0.040f * cornerInW,
-                            0.08f * upperLiftW - 0.07f * jawWeight + 0.060f * lowerLipPillowW,
+                            0.08f * upperLiftW - 0.07f * jawWeight + 0.070f * lowerLipPillowW,
                             -0.16f * slitApertureW
                         )
                         mouthOpenIdxBuf[mouthOpenCount] = i
                         val d = mouthOpenCount * 6
                         mouthOpenDeltaBuf[d] = dw[0]; mouthOpenDeltaBuf[d + 1] = dw[1]; mouthOpenDeltaBuf[d + 2] = dw[2]
                         mouthOpenDeltaBuf[d + 3] = dnw[0]; mouthOpenDeltaBuf[d + 4] = dnw[1]; mouthOpenDeltaBuf[d + 5] = dnw[2]
+                        val s3 = mouthOpenCount * 3
+                        mouthOpenSlitDeltaBuf[s3] = slitDw[0]
+                        mouthOpenSlitDeltaBuf[s3 + 1] = slitDw[1]
+                        mouthOpenSlitDeltaBuf[s3 + 2] = slitDw[2]
 
                         val mIdx = mouthOpenCount * 3
                         val vOff = i * stride
@@ -4149,12 +4268,12 @@ internal object BlossomUpperBodyBuilder {
                         mouthOpenBaseMatBuf[mIdx] = baseMucosa
                         mouthOpenBaseMatBuf[mIdx + 1] = baseWetness
                         mouthOpenBaseMatBuf[mIdx + 2] = baseAo
-                        // Warm deep shadowed oral pocket strictly inside razor-tight recessed slit — NEVER darkens outer lips!
-                        val strictCavMask = smoothStep(0.45f, 0.82f, slitApertureW) * (1f - smoothStep(0.006f, 0.018f, abs(dyFromSlit)))
-                        val innerLipWet = (upperLiftW + lowerLipPillowW).coerceIn(0f, 1f) * 0.018f
-                        mouthOpenTargetMatBuf[mIdx] = (baseMucosa + 0.24f * strictCavMask).coerceIn(0f, 0.78f)
-                        mouthOpenTargetMatBuf[mIdx + 1] = (baseWetness + 0.042f * strictCavMask + innerLipWet).coerceIn(0f, 0.15f)
-                        mouthOpenTargetMatBuf[mIdx + 2] = (baseAo * (1f - 0.72f * strictCavMask)).coerceIn(0.22f, 1f)
+                        // Warm deep shadowed oral pocket across ALL recessed roof, back wall, and oral floor vertices — ZERO bright skin shelf inside mouth!
+                        val strictCavMask = smoothStep(0.06f, 0.42f, slitApertureW)
+                        val innerLipWet = (upperLiftW + lowerLipPillowW).coerceIn(0f, 1f) * 0.020f
+                        mouthOpenTargetMatBuf[mIdx] = (baseMucosa + 0.36f * strictCavMask).coerceIn(0f, 0.85f)
+                        mouthOpenTargetMatBuf[mIdx + 1] = (baseWetness + 0.048f * strictCavMask + innerLipWet).coerceIn(0f, 0.16f)
+                        mouthOpenTargetMatBuf[mIdx + 2] = (baseAo * (1f - 0.86f * strictCavMask)).coerceIn(0.12f, 1f)
                         mouthOpenCount++
                     }
                 }
@@ -4548,7 +4667,8 @@ internal object BlossomUpperBodyBuilder {
             eyelidRimsIsUpper = eyelidRimsIsUpper,
             mouthInteriorRestPosNorm = mouthIntRest,
             mouthInteriorOpenPosNorm = mouthIntOpen,
-            useV5PortraitFace = betaV5PortraitFace
+            useV5PortraitFace = betaV5PortraitFace,
+            mouthOpenSlitDeltaPos = if (useV83Face) mouthOpenSlitDeltaBuf.copyOf(mouthOpenCount * 3) else FloatArray(0)
         )
     }
 
@@ -4797,6 +4917,19 @@ internal object BlossomUpperBodyBuilder {
                 applySparseMorph(cache.swallowJawIndices, cache.swallowJawDeltaPosNorm, swallowJawW)
                 applySparseMorph(cache.nostrilMorphIndices, cache.nostrilMorphDeltaPosNorm, nostrilW)
                 applySparseMorph(cache.mouthOpenIndices, cache.mouthOpenDeltaPosNorm, mouthOpenW)
+                if (mouthOpenW > 1e-4f && cache.mouthOpenSlitDeltaPos.isNotEmpty()) {
+                    // Fast ease-out Z-recess clears the thin inner mouth slit behind upper teeth immediately as lips part
+                    val slitW = smoothStep(0f, 0.30f, mouthOpenW)
+                    val mIdx = cache.mouthOpenIndices
+                    val sDelta = cache.mouthOpenSlitDeltaPos
+                    for (k in mIdx.indices) {
+                        val h = mIdx[k] * 6
+                        val s3 = k * 3
+                        buf[h] += sDelta[s3] * slitW
+                        buf[h + 1] += sDelta[s3 + 1] * slitW
+                        buf[h + 2] += sDelta[s3 + 2] * slitW
+                    }
+                }
             }
             if (hasLidLift) {
                 val lIdx = cache.upperLidLiftIndices
@@ -5419,8 +5552,12 @@ internal object BlossomUpperBodyBuilder {
 
                         if (matBlend > 0.001f) {
                             val (sdfAo, sdfPigment) = BlossomSdfBodyBuilder.evaluateBodyMaterial(wx, wy, wz, nx, ny, nz)
-                            // Match the softened upper-neck AO curve seamlessly (eliminates bright pale band under chin!)
-                            val softNeckAo = (sdfAo + (0.875f - sdfAo).coerceAtLeast(0f) * 0.48f).coerceIn(0.79f, 0.91f)
+                            // Match the softened upper-neck AO curve seamlessly (v83 keeps chin/jaw AO bright & clean, zero dark ring!)
+                            val softNeckAo = if (betaV83AnatomicalFaceSculpt) {
+                                (sdfAo + (0.94f - sdfAo).coerceAtLeast(0f) * 0.72f).coerceIn(0.90f, 0.97f)
+                            } else {
+                                (sdfAo + (0.875f - sdfAo).coerceAtLeast(0f) * 0.48f).coerceIn(0.79f, 0.91f)
+                            }
                             headCopy[idx + 7] = headCopy[idx + 7] * (1f - matBlend) + 0.055f * matBlend
                             headCopy[idx + 8] = headCopy[idx + 8] * (1f - matBlend) + softNeckAo * matBlend
                             headCopy[idx + 9] = headCopy[idx + 9] * (1f - matBlend) + sdfPigment * matBlend
