@@ -3268,11 +3268,16 @@ internal object BlossomUpperBodyBuilder {
         } else (0.136f + (if (v84Lash) 0.0168f else if (v83Lash) 0.0150f else if (betaV82EyelidEyeIntegration) 0.017f else 0.024f))
 
         val clampedU = if (v84Lash) eyeU.coerceIn(-0.86f, 0.86f) else eyeU.coerceIn(-0.98f, 0.98f)
-        val v84SpanInner = if (v84Lash) smoothStep(0.90f, 0.26f, abs(clampedU)) else 0f
-        val upperLidY = evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) -
-            (if (v84Lash) 0.0068f * v84SpanInner else 0f)
-        val lowerLidY = evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) +
-            (if (v84Lash) 0.0036f * v84SpanInner else 0f)
+        val upperLidY = if (v84Lash) {
+            BlossomCraniofacialV84Builder.evaluateV84UpperCutY(clampedU)
+        } else {
+            evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash)
+        }
+        val lowerLidY = if (v84Lash) {
+            BlossomCraniofacialV84Builder.evaluateV84LowerCutY(clampedU)
+        } else {
+            evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash)
+        }
         val seamY = lowerLidY + 0.0018f
 
         val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (v83Lash) V83_EYE_HALF_W else 0.126f
@@ -3460,8 +3465,8 @@ internal object BlossomUpperBodyBuilder {
         var idxOut = 0
         for ((stripIdx, cfg) in strips.withIndex()) {
             val baseVert = stripIdx * vertsPerStrip
-            val uMin = if (v84Lash) (if (cfg.isUpper) -0.84f else -0.80f) else (if (cfg.isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-            val uMax = if (v84Lash) (if (cfg.isUpper) 0.90f else 0.86f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+            val uMin = if (v84Lash) (if (cfg.isUpper) -0.82f else -0.78f) else (if (cfg.isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
+            val uMax = if (v84Lash) (if (cfg.isUpper) 0.86f else 0.80f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
             val localGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
             val rawRootZ = FloatArray(LASH_COLS)
@@ -3471,9 +3476,11 @@ internal object BlossomUpperBodyBuilder {
                 val eyeU = uMin + (uMax - uMin) * u01
                 eyeUArr[c] = eyeU
                 val lidY = if (cfg.isUpper) {
-                    evaluateUpperLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) + (if (v84Lash) 0.0010f else 0.0020f)
+                    if (v84Lash) BlossomCraniofacialV84Builder.evaluateV84UpperCutY(eyeU) + 0.0012f
+                    else evaluateUpperLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) + 0.0020f
                 } else {
-                    evaluateLowerLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) - (if (v84Lash) 0.0010f else 0.0018f)
+                    if (v84Lash) BlossomCraniofacialV84Builder.evaluateV84LowerCutY(eyeU) - 0.0010f
+                    else evaluateLowerLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) - 0.0018f
                 }
                 val eyeCxAbs = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_CENTER_X else 0.256f
                 val eyeHalfW = if (betaV5PortraitFace) BlossomPortraitHeadV5Builder.V5_EYE_HALF_W else if (v83Lash) V83_EYE_HALF_W else 0.126f
@@ -3816,16 +3823,25 @@ internal object BlossomUpperBodyBuilder {
             if (abs(eyeU) >= 1.08f) continue
 
             val clampedU = eyeU.coerceIn(-1f, 1f)
-            val v84BlinkSpan = if (useV84Face) smoothStep(0.90f, 0.26f, abs(eyeU)) else 0f
-            val upperLidY = evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids) -
-                (if (useV84Face) 0.0072f * v84BlinkSpan else 0f)
-            val lowerLidY = evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids) +
-                (if (useV84Face) 0.0038f * v84BlinkSpan else 0f)
+            val upperLidY = if (useV84Face) {
+                BlossomCraniofacialV84Builder.evaluateV84UpperCutY(clampedU)
+            } else {
+                evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids)
+            }
+            val lowerLidY = if (useV84Face) {
+                BlossomCraniofacialV84Builder.evaluateV84LowerCutY(clampedU)
+            } else {
+                evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids)
+            }
             val lidTop = upperLidY + 0.068f
             val lidBot = lowerLidY - 0.012f
             if (ly <= lidBot || ly >= lidTop) continue
 
-            val horizW = smoothStep(1.08f, 0.78f, abs(eyeU))
+            val horizW = if (useV84Face) {
+                smoothStep(1.02f, 0.78f, abs(eyeU))
+            } else {
+                smoothStep(1.08f, 0.78f, abs(eyeU))
+            }
             if (horizW <= 0.002f) continue
 
             val seamY = lowerLidY + (if (useV84Face) 0.0012f else 0.002f)
@@ -3848,12 +3864,13 @@ internal object BlossomUpperBodyBuilder {
                     val blendedZ = lz * (1f - wrapW) + sphereZ * wrapW
                     targetLz = if (betaV5PortraitFace || useV84Face) {
                         if (useV84Face) {
-                            val clearR = eyeRadius + 0.0110f
+                            val clearGate = smoothStep(0.84f, 0.48f, eyeU) * smoothStep(-0.88f, -0.52f, eyeU)
+                            val clearR = eyeRadius + 0.0040f + 0.0070f * clearGate
                             val minClearZ = if (rad2 < clearR * clearR) eyeCenterZ + sqrt(clearR * clearR - rad2) else blendedZ
-                            max(blendedZ, minClearZ)
+                            blendedZ + (max(blendedZ, minClearZ) - blendedZ) * clearGate
                         } else blendedZ
                     } else max(lz, blendedZ)
-                    useSphereNormalW = wrapW
+                    useSphereNormalW = wrapW * (if (useV84Face) smoothStep(0.92f, 0.54f, eyeU) else 1f)
                 }
             } else {
                 val tBelow = ((ly - lidBot) / (upperLidY - lidBot).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
@@ -3870,12 +3887,13 @@ internal object BlossomUpperBodyBuilder {
                     val blendedZ = lz * (1f - wrapW) + sphereZ * wrapW
                     targetLz = if (betaV5PortraitFace || useV84Face) {
                         if (useV84Face) {
-                            val clearR = eyeRadius + 0.0105f
+                            val clearGate = smoothStep(0.84f, 0.48f, eyeU) * smoothStep(-0.88f, -0.52f, eyeU)
+                            val clearR = eyeRadius + 0.0038f + 0.0067f * clearGate
                             val minClearZ = if (rad2 < clearR * clearR) eyeCenterZ + sqrt(clearR * clearR - rad2) else blendedZ
-                            max(blendedZ, minClearZ)
+                            blendedZ + (max(blendedZ, minClearZ) - blendedZ) * clearGate
                         } else blendedZ
                     } else max(lz, blendedZ)
-                    useSphereNormalW = wrapW
+                    useSphereNormalW = wrapW * (if (useV84Face) smoothStep(0.92f, 0.54f, eyeU) else 1f)
                 }
             }
 
@@ -4236,28 +4254,32 @@ internal object BlossomUpperBodyBuilder {
                     val aboveTopo = smoothStep(-0.65f, 0.65f, oSign)
                     val finalAboveW = aboveExt * (1f - topoTrust) + aboveTopo * topoTrust
 
-                    // Cohesive upper-lip arch lift: entire rolled upper lip + upper oral mucosa lifts cleanly
-                    // to frame the bright curved ivory upper incisors (matching Reference Panel 4!)
-                    val upperVertEnv = (1f - smoothStep(0.036f, 0.092f, dyFromSlit.coerceAtLeast(0f)))
-                    val upperLiftExt = finalAboveW * upperVertEnv * ovalArc * smoothStep(0.42f, 0.56f, lz) * neckFade
-                    val upperLiftSleeve = aboveTopo * ovalArc * (1f - smoothStep(0.35f, 0.88f, od))
+                    // Cohesive, fold-proof upper-lip arch lift: broad smooth vertical/horizontal falloff
+                    // guarantees strictly positive surface Jacobian (ZERO quad fold-overs or corner specks!)
+                    val upperVertEnv = (1f - smoothStep(0.024f, 0.160f, dyFromSlit.coerceAtLeast(0f)))
+                    val upperHorizEnv = exp(-((ax / 0.138f).let { it * it })) * smoothStep(0.24f, 0.13f, ax)
+                    val upperLiftExt = finalAboveW * upperVertEnv * (0.55f * ovalArc + 0.45f * upperHorizEnv) * smoothStep(0.42f, 0.56f, lz) * neckFade
+                    val upperLiftSleeve = aboveTopo * ovalArc * (1f - smoothStep(0.28f, 0.82f, od))
                     val upperLiftW = (upperLiftExt * (1f - isSleeve) + upperLiftSleeve * isSleeve).coerceIn(0f, 1f)
 
-                    // Upper inner-sleeve palatal roof clearance: lifts & tucks inner upper mucosa (`od > 0.005`,
-                    // `oSign > 0.05`) cleanly UP & BACK above the upper dental gumline (`ly >= -0.342`) so zero
-                    // dark mucosal curtain ever obstructs the gleaming ivory upper teeth!
-                    val palateClearW = if (od > 0.005f && oSign > 0.05f) {
-                        smoothStep(0.005f, 0.12f, od) * smoothStep(0.05f, 0.50f, oSign) * (1f - smoothStep(0.75f, 1.0f, od))
+                    // Upper inner-sleeve palatal roof clearance:
+                    // Shallow rolled underside (od <= 0.10) follows the rolled upper lip smoothly inward (-Z),
+                    // while deeper upper palatal mucosa (od >= 0.10) tucks STRICTLY BEHIND the upper dental arch
+                    // and concave philtrum skin (never lifting into the philtrum or poking through exterior skin!).
+                    val palateClearW = if (od > 0.004f && oSign > 0.02f) {
+                        smoothStep(0.004f, 0.18f, od) * smoothStep(0.02f, 0.45f, oSign) * (1f - smoothStep(0.76f, 1.0f, od))
                     } else 0f
                     val palateLiftY = if (palateClearW > 0.001f) {
-                        val targetRoofY = -0.336f - 0.022f * (1f - ovalArc)
-                        (targetRoofY - ly).coerceAtLeast(0f) * palateClearW
+                        val deepRoofGate = smoothStep(0.14f, 0.42f, od)
+                        val targetRoofY = -0.354f - 0.018f * (1f - ovalArc)
+                        (targetRoofY - ly).coerceAtLeast(0f) * palateClearW * deepRoofGate
                     } else 0f
-                    val palateBackZ = -0.045f * palateClearW * smoothStep(0.02f, 0.22f, od)
+                    val palateBackZ = -0.056f * palateClearW * smoothStep(0.008f, 0.18f, od)
 
-                    // Smooth corner mucosa rounding (`oSign ~ 0`, `od > 0.01`) so lateral buccal wall tucks neatly behind teeth
-                    val cornerBuccalW = (1f - abs(oSign)).coerceIn(0f, 1f) * smoothStep(0.01f, 0.18f, od) * (1f - smoothStep(0.72f, 1.0f, od))
-                    val cornerBuccalBackZ = -0.032f * cornerBuccalW
+                    // Smooth corner mucosa rounding (`oSign ~ 0`, `od > 0.01`) so lateral buccal wall tucks cleanly
+                    // behind the corner lip roll with zero vertical slit/notch from front or 3/4 views
+                    val cornerBuccalW = (1f - abs(oSign)).coerceIn(0f, 1f) * smoothStep(0.008f, 0.16f, od) * (1f - smoothStep(0.74f, 1.0f, od))
+                    val cornerBuccalBackZ = -0.044f * cornerBuccalW
 
                     // True anatomical TMJ jaw hinge carrying lower lip, chin, anterior mandible & lower oral floor
                     val jawOvalBell = exp(-((ax / 0.310f).let { it * it }))
@@ -4294,8 +4316,23 @@ internal object BlossomUpperBodyBuilder {
                     } else 0f
 
                     val dlxM = -side * 0.015f * cornerInW
-                    val dlyM = 0.036f * upperLiftW + palateLiftY + jawDly + lowerFloorDropY
-                    val dlzM = jawDlz + 0.010f * upperLiftW + 0.011f * lowerLipPillowW + palateBackZ + cornerBuccalBackZ
+                    var dlyM = 0.034f * upperLiftW + palateLiftY + jawDly + lowerFloorDropY
+                    var dlzM = jawDlz + 0.003f * upperLiftW * (1f - isSleeve) + 0.011f * lowerLipPillowW + palateBackZ + cornerBuccalBackZ
+
+                    // Hard geometric invariant: upper & corner oral mucosal sleeve (od > 0.002, oSign >= -0.05) MUST
+                    // stay strictly below the philtrum hollow AND strictly behind the curved exterior philtrum/cheek
+                    // skin envelope so ZERO vertex or 1-pixel corner speck can ever pop through at any mouthOpen!
+                    if (od > 0.002f && oSign >= -0.05f) {
+                        val maxSafeRoofY = -0.354f - 0.028f * (1f - ovalArc)
+                        if (ly + dlyM > maxSafeRoofY) {
+                            dlyM = (maxSafeRoofY - ly).coerceAtLeast(0f)
+                        }
+                        val sleeveRecessT = smoothStep(0.002f, 0.22f, od)
+                        val maxSafeSleeveZ = 0.706f - 1.25f * ax * ax - 0.064f * sleeveRecessT
+                        if (lz + dlzM > maxSafeSleeveZ) {
+                            dlzM = maxSafeSleeveZ - lz
+                        }
+                    }
 
                     if (abs(dlxM) + abs(dlyM) + abs(dlzM) > 1e-4f || od > 0.04f) {
                         val dw = localDeltaToWorld(dlxM, dlyM, dlzM)
@@ -4668,8 +4705,8 @@ internal object BlossomUpperBodyBuilder {
                 val side = if (stripIdx == 1 || stripIdx == 3) 1f else -1f
                 val isUpper = stripIdx < 2
                 val v84LashRig = useV84Face && !useV4Eyes
-                val uMin = if (v84LashRig) (if (isUpper) -0.84f else -0.80f) else (if (isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-                val uMax = if (v84LashRig) (if (isUpper) 0.90f else 0.86f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+                val uMin = if (v84LashRig) (if (isUpper) -0.82f else -0.78f) else (if (isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
+                val uMax = if (v84LashRig) (if (isUpper) 0.86f else 0.80f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
                 val closedGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
                 for (c in 0 until LASH_COLS) {

@@ -540,8 +540,8 @@ class BlossomV84CraniofacialGeometryTest {
                 val lz = eyeCz + nz * eyeR
                 val eyeU = (lx - eyeCx) / eyeHalfW
                 val clampedU = eyeU.coerceIn(-1f, 1f)
-                val upperLidY = BlossomUpperBodyBuilder.evaluateUpperLidY(clampedU, betaV83AnatomicalFaceSculpt = true)
-                val lowerLidY = BlossomUpperBodyBuilder.evaluateLowerLidY(clampedU, betaV83AnatomicalFaceSculpt = true)
+                val upperLidY = BlossomCraniofacialV84Builder.evaluateV84UpperCutY(clampedU)
+                val lowerLidY = BlossomCraniofacialV84Builder.evaluateV84LowerCutY(clampedU)
 
                 val dR = BlossomCraniofacialV84Builder.evalHeadLocalSdf(lx, ly, lz)
                 val dL = BlossomCraniofacialV84Builder.evalHeadLocalSdf(-lx, ly, lz)
@@ -800,5 +800,108 @@ class BlossomV84CraniofacialGeometryTest {
                 secondDiff < 0.042f
             )
         }
+    }
+
+    @Test
+    fun v84FixesDetachedLipPatchTaperedEyesMidlineIncisorsAndOpenCavity() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        // 1. Mouth-opening sweep (0.00 -> 1.00): ZERO upper oral mucosal sleeve vertices may ever
+        //    poke forward through the exterior philtrum skin above the upper lip (reproduces 1:46 bug if broken).
+        for (open in listOf(0.0f, 0.25f, 0.50f, 0.70f, 0.85f, 1.00f)) {
+            scene.update(v84State(mouthOpen = open), includeLithotomyBody = true)
+            assertFiniteWithUnitNormals(scene.blossomHeadMesh, "v84 head sweep mouthOpen=$open")
+            val headData = extractFloatSnapshot(scene.blossomHeadMesh)
+            var minExteriorPhiltrumZ = Float.POSITIVE_INFINITY
+            var maxUpperMucosaZ = Float.NEGATIVE_INFINITY
+            var philtrumCount = 0
+            for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+                val b = i * stride
+                val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
+                val mucosa = headData[b + 6]
+                if (abs(lp[0]) < 0.09f && lp[1] in -0.345f..-0.245f && lp[2] > 0.55f) {
+                    if (mucosa < 0.05f) {
+                        minExteriorPhiltrumZ = min(minExteriorPhiltrumZ, lp[2])
+                        philtrumCount++
+                    } else if (mucosa > 0.30f) {
+                        maxUpperMucosaZ = max(maxUpperMucosaZ, lp[2])
+                    }
+                }
+            }
+            assertTrue("Must sample exterior philtrum skin at mouthOpen=$open (got $philtrumCount)", philtrumCount >= 12)
+            assertTrue(
+                "Detached upper-lip patch regression at mouthOpen=$open: mucosa Z ($maxUpperMucosaZ) must stay strictly behind philtrum skin ($minExteriorPhiltrumZ)",
+                maxUpperMucosaZ < minExteriorPhiltrumZ - 0.010f
+            )
+        }
+
+        // 2. Tapered almond eye corners & clean partial (0.50) + full (1.00) blink clearance
+        val outerGap94 = BlossomCraniofacialV84Builder.evaluateV84UpperCutY(0.94f) -
+            BlossomCraniofacialV84Builder.evaluateV84LowerCutY(0.94f)
+        val outerGap88 = BlossomCraniofacialV84Builder.evaluateV84UpperCutY(0.88f) -
+            BlossomCraniofacialV84Builder.evaluateV84LowerCutY(0.88f)
+        val centerGap = BlossomCraniofacialV84Builder.evaluateV84UpperCutY(0.0f) -
+            BlossomCraniofacialV84Builder.evaluateV84LowerCutY(0.0f)
+        assertEquals("v84 outer almond eye corner must close cleanly at eyeU=0.94", 0f, outerGap94, 1e-4f)
+        assertTrue(
+            "v84 outer almond eye corner at eyeU=0.88 ($outerGap88) must taper cleanly (< 28% of center gap $centerGap)",
+            outerGap88 < centerGap * 0.28f
+        )
+        for (blink in listOf(0.50f, 1.00f)) {
+            scene.update(v84State(eyeBlink = blink), includeLithotomyBody = true)
+            assertFiniteWithUnitNormals(scene.blossomHeadMesh, "v84 head blink=$blink")
+            assertFiniteWithUnitNormals(scene.blossomEyelidRimsMesh, "v84 waterline blink=$blink")
+            assertFiniteWithUnitNormals(scene.blossomEyelashesMesh, "v84 lashes blink=$blink")
+        }
+
+        // 3. Open-mouth likeness: symmetric upper central incisor midline seam + clear dark space below incisors
+        scene.update(v84State(mouthOpen = 1.0f), includeLithotomyBody = true)
+        val openMouthData = extractFloatSnapshot(scene.blossomMouthInteriorMesh)
+        var midlineMaxEmbrasure = Float.NEGATIVE_INFINITY
+        var centralCrownMinEmbrasure = Float.POSITIVE_INFINITY
+        var upperIncisorMinY = Float.POSITIVE_INFINITY
+        var openAnteriorTongueMaxY = Float.NEGATIVE_INFINITY
+        var openMidlineToothCount = 0
+        var openCentralCrownCount = 0
+
+        for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
+            val b = i * stride
+            val part = openMouthData[b + 9]
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(openMouthData[b], openMouthData[b + 1], openMouthData[b + 2])
+            if (part in 0.7f..1.3f && lp[1] > -0.45f) { // Upper dental arch
+                val vCrown = openMouthData[b + 6]
+                val embrasure = openMouthData[b + 7]
+                if (abs(lp[0]) < 0.032f && vCrown > 0.75f) {
+                    upperIncisorMinY = min(upperIncisorMinY, lp[1])
+                }
+                if (vCrown in 0.55f..0.95f) {
+                    if (abs(lp[0]) < 0.0045f) {
+                        midlineMaxEmbrasure = max(midlineMaxEmbrasure, embrasure)
+                        openMidlineToothCount++
+                    } else if (abs(lp[0]) in 0.011f..0.024f) {
+                        centralCrownMinEmbrasure = min(centralCrownMinEmbrasure, embrasure)
+                        openCentralCrownCount++
+                    }
+                }
+            } else if (part > 1.7f && abs(lp[0]) < 0.07f && lp[2] > 0.50f) { // Anterior tongue body
+                openAnteriorTongueMaxY = max(openAnteriorTongueMaxY, lp[1])
+            }
+        }
+        assertTrue("Must inspect midline seam vertices on upper incisors (got $openMidlineToothCount)", openMidlineToothCount >= 2)
+        assertTrue("Must inspect left/right central incisor crowns (got $openCentralCrownCount)", openCentralCrownCount >= 6)
+        assertTrue(
+            "Midline seam between the two upper central incisors must be a crisp interdental groove (maxEmbrasure=$midlineMaxEmbrasure >= 0.85f)",
+            midlineMaxEmbrasure >= 0.85f
+        )
+        assertTrue(
+            "Left/right upper central incisor crowns must read as clean enamel faces (minEmbrasure=$centralCrownMinEmbrasure <= 0.35f)",
+            centralCrownMinEmbrasure <= 0.35f
+        )
+        val cavityGap = upperIncisorMinY - openAnteriorTongueMaxY
+        assertTrue(
+            "Open mouth must show a clear dark cavity gap between upper incisors ($upperIncisorMinY) and anterior tongue ($openAnteriorTongueMaxY); gap=$cavityGap >= 0.035f",
+            cavityGap >= 0.035f
+        )
     }
 }

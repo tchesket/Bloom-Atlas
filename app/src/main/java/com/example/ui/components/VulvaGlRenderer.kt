@@ -4752,9 +4752,12 @@ class VulvaGlTextureView(
                                              (1.0 - smoothstep(lBotC + 0.0075, lBotC - 0.0075, hlyC)) * spanEdgeC;
                             float lipOpenKeepC = mix(1.0 - mouthOpenC * 0.12, 1.0, v81Or82Mouth);
                             // Seamless overlap between moist inner lip roll and dark burgundy oral sleeve
+                            // Compensate for natural mouth-corner facial curvature (+0.68*axC^2) in v84 so upper & lower
+                            // lip vermilion stays continuous and unbroken from corner to corner across full mouthOpen!
+                            float curvedLipZ84 = hlzC + 0.68 * axC * axC;
                             float lipFrontGuard = mix(
                                 mix(1.0, smoothstep(0.56, 0.63, hlzC), openAmt83),
-                                mix(1.0, smoothstep(0.61, 0.70, hlzC) * (1.0 - smoothstep(0.45, 0.68, mucosa)), openAmt83),
+                                mix(1.0, smoothstep(0.61, 0.68, curvedLipZ84) * (1.0 - smoothstep(0.46, 0.70, mucosa)), openAmt83),
                                 v84Face
                             );
                             float lipPixMaskC = clamp(max(uLipPixC, lLipPixC), 0.0, 1.0) * antMaskC * lipOpenKeepC * lipFrontGuard;
@@ -4775,15 +4778,15 @@ class VulvaGlTextureView(
                             vec3 dustyRoseC = mix(albedo * vec3(1.03, 0.76, 0.76), lipBaseRoseC, mix(0.45, 0.58, v83Face) + innerLipRimC * 0.16) *
                                               upperShadeC * mix(0.95, 1.05, lipMicroC);
                             // Smooth wet rose-to-burgundy darkening along the inner turning roll of open lips
-                            float innerLipRollDark = openAmt83 * lLipPixC * (1.0 - smoothstep(mix(0.57, 0.62, v84Face), mix(0.64, 0.70, v84Face), hlzC));
+                            float innerLipRollDark = openAmt83 * lLipPixC * (1.0 - smoothstep(mix(0.57, 0.62, v84Face), mix(0.64, 0.70, v84Face), mix(hlzC, curvedLipZ84, v84Face)));
                             dustyRoseC = mix(dustyRoseC, vec3(0.28, 0.095, 0.108), innerLipRollDark * 0.78);
                             albedo = mix(albedo, dustyRoseC, lipPixMaskC * mix(mix(0.78, 0.85, v81Or82Mouth), 0.88, v83Face));
 
                             // Deepen recessed oral cavity: v84 uses true 3D mucosal sleeve depth + vertex mucosa (zero rectangular cutout!),
                             // while v81/v82/v83 preserve their exact legacy cavityGapC mask.
                             if (v84Face > 0.5 && mouthOpenC > 0.03) {
-                                float v84SleeveDeep = smoothstep(0.70, 0.54, hlzC) * smoothstep(0.28, 0.62, mucosa) * smoothstep(0.03, 0.18, mouthOpenC);
-                                vec3 v84OralShade = mix(vec3(0.32, 0.105, 0.120), vec3(0.14, 0.038, 0.048), smoothstep(0.66, 0.46, hlzC));
+                                float v84SleeveDeep = smoothstep(0.69, 0.54, curvedLipZ84) * smoothstep(0.32, 0.64, mucosa) * smoothstep(0.03, 0.18, mouthOpenC);
+                                vec3 v84OralShade = mix(vec3(0.32, 0.105, 0.120), vec3(0.14, 0.038, 0.048), smoothstep(0.66, 0.46, curvedLipZ84));
                                 albedo = mix(albedo, v84OralShade, v84SleeveDeep * 0.94);
                             } else if (v81Or82Mouth > 0.5 && mouthOpenC > 0.04) {
                                 float cavityDepthGuard = mix(1.0, 1.0 - smoothstep(mix(0.55, 0.59, v83Face), mix(0.62, 0.66, v83Face), hlzC), v82MouthOn);
