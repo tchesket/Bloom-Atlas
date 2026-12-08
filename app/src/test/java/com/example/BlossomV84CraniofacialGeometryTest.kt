@@ -227,20 +227,24 @@ class BlossomV84CraniofacialGeometryTest {
         var eyeLeftCenterY = 0f
         var eyeRightCenterY = 0f
 
+        var exteriorChecked = 0
         for (i in 0 until res.headNeckVertCount) {
             val b = i * stride
             val wx = data[b]; val wy = data[b + 1]; val wz = data[b + 2]
-            if (res.vertexTags[i] != BlossomCraniofacialV84Builder.TAG_NECK_STITCH) {
+            val od = res.oralSleeveDepth[i]
+            if (res.vertexTags[i] != BlossomCraniofacialV84Builder.TAG_NECK_STITCH && od <= 0.04f) {
+                exteriorChecked++
                 val d = abs(BlossomCraniofacialV84Builder.evalUnifiedWorldSdf(wx, wy, wz))
                 absSdfSum += d
                 if (d > maxAbsSdf) {
                     maxAbsSdf = d
                     val lp = BlossomUpperBodyBuilder.headWorldToLocal(wx, wy, wz)
-                    maxSdfInfo = "v=$i d=$d tag=${res.vertexTags[i]} local=(${lp[0]},${lp[1]},${lp[2]})"
+                    maxSdfInfo = "v=$i d=$d tag=${res.vertexTags[i]} od=$od local=(${lp[0]},${lp[1]},${lp[2]})"
                 }
             }
         }
-        val meanAbsSdf = (absSdfSum / (res.headNeckVertCount - res.neckStitchIndices.size)).toFloat()
+        assertTrue("v84 Milestone 2 must contain recessed 3D oral cavity sleeve vertices (>= 1500, got ${res.oralCavityIndices.size})", res.oralCavityIndices.size >= 1500)
+        val meanAbsSdf = (absSdfSum / exteriorChecked.coerceAtLeast(1)).toFloat()
         assertTrue("Mean SDF residual ($meanAbsSdf) must be < 0.002f", meanAbsSdf < 0.002f)
         assertTrue("Max SDF residual ($maxAbsSdf, $maxSdfInfo) must be < 0.015f", maxAbsSdf < 0.015f)
 
@@ -292,7 +296,8 @@ class BlossomV84CraniofacialGeometryTest {
         val headData = extractFloatSnapshot(scene.blossomHeadMesh)
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
 
-        // 1. Verify blossomBodyMesh has ZERO active triangles strictly above y = 5.20f (overlapping neck cap is gone!)
+        // 1. Verify blossomBodyMesh has ZERO active triangles strictly above NECK_STITCH_Y + 0.02f (overlapping neck cap is gone!)
+        val cutCheckY = BlossomCraniofacialV84Builder.NECK_STITCH_Y + 0.02f
         var activeBodyTrisAboveCut = 0
         var maxActiveBodyY = Float.NEGATIVE_INFINITY
         val bodyBoundaryEdgeCounts = HashMap<Long, Int>()
@@ -309,7 +314,7 @@ class BlossomV84CraniofacialGeometryTest {
             val yb = bodyData[b * stride + 1]
             val yc = bodyData[c * stride + 1]
             maxActiveBodyY = max(maxActiveBodyY, max(ya, max(yb, yc)))
-            if (ya > 5.20f && yb > 5.20f && yc > 5.20f) activeBodyTrisAboveCut++
+            if (ya > cutCheckY && yb > cutCheckY && yc > cutCheckY) activeBodyTrisAboveCut++
 
             val pairs = arrayOf(a to b, b to c, c to a)
             for ((u, v) in pairs) {
@@ -317,19 +322,21 @@ class BlossomV84CraniofacialGeometryTest {
                 bodyBoundaryEdgeCounts[key] = (bodyBoundaryEdgeCounts[key] ?: 0) + 1
             }
         }
-        assertEquals("Old overlapping body neck dome above y=5.20 must be completely removed", 0, activeBodyTrisAboveCut)
+        assertEquals("Old overlapping body neck dome above y=$cutCheckY must be completely removed", 0, activeBodyTrisAboveCut)
         assertTrue(
             "Cut body mesh max Y ($maxActiveBodyY) must terminate cleanly at NECK_STITCH_Y (${BlossomCraniofacialV84Builder.NECK_STITCH_Y})",
             abs(maxActiveBodyY - BlossomCraniofacialV84Builder.NECK_STITCH_Y) < 0.015f
         )
 
-        // Collect the open body cut-collar boundary segments near y = 5.18f
+        // Collect the open body cut-collar boundary segments near NECK_STITCH_Y
         val bodyNeckEdges = ArrayList<Pair<Int, Int>>()
         for ((key, cnt) in bodyBoundaryEdgeCounts) {
             if (cnt == 1) {
                 val u = (key ushr 32).toInt()
                 val v = (key and 0xFFFFFFFFL).toInt()
-                if (bodyData[u * stride + 1] > 5.10f && bodyData[v * stride + 1] > 5.10f) {
+                if (bodyData[u * stride + 1] > BlossomCraniofacialV84Builder.NECK_STITCH_Y - 0.08f &&
+                    bodyData[v * stride + 1] > BlossomCraniofacialV84Builder.NECK_STITCH_Y - 0.08f
+                ) {
                     bodyNeckEdges.add(u to v)
                 }
             }
@@ -617,5 +624,181 @@ class BlossomV84CraniofacialGeometryTest {
             v83BodyIndices,
             extractShortIndices(toggleScene.blossomBodyMesh)
         )
+    }
+
+    @Test
+    fun v84Milestone2EyelidWaterlineHasZeroOuterProtrusionAndCleanBlinkClosure() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val eyeCx = BlossomCraniofacialV84Builder.EYE_CENTER_X
+        val eyeCy = BlossomCraniofacialV84Builder.EYE_CENTER_Y
+        val eyeCz = BlossomCraniofacialV84Builder.EYE_CENTER_Z
+        val eyeR = BlossomCraniofacialV84Builder.EYE_RADIUS
+        val eyeHalfW = BlossomCraniofacialV84Builder.EYE_HALF_W
+
+        // 1. Open & closed eyelid waterline stays strictly within eyeU in [-0.96, +0.92] (ZERO outer-canthus tail!)
+        for (blink in listOf(0f, 1f)) {
+            scene.update(v84State(eyeBlink = blink), includeLithotomyBody = true)
+            assertFiniteWithUnitNormals(scene.blossomEyelidRimsMesh, "v84 waterline blink=$blink")
+            assertFiniteWithUnitNormals(scene.blossomEyelashesMesh, "v84 lashes blink=$blink")
+            val rimData = extractFloatSnapshot(scene.blossomEyelidRimsMesh)
+            var maxAbsEyeU = 0f
+            var maxOuterProtrusion = Float.NEGATIVE_INFINITY
+            for (i in 0 until scene.blossomEyelidRimsMesh.vertexCount) {
+                val b = i * stride
+                val lp = BlossomUpperBodyBuilder.headWorldToLocal(rimData[b], rimData[b + 1], rimData[b + 2])
+                val eyeU = (abs(lp[0]) - eyeCx) / eyeHalfW
+                maxAbsEyeU = max(maxAbsEyeU, abs(eyeU))
+                if (eyeU > 0.78f) {
+                    val dHead = BlossomCraniofacialV84Builder.evalHeadLocalSdf(lp[0], lp[1], lp[2])
+                    maxOuterProtrusion = max(maxOuterProtrusion, dHead)
+                }
+            }
+            assertTrue("v84 waterline at blink=$blink must stay strictly within |eyeU| <= 0.96 (got $maxAbsEyeU)", maxAbsEyeU <= 0.96f)
+            assertTrue("v84 waterline outer corner at blink=$blink must tuck behind rolled lid skin (maxSdf=$maxOuterProtrusion)", maxOuterProtrusion <= 0.002f)
+        }
+
+        // 2. Closed blink (eyeBlink = 1.0): verify zero eyeball penetration at the anterior iris/sclera center
+        scene.update(v84State(eyeBlink = 1f), includeLithotomyBody = true)
+        val headData = extractFloatSnapshot(scene.blossomHeadMesh)
+        var minClosedLidClearance = Float.POSITIVE_INFINITY
+        var closedLidChecked = 0
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
+            if (lp[2] < 0.50f) continue
+            val dx = abs(lp[0]) - eyeCx
+            val dy = lp[1] - eyeCy
+            val dz = lp[2] - eyeCz
+            if (abs(dx) < 0.085f && abs(dy) < 0.045f) {
+                val distFromEyeCenter = sqrt(dx * dx + dy * dy + dz * dz)
+                minClosedLidClearance = min(minClosedLidClearance, distFromEyeCenter - eyeR)
+                closedLidChecked++
+            }
+        }
+        assertTrue("Must inspect closed eyelid cover vertices (got $closedLidChecked)", closedLidChecked >= 40)
+        assertTrue(
+            "Closed v84 eyelid must stay cleanly outside eyeball surface (min clearance=$minClosedLidClearance >= 0.005f)",
+            minClosedLidClearance >= 0.005f
+        )
+    }
+
+    @Test
+    fun v84Milestone2OpenMouthHasOvalApertureSolid3DTongueAndZeroTeethPokeThrough() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        // 1. Neutral rest (mouthOpen = 0): verify teeth/tongue stay cleanly behind closed lips
+        scene.update(v84State(mouthOpen = 0f), includeLithotomyBody = true)
+        assertFiniteWithUnitNormals(scene.blossomMouthInteriorMesh, "v84 mouth interior rest")
+        val restHeadData = extractFloatSnapshot(scene.blossomHeadMesh)
+        val restMouthData = extractFloatSnapshot(scene.blossomMouthInteriorMesh)
+        var maxTeethRestZ = Float.NEGATIVE_INFINITY
+        var maxTongueRestZ = Float.NEGATIVE_INFINITY
+        var tongueMinY = Float.POSITIVE_INFINITY
+        var tongueMaxY = Float.NEGATIVE_INFINITY
+        var tongueVerts = 0
+        for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
+            val b = i * stride
+            val part = restMouthData[b + 9]
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(restMouthData[b], restMouthData[b + 1], restMouthData[b + 2])
+            if (part in 0.7f..1.3f) {
+                maxTeethRestZ = max(maxTeethRestZ, lp[2])
+            } else if (part > 1.7f) {
+                maxTongueRestZ = max(maxTongueRestZ, lp[2])
+                tongueMinY = min(tongueMinY, lp[1])
+                tongueMaxY = max(tongueMaxY, lp[1])
+                tongueVerts++
+            }
+        }
+        var maxLipRestZ = Float.NEGATIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.headWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
+            if (abs(lp[0]) < 0.06f && lp[1] in -0.45f..-0.37f && lp[2] > 0.55f) {
+                maxLipRestZ = max(maxLipRestZ, lp[2])
+            }
+        }
+        assertTrue("Solid 3D v84 tongue must have rich geometry (>= 400 verts, got $tongueVerts)", tongueVerts >= 400)
+        assertTrue(
+            "Solid 3D v84 tongue must have genuine 3D vertical volume (thickness=${tongueMaxY - tongueMinY} >= 0.045f, NOT a flat 2D ribbon!)",
+            (tongueMaxY - tongueMinY) >= 0.045f
+        )
+        assertTrue(
+            "Upper/lower teeth ($maxTeethRestZ) must sit cleanly behind closed lips ($maxLipRestZ)",
+            maxTeethRestZ < maxLipRestZ - 0.025f
+        )
+        assertTrue(
+            "Solid 3D tongue ($maxTongueRestZ) must sit cleanly behind closed lips ($maxLipRestZ)",
+            maxTongueRestZ < maxLipRestZ - 0.040f
+        )
+
+        // 2. Full open mouth (mouthOpen = 1.0): verify smooth oval opening, lower jaw drop, and finite non-inverted triangles
+        scene.update(v84State(mouthOpen = 1f), includeLithotomyBody = true)
+        assertFiniteWithUnitNormals(scene.blossomHeadMesh, "v84 open mouth head")
+        assertFiniteWithUnitNormals(scene.blossomMouthInteriorMesh, "v84 open mouth interior")
+        val openHeadData = extractFloatSnapshot(scene.blossomHeadMesh)
+        val openMouthData = extractFloatSnapshot(scene.blossomMouthInteriorMesh)
+
+        var openChinMinY = Float.POSITIVE_INFINITY
+        var restChinMinY = Float.POSITIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lpR = BlossomUpperBodyBuilder.headWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
+            if (abs(lpR[0]) < 0.05f && lpR[1] in -0.72f..-0.54f && lpR[2] > 0.52f) {
+                restChinMinY = min(restChinMinY, lpR[1])
+                val lpO = BlossomUpperBodyBuilder.headWorldToLocal(openHeadData[b], openHeadData[b + 1], openHeadData[b + 2])
+                openChinMinY = min(openChinMinY, lpO[1])
+            }
+        }
+        val chinDrop = restChinMinY - openChinMinY
+        assertTrue("TMJ mandible hinge should drop chin smoothly by 0.08..0.18 (got $chinDrop)", chinDrop in 0.08f..0.18f)
+
+        // Open mouth tongue should drop smoothly with mandible and stay behind rolled lower lip
+        var openTongueMinY = Float.POSITIVE_INFINITY
+        var openTongueMaxZ = Float.NEGATIVE_INFINITY
+        for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
+            val b = i * stride
+            if (openMouthData[b + 9] > 1.7f) {
+                val lp = BlossomUpperBodyBuilder.headWorldToLocal(openMouthData[b], openMouthData[b + 1], openMouthData[b + 2])
+                openTongueMinY = min(openTongueMinY, lp[1])
+                openTongueMaxZ = max(openTongueMaxZ, lp[2])
+            }
+        }
+        assertTrue("Open mouth tongue should drop downward with mandible (restMin=$tongueMinY, openMin=$openTongueMinY)", openTongueMinY < tongueMinY - 0.045f)
+        assertTrue("Open mouth tongue ($openTongueMaxZ) should remain well seated inside oral cavity (< 0.66)", openTongueMaxZ < 0.66f)
+    }
+
+    @Test
+    fun v84Milestone2NeckStaysSmoothWithoutSideBulgeDuringHeadTiltAndTurn() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        // Extreme tilt + turn matching low-angle tilted screenshot
+        scene.update(v84State(headTurn = 0.55f, headPitch = -0.65f), includeLithotomyBody = true)
+        assertFiniteWithUnitNormals(scene.blossomHeadMesh, "v84 tilted/turned head")
+        val data = extractFloatSnapshot(scene.blossomHeadMesh)
+
+        // Sample right-side neck cylinder silhouette across full cervical column y = 5.32..5.72
+        // (below the tilted right jawline/chin which descends to ~5.76 at pitch=-0.65, turn=0.55)
+        val slices = 6
+        val yLo = 5.32f
+        val yHi = 5.72f
+        val maxXPerSlice = FloatArray(slices) { Float.NEGATIVE_INFINITY }
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val wx = data[b]; val wy = data[b + 1]
+            if (wy in yLo..yHi && wx > 0f) {
+                val sIdx = (((wy - yLo) / (yHi - yLo)) * slices).toInt().coerceIn(0, slices - 1)
+                maxXPerSlice[sIdx] = max(maxXPerSlice[sIdx], wx)
+            }
+        }
+        // Check discrete second derivative along the tilted neck silhouette (no sharp kink/bulge!)
+        for (s in 1 until slices - 1) {
+            val secondDiff = abs(maxXPerSlice[s + 1] - 2f * maxXPerSlice[s] + maxXPerSlice[s - 1])
+            assertTrue(
+                "Tilted neck lateral silhouette must curve smoothly without mid-neck bulge (slice=$s d2=$secondDiff, profile=${maxXPerSlice.joinToString()})",
+                secondDiff < 0.042f
+            )
+        }
     }
 }

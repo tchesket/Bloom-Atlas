@@ -587,6 +587,7 @@ class VulvaAnatomySceneMesh {
     private var v81EyelidRimsMesh: DynamicGlMesh? = null
     private var v82EyelidRimsMesh: DynamicGlMesh? = null
     private var v83EyelidRimsMesh: DynamicGlMesh? = null
+    private var v84EyelidWaterlineMesh: DynamicGlMesh? = null
     var blossomEyelidRimsMesh: DynamicGlMesh
         private set
     private val v4MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult
@@ -594,6 +595,7 @@ class VulvaAnatomySceneMesh {
     private var v81MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
     private var v82MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
     private var v83MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
+    private var v84MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
     var blossomMouthInteriorMesh: DynamicGlMesh
         private set
     private var blossomMouthInteriorJawWeights: FloatArray
@@ -1204,7 +1206,8 @@ class VulvaAnatomySceneMesh {
                         betaV4EyesAndEyelids = state.betaV4EyesAndEyelids,
                         betaV5PortraitFace = state.betaV5PortraitFace,
                         betaV82EyelidEyeIntegration = state.betaV82EyelidEyeIntegration,
-                        betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt || useV84Head
+                        betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt || useV84Head,
+                        betaV84CraniofacialSdf = useV84Head
                     )
                     System.arraycopy(rebuiltLashes.vertexData, 0, blossomEyelashesMesh.vertexData, 0, blossomEyelashesMesh.vertexData.size)
                     blossomEyelashesMesh.commitVertices()
@@ -1220,7 +1223,12 @@ class VulvaAnatomySceneMesh {
                         blossomMouthInteriorMesh = v5MouthInteriorResult!!.mesh
                         blossomMouthInteriorJawWeights = v5MouthInteriorResult!!.jawWeights
                     } else {
-                        if ((state.betaV83AnatomicalFaceSculpt || useV84Head) && !state.betaV4EyesAndEyelids) {
+                        if (useV84Head && !state.betaV4EyesAndEyelids) {
+                            if (v84EyelidWaterlineMesh == null) {
+                                v84EyelidWaterlineMesh = BlossomCraniofacialV84FeaturesBuilder.buildV84EyelidWaterlineMesh()
+                            }
+                            blossomEyelidRimsMesh = v84EyelidWaterlineMesh!!
+                        } else if (state.betaV83AnatomicalFaceSculpt && !state.betaV4EyesAndEyelids) {
                             if (v83EyelidRimsMesh == null) {
                                 v83EyelidRimsMesh = BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh(
                                     eyeCenterZ = BlossomFaceHairV4Builder.CLASSIC_EYE_CENTER_Z,
@@ -1253,7 +1261,13 @@ class VulvaAnatomySceneMesh {
                         } else {
                             blossomEyelidRimsMesh = v4EyelidRimsMesh
                         }
-                        if (state.betaV83AnatomicalFaceSculpt || useV84Head) {
+                        if (useV84Head && !state.betaV4MouthAndJaw) {
+                            if (v84MouthInteriorResult == null) {
+                                v84MouthInteriorResult = BlossomCraniofacialV84FeaturesBuilder.buildV84MouthInteriorMesh()
+                            }
+                            blossomMouthInteriorMesh = v84MouthInteriorResult!!.mesh
+                            blossomMouthInteriorJawWeights = v84MouthInteriorResult!!.jawWeights
+                        } else if (state.betaV83AnatomicalFaceSculpt) {
                             if (v83MouthInteriorResult == null) {
                                 v83MouthInteriorResult = BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh(
                                     classicPlacement = true,
@@ -1353,6 +1367,8 @@ class VulvaAnatomySceneMesh {
                     betaV83AnatomicalFaceSculpt = state.betaV83AnatomicalFaceSculpt,
                     betaV84CraniofacialSdf = useV84Head,
                     v84HeadCervicalWeights = if (useV84Head) v84HeadResult!!.cervicalRotWeights else FloatArray(0),
+                    v84OralSleeveDepth = if (useV84Head) v84HeadResult!!.oralSleeveDepth else FloatArray(0),
+                    v84OralUpperSign = if (useV84Head) v84HeadResult!!.oralUpperSign else FloatArray(0),
                     eyelidRimsMesh = if (nextHasEyelidRims) blossomEyelidRimsMesh else null,
                     mouthInteriorMesh = if (nextHasMouthInterior) blossomMouthInteriorMesh else null,
                     mouthInteriorJawWeights = blossomMouthInteriorJawWeights
