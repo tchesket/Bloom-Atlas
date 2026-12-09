@@ -76,11 +76,31 @@ class BlossomPeakAudioTest {
         assertFiniteNormalizedAudible("post_sigh", sighSamples)
 
         val rmsScream = rms(screamSamples)
+        val rmsMoan = rms(moanSamples)
         val rmsSigh = rms(sighSamples)
         val rmsHum = rms(humSamples)
+        val rmsInhale = rms(inhaleSamples)
+        val rmsExhale = rms(exhaleSamples)
+        val peakInhale = inhaleSamples.maxOf { abs(it) }
+        val peakExhale = exhaleSamples.maxOf { abs(it) }
         assertTrue(
             "Climax scream RMS ($rmsScream) must clearly exceed soft sigh ($rmsSigh) and 'mmm' hum ($rmsHum)",
             rmsScream > rmsSigh && rmsScream > rmsHum
+        )
+        assertTrue(
+            "Heavy breaths must stay cleanly mixed below climax screams & moans (inRms=$rmsInhale, exRms=$rmsExhale, moanRms=$rmsMoan, screamRms=$rmsScream)",
+            rmsInhale in 0.03f..0.11f &&
+                rmsExhale in 0.025f..0.10f &&
+                rmsInhale < rmsScream * 0.75f &&
+                rmsExhale < rmsScream * 0.75f &&
+                rmsExhale < rmsMoan
+        )
+        assertTrue(
+            "Heavy breaths must stay linear without overdrive clipping (peakIn=$peakInhale, peakOut=$peakExhale, crestIn=${peakInhale / rmsInhale})",
+            peakInhale <= 0.62f &&
+                peakExhale <= 0.62f &&
+                (peakInhale / rmsInhale) >= 2.8f &&
+                (peakExhale / rmsExhale) >= 2.8f
         )
         assertTrue(
             "Climax scream peak F0 (${legSlamScreamSpec.peakF0Hz}) should exceed pre-event base pitch (${preSpec.baseF0Hz})",
