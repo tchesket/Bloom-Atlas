@@ -577,6 +577,8 @@ class VulvaAnatomySceneMesh {
     private var v83HairMesh: DynamicGlMesh? = null
     private var v83HairMeshSoftFlag: Boolean = false
     private var v83HairWispsMesh: DynamicGlMesh? = null
+    private var v84HairMesh: DynamicGlMesh? = null
+    private var v84HairWispsMesh: DynamicGlMesh? = null
     var blossomHairMesh: DynamicGlMesh
         private set
     var blossomHairWispsMesh: DynamicGlMesh
@@ -1076,10 +1078,13 @@ class VulvaAnatomySceneMesh {
                 state.betaV84CraniofacialSdf != lastBetaV84CraniofacialSdf
             val useV84Head = state.betaV84CraniofacialSdf && !state.betaV5PortraitFace
             val lastUsedV84Head = lastBetaV84CraniofacialSdf && !lastBetaV5PortraitFace
-            val useV83HairFraming = state.betaV83AnatomicalFaceSculpt || useV84Head
-            val lastUsedV83HairFraming = lastBetaV83AnatomicalFaceSculpt || lastUsedV84Head
+            val useV84Hair = useV84Head && !state.betaV4SculptedHair && !state.betaV5NaturalHair
+            val lastUsedV84Hair = lastUsedV84Head && !lastBetaV4SculptedHair && !lastBetaV5NaturalHair
+            val useV83HairFraming = state.betaV83AnatomicalFaceSculpt && !useV84Head
+            val lastUsedV83HairFraming = lastBetaV83AnatomicalFaceSculpt && !lastUsedV84Head
             val v4HairChanged = state.betaV4SculptedHair != lastBetaV4SculptedHair ||
                 state.betaV5NaturalHair != lastBetaV5NaturalHair ||
+                useV84Hair != lastUsedV84Hair ||
                 useV83HairFraming != lastUsedV83HairFraming ||
                 (useV83HairFraming && !state.betaV4SculptedHair && !state.betaV5NaturalHair && state.betaSoftHair != lastBetaSoftHair)
             if (v4HeadMeshChanged || v4HairChanged) {
@@ -1322,6 +1327,15 @@ class VulvaAnatomySceneMesh {
                         }
                         blossomHairMesh = v4HairMesh!!
                         blossomHairWispsMesh = v4HairWispsMesh!!
+                    } else if (useV84Hair) {
+                        if (v84HairMesh == null) {
+                            v84HairMesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairCapMesh()
+                        }
+                        if (v84HairWispsMesh == null) {
+                            v84HairWispsMesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
+                        }
+                        blossomHairMesh = v84HairMesh!!
+                        blossomHairWispsMesh = v84HairWispsMesh!!
                     } else if (useV83HairFraming) {
                         if (v83HairMesh == null || v83HairMeshSoftFlag != state.betaSoftHair) {
                             v83HairMesh = BlossomUpperBodyBuilder.buildBlossomHairMesh(
@@ -1370,6 +1384,7 @@ class VulvaAnatomySceneMesh {
                     v84HeadCervicalWeights = if (useV84Head) v84HeadResult!!.cervicalRotWeights else FloatArray(0),
                     v84OralSleeveDepth = if (useV84Head) v84HeadResult!!.oralSleeveDepth else FloatArray(0),
                     v84OralUpperSign = if (useV84Head) v84HeadResult!!.oralUpperSign else FloatArray(0),
+                    v84VertexTags = if (useV84Head) v84HeadResult!!.vertexTags else IntArray(0),
                     eyelidRimsMesh = if (nextHasEyelidRims) blossomEyelidRimsMesh else null,
                     mouthInteriorMesh = if (nextHasMouthInterior) blossomMouthInteriorMesh else null,
                     mouthInteriorJawWeights = blossomMouthInteriorJawWeights
@@ -1398,7 +1413,7 @@ class VulvaAnatomySceneMesh {
                     }
                     lastBetaSmoothNeckSeam = state.betaSmoothNeckSeam
                 }
-                if (v4HairChanged && !state.betaV4SculptedHair && !state.betaV5NaturalHair) {
+                if (v4HairChanged && !state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair) {
                     if (!useV83HairFraming) {
                         BlossomUpperBodyBuilder.applyHairBeta(
                             hairMesh = baselineHairMesh,
@@ -1441,7 +1456,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedHeadTurn = Float.NaN
             }
             if (state.betaSoftHair != lastBetaSoftHair) {
-                if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV83HairFraming) {
+                if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair && !useV83HairFraming) {
                     BlossomUpperBodyBuilder.applyHairBeta(
                         hairMesh = baselineHairMesh,
                         headRigCache = blossomHeadRigCache,

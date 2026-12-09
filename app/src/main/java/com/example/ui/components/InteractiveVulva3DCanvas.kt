@@ -1088,8 +1088,16 @@ fun InteractiveVulva3DCanvas(
     val leftGluteY = remember(sessionState) { Animatable(sessionState.leftGluteY) }
     val rightGluteX = remember(sessionState) { Animatable(sessionState.rightGluteX) }
     val rightGluteY = remember(sessionState) { Animatable(sessionState.rightGluteY) }
-    val eyeBlink = remember(sessionState) { Animatable(sessionState.eyeBlink) }
-    val eyeBlinkR = remember(sessionState) { Animatable(sessionState.eyeBlinkR) }
+    val initialRestoredBlink = remember(sessionState) {
+        BlossomBlinkController.resolveRestoredBlinkValues(
+            eyesHeldClosed = sessionState.eyesHeldClosed,
+            peakEpisodeActive = sessionState.peakEpisodeActive,
+            savedBlinkL = sessionState.eyeBlink,
+            savedBlinkR = sessionState.eyeBlinkR
+        )
+    }
+    val eyeBlink = remember(sessionState) { Animatable(initialRestoredBlink.first) }
+    val eyeBlinkR = remember(sessionState) { Animatable(initialRestoredBlink.second) }
     // Lifelike Beta (Tab 2) live micro-behavior channels
     val eyeGazeX = remember(sessionState) { Animatable(sessionState.eyeGazeX) }
     val eyeGazeY = remember(sessionState) { Animatable(sessionState.eyeGazeY) }
@@ -1329,8 +1337,14 @@ fun InteractiveVulva3DCanvas(
         sessionState.leftGluteY = leftGluteY.value
         sessionState.rightGluteX = rightGluteX.value
         sessionState.rightGluteY = rightGluteY.value
-        sessionState.eyeBlink = eyeBlink.value
-        sessionState.eyeBlinkR = eyeBlinkR.value
+        val (persistedBlinkL, persistedBlinkR) = BlossomBlinkController.resolvePersistedBlinkValues(
+            eyesHeldClosed = sessionState.eyesHeldClosed,
+            peakEpisodeActive = sessionState.peakEpisodeActive,
+            currentBlinkL = eyeBlink.value,
+            currentBlinkR = eyeBlinkR.value
+        )
+        sessionState.eyeBlink = persistedBlinkL
+        sessionState.eyeBlinkR = persistedBlinkR
         sessionState.eyeGazeX = eyeGazeX.value
         sessionState.eyeGazeY = eyeGazeY.value
         sessionState.idleHeadTurn = idleHeadTurn.value
@@ -2261,16 +2275,27 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    // Persistent Close/Open Eyes controller (keeps eyes closed until explicitly opened or reset)
+    // Persistent Close/Open Eyes controller (keeps eyes closed until explicitly opened or reset;
+    // recovers ANY partial or full closure > 0.001f when released so lids can never stick closed)
     LaunchedEffect(showExperimentalLegs, eyesHeldClosed, peakEpisodeActive) {
         if (!showExperimentalLegs || peakEpisodeActive) return@LaunchedEffect
         val spec = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
         if (eyesHeldClosed) {
-            launch { eyeBlink.animateTo(0.98f, spec) }
-            launch { eyeBlinkR.animateTo(0.98f, spec) }
-        } else if (eyeBlink.value > 0.35f || eyeBlinkR.value > 0.35f) {
-            launch { eyeBlink.animateTo(0f, spec) }
-            launch { eyeBlinkR.animateTo(0f, spec) }
+            kotlinx.coroutines.coroutineScope {
+                launch { eyeBlink.animateTo(BlossomBlinkController.HOLD_CLOSED_TARGET, spec) }
+                launch { eyeBlinkR.animateTo(BlossomBlinkController.HOLD_CLOSED_TARGET, spec) }
+            }
+        } else if (BlossomBlinkController.needsReopenRecovery(
+                eyesHeldClosed = false,
+                peakEpisodeActive = false,
+                currentBlinkL = eyeBlink.value,
+                currentBlinkR = eyeBlinkR.value
+            )
+        ) {
+            kotlinx.coroutines.coroutineScope {
+                launch { eyeBlink.animateTo(0f, spec) }
+                launch { eyeBlinkR.animateTo(0f, spec) }
+            }
         }
     }
 
@@ -3004,28 +3029,25 @@ fun InteractiveVulva3DCanvas(
         val peakBlinkJob = launch {
             suspend fun runPeakBlink(amp: Float, closeMs: Int, holdMs: Long, openMs: Int) {
                 val asym = latestBetaLife2AsymmetricBlinking
-                if (!asym) {
-                    eyeBlink.animateTo(amp, tween(closeMs, easing = FastOutSlowInEasing))
-                    delay(holdMs)
-                    eyeBlink.animateTo(0f, tween(openMs, easing = FastOutSlowInEasing))
-                    if (eyeBlinkR.value > 0.001f) eyeBlinkR.snapTo(0f)
-                    return
-                }
                 val leadLeft = blinkRng.nextFloat() < 0.54f
                 val staggerMs = (8 + blinkRng.nextInt(12)).toLong()
-                val jL = launch {
-                    if (!leadLeft) delay(staggerMs)
-                    eyeBlink.animateTo(amp, tween(closeMs, easing = FastOutSlowInEasing))
-                    delay(holdMs)
-                    eyeBlink.animateTo(0f, tween(openMs, easing = FastOutSlowInEasing))
-                }
-                val jR = launch {
-                    if (leadLeft) delay(staggerMs)
-                    eyeBlinkR.animateTo(amp, tween(closeMs, easing = FastOutSlowInEasing))
-                    delay(holdMs)
-                    eyeBlinkR.animateTo(0f, tween(openMs, easing = FastOutSlowInEasing))
-                }
-                jL.join(); jR.join()
+                BlossomBlinkController.runStructuredSingleBlink(
+                    amp = amp,
+                    closeMs = closeMs,
+                    holdMs = holdMs,
+                    openMs = openMs,
+                    asymmetric = asym,
+                    leadLeft = leadLeft,
+                    staggerMs = staggerMs,
+                    closeJitterMs = 0,
+                    openJitterMs = 0,
+                    trailAmp = amp,
+                    isHoldOrPeakActive = { latestEyesHeldClosed || latestPeakEpisodeActive },
+                    animateLeft = { target, dur -> eyeBlink.animateTo(target, tween(dur, easing = FastOutSlowInEasing)) },
+                    animateRight = { target, dur -> eyeBlinkR.animateTo(target, tween(dur, easing = FastOutSlowInEasing)) },
+                    snapLeft = { target -> eyeBlink.snapTo(target) },
+                    snapRight = { target -> eyeBlinkR.snapTo(target) }
+                )
             }
 
             // Sustained 4-second full eyelid closure right at start of the 16s peak event
@@ -3219,6 +3241,20 @@ fun InteractiveVulva3DCanvas(
         if (peakEpisodeActive || eyesHeldClosed) {
             return@LaunchedEffect
         }
+        // Immediately recover any residual partial/closed lid state before entering the idle wait loop
+        if (BlossomBlinkController.needsReopenRecovery(
+                eyesHeldClosed = false,
+                peakEpisodeActive = false,
+                currentBlinkL = eyeBlink.value,
+                currentBlinkR = eyeBlinkR.value
+            )
+        ) {
+            val recoverSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
+            kotlinx.coroutines.coroutineScope {
+                launch { eyeBlink.animateTo(0f, recoverSpec) }
+                launch { eyeBlinkR.animateTo(0f, recoverSpec) }
+            }
+        }
         val rng = kotlin.random.Random(System.currentTimeMillis())
 
         suspend fun runSingleBlink(
@@ -3228,45 +3264,35 @@ fun InteractiveVulva3DCanvas(
             openMs: Int,
             asymmetric: Boolean
         ) {
-            if (!asymmetric) {
-                eyeBlink.animateTo(amp, tween(durationMillis = closeMs, easing = FastOutSlowInEasing))
-                delay(holdMs)
-                eyeBlink.animateTo(0f, tween(durationMillis = openMs, easing = FastOutSlowInEasing))
-                if (eyeBlinkR.value > 0.001f) eyeBlinkR.snapTo(0f)
-                return
-            }
             val leadLeft = rng.nextFloat() < 0.54f
             // v21.0: 50% tighter L/R asymmetric stagger (8–19ms instead of 16–38ms)
             val staggerMs = (8 + rng.nextInt(12)).toLong()
             val closeJitter = (rng.nextInt(11) - 5)
             val openJitter = (rng.nextInt(13) - 6)
             val trailAmp = (amp * (0.95f + rng.nextFloat() * 0.05f)).coerceIn(0f, 1f)
-            val leftJob = coroutineScope.launch {
-                if (!leadLeft) delay(staggerMs)
-                val cMs = (closeMs + if (leadLeft) 0 else closeJitter).coerceAtLeast(48)
-                val oMs = (openMs + if (leadLeft) 0 else openJitter).coerceAtLeast(90)
-                val a = if (leadLeft) amp else trailAmp
-                eyeBlink.animateTo(a, tween(durationMillis = cMs, easing = FastOutSlowInEasing))
-                delay(holdMs)
-                eyeBlink.animateTo(0f, tween(durationMillis = oMs, easing = FastOutSlowInEasing))
-            }
-            val rightJob = coroutineScope.launch {
-                if (leadLeft) delay(staggerMs)
-                val cMs = (closeMs + if (!leadLeft) 0 else closeJitter).coerceAtLeast(48)
-                val oMs = (openMs + if (!leadLeft) 0 else openJitter).coerceAtLeast(90)
-                val a = if (!leadLeft) amp else trailAmp
-                eyeBlinkR.animateTo(a, tween(durationMillis = cMs, easing = FastOutSlowInEasing))
-                delay(holdMs)
-                eyeBlinkR.animateTo(0f, tween(durationMillis = oMs, easing = FastOutSlowInEasing))
-            }
-            leftJob.join()
-            rightJob.join()
+            BlossomBlinkController.runStructuredSingleBlink(
+                amp = amp,
+                closeMs = closeMs,
+                holdMs = holdMs,
+                openMs = openMs,
+                asymmetric = asymmetric,
+                leadLeft = leadLeft,
+                staggerMs = staggerMs,
+                closeJitterMs = closeJitter,
+                openJitterMs = openJitter,
+                trailAmp = trailAmp,
+                isHoldOrPeakActive = { latestEyesHeldClosed || latestPeakEpisodeActive },
+                animateLeft = { target, dur -> eyeBlink.animateTo(target, tween(durationMillis = dur, easing = FastOutSlowInEasing)) },
+                animateRight = { target, dur -> eyeBlinkR.animateTo(target, tween(durationMillis = dur, easing = FastOutSlowInEasing)) },
+                snapLeft = { target -> eyeBlink.snapTo(target) },
+                snapRight = { target -> eyeBlinkR.snapTo(target) }
+            )
         }
 
         delay(1600L)
         while (true) {
-            // Yield cleanly to the dedicated 10-second peak blink choreography while active
-            if (latestPeakEpisodeActive) {
+            // Yield cleanly to the dedicated 10-second peak blink choreography or user-held closed eyes
+            if (latestPeakEpisodeActive || latestEyesHeldClosed) {
                 delay(120L)
                 continue
             }

@@ -3493,7 +3493,7 @@ internal object BlossomUpperBodyBuilder {
         for ((stripIdx, cfg) in strips.withIndex()) {
             val baseVert = stripIdx * vertsPerStrip
             val uMin = if (v84Lash) (if (cfg.isUpper) -0.88f else -0.82f) else (if (cfg.isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-            val uMax = if (v84Lash) (if (cfg.isUpper) 0.92f else 0.86f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+            val uMax = if (v84Lash) (if (cfg.isUpper) 0.88f else 0.82f) else (if (cfg.isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
             val localGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
             val rawRootZ = FloatArray(LASH_COLS)
@@ -3674,7 +3674,9 @@ internal object BlossomUpperBodyBuilder {
         val useV5PortraitFace: Boolean = false,
         val useV84CraniofacialSdf: Boolean = false,
         val mouthOpenSlitDeltaPos: FloatArray = FloatArray(0),
-        val headCervicalRotWeights: FloatArray = FloatArray(0)
+        val headCervicalRotWeights: FloatArray = FloatArray(0),
+        val blinkIsSocketRecessed: BooleanArray = BooleanArray(0),
+        val blinkHorizWeights: FloatArray = FloatArray(0)
     ) {
         // Reusable scratch buffers (eliminates per-frame copyOf() heap allocations on blinks/gaze/turns)
         internal val headWorkScratch = FloatArray(headRestPosNorm.size)
@@ -3776,6 +3778,7 @@ internal object BlossomUpperBodyBuilder {
         v84HeadCervicalWeights: FloatArray = FloatArray(0),
         v84OralSleeveDepth: FloatArray = FloatArray(0),
         v84OralUpperSign: FloatArray = FloatArray(0),
+        v84VertexTags: IntArray = IntArray(0),
         eyelidRimsMesh: DynamicGlMesh? = null,
         mouthInteriorMesh: DynamicGlMesh? = null,
         mouthInteriorJawWeights: FloatArray = FloatArray(0)
@@ -3842,6 +3845,8 @@ internal object BlossomUpperBodyBuilder {
         val blinkIdxBuf = IntArray(headMesh.vertexCount)
         val blinkPosBuf = FloatArray(headMesh.vertexCount * 6)
         val blinkRightBuf = BooleanArray(headMesh.vertexCount)
+        val blinkSocketRecessedBuf = BooleanArray(headMesh.vertexCount)
+        val blinkHorizWBuf = FloatArray(headMesh.vertexCount)
         var blinkCount = 0
 
         val lidLiftIdxBuf = IntArray(headMesh.vertexCount)
@@ -3890,18 +3895,48 @@ internal object BlossomUpperBodyBuilder {
             if (ly <= lidBot || ly >= lidTop) continue
 
             val horizW = if (useV84Face) {
-                smoothStep(1.02f, 0.78f, abs(eyeU))
+                smoothStep(1.02f, 0.88f, abs(eyeU))
             } else {
                 smoothStep(1.08f, 0.78f, abs(eyeU))
             }
             if (horizW <= 0.002f) continue
 
-            val seamY = lowerLidY + (if (useV84Face) 0.0012f else 0.002f)
+            val seamY = lowerLidY + (if (useV84Face) 0.0008f else 0.002f)
             val targetLy: Float
             var targetLz = lz
             var useSphereNormalW = 0f
+            var isSocketRecessedVert = false
 
-            if (ly >= upperLidY) {
+            val dxEyeRest = lx - side * eyeCenterXAbs
+            val dyEyeRest = ly - eyeCenterY
+            val dzEyeRest = lz - eyeCenterZ
+            val distEyeRest = sqrt(dxEyeRest * dxEyeRest + dyEyeRest * dyEyeRest + dzEyeRest * dzEyeRest)
+            val vTag = if (useV84Face && i < v84VertexTags.size) v84VertexTags[i] else -1
+            val isV84RecessedSocket = useV84Face && (
+                (vTag == BlossomCraniofacialV84Builder.TAG_EYE_SOCKET && ly < upperLidY - 0.0012f) ||
+                    (ly < upperLidY - 0.0015f && ly > lowerLidY + 0.0015f && distEyeRest < eyeRadius + 0.0028f)
+                )
+
+            if (isV84RecessedSocket) {
+                // CRITICAL FIX: Recessed socket floor vertices inside the open eye aperture MUST remain
+                // strictly BEHIND the eyeball sphere at ALL blink values (0..1)! Never advance them in +Z
+                // ahead of the cornea (which caused the dark pink-brown recessed bowl to erupt through the
+                // iris/sclera during partial blinks and downward gaze tracking!).
+                isSocketRecessedVert = true
+                val tBelow = ((ly - lidBot) / (upperLidY - lidBot).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
+                val closedLy = lidBot + tBelow * (seamY - lidBot)
+                targetLy = ly * (1f - horizW) + closedLy * horizW
+                val dxEye = lx - side * eyeCenterXAbs
+                val dyEye = targetLy - eyeCenterY
+                val rad2 = dxEye * dxEye + dyEye * dyEye
+                val recessR = (eyeRadius - 0.0072f).coerceAtLeast(0.08f)
+                val maxRecessZ = if (rad2 < recessR * recessR) {
+                    eyeCenterZ + sqrt(recessR * recessR - rad2)
+                } else {
+                    lz
+                }
+                targetLz = min(lz, maxRecessZ)
+            } else if (ly >= upperLidY - (if (useV84Face) 0.0015f else 0f)) {
                 val tAbove = ((ly - upperLidY) / (lidTop - upperLidY).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
                 val tClosed = tAbove * (0.84f + 0.16f * tAbove)
                 val closedLy = seamY + tClosed * (lidTop - seamY)
@@ -3916,36 +3951,36 @@ internal object BlossomUpperBodyBuilder {
                     val blendedZ = lz * (1f - wrapW) + sphereZ * wrapW
                     targetLz = if (betaV5PortraitFace || useV84Face) {
                         if (useV84Face) {
-                            val clearGate = smoothStep(0.90f, 0.54f, eyeU) * smoothStep(-0.90f, -0.54f, eyeU)
-                            val clearR = eyeRadius + 0.0040f + 0.0070f * clearGate
+                            val clearGate = smoothStep(0.92f, 0.52f, abs(eyeU))
+                            val clearR = eyeRadius + 0.0055f + 0.0095f * clearGate
                             val minClearZ = if (rad2 < clearR * clearR) eyeCenterZ + sqrt(clearR * clearR - rad2) else blendedZ
                             blendedZ + (max(blendedZ, minClearZ) - blendedZ) * clearGate
                         } else blendedZ
                     } else max(lz, blendedZ)
-                    useSphereNormalW = wrapW * (if (useV84Face) smoothStep(0.94f, 0.58f, eyeU) else 1f)
+                    useSphereNormalW = wrapW * (if (useV84Face) smoothStep(0.94f, 0.58f, abs(eyeU)) else 1f)
                 }
             } else {
                 val tBelow = ((ly - lidBot) / (upperLidY - lidBot).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
                 val closedLy = lidBot + tBelow * (seamY - lidBot)
-                targetLy = ly * (1f - horizW) + closedLy * horizW
+                targetLy = if (useV84Face) {
+                    // Exterior lower-lid skin margin stays calm & stationary (tiny natural 0.0012f upward meet)
+                    ly + (seamY - ly).coerceIn(-0.0015f, 0.0020f) * horizW * smoothStep(0.55f, 1.0f, tBelow)
+                } else {
+                    ly * (1f - horizW) + closedLy * horizW
+                }
 
-                val dxEye = lx - side * eyeCenterXAbs
-                val dyEye = targetLy - eyeCenterY
-                val rad2 = dxEye * dxEye + dyEye * dyEye
-                val innerWrapR = eyeWrapR - 0.002f * (1f - tBelow)
-                val wrapW = horizW * smoothStep(0.0f, 0.10f, tBelow)
-                if (rad2 < innerWrapR * innerWrapR && wrapW > 0.001f) {
-                    val sphereZ = eyeCenterZ + sqrt(innerWrapR * innerWrapR - rad2)
-                    val blendedZ = lz * (1f - wrapW) + sphereZ * wrapW
-                    targetLz = if (betaV5PortraitFace || useV84Face) {
-                        if (useV84Face) {
-                            val clearGate = smoothStep(0.90f, 0.54f, eyeU) * smoothStep(-0.90f, -0.54f, eyeU)
-                            val clearR = eyeRadius + 0.0038f + 0.0067f * clearGate
-                            val minClearZ = if (rad2 < clearR * clearR) eyeCenterZ + sqrt(clearR * clearR - rad2) else blendedZ
-                            blendedZ + (max(blendedZ, minClearZ) - blendedZ) * clearGate
-                        } else blendedZ
-                    } else max(lz, blendedZ)
-                    useSphereNormalW = wrapW * (if (useV84Face) smoothStep(0.94f, 0.58f, eyeU) else 1f)
+                if (!useV84Face) {
+                    val dxEye = lx - side * eyeCenterXAbs
+                    val dyEye = targetLy - eyeCenterY
+                    val rad2 = dxEye * dxEye + dyEye * dyEye
+                    val innerWrapR = eyeWrapR - 0.002f * (1f - tBelow)
+                    val wrapW = horizW * smoothStep(0.0f, 0.10f, tBelow)
+                    if (rad2 < innerWrapR * innerWrapR && wrapW > 0.001f) {
+                        val sphereZ = eyeCenterZ + sqrt(innerWrapR * innerWrapR - rad2)
+                        val blendedZ = lz * (1f - wrapW) + sphereZ * wrapW
+                        targetLz = if (betaV5PortraitFace) blendedZ else max(lz, blendedZ)
+                        useSphereNormalW = wrapW
+                    }
                 }
             }
 
@@ -3968,6 +4003,8 @@ internal object BlossomUpperBodyBuilder {
 
             blinkIdxBuf[blinkCount] = i
             blinkRightBuf[blinkCount] = lx >= 0f
+            blinkSocketRecessedBuf[blinkCount] = isSocketRecessedVert
+            blinkHorizWBuf[blinkCount] = horizW
             val d = blinkCount * 6
             blinkPosBuf[d] = closedW[0]; blinkPosBuf[d + 1] = closedW[1]; blinkPosBuf[d + 2] = closedW[2]
             blinkPosBuf[d + 3] = cnx; blinkPosBuf[d + 4] = cny; blinkPosBuf[d + 5] = cnz
@@ -4323,7 +4360,7 @@ internal object BlossomUpperBodyBuilder {
                     } else 0f
                     val palateLiftY = if (palateClearW > 0.001f) {
                         val deepRoofGate = smoothStep(0.14f, 0.42f, od)
-                        val targetRoofY = -0.406f - 0.018f * (1f - ovalArc)
+                        val targetRoofY = -0.358f - 0.018f * (1f - ovalArc)
                         (targetRoofY - ly).coerceAtLeast(0f) * palateClearW * deepRoofGate
                     } else 0f
                     val palateBackZ = -0.056f * palateClearW * smoothStep(0.008f, 0.18f, od)
@@ -4347,7 +4384,7 @@ internal object BlossomUpperBodyBuilder {
                         smoothStep(0.44f, 0.58f, lz) * neckFade
 
                     // Soft natural commissure rounding pulling corners gently inward into an expressive oval
-                    val cornerExtW = exp(-(((ax - 0.148f) / 0.046f).let { it * it } + ((ly + 0.464f) / 0.056f).let { it * it })) *
+                    val cornerExtW = exp(-(((ax - 0.148f) / 0.046f).let { it * it } + ((ly + 0.414f) / 0.056f).let { it * it })) *
                         smoothStep(0.38f, 0.56f, lz) * neckFade
                     val cornerInW = (cornerExtW * (1f - isSleeve) + cornerBuccalW * isSleeve).coerceIn(0f, 1f)
 
@@ -4375,7 +4412,7 @@ internal object BlossomUpperBodyBuilder {
                     // stay strictly below the philtrum hollow AND strictly behind the curved exterior philtrum/cheek
                     // skin envelope so ZERO vertex or 1-pixel corner speck can ever pop through at any mouthOpen!
                     if (od > 0.002f && oSign >= -0.05f) {
-                        val maxSafeRoofY = -0.406f - 0.028f * (1f - ovalArc)
+                        val maxSafeRoofY = -0.358f - 0.028f * (1f - ovalArc)
                         if (ly + dlyM > maxSafeRoofY) {
                             dlyM = (maxSafeRoofY - ly).coerceAtLeast(0f)
                         }
@@ -4913,7 +4950,9 @@ internal object BlossomUpperBodyBuilder {
             mouthOpenSlitDeltaPos = if (useV83Face && !useV84Face) mouthOpenSlitDeltaBuf.copyOf(mouthOpenCount * 3) else FloatArray(0),
             headCervicalRotWeights = if (betaV84CraniofacialSdf && v84HeadCervicalWeights.size == headMesh.vertexCount) {
                 v84HeadCervicalWeights
-            } else FloatArray(0)
+            } else FloatArray(0),
+            blinkIsSocketRecessed = if (useV84Face) blinkSocketRecessedBuf.copyOf(blinkCount) else BooleanArray(0),
+            blinkHorizWeights = if (useV84Face) blinkHorizWBuf.copyOf(blinkCount) else FloatArray(0)
         )
     }
 
@@ -5017,40 +5056,21 @@ internal object BlossomUpperBodyBuilder {
     ) {
         val turn = headTurn.coerceIn(-1f, 1f)
         val pitch = headPitch.coerceIn(-1f, 1f)
-        val blinkLBase = eyeBlink.coerceIn(0f, 1f)
-        val blinkRBase = (blinkLBase + eyeBlinkRightOffset).coerceIn(0f, 1f)
         val gazeX = eyeGazeX.coerceIn(-1f, 1f)
         val gazeY = eyeGazeY.coerceIn(-1f, 1f)
         val lidTrackW = eyelidGazeTrack.coerceIn(0f, 1f)
-        // v36.0 Soft Resting Eyelids Beta: subtle neutral upper-lid overlap over the top of the iris
-        // (~13.5% of closure travel at neutral gaze) that eases off cleanly when looking upward,
-        // blends smoothly with downward gaze tracking, and reaches exact 1.0 on full blink — driving
-        // upper lid margin, 3D upper eyelashes, and eye aperture in 100% lockstep.
-        val restSoftLid = if (softRestingEyes) {
-            0.135f * (1f - 0.72f * smoothStep(0f, 1f, gazeY))
-        } else {
-            0f
-        }
-        val downTrackClosure = if (lidTrackW > 1e-4f && gazeY < 0f) {
-            (-gazeY * 0.28f * lidTrackW).coerceIn(0f, 0.30f)
-        } else {
-            0f
-        }
-        val baseLidClosure = (restSoftLid + downTrackClosure * (1f - restSoftLid)).coerceIn(0f, 0.42f)
+        val (effBlinkL, effBlinkR) = BlossomBlinkController.computeEffectiveEyeBlinks(
+            eyeBlink = eyeBlink,
+            eyeBlinkRightOffset = eyeBlinkRightOffset,
+            eyeGazeY = gazeY,
+            eyelidGazeTrack = lidTrackW,
+            softRestingEyes = softRestingEyes,
+            useV84CraniofacialSdf = cache.useV84CraniofacialSdf
+        )
         val upTrackLift = if (lidTrackW > 1e-4f && gazeY > 0f) {
             (gazeY * 0.90f * lidTrackW).coerceIn(0f, 1f)
         } else {
             0f
-        }
-        val effBlinkL = if (baseLidClosure > 1e-4f) {
-            (blinkLBase + baseLidClosure * (1f - blinkLBase)).coerceIn(0f, 1f)
-        } else {
-            blinkLBase
-        }
-        val effBlinkR = if (baseLidClosure > 1e-4f) {
-            (blinkRBase + baseLidClosure * (1f - blinkRBase)).coerceIn(0f, 1f)
-        } else {
-            blinkRBase
         }
         val rollExtra = headRollOffset.coerceIn(-0.12f, 0.12f)
         val warmth = faceWarmth.coerceIn(0f, 1f)
@@ -5202,6 +5222,13 @@ internal object BlossomUpperBodyBuilder {
                 val bIdx = cache.blinkVertIndices
                 val bRight = cache.blinkVertIsRight
                 val bClosed = cache.blinkClosedPosNorm
+                val isV84Blink = cache.useV84CraniofacialSdf && cache.blinkIsSocketRecessed.size == bIdx.size
+                val bRecessed = cache.blinkIsSocketRecessed
+                val bHorizW = cache.blinkHorizWeights
+                val v84EyeCxAbs = BlossomCraniofacialV84Builder.EYE_CENTER_X
+                val v84EyeCy = BlossomCraniofacialV84Builder.EYE_CENTER_Y
+                val v84EyeCz = BlossomCraniofacialV84Builder.EYE_CENTER_Z
+                val v84EyeR = BlossomCraniofacialV84Builder.EYE_RADIUS
                 // v74.0 Smooth spherical-arc chord lift during partial blink/wink (0 at open=0 & closed=1; prevents inward lid collapse over cornea!)
                 val arcScaleZ = 0.0062f * HEAD_SCALE
                 val arcWy = -arcScaleZ * SIN_PITCH
@@ -5211,11 +5238,48 @@ internal object BlossomUpperBodyBuilder {
                     if (vBlink <= 1e-4f) continue
                     val h = bIdx[k] * 6
                     val b = k * 6
-                    val dyTravel = abs(bClosed[b + 1] - buf[h + 1]) + abs(bClosed[b + 2] - buf[h + 2])
-                    val arcW = (4f * vBlink * (1f - vBlink)) * (dyTravel / (0.048f * HEAD_SCALE)).coerceIn(0f, 1f)
-                    buf[h] = buf[h] + (bClosed[b] - buf[h]) * vBlink
-                    buf[h + 1] = buf[h + 1] + (bClosed[b + 1] - buf[h + 1]) * vBlink + arcWy * arcW
-                    buf[h + 2] = buf[h + 2] + (bClosed[b + 2] - buf[h + 2]) * vBlink + arcWz * arcW
+                    if (isV84Blink && bRecessed[k]) {
+                        // Recessed eye-socket vertices stay strictly behind the eyeball at every blink fraction (zero +Z chord arc!)
+                        buf[h] = buf[h] + (bClosed[b] - buf[h]) * vBlink
+                        buf[h + 1] = buf[h + 1] + (bClosed[b + 1] - buf[h + 1]) * vBlink
+                        buf[h + 2] = buf[h + 2] + (bClosed[b + 2] - buf[h + 2]) * vBlink
+                    } else {
+                        val dyTravel = abs(bClosed[b + 1] - buf[h + 1]) + abs(bClosed[b + 2] - buf[h + 2])
+                        val arcW = (4f * vBlink * (1f - vBlink)) * (dyTravel / (0.048f * HEAD_SCALE)).coerceIn(0f, 1f)
+                        var wx = buf[h] + (bClosed[b] - buf[h]) * vBlink
+                        var wy = buf[h + 1] + (bClosed[b + 1] - buf[h + 1]) * vBlink + arcWy * arcW
+                        var wz = buf[h + 2] + (bClosed[b + 2] - buf[h + 2]) * vBlink + arcWz * arcW
+                        // Exact mid-blink spherical clearance over the v84 eyeball so the descending upper lid
+                        // glides smoothly around the curved cornea with ZERO clipping at blink = 0.25..0.95!
+                        if (isV84Blink && dyTravel > 0.004f) {
+                            val side = if (bRight[k]) 1f else -1f
+                            val hw = bHorizW[k]
+                            val dyL = wy - HEAD_CENTER_Y
+                            val dzL = wz - HEAD_CENTER_Z
+                            val lx = wx / HEAD_SCALE
+                            val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
+                            var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                            val dxE = lx - side * v84EyeCxAbs
+                            val dyE = ly - v84EyeCy
+                            val rad2 = dxE * dxE + dyE * dyE
+                            val clearR = v84EyeR + 0.0080f + 0.0068f * hw * vBlink
+                            if (rad2 < clearR * clearR && lz > v84EyeCz) {
+                                val minLz = v84EyeCz + sqrt(clearR * clearR - rad2)
+                                if (lz < minLz) {
+                                    lz = lz + (minLz - lz) * hw
+                                    val sxW = lx * HEAD_SCALE
+                                    val syW = ly * HEAD_SCALE
+                                    val szW = lz * HEAD_SCALE
+                                    wx = sxW
+                                    wy = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
+                                    wz = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
+                                }
+                            }
+                        }
+                        buf[h] = wx
+                        buf[h + 1] = wy
+                        buf[h + 2] = wz
+                    }
                     val nx = buf[h + 3] + (bClosed[b + 3] - buf[h + 3]) * vBlink
                     val ny = buf[h + 4] + (bClosed[b + 4] - buf[h + 4]) * vBlink
                     val nz = buf[h + 5] + (bClosed[b + 5] - buf[h + 5]) * vBlink
@@ -5357,9 +5421,34 @@ internal object BlossomUpperBodyBuilder {
                 }
                 if (sideBlink > 1e-4f) {
                     val arcW = if (isUpper) 4f * sideBlink * (1f - sideBlink) else 0f
-                    buf[s] = buf[s] + (closed[s] - buf[s]) * sideBlink
-                    buf[s + 1] = buf[s + 1] + (closed[s + 1] - buf[s + 1]) * sideBlink + arcLashWy * arcW
-                    buf[s + 2] = buf[s + 2] + (closed[s + 2] - buf[s + 2]) * sideBlink + arcLashWz * arcW
+                    var wx = buf[s] + (closed[s] - buf[s]) * sideBlink
+                    var wy = buf[s + 1] + (closed[s + 1] - buf[s + 1]) * sideBlink + arcLashWy * arcW
+                    var wz = buf[s + 2] + (closed[s + 2] - buf[s + 2]) * sideBlink + arcLashWz * arcW
+                    if (cache.useV84CraniofacialSdf && isUpper) {
+                        val side = if (cache.lashVertIsRight[i]) 1f else -1f
+                        val dyL = wy - HEAD_CENTER_Y
+                        val dzL = wz - HEAD_CENTER_Z
+                        val lx = wx / HEAD_SCALE
+                        val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
+                        var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                        val dxE = lx - side * BlossomCraniofacialV84Builder.EYE_CENTER_X
+                        val dyE = ly - BlossomCraniofacialV84Builder.EYE_CENTER_Y
+                        val rad2 = dxE * dxE + dyE * dyE
+                        val lashClearR = BlossomCraniofacialV84Builder.EYE_RADIUS + 0.0156f
+                        if (rad2 < lashClearR * lashClearR && lz > BlossomCraniofacialV84Builder.EYE_CENTER_Z) {
+                            val minLz = BlossomCraniofacialV84Builder.EYE_CENTER_Z + sqrt(lashClearR * lashClearR - rad2)
+                            if (lz < minLz) {
+                                lz = minLz
+                                val syW = ly * HEAD_SCALE
+                                val szW = lz * HEAD_SCALE
+                                wy = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
+                                wz = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
+                            }
+                        }
+                    }
+                    buf[s] = wx
+                    buf[s + 1] = wy
+                    buf[s + 2] = wz
                     val nx = buf[s + 3] + (closed[s + 3] - buf[s + 3]) * sideBlink
                     val ny = buf[s + 4] + (closed[s + 4] - buf[s + 4]) * sideBlink
                     val nz = buf[s + 5] + (closed[s + 5] - buf[s + 5]) * sideBlink
@@ -5399,9 +5488,34 @@ internal object BlossomUpperBodyBuilder {
                 }
                 if (sideBlink > 1e-4f) {
                     val arcW = if (isUpper) 4f * sideBlink * (1f - sideBlink) else 0f
-                    buf[s] = buf[s] + (closed[s] - buf[s]) * sideBlink
-                    buf[s + 1] = buf[s + 1] + (closed[s + 1] - buf[s + 1]) * sideBlink + arcRimWy * arcW
-                    buf[s + 2] = buf[s + 2] + (closed[s + 2] - buf[s + 2]) * sideBlink + arcRimWz * arcW
+                    var wx = buf[s] + (closed[s] - buf[s]) * sideBlink
+                    var wy = buf[s + 1] + (closed[s + 1] - buf[s + 1]) * sideBlink + arcRimWy * arcW
+                    var wz = buf[s + 2] + (closed[s + 2] - buf[s + 2]) * sideBlink + arcRimWz * arcW
+                    if (cache.useV84CraniofacialSdf && isUpper) {
+                        val side = if (cache.eyelidRimsIsRight[i]) 1f else -1f
+                        val dyL = wy - HEAD_CENTER_Y
+                        val dzL = wz - HEAD_CENTER_Z
+                        val lx = wx / HEAD_SCALE
+                        val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
+                        var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                        val dxE = lx - side * BlossomCraniofacialV84Builder.EYE_CENTER_X
+                        val dyE = ly - BlossomCraniofacialV84Builder.EYE_CENTER_Y
+                        val rad2 = dxE * dxE + dyE * dyE
+                        val rimClearR = BlossomCraniofacialV84Builder.EYE_RADIUS + 0.0038f
+                        if (rad2 < rimClearR * rimClearR && lz > BlossomCraniofacialV84Builder.EYE_CENTER_Z) {
+                            val minLz = BlossomCraniofacialV84Builder.EYE_CENTER_Z + sqrt(rimClearR * rimClearR - rad2)
+                            if (lz < minLz) {
+                                lz = minLz
+                                val syW = ly * HEAD_SCALE
+                                val szW = lz * HEAD_SCALE
+                                wy = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
+                                wz = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
+                            }
+                        }
+                    }
+                    buf[s] = wx
+                    buf[s + 1] = wy
+                    buf[s + 2] = wz
                     val nx = buf[s + 3] + (closed[s + 3] - buf[s + 3]) * sideBlink
                     val ny = buf[s + 4] + (closed[s + 4] - buf[s + 4]) * sideBlink
                     val nz = buf[s + 5] + (closed[s + 5] - buf[s + 5]) * sideBlink

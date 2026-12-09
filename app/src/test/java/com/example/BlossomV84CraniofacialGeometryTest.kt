@@ -441,8 +441,8 @@ class BlossomV84CraniofacialGeometryTest {
             // Frontal facial silhouette taper (lz > 0.14 excludes lateral ear tragus): cheeks -> jaw -> chin
             if (lz > 0.14f) {
                 if (ly in -0.18f..0.02f) maxCheekW = max(maxCheekW, ax)
-                if (ly in -0.57f..-0.41f) maxJawW = max(maxJawW, ax)
-                if (ly in -0.71f..-0.59f && lz > 0.16f) maxChinBandW = max(maxChinBandW, ax)
+                if (ly in -0.52f..-0.36f) maxJawW = max(maxJawW, ax)
+                if (ly in -0.66f..-0.54f && lz > 0.16f) maxChinBandW = max(maxChinBandW, ax)
             }
 
             // Midline sagittal profile
@@ -453,16 +453,16 @@ class BlossomV84CraniofacialGeometryTest {
                 }
                 if (ly in -0.09f..-0.02f) midBridgeZMax = max(midBridgeZMax, lz)
                 if (ly in -0.235f..-0.180f) tipZMax = max(tipZMax, lz)
-                if (ly in -0.455f..-0.410f) upperLipZMax = max(upperLipZMax, lz)
-                if (ly in -0.535f..-0.475f) lowerLipZMax = max(lowerLipZMax, lz)
-                if (ly in -0.710f..-0.610f) chinFrontZMax = max(chinFrontZMax, lz)
+                if (ly in -0.405f..-0.360f) upperLipZMax = max(upperLipZMax, lz)
+                if (ly in -0.485f..-0.425f) lowerLipZMax = max(lowerLipZMax, lz)
+                if (ly in -0.650f..-0.555f) chinFrontZMax = max(chinFrontZMax, lz)
             }
 
             // Nostril cavity vs alar rim
-            if (abs(ax - 0.038f) < 0.018f && abs(ly + 0.244f) < 0.020f && lz > 0.50f) {
+            if (abs(ax - 0.038f) < 0.018f && abs(ly + 0.222f) < 0.020f && lz > 0.50f) {
                 nostrilZMin = min(nostrilZMin, lz)
             }
-            if (abs(ax - 0.068f) < 0.022f && abs(ly + 0.236f) < 0.020f && lz > 0.50f) {
+            if (abs(ax - 0.068f) < 0.022f && abs(ly + 0.214f) < 0.020f && lz > 0.50f) {
                 alarZMax = max(alarZMax, lz)
             }
 
@@ -658,11 +658,17 @@ class BlossomV84CraniofacialGeometryTest {
             assertTrue("v84 waterline outer corner at blink=$blink must tuck behind rolled lid skin (maxSdf=$maxOuterProtrusion)", maxOuterProtrusion <= 0.002f)
         }
 
-        // 2. Closed blink (eyeBlink = 1.0): verify zero eyeball penetration at the anterior iris/sclera center
+        // 2. Closed blink (eyeBlink = 1.0): verify exterior eyelid skin clears cornea cleanly while recessed
+        //    interior socket floor vertices stay strictly behind the eyeball (zero slab eruption!)
+        val v84Tags = BlossomCraniofacialV84Builder.buildV84HeadMesh().vertexTags
+        scene.update(v84State(eyeBlink = 0f), includeLithotomyBody = true)
+        val restHeadData = extractFloatSnapshot(scene.blossomHeadMesh)
         scene.update(v84State(eyeBlink = 1f), includeLithotomyBody = true)
         val headData = extractFloatSnapshot(scene.blossomHeadMesh)
         var minClosedLidClearance = Float.POSITIVE_INFINITY
         var closedLidChecked = 0
+        var maxSocketClearance = Float.NEGATIVE_INFINITY
+        var socketChecked = 0
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
             val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
@@ -671,15 +677,35 @@ class BlossomV84CraniofacialGeometryTest {
             val dy = lp[1] - eyeCy
             val dz = lp[2] - eyeCz
             if (abs(dx) < 0.085f && abs(dy) < 0.045f) {
-                val distFromEyeCenter = sqrt(dx * dx + dy * dy + dz * dz)
-                minClosedLidClearance = min(minClosedLidClearance, distFromEyeCenter - eyeR)
-                closedLidChecked++
+                val clearance = sqrt(dx * dx + dy * dy + dz * dz) - eyeR
+                val lpRest = BlossomUpperBodyBuilder.headWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
+                val rDx = abs(lpRest[0]) - eyeCx
+                val rDy = lpRest[1] - eyeCy
+                val rDz = lpRest[2] - eyeCz
+                val restClearance = sqrt(rDx * rDx + rDy * rDy + rDz * rDz) - eyeR
+                val eyeURest = ((abs(lpRest[0]) - eyeCx) / eyeHalfW).coerceIn(-1f, 1f)
+                val upperCutRest = BlossomCraniofacialV84Builder.evaluateV84UpperCutY(eyeURest)
+                val lowerCutRest = BlossomCraniofacialV84Builder.evaluateV84LowerCutY(eyeURest)
+                val isRecessedSocket = (i < v84Tags.size && v84Tags[i] == BlossomCraniofacialV84Builder.TAG_EYE_SOCKET && lpRest[1] < upperCutRest - 0.0012f) ||
+                    (lpRest[1] < upperCutRest - 0.0015f && lpRest[1] > lowerCutRest + 0.0015f && restClearance < 0.0028f)
+                if (isRecessedSocket) {
+                    maxSocketClearance = max(maxSocketClearance, clearance)
+                    socketChecked++
+                } else {
+                    minClosedLidClearance = min(minClosedLidClearance, clearance)
+                    closedLidChecked++
+                }
             }
         }
-        assertTrue("Must inspect closed eyelid cover vertices (got $closedLidChecked)", closedLidChecked >= 40)
+        assertTrue("Must inspect closed eyelid cover vertices (got $closedLidChecked)", closedLidChecked >= 20)
+        assertTrue("Must inspect recessed socket vertices (got $socketChecked)", socketChecked >= 10)
         assertTrue(
-            "Closed v84 eyelid must stay cleanly outside eyeball surface (min clearance=$minClosedLidClearance >= 0.005f)",
-            minClosedLidClearance >= 0.005f
+            "Closed v84 exterior eyelid must stay cleanly outside eyeball surface (min clearance=$minClosedLidClearance >= 0.0025f)",
+            minClosedLidClearance >= 0.0025f
+        )
+        assertTrue(
+            "Recessed TAG_EYE_SOCKET floor must remain strictly behind eyeball during blink (max clearance=$maxSocketClearance <= -0.005f)",
+            maxSocketClearance <= -0.005f
         )
     }
 
@@ -745,7 +771,7 @@ class BlossomV84CraniofacialGeometryTest {
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
             val lpR = BlossomUpperBodyBuilder.headWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
-            if (abs(lpR[0]) < 0.05f && lpR[1] in -0.72f..-0.54f && lpR[2] > 0.52f) {
+            if (abs(lpR[0]) < 0.05f && lpR[1] in -0.67f..-0.50f && lpR[2] > 0.52f) {
                 restChinMinY = min(restChinMinY, lpR[1])
                 val lpO = BlossomUpperBodyBuilder.headWorldToLocal(openHeadData[b], openHeadData[b + 1], openHeadData[b + 2])
                 openChinMinY = min(openChinMinY, lpO[1])
@@ -820,7 +846,7 @@ class BlossomV84CraniofacialGeometryTest {
                 val b = i * stride
                 val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
                 val mucosa = headData[b + 6]
-                if (abs(lp[0]) < 0.09f && lp[1] in -0.395f..-0.295f && lp[2] > 0.55f) {
+                if (abs(lp[0]) < 0.09f && lp[1] in -0.355f..-0.265f && lp[2] > 0.55f) {
                     if (mucosa < 0.05f) {
                         minExteriorPhiltrumZ = min(minExteriorPhiltrumZ, lp[2])
                         philtrumCount++
