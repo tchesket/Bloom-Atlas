@@ -1655,6 +1655,12 @@ class VulvaGlTextureView(
             // v64.0 Front-to-back opaque ordering: render opaque body/skin/nails/eyes/hair BEFORE
             // background cushion drape so hardware Early-Z skips occluded mattress fragments!
             drawMeshList(mesh.blossomSkinMeshes, materialType = 0.0f)
+            if (mesh.blossomButtPlugMeshes.isNotEmpty()) {
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(-1.5f, -1.5f)
+                drawMeshList(mesh.blossomButtPlugMeshes, materialType = 8.0f)
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            }
             if ((currentDeform.betaV4MouthAndJaw || currentDeform.betaV5PortraitFace || currentDeform.betaV81NoseAndLipMouth || currentDeform.betaV82OpenMouthAndSkin || currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf) && currentDeform.mouthOpen > 0.01f) {
                 // Pass H (v75.0 / v76.0 / v81.0 / v82.0 / v83.0 / v84.0): 3D recessed oral vault, sculpted upper & lower teeth/gumlines, and moist 3D tongue
                 drawMeshList(mesh.blossomMouthInteriorMeshes, materialType = 7.0f)
@@ -1696,6 +1702,12 @@ class VulvaGlTextureView(
             }
         } else {
             drawMeshList(mesh.coreMeshes, materialType = 0.0f)
+            if (mesh.blossomButtPlugMeshes.isNotEmpty()) {
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(-1.5f, -1.5f)
+                drawMeshList(mesh.blossomButtPlugMeshes, materialType = 8.0f)
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            }
         }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
@@ -2953,6 +2965,49 @@ class VulvaGlTextureView(
                 vec3 Lrim = normalize(vec3(0.42, 0.28, -0.84));
 
                 // -----------------------------------------------------------------
+                // -----------------------------------------------------------------
+                // PASS I: 3D CONTOURED BUTT PLUG (SILICONE & FACETED CRYSTAL GEM)
+                // -----------------------------------------------------------------
+                if (uMaterialType > 7.5) {
+                    float cU = vMat.x;
+                    float cV = clamp(vMat.y, 0.0, 1.0);
+                    float cAo = clamp(vMat.z, 0.45, 1.0);
+                    float cZone = vMat.w; // 4=satin plum-onyx silicone body, 5=faceted crystal gem base
+
+                    vec3 weaveAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                    vec3 plugAlbedo;
+                    float sheenGain;
+                    float specExp;
+                    vec3 Nplug = N;
+                    if (cZone > 4.5) {
+                        // Faceted ruby-rose crystal gemstone base with prismatic facet sparkle
+                        float facetWave = abs(sin(cU * 37.69911));
+                        float facetFlash = pow(facetWave, 3.0) * (1.0 - smoothstep(0.92, 1.0, cV));
+                        plugAlbedo = mix(vec3(0.46, 0.05, 0.14), vec3(0.96, 0.42, 0.58), facetFlash * 0.72 + 0.18 * (1.0 - cV));
+                        sheenGain = 0.92;
+                        specExp = 112.0;
+                        Nplug = normalize(N + weaveAxis * ((facetWave - 0.5) * 0.22));
+                    } else {
+                        // Smooth body-safe deep plum-onyx satin silicone with lubricated neck sheen
+                        float lubeZone = 1.0 - smoothstep(0.28, 0.72, cV);
+                        plugAlbedo = mix(vec3(0.085, 0.042, 0.068), vec3(0.145, 0.072, 0.112), cV * 0.75);
+                        sheenGain = mix(0.42, 0.72, lubeZone);
+                        specExp = mix(46.0, 88.0, lubeZone);
+                    }
+
+                    float dKeyP = clamp((dot(Nplug, Lkey) + 0.24) / 1.24, 0.0, 1.0);
+                    float dFillP = clamp((dot(Nplug, Lfill) + 0.26) / 1.26, 0.0, 1.0);
+                    vec3 HkeyP = normalize(Lkey + V);
+                    float satSpec = pow(max(dot(Nplug, HkeyP), 0.0), specExp) * sheenGain;
+                    float rimSpec = pow(clamp(1.0 - max(dot(Nplug, V), 0.0), 0.0, 1.0), 2.5) * 0.22;
+
+                    vec3 plugLit = plugAlbedo * (0.28 + dKeyP * 0.68 + dFillP * 0.24) * cAo +
+                                   mix(plugAlbedo * 1.45, vec3(0.96, 0.80, 0.86), 0.45) * (satSpec + rimSpec) * cAo;
+                    vec3 plugMapped = pow(clamp((plugLit / (plugLit + vec3(0.74))) * 1.28, 0.0, 1.0), vec3(1.01));
+                    gl_FragColor = vec4(plugMapped, 1.0);
+                    return;
+                }
+
                 // -----------------------------------------------------------------
                 // PASS H (v75.0): 3D INTERNAL MOUTH — DARK ORAL VAULT, SCULPTED
                 //                 UPPER/LOWER TEETH & GUMLINES, AND MOIST 3D TONGUE

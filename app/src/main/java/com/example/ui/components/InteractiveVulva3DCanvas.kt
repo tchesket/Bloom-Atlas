@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,8 +44,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -118,6 +122,7 @@ import com.example.data.model.SensitivityTier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -1058,6 +1063,7 @@ fun InteractiveVulva3DCanvas(
     val context = LocalContext.current
     val composeHaptic = LocalHapticFeedback.current
     val hapticsEngine = remember(context) { AnatomyHapticsEngine(context) }
+    val peakAudioEngine = remember { BlossomPeakAudioEngine() }
     val coroutineScope = rememberCoroutineScope()
 
     val tone = VulvaToneStyles[toneIndex.coerceIn(0, VulvaToneStyles.lastIndex)]
@@ -1146,6 +1152,7 @@ fun InteractiveVulva3DCanvas(
     var peakRefractoryUntilMs by sessionState.peakRefractoryUntilMsState
     var postPeakSighToken by sessionState.postPeakSighTokenState
     var postPeakSighCount by sessionState.postPeakSighCountState
+    var over100AudioArmed by remember(sessionState) { mutableStateOf(false) }
     var arousalWetness by sessionState.arousalWetnessState
     var clitoralEngorgement by sessionState.clitoralEngorgementState
     var sessionLeftFootPlanted by sessionState.leftFootPlantedState
@@ -1177,6 +1184,8 @@ fun InteractiveVulva3DCanvas(
     val rightArmProgress = remember(sessionState) { Animatable(sessionState.rightArmProgress) }
     val leftArmTransition = remember(sessionState) { Animatable(sessionState.leftArmTransition) }
     val rightArmTransition = remember(sessionState) { Animatable(sessionState.rightArmTransition) }
+    val clitoralRubAngleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubAngleRad) }
+    val clitoralRubRadiusScaleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubRadiusScale) }
     var showMovementsMenu by sessionState.showMovementsMenuState
     var eyesHeldClosed by sessionState.eyesHeldClosedState
 
@@ -1192,6 +1201,10 @@ fun InteractiveVulva3DCanvas(
     var isOrbitMode by sessionState.isOrbitModeState
     var dramaticSideLight by sessionState.dramaticSideLightState
     var showExperimentalLegs by sessionState.showExperimentalLegsState
+    val clitoralRubActive = showExperimentalLegs &&
+        (leftArmPose == BlossomArmPose.RUB_CLITORIS || rightArmPose == BlossomArmPose.RUB_CLITORIS)
+    var showButtPlug by sessionState.showButtPlugState
+    var peakAudioEnabled by sessionState.peakAudioEnabledState
     // Buried compatibility toggle: restores exact pre-Beta v1 vulva, seam, neck, and hair appearance
     var showAdvancedRendering by sessionState.showAdvancedRenderingState
     var legacyVulvaMode by sessionState.legacyVulvaModeState
@@ -1387,6 +1400,8 @@ fun InteractiveVulva3DCanvas(
         sessionState.rightArmProgress = rightArmProgress.value
         sessionState.leftArmTransition = leftArmTransition.value
         sessionState.rightArmTransition = rightArmTransition.value
+        sessionState.clitoralRubAngleRad = clitoralRubAngleState.floatValue
+        sessionState.clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue
         sessionState.camYaw = camYaw.value
         sessionState.camPitch = camPitch.value
         sessionState.camZoom = camZoom.value
@@ -1399,7 +1414,21 @@ fun InteractiveVulva3DCanvas(
     DisposableEffect(sessionState) {
         onDispose {
             hapticsEngine.cancel()
+            peakAudioEngine.release()
             persistAnimatablesToSession()
+        }
+    }
+
+    val canvasLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(canvasLifecycleOwner, peakAudioEngine) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                peakAudioEngine.stop()
+            }
+        }
+        canvasLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            canvasLifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -1479,6 +1508,8 @@ fun InteractiveVulva3DCanvas(
             rightArmProgress = rightArmProgress,
             leftArmTransition = leftArmTransition,
             rightArmTransition = rightArmTransition,
+            clitoralRubAngleState = clitoralRubAngleState,
+            clitoralRubRadiusScaleState = clitoralRubRadiusScaleState,
             camYaw = camYaw,
             camPitch = camPitch,
             camZoom = camZoom,
@@ -1517,6 +1548,7 @@ fun InteractiveVulva3DCanvas(
     val latestBetaBreastSizeBoost by rememberUpdatedState(activeBreastSizeBoost)
     val latestPeakPreEventActive by rememberUpdatedState(peakPreEventActive)
     val latestPeakEpisodeActive by rememberUpdatedState(peakEpisodeActive)
+    val latestPeakAudioEnabled by rememberUpdatedState(peakAudioEnabled)
 
     fun applyAutoArmCommands(output: EventGestureArmOutput) {
         if (!output.hasCommands) return
@@ -1562,6 +1594,26 @@ fun InteractiveVulva3DCanvas(
         blossomSpreadPoseActive = nextTwoHand
         leftArmPose = nextLeft
         rightArmPose = nextRight
+    }
+
+    fun setClitoralRubActive(active: Boolean) {
+        if (active) {
+            val useLeft = leftArmPose == BlossomArmPose.RUB_CLITORIS ||
+                (rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST)
+            if (blossomSpreadPoseActive) {
+                setTwoHandSpreadActive(false)
+            }
+            setSideArmPose(isLeft = useLeft, targetPose = BlossomArmPose.RUB_CLITORIS)
+        } else {
+            if (leftArmPose == BlossomArmPose.RUB_CLITORIS) {
+                sessionState.eventGestureController.onUserArmCommand(true)
+                leftArmPose = BlossomArmPose.REST
+            }
+            if (rightArmPose == BlossomArmPose.RUB_CLITORIS) {
+                sessionState.eventGestureController.onUserArmCommand(false)
+                rightArmPose = BlossomArmPose.REST
+            }
+        }
     }
 
     fun setLegExtension(leftTarget: Float? = null, rightTarget: Float? = null) {
@@ -1633,6 +1685,10 @@ fun InteractiveVulva3DCanvas(
             latestLeftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
                 latestRightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V
             )
+        val anyRubClitorisHeld = !resetLegs && (
+            latestLeftArmPose == BlossomArmPose.RUB_CLITORIS ||
+                latestRightArmPose == BlossomArmPose.RUB_CLITORIS
+            )
         val outerRestTarget = if (anyLabiaSpreadHeld) {
             min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, activeMaxSpread)
         } else {
@@ -1643,7 +1699,11 @@ fun InteractiveVulva3DCanvas(
         } else {
             0f
         }
-        val hoodRestTarget = if (anyOneHandVHeld) BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET else 0f
+        val hoodRestTarget = when {
+            anyOneHandVHeld -> BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET
+            anyRubClitorisHeld -> 0.05f
+            else -> 0f
+        }
         val leftBreastHeld = !resetLegs && latestLeftArmPose == BlossomArmPose.GRAB_BREAST
         val rightBreastHeld = !resetLegs && latestRightArmPose == BlossomArmPose.GRAB_BREAST
         coroutineScope.launch { leftOuterSpread.animateTo(outerRestTarget, tissueSpring) }
@@ -1669,6 +1729,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { rightGluteY.animateTo(0f, gluteSpring) }
         // Only reset legs & head pose when explicitly requested (e.g., Reset button) — they are positional, not elastic
         if (resetLegs) {
+            clitoralRubRadiusScaleState.floatValue = 0f
             val positionalSpring = spring<Float>(
                 dampingRatio = 0.78f,
                 stiffness = Spring.StiffnessVeryLow
@@ -1691,6 +1752,7 @@ fun InteractiveVulva3DCanvas(
             peakPreEventActive = false
             peakEpisodeActive = false
             peakPostCooldownActive = false
+            over100AudioArmed = false
             peakRecoveryFastEndMs = 0L
             peakRecoveryHoldUntilMs = 0L
             applyAutoArmCommands(sessionState.eventGestureController.onEventEndedOrCancelled())
@@ -1864,7 +1926,11 @@ fun InteractiveVulva3DCanvas(
             leftArmProgress.value > 0.35f
 
         if (canDirectTransition) {
-            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || target == BlossomArmPose.SPREAD_LABIA_1H_V) {
+            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                target == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                prevPose == BlossomArmPose.RUB_CLITORIS ||
+                target == BlossomArmPose.RUB_CLITORIS
+            ) {
                 1120
             } else {
                 860
@@ -1948,9 +2014,11 @@ fun InteractiveVulva3DCanvas(
                 launch { leftBreastX.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
                 launch { leftBreastY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
             }
-            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
@@ -1998,9 +2066,11 @@ fun InteractiveVulva3DCanvas(
                 launch { leftBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
                 launch { leftBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
-            if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevLowerPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
             }
@@ -2010,7 +2080,8 @@ fun InteractiveVulva3DCanvas(
             val startP = leftArmProgress.value
             val remaining = (1f - startP).coerceIn(0.05f, 1f)
             val baseMs = when (target) {
-                BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
+                BlossomArmPose.SPREAD_LABIA_1H_V,
+                BlossomArmPose.RUB_CLITORIS -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
                 BlossomArmPose.HAND_OVER_MOUTH -> 1380f
                 BlossomArmPose.UPPER_CHEST_REST -> 1320f
@@ -2077,7 +2148,11 @@ fun InteractiveVulva3DCanvas(
             rightArmProgress.value > 0.35f
 
         if (canDirectTransition) {
-            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || target == BlossomArmPose.SPREAD_LABIA_1H_V) {
+            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                target == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                prevPose == BlossomArmPose.RUB_CLITORIS ||
+                target == BlossomArmPose.RUB_CLITORIS
+            ) {
                 1120
             } else {
                 860
@@ -2161,9 +2236,11 @@ fun InteractiveVulva3DCanvas(
                 launch { rightBreastX.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
                 launch { rightBreastY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
             }
-            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
@@ -2211,9 +2288,11 @@ fun InteractiveVulva3DCanvas(
                 launch { rightBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
                 launch { rightBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
-            if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevLowerPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
             }
@@ -2223,7 +2302,8 @@ fun InteractiveVulva3DCanvas(
             val startP = rightArmProgress.value
             val remaining = (1f - startP).coerceIn(0.05f, 1f)
             val baseMs = when (target) {
-                BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
+                BlossomArmPose.SPREAD_LABIA_1H_V,
+                BlossomArmPose.RUB_CLITORIS -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
                 BlossomArmPose.HAND_OVER_MOUTH -> 1380f
                 BlossomArmPose.UPPER_CHEST_REST -> 1320f
@@ -2269,6 +2349,85 @@ fun InteractiveVulva3DCanvas(
                             }
                         }
                         else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    // Gentle small-circle clitoral hood self-touch & physiological heart-rate driver for RUB_CLITORIS.
+    // Seats index+middle fingertips softly on the clitoral hood, circles gently, elevates HR via the exact
+    // user glans-rubbing sensitivity curve (1.0f), keeps rubbing through the 136->152 BPM pre-event sequence,
+    // and smoothly winds down when HR hits 152 BPM (Phase 1 -> Phase 2) or when pose returns to REST.
+    LaunchedEffect(showExperimentalLegs, leftArmPose, rightArmPose) {
+        val leftRub = leftArmPose == BlossomArmPose.RUB_CLITORIS
+        val rightRub = rightArmPose == BlossomArmPose.RUB_CLITORIS
+        val anyRubActive = showExperimentalLegs && (leftRub || rightRub)
+        val twoPi = 2f * PI.toFloat()
+        if (!anyRubActive) {
+            var lastNs = System.nanoTime()
+            while (clitoralRubRadiusScaleState.floatValue > 0.001f) {
+                delay(16L)
+                val nowNs = System.nanoTime()
+                val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+                lastNs = nowNs
+                clitoralRubRadiusScaleState.floatValue =
+                    (clitoralRubRadiusScaleState.floatValue - dtSec * 3.8f).coerceAtLeast(0f)
+                clitoralRubAngleState.floatValue =
+                    (clitoralRubAngleState.floatValue + dtSec * 3.0f * clitoralRubRadiusScaleState.floatValue) % twoPi
+            }
+            clitoralRubRadiusScaleState.floatValue = 0f
+            return@LaunchedEffect
+        }
+
+        var lastNs = System.nanoTime()
+        var lastStimPushMs = 0L
+        while (true) {
+            delay(16L)
+            val nowNs = System.nanoTime()
+            val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+            lastNs = nowNs
+
+            val leftEngage = if (leftRub) {
+                if (leftArmFromPose != BlossomArmPose.REST) leftArmTransition.value else leftArmProgress.value
+            } else {
+                0f
+            }
+            val rightEngage = if (rightRub) {
+                if (rightArmFromPose != BlossomArmPose.REST) rightArmTransition.value else rightArmProgress.value
+            } else {
+                0f
+            }
+            val engage = max(leftEngage, rightEngage).coerceIn(0f, 1f)
+            val targetRadiusScale = smoothStepPose(0.68f, 0.94f, engage)
+            val curScale = clitoralRubRadiusScaleState.floatValue
+            val nextScale = if (curScale < targetRadiusScale) {
+                (curScale + dtSec * 2.8f).coerceAtMost(targetRadiusScale)
+            } else {
+                (curScale - dtSec * 3.6f).coerceAtLeast(targetRadiusScale)
+            }
+            clitoralRubRadiusScaleState.floatValue = nextScale
+
+            if (nextScale > 0.02f) {
+                val ang = clitoralRubAngleState.floatValue
+                val omega = (5.35f + 0.55f * sin(ang * 0.5f)) * (0.45f + 0.55f * nextScale)
+                val nextAng = (ang + omega * dtSec) % twoPi
+                clitoralRubAngleState.floatValue = nextAng
+
+                val anyManualTissueTouch = !latestOrbitMode && activePointerCount > 0
+                val otherHoldingHood = latestHoldOpen ||
+                    latestLeftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                    latestRightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V
+                if (!anyManualTissueTouch && !otherHoldingHood && engage >= 0.72f) {
+                    val subtleHood = (0.035f + 0.055f * ((sin(nextAng) + 1f) * 0.5f)) * nextScale
+                    coroutineScope.launch { hoodRetraction.snapTo(subtleHood) }
+                }
+
+                if (engage >= 0.72f) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastStimPushMs >= 42L) {
+                        lastStimPushMs = nowMs
+                        registerPhysiologicalStimulus(1.0f, isDragMotion = true)
                     }
                 }
             }
@@ -2338,6 +2497,7 @@ fun InteractiveVulva3DCanvas(
             peakPreEventActive = false
             peakEpisodeActive = false
             peakPostCooldownActive = false
+            over100AudioArmed = false
             peakRecoveryFastEndMs = 0L
             peakRecoveryHoldUntilMs = 0L
             arousalWetness = 0f
@@ -2401,6 +2561,9 @@ fun InteractiveVulva3DCanvas(
                 heartRateBpm = PEAK_PRE_EVENT_TARGET_BPM
                 arousalWetness = 1f
                 clitoralEngorgement = CLITORAL_ENGORGEMENT_PEAK_MAX
+                // Stop clitoral self-rubbing and return arm/hand to resting position once HR reaches 152 BPM
+                if (leftArmPose == BlossomArmPose.RUB_CLITORIS) leftArmPose = BlossomArmPose.REST
+                if (rightArmPose == BlossomArmPose.RUB_CLITORIS) rightArmPose = BlossomArmPose.REST
             }
 
             // Phase 2 -> Phase 3 Transition: end 16-second peak event -> 3–4 deep slow heavy recovery sighs
@@ -2508,6 +2671,18 @@ fun InteractiveVulva3DCanvas(
                 }
             }
 
+            // Arousal > 100 BPM vocal trigger ("mmm" hums + heavy breathing, paused during cooldown unless re-stimulated)
+            val activeBuildupOver100 = !peakPreEventActive &&
+                !peakEpisodeActive &&
+                !peakPostCooldownActive &&
+                heartRateBpm >= 100f &&
+                (nowMs >= peakRecoveryHoldUntilMs || (nowMs >= peakRefractoryUntilMs && heartRateDrive > 0.08f))
+            if (activeBuildupOver100 && !over100AudioArmed) {
+                over100AudioArmed = true
+            } else if (peakPreEventActive || peakEpisodeActive || peakPostCooldownActive || heartRateBpm < 95f) {
+                over100AudioArmed = false
+            }
+
             // Optional 136 BPM Event Gestures + isolated Beta Lab Gesture Preview orchestration
             val gestureCtrl = sessionState.eventGestureController
             when {
@@ -2576,6 +2751,14 @@ fun InteractiveVulva3DCanvas(
             val jInR = launch { shoulderRelaxR.animateTo(liftTarget * 0.94f, tween(inhaleMs + 60, easing = FastOutSlowInEasing)) }
             val jInM = launch {
                 if (!latestPeakEpisodeActive && manualMouthOpen.value < 0.05f) {
+                    if (latestPeakAudioEnabled && !latestPeakPreEventActive) {
+                        peakAudioEngine.playSingleHeavyBreath(
+                            enabled = true,
+                            inhale = true,
+                            intensity = (0.76f - idx * 0.14f).coerceIn(0.32f, 0.78f),
+                            seed = System.nanoTime() xor (idx.toLong() + 31L)
+                        )
+                    }
                     peakMouthOpen.animateTo(mouthPartTarget * 0.65f, tween(inhaleMs, easing = FastOutSlowInEasing))
                 }
             }
@@ -2587,6 +2770,14 @@ fun InteractiveVulva3DCanvas(
             val jExR = launch { shoulderRelaxR.animateTo(dropTarget * 0.96f, tween(exhaleMs + 80, easing = FastOutSlowInEasing)) }
             val jExM = launch {
                 if (!latestPeakEpisodeActive && manualMouthOpen.value < 0.05f) {
+                    if (latestPeakAudioEnabled && !latestPeakPreEventActive) {
+                        peakAudioEngine.playSingleSigh(
+                            enabled = true,
+                            sighIndex = idx,
+                            seed = System.nanoTime() xor idx.toLong(),
+                            includeHeavyInhale = false
+                        )
+                    }
                     peakMouthOpen.animateTo(mouthPartTarget, tween((exhaleMs * 0.45f).toInt(), easing = FastOutSlowInEasing))
                     peakMouthOpen.animateTo(0f, tween((exhaleMs * 0.55f).toInt(), easing = FastOutSlowInEasing))
                 }
@@ -2601,6 +2792,56 @@ fun InteractiveVulva3DCanvas(
             launch { shoulderRelaxR.animateTo(0f, settleSpec) }
             if (manualMouthOpen.value < 0.05f) {
                 launch { peakMouthOpen.animateTo(0f, settleSpec) }
+            }
+        }
+    }
+
+    // Female Vocal & Heavy Breathing Audio Controller (synthesized real-time glottal + formant + breath audio):
+    //  - HR > 100 BPM: soft "mmm" hums + intimate heavy breathing
+    //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched moans & urgent breathy inhales
+    //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams + heavy breathing
+    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, over100AudioArmed, peakPreEventActive, peakEpisodeActive) {
+        if (!showExperimentalLegs || !peakAudioEnabled) {
+            peakAudioEngine.stop()
+            return@LaunchedEffect
+        }
+        when {
+            peakEpisodeActive -> {
+                val startMs = System.currentTimeMillis()
+                val endMs = peakEpisodeEndMs.coerceAtLeast(startMs + 1_000L)
+                peakAudioEngine.playPeakClimax(
+                    enabled = true,
+                    startMs = startMs,
+                    endMs = endMs,
+                    isStillPeak = { latestShowFullBody && latestPeakEpisodeActive && latestPeakAudioEnabled }
+                )
+            }
+            peakPreEventActive -> {
+                val startMs = peakPreEventStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                peakAudioEngine.playPreEventMoans(
+                    enabled = true,
+                    startMs = startMs,
+                    durationMs = PEAK_PRE_EVENT_DURATION_MS,
+                    isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
+                )
+            }
+            over100AudioArmed -> {
+                peakAudioEngine.playArousedHumsOver100(
+                    enabled = true,
+                    getHeartRateBpm = { latestHeartRateBpm },
+                    shouldKeepPlaying = {
+                        latestShowFullBody &&
+                            latestPeakAudioEnabled &&
+                            !latestPeakPreEventActive &&
+                            !latestPeakEpisodeActive &&
+                            latestHeartRateBpm >= 95f
+                    }
+                )
+            }
+            else -> {
+                if (peakAudioEngine.currentMode != BlossomPeakAudioEngine.AudioMode.POST_SIGH) {
+                    peakAudioEngine.stop()
+                }
             }
         }
     }
@@ -4069,6 +4310,2355 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Capture the beta controls separately so Surface and BoxWithConstraints stay
+    // below the DEX invoke-range limit of 255 argument words.
+    val betaControls: @Composable BoxScope.() -> Unit = {
+        // Always-on-top Floating Hamburger Beta Menu (Vulva + Life + Life+)
+        val activeVulvaBetaCount =
+            (if (betaV3OrganicContinuity) 1 else 0) +
+            (if (betaV3SoftPigmentation) 1 else 0) +
+            (if (betaV3AnatomicalAsymmetry) 1 else 0) +
+            (if (betaV3RegionalSurfaceDetail) 1 else 0) +
+            (if (betaV3LabialVestibuleBlend) 1 else 0) +
+            (if (betaV3IntricateLabiaFolds) 1 else 0) +
+            (if (betaV3MedialRootContinuity) 1 else 0) +
+            (if (betaV3HoodMonsBlend) 1 else 0) +
+            (if (betaV3HoodMonsUpperBlend) 1 else 0) +
+            (if (betaV3InnerTissueSheenStrength > 0.005f) 1 else 0) +
+            (if (betaV3IntroitusRoundness > 0.005f) 1 else 0) +
+            (if (betaV3PeakWetnessIntensity > 0.005f) 1 else 0) +
+            (if (betaV3MucosalPinkness && betaV3MucosalPinknessStrength > 0.005f) 1 else 0) +
+            (if (betaVulvaElasticityEnabled && betaVulvaElasticity > 0.005f) 1 else 0) +
+            (if (betaBreastSizeBoostEnabled && betaBreastSizeBoost > 0.005f) 1 else 0)
+        val activeLifelikeBetaCount =
+            (if (betaLifeEyeMicrosaccades) 1 else 0) +
+            (if (betaLifeDoubleBlinking) 1 else 0) +
+            (if (betaLifeHeadRepositioning) 1 else 0) +
+            (if (betaLifeDeepBreathsSighs) 1 else 0) +
+            (if (betaLifeShoulderRelaxation) 1 else 0) +
+            (if (betaLifeFacialExpressions) 1 else 0)
+        val activeVisualRealismCount =
+            (if (betaRealismLayeredHair) 1 else 0) +
+            (if (betaRealismEyesAndLashes) 1 else 0) +
+            (if (betaRealismContactShadows) 1 else 0) +
+            (if (betaRealismDynamicCreases) 1 else 0) +
+            (if (betaRealismFacialMicro) 1 else 0) +
+            (if (betaRealismSurfaceMicro) 1 else 0) +
+            (if (betaRealismHipThighSwing) 1 else 0) +
+            (if (betaRealismFullFrontThigh) 1 else 0) +
+            (if (betaRealismProximalMedialThighVolume) 1 else 0) +
+            (if (betaRealismSdfThighOwnership) 1 else 0) +
+            (if (betaRealismCleanSdfThighRing) 1 else 0) +
+            (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
+            (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
+            (if (betaRealismPelvicSeamContinuity) 1 else 0) +
+            (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
+            (if (betaRealismCoreMaskSmoothAndGluteCurve) 1 else 0) +
+            (if (betaRealismKneeDeformationCorrection) 1 else 0) +
+            (if (betaRealismJointVolumePreservation) 1 else 0) +
+            (if (betaRealismPerinealProportion) 1 else 0) +
+            (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
+            (if (betaRealismDistributedGlutealVolume) 1 else 0) +
+            (if (betaEventGesturesEnabled) 1 else 0) +
+            (if (betaRealismRelaxedHands) 1 else 0) +
+            (if (betaRealismSoftRestingEyes) 1 else 0) +
+            (if (betaV4SculptedHair) 1 else 0) +
+            (if (betaV4FacialStructure) 1 else 0) +
+            (if (betaV4EyesAndEyelids) 1 else 0) +
+            (if (betaV4MouthAndJaw) 1 else 0) +
+            (if (betaV4ProceduralSkin) 1 else 0) +
+            (if (betaV5NaturalHair) 1 else 0) +
+            (if (betaV5PortraitFace) 1 else 0) +
+            (if (betaClassicFacePolish) 1 else 0) +
+            (if (betaV81EyelidAndEyeRealism) 1 else 0) +
+            (if (betaV81NoseAndLipMouth) 1 else 0) +
+            (if (betaV81FacialContourAndSkin) 1 else 0) +
+            (if (betaV82FacialSculptAndNose) 1 else 0) +
+            (if (betaV82EyelidEyeIntegration) 1 else 0) +
+            (if (betaV82OpenMouthAndSkin) 1 else 0) +
+            (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
+            (if (betaV84CraniofacialSdf) 1 else 0)
+        val activeLifelike2BetaCount =
+            (if (betaLife2EyelidTracking) 1 else 0) +
+            (if (betaLife2AsymmetricBlinking) 1 else 0) +
+            (if (betaLife2GazeAnticipation) 1 else 0) +
+            (if (betaLife2SubtleSwallowing) 1 else 0) +
+            (if (betaLife2PosturalSettling) 1 else 0) +
+            (if (betaLife2BreathFaceCoupling) 1 else 0) +
+            (if (betaLife2LivingWarmth) 1 else 0) +
+            (if (betaLife2ShowHeartRate) 1 else 0) +
+            activeVisualRealismCount
+        val displayedVulvaBetaCount = if (showExtraBetaOptions) activeVulvaBetaCount else 0
+        val displayedLifelikeBetaCount = if (showExtraBetaOptions) activeLifelikeBetaCount else 0
+        val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
+            activeLifelike2BetaCount
+        } else {
+            (if (betaV3MucosalPinkness && betaV3MucosalPinknessStrength > 0.005f) 1 else 0) +
+                (if (betaClassicFacePolish) 1 else 0) +
+                (if (betaV81EyelidAndEyeRealism) 1 else 0) +
+                (if (betaV81NoseAndLipMouth) 1 else 0) +
+                (if (betaV81FacialContourAndSkin) 1 else 0) +
+                (if (betaV82FacialSculptAndNose) 1 else 0) +
+                (if (betaV82EyelidEyeIntegration) 1 else 0) +
+                (if (betaV82OpenMouthAndSkin) 1 else 0) +
+                (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
+                (if (betaV84CraniofacialSdf) 1 else 0) +
+                (if (betaV5NaturalHair) 1 else 0) +
+                (if (betaV5PortraitFace) 1 else 0) +
+                (if (betaV4SculptedHair) 1 else 0) +
+                (if (betaV4FacialStructure) 1 else 0) +
+                (if (betaV4EyesAndEyelids) 1 else 0) +
+                (if (betaV4MouthAndJaw) 1 else 0) +
+                (if (betaV4ProceduralSkin) 1 else 0) +
+                (if (betaLife2ShowHeartRate) 1 else 0) +
+                (if (betaRealismFullFrontThigh) 1 else 0) +
+                (if (betaRealismProximalMedialThighVolume) 1 else 0) +
+                (if (betaRealismSdfThighOwnership) 1 else 0) +
+                (if (betaRealismCleanSdfThighRing) 1 else 0) +
+                (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
+                (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
+                (if (betaRealismPelvicSeamContinuity) 1 else 0) +
+                (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
+                (if (betaRealismCoreMaskSmoothAndGluteCurve) 1 else 0) +
+                (if (betaRealismKneeDeformationCorrection) 1 else 0) +
+                (if (betaRealismJointVolumePreservation) 1 else 0) +
+                (if (betaRealismPerinealProportion) 1 else 0) +
+                (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
+                (if (betaRealismDistributedGlutealVolume) 1 else 0) +
+                (if (betaRealismDynamicCreases) 1 else 0) +
+                (if (betaEventGesturesEnabled) 1 else 0)
+        }
+        val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
+
+        // Floating Hamburger Button anchored top-right over the 3D viewport (48dp touch target)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1D1416).copy(alpha = if (showBetaMenu) 0.92f else 0.78f))
+                .border(
+                    width = 1.dp,
+                    color = if (totalActiveBetaCount > 0) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    } else {
+                        Color.White.copy(alpha = 0.22f)
+                    },
+                    shape = CircleShape
+                )
+                .clickable {
+                    val nextOpen = !showBetaMenu
+                    showBetaMenu = nextOpen
+                    if (nextOpen) {
+                        showMovementsMenu = false
+                        showCameraSettings = false
+                    }
+                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                }
+                .testTag("beta_hamburger_button")
+                .semantics {
+                    contentDescription = if (showBetaMenu) {
+                        "Close Beta menu overlay"
+                    } else if (totalActiveBetaCount > 0) {
+                        "Open Beta menu overlay, $totalActiveBetaCount beta features active"
+                    } else {
+                        "Open Beta menu overlay"
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (showBetaMenu) Icons.Filled.Close else Icons.Filled.Menu,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+            if (totalActiveBetaCount > 0 && !showBetaMenu) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 5.dp, end = 5.dp)
+                        .size(19.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = totalActiveBetaCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+        }
+
+        // Translucent Compact Floating 3-Tab Beta Panel (v19.0: 60% height, ~30% narrower, higher translucency)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showBetaMenu,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.95f),
+            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.96f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 58.dp, end = 8.dp, start = 12.dp, bottom = 8.dp)
+        ) {
+            val panelScroll = rememberScrollState()
+            // Lock vertical scroll & fling strictly inside the Beta Lab panel so hitting top or
+            // bottom stops cleanly and never scrolls the parent AnatomyScreen LazyColumn.
+            val betaPanelScrollBlocker = remember {
+                object : NestedScrollConnection {
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource
+                    ): Offset = available
+
+                    override suspend fun onPostFling(
+                        consumed: Velocity,
+                        available: Velocity
+                    ): Velocity = available
+                }
+            }
+            val headerScrollAbsorber = rememberScrollableState { 0f }
+            Surface(
+                modifier = Modifier
+                    .widthIn(max = 222.dp)
+                    .heightIn(max = 200.dp)
+                    .nestedScroll(betaPanelScrollBlocker)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .testTag("beta_floating_panel"),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                border = androidx.compose.foundation.BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                ),
+                shadowElevation = 4.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 4.dp)
+                ) {
+                    // Non-scrolling header + 3-tab strip (absorbs vertical drags so parent page stays still)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scrollable(
+                                state = headerScrollAbsorber,
+                                orientation = Orientation.Vertical
+                            )
+                    ) {
+                        // Compact header + quick Reset All (turns toggles OFF while preserving last slider values)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Beta Lab",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (showExtraBetaOptions && totalActiveBetaCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            sessionState.disableAllBetaToggles()
+                                            applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                        .testTag("beta_reset_all_button")
+                                        .semantics {
+                                            contentDescription = "Turn off all active beta toggles"
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.80f))
+                                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "All off",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3-Tab Selector: Vulva | Life | Life+ (shown only when Extra Beta Options is enabled in Settings)
+                        if (showExtraBetaOptions) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                BetaMenuTabPill(
+                                    label = if (displayedVulvaBetaCount > 0) "Vulva $displayedVulvaBetaCount" else "Vulva",
+                                    selected = betaMenuTab == 0,
+                                    tag = "beta_tab_vulva",
+                                    onClick = { betaMenuTab = 0 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BetaMenuTabPill(
+                                    label = if (displayedLifelikeBetaCount > 0) "Life $displayedLifelikeBetaCount" else "Life",
+                                    selected = betaMenuTab == 1,
+                                    tag = "beta_tab_lifelike",
+                                    onClick = { betaMenuTab = 1 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BetaMenuTabPill(
+                                    label = if (displayedLifelike2BetaCount > 0) "Life+ $displayedLifelike2BetaCount" else "Life+",
+                                    selected = betaMenuTab == 2,
+                                    tag = "beta_tab_lifelike_plus",
+                                    onClick = { betaMenuTab = 2 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(panelScroll)
+                    ) {
+                        if (!showExtraBetaOptions) {
+                            Text(
+                                text = "Appearance & Facial Realism",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Mucosal pinkness",
+                                subtitle = "Shifts inner labia & vestibule toward soft rosy pink while keeping outer skin natural",
+                                checked = betaV3MucosalPinkness,
+                                tag = "toggle_beta_v3_mucosal_pinkness_compact",
+                                compact = true,
+                                onToggle = {
+                                    betaV3MucosalPinkness = !betaV3MucosalPinkness
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3MucosalPinkness) {
+                                BetaStrengthSliderRow(
+                                    label = "Mucosal pinkness strength",
+                                    value = betaV3MucosalPinknessStrength,
+                                    tag = "slider_beta_v3_mucosal_pinkness_compact",
+                                    onValueChange = { betaV3MucosalPinknessStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Classic Blossom HD face polish",
+                                subtitle = "Preserves Blossom's original head & look with softer nose, plush lips, HD eyes, silky brows & clean forehead",
+                                checked = betaClassicFacePolish,
+                                tag = "beta_classic_face_polish_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaClassicFacePolish = !betaClassicFacePolish
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Anatomical eyelids & natural eyes",
+                                subtitle = "Smooth globe-hugging eyelids, natural iris depth, crisp corneal reflections & soft sclera shading",
+                                checked = betaV81EyelidAndEyeRealism,
+                                tag = "beta_v81_eyelid_eye_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV81EyelidAndEyeRealism = !betaV81EyelidAndEyeRealism
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined nose, lips & open mouth",
+                                subtitle = "Softer nose tip & nostrils, full pigmented open-mouth lips, and anchored 3D teeth, gums & tongue",
+                                checked = betaV81NoseAndLipMouth,
+                                tag = "beta_v81_nose_lip_mouth_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV81NoseAndLipMouth = !betaV81NoseAndLipMouth
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Facial structure, jaw-neck & skin detail",
+                                subtitle = "Subtle cheekbone & orbital contours, cleaner side-profile jaw-neck line & fine natural skin texture",
+                                checked = betaV81FacialContourAndSkin,
+                                tag = "beta_v81_facial_contour_skin_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV81FacialContourAndSkin = !betaV81FacialContourAndSkin
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined face contour, jawline & nose",
+                                subtitle = "Heart-oval cheek & jaw profile, clean neck transition, smooth nasal bridge, rounded tip & sculpted nostrils",
+                                checked = betaV82FacialSculptAndNose,
+                                tag = "beta_v82_facial_sculpt_nose_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV82FacialSculptAndNose = !betaV82FacialSculptAndNose
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Seamless eyelids, brows & natural eyes",
+                                subtitle = "Flush eyelid seams with subtle inner corners, finer arched lashes, fuller brows & natural sapphire iris depth",
+                                checked = betaV82EyelidEyeIntegration,
+                                tag = "beta_v82_eyelid_eye_integration_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV82EyelidEyeIntegration = !betaV82EyelidEyeIntegration
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Natural open mouth, teeth & skin realism",
+                                subtitle = "Connected lower lip & chin during speech, seated upper teeth & moist pink tongue, plus balanced skin tone",
+                                checked = betaV82OpenMouthAndSkin,
+                                tag = "beta_v82_open_mouth_skin_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Unified 3D SDF craniofacial head (v84 M1)",
+                                subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
+                                checked = betaV84CraniofacialSdf,
+                                tag = "beta_v84_craniofacial_sdf_switch",
+                                compact = true,
+                                onToggle = {
+                                    betaV84CraniofacialSdf = !betaV84CraniofacialSdf
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Anatomical portrait face sculpt (v83)",
+                                subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
+                                checked = betaV83AnatomicalFaceSculpt,
+                                tag = "beta_v83_anatomical_face_sculpt_switch",
+                                compact = true,
+                                onToggle = {
+                                    betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Natural layered bob & fringe",
+                                subtitle = "Continuous wavy layered bob with airy wispy bangs (off = previous v4 hair)",
+                                checked = betaV5NaturalHair,
+                                tag = "beta_v5_natural_hair_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV5NaturalHair = !betaV5NaturalHair
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined portrait face & oval mouth",
+                                subtitle = "Heart-oval profile, smooth eyelids, feathered brows & natural oval mouth (off = previous v4 face)",
+                                checked = betaV5PortraitFace,
+                                tag = "beta_v5_portrait_face_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV5PortraitFace = !betaV5PortraitFace
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Sculpted volumetric hair",
+                                subtitle = "3D curved layered clumps with root lift, clean hairline, coherent flow & soft feathered ends",
+                                checked = betaV4SculptedHair,
+                                tag = "beta_v4_sculpted_hair_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV4SculptedHair = !betaV4SculptedHair
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined facial structure & nose",
+                                subtitle = "Softer rounder nasal tip & wings, smoother cheek transition, gentler philtrum & jawline",
+                                checked = betaV4FacialStructure,
+                                tag = "beta_v4_facial_structure_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV4FacialStructure = !betaV4FacialStructure
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined eyes & eyelids",
+                                subtitle = "3D eyelid rims, seated eyeballs, anchored lashes, natural iris & softbox reflections",
+                                checked = betaV4EyesAndEyelids,
+                                tag = "beta_v4_eyes_eyelids_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV4EyesAndEyelids = !betaV4EyesAndEyelids
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "3D mouth, teeth & jaw",
+                                subtitle = "Sculpted 3D lips, recessed teeth & moist tongue interior with hinged jaw opening",
+                                checked = betaV4MouthAndJaw,
+                                tag = "beta_v4_mouth_jaw_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV4MouthAndJaw = !betaV4MouthAndJaw
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Procedural skin pores & roughness",
+                                subtitle = "Multi-scale facial pores, subtle lip creases & regional satin vs velvety-matte skin",
+                                checked = betaV4ProceduralSkin,
+                                tag = "beta_v4_procedural_skin_toggle",
+                                compact = true,
+                                onToggle = {
+                                    betaV4ProceduralSkin = !betaV4ProceduralSkin
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Show heart rate (BPM)",
+                                subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
+                                checked = betaLife2ShowHeartRate,
+                                tag = "toggle_beta_life2_show_heart_rate",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2ShowHeartRate = !betaLife2ShowHeartRate
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Full front-thigh hip mobility",
+                                subtitle = "Moves the full upper & inner thigh from the hip while keeping the vulva & perineum anchored",
+                                checked = betaRealismFullFrontThigh,
+                                tag = "toggle_beta_realism_full_front_thigh",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismFullFrontThigh = !betaRealismFullFrontThigh
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Proximal medial thigh volume",
+                                subtitle = "Restores localized upper-inner adductor fullness & smooths the adduction contour",
+                                checked = betaRealismProximalMedialThighVolume,
+                                tag = "toggle_beta_realism_proximal_medial_thigh_volume",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismProximalMedialThighVolume = !betaRealismProximalMedialThighVolume
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
+                                Column {
+                                    BetaStrengthSliderRow(
+                                        label = "Volume strength",
+                                        value = betaRealismProximalMedialThighVolumeStrength,
+                                        tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
+                                        onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
+                                    )
+                                    BetaStrengthSliderRow(
+                                        label = "Superior correction reach",
+                                        value = betaRealismProximalMedialSuperiorReach,
+                                        tag = "slider_beta_realism_proximal_medial_superior_reach",
+                                        onValueChange = { betaRealismProximalMedialSuperiorReach = it }
+                                    )
+                                    BetaStrengthSliderRow(
+                                        label = "Proximal femoral influence",
+                                        value = betaRealismProximalMedialFemoralInfluence,
+                                        tag = "slider_beta_realism_proximal_medial_femoral_influence",
+                                        onValueChange = { betaRealismProximalMedialFemoralInfluence = it }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "SDF thigh-pelvis ownership",
+                                subtitle = "Uses 3D SDF thigh-vs-pelvis geometry so upper-inner thigh roots follow the femur naturally without pinching",
+                                checked = betaRealismSdfThighOwnership,
+                                tag = "toggle_beta_realism_sdf_thigh_ownership",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismSdfThighOwnership = !betaRealismSdfThighOwnership
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Anatomical thigh-pelvis ring",
+                                subtitle = "Smooth continuous 3D SDF ring around the upper thigh root with stationary pelvic core (off = v57)",
+                                checked = betaRealismCleanSdfThighRing,
+                                tag = "toggle_beta_realism_clean_sdf_thigh_ring",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismCleanSdfThighRing = !betaRealismCleanSdfThighRing
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Gluteal-femoral structural continuity",
+                                subtitle = "Couples posterior buttocks continuously into upper thighs during extension & closes cheeks over anus when legs close (off = v58)",
+                                checked = betaRealismGlutealFemoralContinuity,
+                                tag = "toggle_beta_realism_gluteal_femoral_continuity",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Inferomedial gluteal coupling",
+                                subtitle = "Couples perianal & lower-inner buttock skin smoothly with thigh flexion, extension, abduction & adduction while anchoring vulva and anus (off = v60)",
+                                checked = betaRealismInferomedialGlutealCoupling,
+                                tag = "toggle_beta_realism_inferomedial_gluteal_coupling",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismInferomedialGlutealCoupling = !betaRealismInferomedialGlutealCoupling
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Pelvic-thigh seam & root continuity",
+                                subtitle = "Unconditionally locks outer patch seam, shifts medial thigh-root contour superiorly & eliminates inferior gluteal pincers (off = v61)",
+                                checked = betaRealismPelvicSeamContinuity,
+                                tag = "toggle_beta_realism_pelvic_seam_continuity",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismPelvicSeamContinuity = !betaRealismPelvicSeamContinuity
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Inferior gluteal & pelvic seam reconciliation",
+                                subtitle = "Fills inferomedial buttock-to-thigh transition, smooths sub-anal cleft & reconciles bilateral ownership and patch overlap (off = v62)",
+                                checked = betaRealismInferiorGlutealReconcile,
+                                tag = "toggle_beta_realism_inferior_gluteal_reconcile",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismInferiorGlutealReconcile = !betaRealismInferiorGlutealReconcile
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Core mask smoothing & gluteal curve",
+                                subtitle = "C2-smoothed pelvic core mask boundary & refined lower inner buttock-to-thigh curvature (off = v63)",
+                                checked = betaRealismCoreMaskSmoothAndGluteCurve,
+                                tag = "toggle_beta_realism_core_mask_smooth_glute_curve",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismCoreMaskSmoothAndGluteCurve = !betaRealismCoreMaskSmoothAndGluteCurve
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Knee extension deformation repair",
+                                subtitle = "Smooth anti-compression knee transition, patellar glide & extended knee normal continuity",
+                                checked = betaRealismKneeDeformationCorrection,
+                                tag = "toggle_beta_realism_knee_deformation_correction",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismKneeDeformationCorrection = !betaRealismKneeDeformationCorrection
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Joint volume preservation",
+                                subtitle = "Localized pose-driven anti-collapse support across hip, knee, shoulder & elbow joints",
+                                checked = betaRealismJointVolumePreservation,
+                                tag = "toggle_beta_realism_joint_volume_preservation",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismJointVolumePreservation = !betaRealismJointVolumePreservation
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Perineal proportion refinement",
+                                subtitle = "Modestly shifts anal landmark anteriorly for more natural introitus-to-anus spacing",
+                                checked = betaRealismPerinealProportion,
+                                tag = "toggle_beta_realism_perineal_proportion",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismPerinealProportion = !betaRealismPerinealProportion
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Inferomedial gluteal volume refinement",
+                                subtitle = "Restores natural lower-inner buttock projection, cleft walls & dynamic leg-closure continuity (off/0% = v64)",
+                                checked = betaRealismInferomedialGlutealVolume,
+                                tag = "toggle_beta_realism_inferomedial_gluteal_volume",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismInferomedialGlutealVolume = !betaRealismInferomedialGlutealVolume
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
+                                Column {
+                                    BetaStrengthSliderRow(
+                                        label = "Volume refinement intensity",
+                                        value = betaRealismInferomedialGlutealVolumeStrength,
+                                        tag = "slider_beta_realism_inferomedial_gluteal_volume_strength",
+                                        onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Distributed gluteal volume refinement",
+                                        subtitle = "Replaces localized ridge with broad curved C2 cheek-to-thigh volume & extended-leg contour (off = v65)",
+                                        checked = betaRealismDistributedGlutealVolume,
+                                        tag = "toggle_beta_realism_distributed_gluteal_volume",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismDistributedGlutealVolume = !betaRealismDistributedGlutealVolume
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Mesh & skinning diagnostics",
+                                subtitle = "12-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
+                                checked = betaDiagThighWeightHeatmap,
+                                tag = "toggle_beta_diag_thigh_weight_heatmap",
+                                compact = true,
+                                onToggle = {
+                                    betaDiagThighWeightHeatmap = !betaDiagThighWeightHeatmap
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
+                                BetaDiagHeatmapModeSelector(
+                                    selectedMode = betaDiagThighWeightMode,
+                                    wireframeEnabled = betaDiagWireframe,
+                                    selectedStage = betaDiagDeformStage,
+                                    tagPrefix = "diag_mode_compact",
+                                    onSelect = { mode ->
+                                        betaDiagThighWeightMode = mode
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    },
+                                    onToggleWireframe = {
+                                        betaDiagWireframe = !betaDiagWireframe
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    },
+                                    onSelectStage = { stage ->
+                                        betaDiagDeformStage = stage
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Dynamic creases & landmarks",
+                                subtitle = "Adjustable hip creases, kneecaps, neck tendons & clavicles",
+                                checked = betaRealismDynamicCreases,
+                                tag = "toggle_beta_realism_dynamic_creases",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismDynamicCreases = !betaRealismDynamicCreases
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaRealismDynamicCreases) {
+                                BetaStrengthSliderRow(
+                                    label = "Crease intensity",
+                                    value = betaRealismDynamicCreasesStrength,
+                                    tag = "slider_beta_realism_dynamic_creases_strength",
+                                    onValueChange = { betaRealismDynamicCreasesStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Event gestures",
+                                subtitle = "Optional automatic hand gestures during the 136 BPM sequence (respects your posed arms)",
+                                checked = betaEventGesturesEnabled,
+                                tag = "toggle_beta_event_gestures",
+                                compact = true,
+                                onToggle = {
+                                    val next = !betaEventGesturesEnabled
+                                    betaEventGesturesEnabled = next
+                                    if (!next) {
+                                        applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
+                                    }
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            BetaLabGesturePreviewSection(
+                                selectedRoutine = selectedGesturePreviewRoutine,
+                                isPreviewActive = gesturePreviewActive,
+                                canReplay = sessionState.eventGestureController.lastPreviewSpec?.routine == selectedGesturePreviewRoutine,
+                                statusText = gesturePreviewStatusText,
+                                isRealEventActive = peakPreEventActive || peakEpisodeActive || peakPostCooldownActive,
+                                onSelectRoutine = { routine ->
+                                    selectedGesturePreviewRoutine = routine
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                onPreview = {
+                                    val nowMs = System.currentTimeMillis()
+                                    val out = sessionState.eventGestureController.startPreview(
+                                        routine = selectedGesturePreviewRoutine,
+                                        leftCurrentPose = leftArmPose,
+                                        rightCurrentPose = rightArmPose,
+                                        twoHandSpreadActive = blossomSpreadPoseActive,
+                                        nowMs = nowMs
+                                    )
+                                    applyAutoArmCommands(out)
+                                    gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                    gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                onReplay = {
+                                    val nowMs = System.currentTimeMillis()
+                                    val out = sessionState.eventGestureController.replayPreview(
+                                        fallbackRoutine = selectedGesturePreviewRoutine,
+                                        leftCurrentPose = leftArmPose,
+                                        rightCurrentPose = rightArmPose,
+                                        twoHandSpreadActive = blossomSpreadPoseActive,
+                                        nowMs = nowMs
+                                    )
+                                    applyAutoArmCommands(out)
+                                    gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                    gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                onStop = {
+                                    applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+                                    gesturePreviewActive = false
+                                    gesturePreviewStatusText = ""
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                        } else if (betaMenuTab == 0) {
+                            Text(
+                                text = "v38.0 tuned defaults (toggles preserve last slider value)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "1. Organic tissue continuity",
+                                subtitle = "Softens labial cushion slopes, commissure bridges & sulcus transitions",
+                                checked = betaV3OrganicContinuity,
+                                tag = "toggle_beta_v3_organic_continuity",
+                                compact = true,
+                                onToggle = {
+                                    betaV3OrganicContinuity = !betaV3OrganicContinuity
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3OrganicContinuity) {
+                                BetaStrengthSliderRow(
+                                    label = "Continuity strength (3×)",
+                                    value = betaV3ContinuityStrength,
+                                    tag = "slider_beta_v3_continuity_strength",
+                                    onValueChange = { betaV3ContinuityStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "2. Soft spatial pigmentation",
+                                subtitle = "Organically varies mucocutaneous edges & subtle vascular/melanin tones",
+                                checked = betaV3SoftPigmentation,
+                                tag = "toggle_beta_v3_soft_pigmentation",
+                                compact = true,
+                                onToggle = {
+                                    betaV3SoftPigmentation = !betaV3SoftPigmentation
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3SoftPigmentation) {
+                                BetaStrengthSliderRow(
+                                    label = "Pigmentation blend (3×)",
+                                    value = betaV3PigmentStrength,
+                                    tag = "slider_beta_v3_pigment_strength",
+                                    onValueChange = { betaV3PigmentStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "3. Subtle anatomical asymmetry",
+                                subtitle = "Natural bilateral fullness, lobe contour & fold variation",
+                                checked = betaV3AnatomicalAsymmetry,
+                                tag = "toggle_beta_v3_anatomical_asymmetry",
+                                compact = true,
+                                onToggle = {
+                                    betaV3AnatomicalAsymmetry = !betaV3AnatomicalAsymmetry
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3AnatomicalAsymmetry) {
+                                BetaStrengthSliderRow(
+                                    label = "Asymmetry strength (3×)",
+                                    value = betaV3AsymmetryStrength,
+                                    tag = "slider_beta_v3_asymmetry_strength",
+                                    onValueChange = { betaV3AsymmetryStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "4. Regional curvature & material",
+                                subtitle = "Differentiates outer skin grain, transitional satin, moist mucosa & glans",
+                                checked = betaV3RegionalSurfaceDetail,
+                                tag = "toggle_beta_v3_regional_surface",
+                                compact = true,
+                                onToggle = {
+                                    betaV3RegionalSurfaceDetail = !betaV3RegionalSurfaceDetail
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3RegionalSurfaceDetail) {
+                                BetaStrengthSliderRow(
+                                    label = "Surface detail (3×)",
+                                    value = betaV3SurfaceStrength,
+                                    tag = "slider_beta_v3_surface_strength",
+                                    onValueChange = { betaV3SurfaceStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "5. Labial-vestibule color blend",
+                                subtitle = "Smoothly melts the inner labial base into the vulvar vestibule color & tone",
+                                checked = betaV3LabialVestibuleBlend,
+                                tag = "toggle_beta_v3_labial_vestibule_blend",
+                                compact = true,
+                                onToggle = {
+                                    betaV3LabialVestibuleBlend = !betaV3LabialVestibuleBlend
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3LabialVestibuleBlend) {
+                                BetaStrengthSliderRow(
+                                    label = "Base blend strength",
+                                    value = betaV3LabialBlendStrength,
+                                    tag = "slider_beta_v3_labial_blend_strength",
+                                    onValueChange = { betaV3LabialBlendStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "6. Intricate labial folds & border",
+                                subtitle = "Wavy asymmetric border with tangled inner folds, varied wetness & rosy tint",
+                                checked = betaV3IntricateLabiaFolds,
+                                tag = "toggle_beta_v3_intricate_labia_folds",
+                                compact = true,
+                                onToggle = {
+                                    betaV3IntricateLabiaFolds = !betaV3IntricateLabiaFolds
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3IntricateLabiaFolds) {
+                                BetaStrengthSliderRow(
+                                    label = "Folds & border strength",
+                                    value = betaV3LabiaFoldsStrength,
+                                    tag = "slider_beta_v3_labia_folds_strength",
+                                    onValueChange = { betaV3LabiaFoldsStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "7. Vestibule-labial patch alignment",
+                                subtitle = "Aligns underlying mucosal patch to inner labia to remove pale skin bands",
+                                checked = betaV3MedialRootContinuity,
+                                tag = "toggle_beta_v3_medial_root_continuity",
+                                compact = true,
+                                onToggle = {
+                                    betaV3MedialRootContinuity = !betaV3MedialRootContinuity
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3MedialRootContinuity) {
+                                BetaStrengthSliderRow(
+                                    label = "Patch alignment strength",
+                                    value = betaV3MedialRootStrength,
+                                    tag = "slider_beta_v3_medial_root_strength",
+                                    onValueChange = { betaV3MedialRootStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Vulva elastic resistance",
+                                subtitle = "Firms labial pull resistance & lowers max spread up to 60%",
+                                checked = betaVulvaElasticityEnabled,
+                                tag = "toggle_beta_vulva_elasticity",
+                                compact = true,
+                                onToggle = {
+                                    betaVulvaElasticityEnabled = !betaVulvaElasticityEnabled
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaVulvaElasticityEnabled) {
+                                val elasticPct = (betaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) * 100f).roundToInt()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Resistance (max 60%)",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "+$elasticPct%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Slider(
+                                        value = betaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE),
+                                        onValueChange = { betaVulvaElasticity = it },
+                                        valueRange = 0f..VULVA_ELASTIC_MAX_RESISTANCE,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("slider_beta_vulva_elasticity")
+                                            .semantics {
+                                                contentDescription = "Vulva elastic resistance, $elasticPct percent"
+                                            }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Breast size boost",
+                                subtitle = "Boosts breast size up to +50% except the most petite setting",
+                                checked = betaBreastSizeBoostEnabled,
+                                tag = "toggle_beta_breast_size_boost",
+                                compact = true,
+                                onToggle = {
+                                    betaBreastSizeBoostEnabled = !betaBreastSizeBoostEnabled
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaBreastSizeBoostEnabled) {
+                                val boostPct = (betaBreastSizeBoost.coerceIn(0f, 0.50f) * 100f).roundToInt()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Boost amount (max 50%)",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "+$boostPct%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Slider(
+                                        value = betaBreastSizeBoost.coerceIn(0f, 0.50f),
+                                        onValueChange = { betaBreastSizeBoost = it },
+                                        valueRange = 0f..0.50f,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("slider_beta_breast_size_boost")
+                                            .semantics {
+                                                contentDescription = "Breast size boost, $boostPct percent"
+                                            }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "v28.0 Vulva Beta",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "8. Hood–mons skin blend",
+                                subtitle = "Softly harmonizes dorsal clitoral hood pigmentation into surrounding mons pubis skin",
+                                checked = betaV3HoodMonsBlend,
+                                tag = "toggle_beta_v3_hood_mons_blend",
+                                compact = true,
+                                onToggle = {
+                                    betaV3HoodMonsBlend = !betaV3HoodMonsBlend
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3HoodMonsBlend) {
+                                BetaStrengthSliderRow(
+                                    label = "Hood–mons blend strength",
+                                    value = betaV3HoodMonsStrength,
+                                    tag = "slider_beta_v3_hood_mons_strength",
+                                    onValueChange = { betaV3HoodMonsStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "9. Upper hood–mons color blend",
+                                subtitle = "Blends the triangular upper hood patch & shoulders into adjacent mons skin while preserving the glans",
+                                checked = betaV3HoodMonsUpperBlend,
+                                tag = "toggle_beta_v3_hood_mons_upper_blend",
+                                compact = true,
+                                onToggle = {
+                                    betaV3HoodMonsUpperBlend = !betaV3HoodMonsUpperBlend
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3HoodMonsUpperBlend) {
+                                BetaStrengthSliderRow(
+                                    label = "Upper hood–mons blend strength",
+                                    value = betaV3HoodMonsUpperStrength,
+                                    tag = "slider_beta_v3_hood_mons_upper_strength",
+                                    onValueChange = { betaV3HoodMonsUpperStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "v35.0 Vulva Surface, Contour & Wetness",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            BetaStrengthSliderRow(
+                                label = "Inner tissue sheen",
+                                value = betaV3InnerTissueSheenStrength,
+                                tag = "slider_beta_v3_inner_tissue_sheen",
+                                onValueChange = { betaV3InnerTissueSheenStrength = it }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            BetaStrengthSliderRow(
+                                label = "Rounder vaginal opening",
+                                value = betaV3IntroitusRoundness,
+                                tag = "slider_beta_v3_introitus_roundness",
+                                onValueChange = { betaV3IntroitusRoundness = it }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            BetaStrengthSliderRow(
+                                label = "Peak wetness intensity",
+                                value = betaV3PeakWetnessIntensity,
+                                tag = "slider_beta_v3_peak_wetness_intensity",
+                                onValueChange = { betaV3PeakWetnessIntensity = it }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Mucosal pinkness",
+                                subtitle = "Shifts inner labia & vestibule slightly away from dark reddish-brown toward soft rosy pink while keeping outer skin natural",
+                                checked = betaV3MucosalPinkness,
+                                tag = "toggle_beta_v3_mucosal_pinkness",
+                                compact = true,
+                                onToggle = {
+                                    betaV3MucosalPinkness = !betaV3MucosalPinkness
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaV3MucosalPinkness) {
+                                BetaStrengthSliderRow(
+                                    label = "Mucosal pinkness strength",
+                                    value = betaV3MucosalPinknessStrength,
+                                    tag = "slider_beta_v3_mucosal_pinkness",
+                                    onValueChange = { betaV3MucosalPinknessStrength = it }
+                                )
+                            }
+                        } else if (betaMenuTab == 1) {
+                            Text(
+                                text = "Subtle, irregular micro-behaviors (ON by default)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Eye microsaccades",
+                                subtitle = "Tiny irregular eye movements and occasional soft gaze shifts",
+                                checked = betaLifeEyeMicrosaccades,
+                                tag = "toggle_beta_life_eye_microsaccades",
+                                compact = true,
+                                onToggle = {
+                                    betaLifeEyeMicrosaccades = !betaLifeEyeMicrosaccades
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Occasional double blinking",
+                                subtitle = "Irregular blink rhythm with asymmetric double-blinks and soft flutters",
+                                checked = betaLifeDoubleBlinking,
+                                tag = "toggle_beta_life_double_blinking",
+                                compact = true,
+                                onToggle = {
+                                    betaLifeDoubleBlinking = !betaLifeDoubleBlinking
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Gentle head repositioning",
+                                subtitle = "Infrequent, unhurried pillow head shifts and subtle tilt",
+                                checked = betaLifeHeadRepositioning,
+                                tag = "toggle_beta_life_head_repositioning",
+                                compact = true,
+                                onToggle = {
+                                    betaLifeHeadRepositioning = !betaLifeHeadRepositioning
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Deeper breaths & sighs",
+                                subtitle = "Irregular breath variation with occasional slower deep inhales and sighs",
+                                checked = betaLifeDeepBreathsSighs,
+                                tag = "toggle_beta_life_deep_breaths_sighs",
+                                compact = true,
+                                onToggle = {
+                                    betaLifeDeepBreathsSighs = !betaLifeDeepBreathsSighs
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Subtle shoulder relaxation",
+                                subtitle = "Occasional gentle, slightly asymmetric shoulder drop and softening",
+                                checked = betaLifeShoulderRelaxation,
+                                tag = "toggle_beta_life_shoulder_relaxation",
+                                compact = true,
+                                onToggle = {
+                                    betaLifeShoulderRelaxation = !betaLifeShoulderRelaxation
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Subtle facial expressions",
+                                subtitle = "Quiet micro-smile warmth, gentle brow softening, and relaxed lip ease",
+                                checked = betaLifeFacialExpressions,
+                                tag = "toggle_beta_life_facial_expressions",
+                                compact = true,
+                                onToggle = {
+                                    betaLifeFacialExpressions = !betaLifeFacialExpressions
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                        } else {
+                            Text(
+                                text = "Next-gen realism (all ON by default except Heart Rate HUD & Upper-thigh hip pivot)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Eyelid tracking",
+                                subtitle = "Subtle upper eyelid follow accompanying vertical gaze shifts",
+                                checked = betaLife2EyelidTracking,
+                                tag = "toggle_beta_life2_eyelid_tracking",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2EyelidTracking = !betaLife2EyelidTracking
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Asymmetric blinking",
+                                subtitle = "Slight natural timing difference (8–19ms) between left and right eyelids",
+                                checked = betaLife2AsymmetricBlinking,
+                                tag = "toggle_beta_life2_asymmetric_blinking",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2AsymmetricBlinking = !betaLife2AsymmetricBlinking
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Gaze anticipation",
+                                subtitle = "Eyes glance toward a new fixation point shortly before the head follows",
+                                checked = betaLife2GazeAnticipation,
+                                tag = "toggle_beta_life2_gaze_anticipation",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2GazeAnticipation = !betaLife2GazeAnticipation
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Subtle swallowing",
+                                subtitle = "Occasional gentle throat and submental jaw swallow wave",
+                                checked = betaLife2SubtleSwallowing,
+                                tag = "toggle_beta_life2_subtle_swallowing",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2SubtleSwallowing = !betaLife2SubtleSwallowing
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Postural settling",
+                                subtitle = "Small, coordinated cushion, shoulder & head ease after larger movements",
+                                checked = betaLife2PosturalSettling,
+                                tag = "toggle_beta_life2_postural_settling",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2PosturalSettling = !betaLife2PosturalSettling
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Breath-linked face softness",
+                                subtitle = "Whisper-soft nostril flare and relaxed lip ease synced to breathing",
+                                checked = betaLife2BreathFaceCoupling,
+                                tag = "toggle_beta_life2_breath_face_coupling",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2BreathFaceCoupling = !betaLife2BreathFaceCoupling
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Subtle capillary warmth",
+                                subtitle = "Natural living rosy warmth across cheeks & upper chest responding gently to touch",
+                                checked = betaLife2LivingWarmth,
+                                tag = "toggle_beta_life2_living_warmth",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2LivingWarmth = !betaLife2LivingWarmth
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Visual realism (v27–v30 Beta)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Layered hair & Kajiya-Kay",
+                                subtitle = "62 head-locked multi-tier locks, natural scalp part, soft sheen & flyaways",
+                                checked = betaRealismLayeredHair,
+                                tag = "toggle_beta_realism_layered_hair",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismLayeredHair = !betaRealismLayeredHair
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "3D lashes & iris depth",
+                                subtitle = "Curved blink-synced 3D eyelashes, wet tear-line meniscus & refracted iris glow",
+                                checked = betaRealismEyesAndLashes,
+                                tag = "toggle_beta_realism_eyes_lashes",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismEyesAndLashes = !betaRealismEyesAndLashes
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Cushion contact shadows",
+                                subtitle = "Pose-aware soft grounding shadows & linen tension ripples under weight",
+                                checked = betaRealismContactShadows,
+                                tag = "toggle_beta_realism_contact_shadows",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismContactShadows = !betaRealismContactShadows
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Dynamic creases & landmarks",
+                                subtitle = "Leg-locked hip creases & kneecaps, turn-linked neck tendons & clavicles",
+                                checked = betaRealismDynamicCreases,
+                                tag = "toggle_beta_realism_dynamic_creases",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismDynamicCreases = !betaRealismDynamicCreases
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaRealismDynamicCreases) {
+                                BetaStrengthSliderRow(
+                                    label = "Crease intensity",
+                                    value = betaRealismDynamicCreasesStrength,
+                                    tag = "slider_beta_realism_dynamic_creases_strength",
+                                    onValueChange = { betaRealismDynamicCreasesStrength = it }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Lip, brow & freckle detail",
+                                subtitle = "Head-locked subtle organic lip texture, soft feathered brows & delicate freckles",
+                                checked = betaRealismFacialMicro,
+                                tag = "toggle_beta_realism_facial_micro",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismFacialMicro = !betaRealismFacialMicro
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Areola, nail & dermal detail",
+                                subtitle = "Subtle areolar relief, whisper-soft sub-dermal veins & ribbed lunula nails",
+                                checked = betaRealismSurfaceMicro,
+                                tag = "toggle_beta_realism_surface_micro",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismSurfaceMicro = !betaRealismSurfaceMicro
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Hip-anchored thigh swing",
+                                subtitle = "Length-preserving 2-bone leg IK with planted heels, opposite-thigh soft-tissue contact & synced toes",
+                                checked = betaRealismHipThighSwing,
+                                tag = "toggle_beta_realism_hip_thigh_swing",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismHipThighSwing = !betaRealismHipThighSwing
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Full front-thigh hip mobility",
+                                subtitle = "Moves the full upper & inner thigh from the hip while keeping the vulva & perineum anchored",
+                                checked = betaRealismFullFrontThigh,
+                                tag = "toggle_beta_realism_full_front_thigh",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismFullFrontThigh = !betaRealismFullFrontThigh
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Proximal medial thigh volume",
+                                subtitle = "Restores localized upper-inner adductor fullness & smooths the adduction contour",
+                                checked = betaRealismProximalMedialThighVolume,
+                                tag = "toggle_beta_realism_proximal_medial_thigh_volume",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismProximalMedialThighVolume = !betaRealismProximalMedialThighVolume
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
+                                Column {
+                                    BetaStrengthSliderRow(
+                                        label = "Volume strength",
+                                        value = betaRealismProximalMedialThighVolumeStrength,
+                                        tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
+                                        onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
+                                    )
+                                    BetaStrengthSliderRow(
+                                        label = "Superior correction reach",
+                                        value = betaRealismProximalMedialSuperiorReach,
+                                        tag = "slider_beta_realism_proximal_medial_superior_reach",
+                                        onValueChange = { betaRealismProximalMedialSuperiorReach = it }
+                                    )
+                                    BetaStrengthSliderRow(
+                                        label = "Proximal femoral influence",
+                                        value = betaRealismProximalMedialFemoralInfluence,
+                                        tag = "slider_beta_realism_proximal_medial_femoral_influence",
+                                        onValueChange = { betaRealismProximalMedialFemoralInfluence = it }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "SDF thigh-pelvis ownership",
+                                subtitle = "Uses 3D SDF thigh-vs-pelvis geometry so upper-inner thigh roots follow the femur naturally without pinching",
+                                checked = betaRealismSdfThighOwnership,
+                                tag = "toggle_beta_realism_sdf_thigh_ownership_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismSdfThighOwnership = !betaRealismSdfThighOwnership
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Anatomical thigh-pelvis ring",
+                                subtitle = "Smooth continuous 3D SDF ring around the upper thigh root with stationary pelvic core (off = v57)",
+                                checked = betaRealismCleanSdfThighRing,
+                                tag = "toggle_beta_realism_clean_sdf_thigh_ring_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismCleanSdfThighRing = !betaRealismCleanSdfThighRing
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Gluteal-femoral structural continuity",
+                                subtitle = "Couples posterior buttocks continuously into upper thighs during extension & closes cheeks over anus when legs close (off = v58)",
+                                checked = betaRealismGlutealFemoralContinuity,
+                                tag = "toggle_beta_realism_gluteal_femoral_continuity_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Inferomedial gluteal coupling",
+                                subtitle = "Couples perianal & lower-inner buttock skin smoothly with thigh flexion, extension, abduction & adduction while anchoring vulva and anus (off = v60)",
+                                checked = betaRealismInferomedialGlutealCoupling,
+                                tag = "toggle_beta_realism_inferomedial_gluteal_coupling_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismInferomedialGlutealCoupling = !betaRealismInferomedialGlutealCoupling
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Pelvic-thigh seam & root continuity",
+                                subtitle = "Unconditionally locks outer patch seam, shifts medial thigh-root contour superiorly & eliminates inferior gluteal pincers (off = v61)",
+                                checked = betaRealismPelvicSeamContinuity,
+                                tag = "toggle_beta_realism_pelvic_seam_continuity_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismPelvicSeamContinuity = !betaRealismPelvicSeamContinuity
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Inferior gluteal & pelvic seam reconciliation",
+                                subtitle = "Fills inferomedial buttock-to-thigh transition, smooths sub-anal cleft & reconciles bilateral ownership and patch overlap (off = v62)",
+                                checked = betaRealismInferiorGlutealReconcile,
+                                tag = "toggle_beta_realism_inferior_gluteal_reconcile_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismInferiorGlutealReconcile = !betaRealismInferiorGlutealReconcile
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Core mask smoothing & gluteal curve",
+                                subtitle = "C2-smoothed pelvic core mask boundary & refined lower inner buttock-to-thigh curvature (off = v63)",
+                                checked = betaRealismCoreMaskSmoothAndGluteCurve,
+                                tag = "toggle_beta_realism_core_mask_smooth_glute_curve_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismCoreMaskSmoothAndGluteCurve = !betaRealismCoreMaskSmoothAndGluteCurve
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Knee extension deformation repair",
+                                subtitle = "Smooth anti-compression knee transition, patellar glide & extended knee normal continuity",
+                                checked = betaRealismKneeDeformationCorrection,
+                                tag = "toggle_beta_realism_knee_deformation_correction_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismKneeDeformationCorrection = !betaRealismKneeDeformationCorrection
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Joint volume preservation",
+                                subtitle = "Localized pose-driven anti-collapse support across hip, knee, shoulder & elbow joints",
+                                checked = betaRealismJointVolumePreservation,
+                                tag = "toggle_beta_realism_joint_volume_preservation_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismJointVolumePreservation = !betaRealismJointVolumePreservation
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Perineal proportion refinement",
+                                subtitle = "Modestly shifts anal landmark anteriorly for more natural introitus-to-anus spacing",
+                                checked = betaRealismPerinealProportion,
+                                tag = "toggle_beta_realism_perineal_proportion_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismPerinealProportion = !betaRealismPerinealProportion
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Inferomedial gluteal volume refinement",
+                                subtitle = "Restores natural lower-inner buttock projection, cleft walls & dynamic leg-closure continuity (off/0% = v64)",
+                                checked = betaRealismInferomedialGlutealVolume,
+                                tag = "toggle_beta_realism_inferomedial_gluteal_volume_full",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismInferomedialGlutealVolume = !betaRealismInferomedialGlutealVolume
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
+                                Column {
+                                    BetaStrengthSliderRow(
+                                        label = "Volume refinement intensity",
+                                        value = betaRealismInferomedialGlutealVolumeStrength,
+                                        tag = "slider_beta_realism_inferomedial_gluteal_volume_strength_full",
+                                        onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
+                                    )
+                                    VulvaBetaToggleRow(
+                                        title = "Distributed gluteal volume refinement",
+                                        subtitle = "Replaces localized ridge with broad curved C2 cheek-to-thigh volume & extended-leg contour (off = v65)",
+                                        checked = betaRealismDistributedGlutealVolume,
+                                        tag = "toggle_beta_realism_distributed_gluteal_volume_full",
+                                        compact = true,
+                                        onToggle = {
+                                            betaRealismDistributedGlutealVolume = !betaRealismDistributedGlutealVolume
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Mesh & skinning diagnostics",
+                                subtitle = "12-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
+                                checked = betaDiagThighWeightHeatmap,
+                                tag = "toggle_beta_diag_thigh_weight_heatmap_full",
+                                compact = true,
+                                onToggle = {
+                                    betaDiagThighWeightHeatmap = !betaDiagThighWeightHeatmap
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
+                                BetaDiagHeatmapModeSelector(
+                                    selectedMode = betaDiagThighWeightMode,
+                                    wireframeEnabled = betaDiagWireframe,
+                                    selectedStage = betaDiagDeformStage,
+                                    tagPrefix = "diag_mode_full",
+                                    onSelect = { mode ->
+                                        betaDiagThighWeightMode = mode
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    },
+                                    onToggleWireframe = {
+                                        betaDiagWireframe = !betaDiagWireframe
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    },
+                                    onSelectStage = { stage ->
+                                        betaDiagDeformStage = stage
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    }
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Relaxed held hands",
+                                subtitle = "Gentler cascade curl on free fingers and softer palm knuckle outline during spread hold",
+                                checked = betaRealismRelaxedHands,
+                                tag = "toggle_beta_realism_relaxed_hands",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismRelaxedHands = !betaRealismRelaxedHands
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Soft resting eyelids",
+                                subtitle = "Subtle extra neutral upper-lid overlap over the iris with locked upper eyelashes",
+                                checked = betaRealismSoftRestingEyes,
+                                tag = "toggle_beta_realism_soft_resting_eyes",
+                                compact = true,
+                                onToggle = {
+                                    betaRealismSoftRestingEyes = !betaRealismSoftRestingEyes
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Classic Blossom HD Face Polish (v80)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Classic Blossom HD face polish",
+                                subtitle = "Preserves Blossom's original head & look with softer nose, plush lips, HD eyes, silky brows & clean forehead",
+                                checked = betaClassicFacePolish,
+                                tag = "toggle_beta_classic_face_polish",
+                                compact = true,
+                                onToggle = {
+                                    betaClassicFacePolish = !betaClassicFacePolish
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Facial Realism Refinements (v81)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Anatomical eyelids & natural eyes",
+                                subtitle = "Smooth globe-hugging eyelids, natural iris depth, crisp corneal reflections & soft sclera shading",
+                                checked = betaV81EyelidAndEyeRealism,
+                                tag = "toggle_beta_v81_eyelid_eye",
+                                compact = true,
+                                onToggle = {
+                                    betaV81EyelidAndEyeRealism = !betaV81EyelidAndEyeRealism
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined nose, lips & open mouth",
+                                subtitle = "Softer nose tip & nostrils, full pigmented open-mouth lips, and anchored 3D teeth, gums & tongue",
+                                checked = betaV81NoseAndLipMouth,
+                                tag = "toggle_beta_v81_nose_lip_mouth",
+                                compact = true,
+                                onToggle = {
+                                    betaV81NoseAndLipMouth = !betaV81NoseAndLipMouth
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Facial structure, jaw-neck & skin detail",
+                                subtitle = "Subtle cheekbone & orbital contours, cleaner side-profile jaw-neck line & fine natural skin texture",
+                                checked = betaV81FacialContourAndSkin,
+                                tag = "toggle_beta_v81_facial_contour_skin",
+                                compact = true,
+                                onToggle = {
+                                    betaV81FacialContourAndSkin = !betaV81FacialContourAndSkin
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Adult Facial Realism Polish (v82)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined face contour, jawline & nose",
+                                subtitle = "Heart-oval cheek & jaw profile, clean neck transition, smooth nasal bridge, rounded tip & sculpted nostrils",
+                                checked = betaV82FacialSculptAndNose,
+                                tag = "toggle_beta_v82_facial_sculpt_nose",
+                                compact = true,
+                                onToggle = {
+                                    betaV82FacialSculptAndNose = !betaV82FacialSculptAndNose
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Seamless eyelids, brows & natural eyes",
+                                subtitle = "Flush eyelid seams with subtle inner corners, finer arched lashes, fuller brows & natural sapphire iris depth",
+                                checked = betaV82EyelidEyeIntegration,
+                                tag = "toggle_beta_v82_eyelid_eye_integration",
+                                compact = true,
+                                onToggle = {
+                                    betaV82EyelidEyeIntegration = !betaV82EyelidEyeIntegration
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Natural open mouth, teeth & skin realism",
+                                subtitle = "Connected lower lip & chin during speech, seated upper teeth & moist pink tongue, plus balanced skin tone",
+                                checked = betaV82OpenMouthAndSkin,
+                                tag = "toggle_beta_v82_open_mouth_skin",
+                                compact = true,
+                                onToggle = {
+                                    betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Unified 3D SDF craniofacial head (v84 M1)",
+                                subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
+                                checked = betaV84CraniofacialSdf,
+                                tag = "toggle_beta_v84_craniofacial_sdf",
+                                compact = true,
+                                onToggle = {
+                                    betaV84CraniofacialSdf = !betaV84CraniofacialSdf
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Anatomical portrait face sculpt (v83)",
+                                subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
+                                checked = betaV83AnatomicalFaceSculpt,
+                                tag = "toggle_beta_v83_anatomical_face_sculpt",
+                                compact = true,
+                                onToggle = {
+                                    betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Portrait Face & Layered Bob (v76 Beta)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Natural layered bob & fringe",
+                                subtitle = "Continuous wavy layered bob with airy wispy bangs (off = previous v4 hair)",
+                                checked = betaV5NaturalHair,
+                                tag = "toggle_beta_v5_natural_hair",
+                                compact = true,
+                                onToggle = {
+                                    betaV5NaturalHair = !betaV5NaturalHair
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined portrait face & oval mouth",
+                                subtitle = "Heart-oval profile, smooth eyelids, feathered brows & natural oval mouth (off = previous v4 face)",
+                                checked = betaV5PortraitFace,
+                                tag = "toggle_beta_v5_portrait_face",
+                                compact = true,
+                                onToggle = {
+                                    betaV5PortraitFace = !betaV5PortraitFace
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Face & Hair Overhaul (v75 Beta)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Sculpted volumetric hair",
+                                subtitle = "3D curved layered clumps with root lift, clean hairline, coherent flow & soft feathered ends",
+                                checked = betaV4SculptedHair,
+                                tag = "toggle_beta_v4_sculpted_hair",
+                                compact = true,
+                                onToggle = {
+                                    betaV4SculptedHair = !betaV4SculptedHair
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined facial structure & nose",
+                                subtitle = "Softer rounder nasal tip & wings, smoother cheek transition, gentler philtrum & jawline",
+                                checked = betaV4FacialStructure,
+                                tag = "toggle_beta_v4_facial_structure",
+                                compact = true,
+                                onToggle = {
+                                    betaV4FacialStructure = !betaV4FacialStructure
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Refined eyes & eyelids",
+                                subtitle = "3D eyelid rims, seated eyeballs, anchored lashes, natural iris & softbox reflections",
+                                checked = betaV4EyesAndEyelids,
+                                tag = "toggle_beta_v4_eyes_eyelids",
+                                compact = true,
+                                onToggle = {
+                                    betaV4EyesAndEyelids = !betaV4EyesAndEyelids
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "3D mouth, teeth & jaw",
+                                subtitle = "Sculpted 3D lips, recessed teeth & moist tongue interior with hinged jaw opening",
+                                checked = betaV4MouthAndJaw,
+                                tag = "toggle_beta_v4_mouth_jaw",
+                                compact = true,
+                                onToggle = {
+                                    betaV4MouthAndJaw = !betaV4MouthAndJaw
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Procedural skin pores & roughness",
+                                subtitle = "Multi-scale facial pores, subtle lip creases & regional satin vs velvety-matte skin",
+                                checked = betaV4ProceduralSkin,
+                                tag = "toggle_beta_v4_procedural_skin",
+                                compact = true,
+                                onToggle = {
+                                    betaV4ProceduralSkin = !betaV4ProceduralSkin
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Show heart rate (BPM)",
+                                subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
+                                checked = betaLife2ShowHeartRate,
+                                tag = "toggle_beta_life2_show_heart_rate",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2ShowHeartRate = !betaLife2ShowHeartRate
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Event gestures",
+                                subtitle = "Optional automatic hand gestures during the 136 BPM sequence (respects your posed arms)",
+                                checked = betaEventGesturesEnabled,
+                                tag = "toggle_beta_event_gestures",
+                                compact = true,
+                                onToggle = {
+                                    val next = !betaEventGesturesEnabled
+                                    betaEventGesturesEnabled = next
+                                    if (!next) {
+                                        applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
+                                    }
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            BetaLabGesturePreviewSection(
+                                selectedRoutine = selectedGesturePreviewRoutine,
+                                isPreviewActive = gesturePreviewActive,
+                                canReplay = sessionState.eventGestureController.lastPreviewSpec?.routine == selectedGesturePreviewRoutine,
+                                statusText = gesturePreviewStatusText,
+                                isRealEventActive = peakPreEventActive || peakEpisodeActive || peakPostCooldownActive,
+                                onSelectRoutine = { routine ->
+                                    selectedGesturePreviewRoutine = routine
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                onPreview = {
+                                    val nowMs = System.currentTimeMillis()
+                                    val out = sessionState.eventGestureController.startPreview(
+                                        routine = selectedGesturePreviewRoutine,
+                                        leftCurrentPose = leftArmPose,
+                                        rightCurrentPose = rightArmPose,
+                                        twoHandSpreadActive = blossomSpreadPoseActive,
+                                        nowMs = nowMs
+                                    )
+                                    applyAutoArmCommands(out)
+                                    gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                    gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                onReplay = {
+                                    val nowMs = System.currentTimeMillis()
+                                    val out = sessionState.eventGestureController.replayPreview(
+                                        fallbackRoutine = selectedGesturePreviewRoutine,
+                                        leftCurrentPose = leftArmPose,
+                                        rightCurrentPose = rightArmPose,
+                                        twoHandSpreadActive = blossomSpreadPoseActive,
+                                        nowMs = nowMs
+                                    )
+                                    applyAutoArmCommands(out)
+                                    gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
+                                    gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                onStop = {
+                                    applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+                                    gesturePreviewActive = false
+                                    gesturePreviewStatusText = ""
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -4294,6 +6884,8 @@ fun InteractiveVulva3DCanvas(
                                             leftArmTransition = leftArmTransition.value,
                                             rightArmFromPose = sessionState.rightArmFromPose,
                                             rightArmTransition = rightArmTransition.value,
+                                            clitoralRubAngleRad = clitoralRubAngleState.floatValue,
+                                            clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue,
                                             headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
                                             headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
                                             headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
@@ -4302,7 +6894,8 @@ fun InteractiveVulva3DCanvas(
                                             leftGluteX = leftGluteX.value,
                                             leftGluteY = leftGluteY.value,
                                             rightGluteX = rightGluteX.value,
-                                            rightGluteY = rightGluteY.value
+                                            rightGluteY = rightGluteY.value,
+                                            showButtPlug = showButtPlug
                                         )
 
                                         pressed.forEach { change ->
@@ -4931,2350 +7524,7 @@ fun InteractiveVulva3DCanvas(
                     }
                 }
 
-                // Always-on-top Floating Hamburger Beta Menu (Vulva + Life + Life+)
-                val activeVulvaBetaCount =
-                    (if (betaV3OrganicContinuity) 1 else 0) +
-                    (if (betaV3SoftPigmentation) 1 else 0) +
-                    (if (betaV3AnatomicalAsymmetry) 1 else 0) +
-                    (if (betaV3RegionalSurfaceDetail) 1 else 0) +
-                    (if (betaV3LabialVestibuleBlend) 1 else 0) +
-                    (if (betaV3IntricateLabiaFolds) 1 else 0) +
-                    (if (betaV3MedialRootContinuity) 1 else 0) +
-                    (if (betaV3HoodMonsBlend) 1 else 0) +
-                    (if (betaV3HoodMonsUpperBlend) 1 else 0) +
-                    (if (betaV3InnerTissueSheenStrength > 0.005f) 1 else 0) +
-                    (if (betaV3IntroitusRoundness > 0.005f) 1 else 0) +
-                    (if (betaV3PeakWetnessIntensity > 0.005f) 1 else 0) +
-                    (if (betaV3MucosalPinkness && betaV3MucosalPinknessStrength > 0.005f) 1 else 0) +
-                    (if (betaVulvaElasticityEnabled && betaVulvaElasticity > 0.005f) 1 else 0) +
-                    (if (betaBreastSizeBoostEnabled && betaBreastSizeBoost > 0.005f) 1 else 0)
-                val activeLifelikeBetaCount =
-                    (if (betaLifeEyeMicrosaccades) 1 else 0) +
-                    (if (betaLifeDoubleBlinking) 1 else 0) +
-                    (if (betaLifeHeadRepositioning) 1 else 0) +
-                    (if (betaLifeDeepBreathsSighs) 1 else 0) +
-                    (if (betaLifeShoulderRelaxation) 1 else 0) +
-                    (if (betaLifeFacialExpressions) 1 else 0)
-                val activeVisualRealismCount =
-                    (if (betaRealismLayeredHair) 1 else 0) +
-                    (if (betaRealismEyesAndLashes) 1 else 0) +
-                    (if (betaRealismContactShadows) 1 else 0) +
-                    (if (betaRealismDynamicCreases) 1 else 0) +
-                    (if (betaRealismFacialMicro) 1 else 0) +
-                    (if (betaRealismSurfaceMicro) 1 else 0) +
-                    (if (betaRealismHipThighSwing) 1 else 0) +
-                    (if (betaRealismFullFrontThigh) 1 else 0) +
-                    (if (betaRealismProximalMedialThighVolume) 1 else 0) +
-                    (if (betaRealismSdfThighOwnership) 1 else 0) +
-                    (if (betaRealismCleanSdfThighRing) 1 else 0) +
-                    (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
-                    (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
-                    (if (betaRealismPelvicSeamContinuity) 1 else 0) +
-                    (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
-                    (if (betaRealismCoreMaskSmoothAndGluteCurve) 1 else 0) +
-                    (if (betaRealismKneeDeformationCorrection) 1 else 0) +
-                    (if (betaRealismJointVolumePreservation) 1 else 0) +
-                    (if (betaRealismPerinealProportion) 1 else 0) +
-                    (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
-                    (if (betaRealismDistributedGlutealVolume) 1 else 0) +
-                    (if (betaEventGesturesEnabled) 1 else 0) +
-                    (if (betaRealismRelaxedHands) 1 else 0) +
-                    (if (betaRealismSoftRestingEyes) 1 else 0) +
-                    (if (betaV4SculptedHair) 1 else 0) +
-                    (if (betaV4FacialStructure) 1 else 0) +
-                    (if (betaV4EyesAndEyelids) 1 else 0) +
-                    (if (betaV4MouthAndJaw) 1 else 0) +
-                    (if (betaV4ProceduralSkin) 1 else 0) +
-                    (if (betaV5NaturalHair) 1 else 0) +
-                    (if (betaV5PortraitFace) 1 else 0) +
-                    (if (betaClassicFacePolish) 1 else 0) +
-                    (if (betaV81EyelidAndEyeRealism) 1 else 0) +
-                    (if (betaV81NoseAndLipMouth) 1 else 0) +
-                    (if (betaV81FacialContourAndSkin) 1 else 0) +
-                    (if (betaV82FacialSculptAndNose) 1 else 0) +
-                    (if (betaV82EyelidEyeIntegration) 1 else 0) +
-                    (if (betaV82OpenMouthAndSkin) 1 else 0) +
-                    (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
-                    (if (betaV84CraniofacialSdf) 1 else 0)
-                val activeLifelike2BetaCount =
-                    (if (betaLife2EyelidTracking) 1 else 0) +
-                    (if (betaLife2AsymmetricBlinking) 1 else 0) +
-                    (if (betaLife2GazeAnticipation) 1 else 0) +
-                    (if (betaLife2SubtleSwallowing) 1 else 0) +
-                    (if (betaLife2PosturalSettling) 1 else 0) +
-                    (if (betaLife2BreathFaceCoupling) 1 else 0) +
-                    (if (betaLife2LivingWarmth) 1 else 0) +
-                    (if (betaLife2ShowHeartRate) 1 else 0) +
-                    activeVisualRealismCount
-                val displayedVulvaBetaCount = if (showExtraBetaOptions) activeVulvaBetaCount else 0
-                val displayedLifelikeBetaCount = if (showExtraBetaOptions) activeLifelikeBetaCount else 0
-                val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
-                    activeLifelike2BetaCount
-                } else {
-                    (if (betaV3MucosalPinkness && betaV3MucosalPinknessStrength > 0.005f) 1 else 0) +
-                        (if (betaClassicFacePolish) 1 else 0) +
-                        (if (betaV81EyelidAndEyeRealism) 1 else 0) +
-                        (if (betaV81NoseAndLipMouth) 1 else 0) +
-                        (if (betaV81FacialContourAndSkin) 1 else 0) +
-                        (if (betaV82FacialSculptAndNose) 1 else 0) +
-                        (if (betaV82EyelidEyeIntegration) 1 else 0) +
-                        (if (betaV82OpenMouthAndSkin) 1 else 0) +
-                        (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
-                        (if (betaV84CraniofacialSdf) 1 else 0) +
-                        (if (betaV5NaturalHair) 1 else 0) +
-                        (if (betaV5PortraitFace) 1 else 0) +
-                        (if (betaV4SculptedHair) 1 else 0) +
-                        (if (betaV4FacialStructure) 1 else 0) +
-                        (if (betaV4EyesAndEyelids) 1 else 0) +
-                        (if (betaV4MouthAndJaw) 1 else 0) +
-                        (if (betaV4ProceduralSkin) 1 else 0) +
-                        (if (betaLife2ShowHeartRate) 1 else 0) +
-                        (if (betaRealismFullFrontThigh) 1 else 0) +
-                        (if (betaRealismProximalMedialThighVolume) 1 else 0) +
-                        (if (betaRealismSdfThighOwnership) 1 else 0) +
-                        (if (betaRealismCleanSdfThighRing) 1 else 0) +
-                        (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
-                        (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
-                        (if (betaRealismPelvicSeamContinuity) 1 else 0) +
-                        (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
-                        (if (betaRealismCoreMaskSmoothAndGluteCurve) 1 else 0) +
-                        (if (betaRealismKneeDeformationCorrection) 1 else 0) +
-                        (if (betaRealismJointVolumePreservation) 1 else 0) +
-                        (if (betaRealismPerinealProportion) 1 else 0) +
-                        (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
-                        (if (betaRealismDistributedGlutealVolume) 1 else 0) +
-                        (if (betaRealismDynamicCreases) 1 else 0) +
-                        (if (betaEventGesturesEnabled) 1 else 0)
-                }
-                val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
-
-                // Floating Hamburger Button anchored top-right over the 3D viewport (48dp touch target)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1D1416).copy(alpha = if (showBetaMenu) 0.92f else 0.78f))
-                        .border(
-                            width = 1.dp,
-                            color = if (totalActiveBetaCount > 0) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                            } else {
-                                Color.White.copy(alpha = 0.22f)
-                            },
-                            shape = CircleShape
-                        )
-                        .clickable {
-                            val nextOpen = !showBetaMenu
-                            showBetaMenu = nextOpen
-                            if (nextOpen) {
-                                showMovementsMenu = false
-                                showCameraSettings = false
-                            }
-                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                        }
-                        .testTag("beta_hamburger_button")
-                        .semantics {
-                            contentDescription = if (showBetaMenu) {
-                                "Close Beta menu overlay"
-                            } else if (totalActiveBetaCount > 0) {
-                                "Open Beta menu overlay, $totalActiveBetaCount beta features active"
-                            } else {
-                                "Open Beta menu overlay"
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (showBetaMenu) Icons.Filled.Close else Icons.Filled.Menu,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    if (totalActiveBetaCount > 0 && !showBetaMenu) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 5.dp, end = 5.dp)
-                                .size(19.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = totalActiveBetaCount.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    }
-                }
-
-                // Translucent Compact Floating 3-Tab Beta Panel (v19.0: 60% height, ~30% narrower, higher translucency)
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showBetaMenu,
-                    enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.95f),
-                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.96f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 58.dp, end = 8.dp, start = 12.dp, bottom = 8.dp)
-                ) {
-                    val panelScroll = rememberScrollState()
-                    // Lock vertical scroll & fling strictly inside the Beta Lab panel so hitting top or
-                    // bottom stops cleanly and never scrolls the parent AnatomyScreen LazyColumn.
-                    val betaPanelScrollBlocker = remember {
-                        object : NestedScrollConnection {
-                            override fun onPostScroll(
-                                consumed: Offset,
-                                available: Offset,
-                                source: NestedScrollSource
-                            ): Offset = available
-
-                            override suspend fun onPostFling(
-                                consumed: Velocity,
-                                available: Velocity
-                            ): Velocity = available
-                        }
-                    }
-                    val headerScrollAbsorber = rememberScrollableState { 0f }
-                    Surface(
-                        modifier = Modifier
-                            .widthIn(max = 222.dp)
-                            .heightIn(max = 200.dp)
-                            .nestedScroll(betaPanelScrollBlocker)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                            .testTag("beta_floating_panel"),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                        ),
-                        shadowElevation = 4.dp
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp, bottom = 4.dp)
-                        ) {
-                            // Non-scrolling header + 3-tab strip (absorbs vertical drags so parent page stays still)
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .scrollable(
-                                        state = headerScrollAbsorber,
-                                        orientation = Orientation.Vertical
-                                    )
-                            ) {
-                                // Compact header + quick Reset All (turns toggles OFF while preserving last slider values)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Beta Lab",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (showExtraBetaOptions && totalActiveBetaCount > 0) {
-                                        Box(
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    sessionState.disableAllBetaToggles()
-                                                    applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
-                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                                }
-                                                .testTag("beta_reset_all_button")
-                                                .semantics {
-                                                    contentDescription = "Turn off all active beta toggles"
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.80f))
-                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = "All off",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // 3-Tab Selector: Vulva | Life | Life+ (shown only when Extra Beta Options is enabled in Settings)
-                                if (showExtraBetaOptions) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        BetaMenuTabPill(
-                                            label = if (displayedVulvaBetaCount > 0) "Vulva $displayedVulvaBetaCount" else "Vulva",
-                                            selected = betaMenuTab == 0,
-                                            tag = "beta_tab_vulva",
-                                            onClick = { betaMenuTab = 0 },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        BetaMenuTabPill(
-                                            label = if (displayedLifelikeBetaCount > 0) "Life $displayedLifelikeBetaCount" else "Life",
-                                            selected = betaMenuTab == 1,
-                                            tag = "beta_tab_lifelike",
-                                            onClick = { betaMenuTab = 1 },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        BetaMenuTabPill(
-                                            label = if (displayedLifelike2BetaCount > 0) "Life+ $displayedLifelike2BetaCount" else "Life+",
-                                            selected = betaMenuTab == 2,
-                                            tag = "beta_tab_lifelike_plus",
-                                            onClick = { betaMenuTab = 2 },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            )
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(panelScroll)
-                            ) {
-                                if (!showExtraBetaOptions) {
-                                    Text(
-                                        text = "Appearance & Facial Realism",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Mucosal pinkness",
-                                        subtitle = "Shifts inner labia & vestibule toward soft rosy pink while keeping outer skin natural",
-                                        checked = betaV3MucosalPinkness,
-                                        tag = "toggle_beta_v3_mucosal_pinkness_compact",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3MucosalPinkness = !betaV3MucosalPinkness
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3MucosalPinkness) {
-                                        BetaStrengthSliderRow(
-                                            label = "Mucosal pinkness strength",
-                                            value = betaV3MucosalPinknessStrength,
-                                            tag = "slider_beta_v3_mucosal_pinkness_compact",
-                                            onValueChange = { betaV3MucosalPinknessStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Classic Blossom HD face polish",
-                                        subtitle = "Preserves Blossom's original head & look with softer nose, plush lips, HD eyes, silky brows & clean forehead",
-                                        checked = betaClassicFacePolish,
-                                        tag = "beta_classic_face_polish_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaClassicFacePolish = !betaClassicFacePolish
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Anatomical eyelids & natural eyes",
-                                        subtitle = "Smooth globe-hugging eyelids, natural iris depth, crisp corneal reflections & soft sclera shading",
-                                        checked = betaV81EyelidAndEyeRealism,
-                                        tag = "beta_v81_eyelid_eye_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV81EyelidAndEyeRealism = !betaV81EyelidAndEyeRealism
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined nose, lips & open mouth",
-                                        subtitle = "Softer nose tip & nostrils, full pigmented open-mouth lips, and anchored 3D teeth, gums & tongue",
-                                        checked = betaV81NoseAndLipMouth,
-                                        tag = "beta_v81_nose_lip_mouth_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV81NoseAndLipMouth = !betaV81NoseAndLipMouth
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Facial structure, jaw-neck & skin detail",
-                                        subtitle = "Subtle cheekbone & orbital contours, cleaner side-profile jaw-neck line & fine natural skin texture",
-                                        checked = betaV81FacialContourAndSkin,
-                                        tag = "beta_v81_facial_contour_skin_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV81FacialContourAndSkin = !betaV81FacialContourAndSkin
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined face contour, jawline & nose",
-                                        subtitle = "Heart-oval cheek & jaw profile, clean neck transition, smooth nasal bridge, rounded tip & sculpted nostrils",
-                                        checked = betaV82FacialSculptAndNose,
-                                        tag = "beta_v82_facial_sculpt_nose_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV82FacialSculptAndNose = !betaV82FacialSculptAndNose
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Seamless eyelids, brows & natural eyes",
-                                        subtitle = "Flush eyelid seams with subtle inner corners, finer arched lashes, fuller brows & natural sapphire iris depth",
-                                        checked = betaV82EyelidEyeIntegration,
-                                        tag = "beta_v82_eyelid_eye_integration_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV82EyelidEyeIntegration = !betaV82EyelidEyeIntegration
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Natural open mouth, teeth & skin realism",
-                                        subtitle = "Connected lower lip & chin during speech, seated upper teeth & moist pink tongue, plus balanced skin tone",
-                                        checked = betaV82OpenMouthAndSkin,
-                                        tag = "beta_v82_open_mouth_skin_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Unified 3D SDF craniofacial head (v84 M1)",
-                                        subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
-                                        checked = betaV84CraniofacialSdf,
-                                        tag = "beta_v84_craniofacial_sdf_switch",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV84CraniofacialSdf = !betaV84CraniofacialSdf
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Anatomical portrait face sculpt (v83)",
-                                        subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
-                                        checked = betaV83AnatomicalFaceSculpt,
-                                        tag = "beta_v83_anatomical_face_sculpt_switch",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Natural layered bob & fringe",
-                                        subtitle = "Continuous wavy layered bob with airy wispy bangs (off = previous v4 hair)",
-                                        checked = betaV5NaturalHair,
-                                        tag = "beta_v5_natural_hair_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV5NaturalHair = !betaV5NaturalHair
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined portrait face & oval mouth",
-                                        subtitle = "Heart-oval profile, smooth eyelids, feathered brows & natural oval mouth (off = previous v4 face)",
-                                        checked = betaV5PortraitFace,
-                                        tag = "beta_v5_portrait_face_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV5PortraitFace = !betaV5PortraitFace
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Sculpted volumetric hair",
-                                        subtitle = "3D curved layered clumps with root lift, clean hairline, coherent flow & soft feathered ends",
-                                        checked = betaV4SculptedHair,
-                                        tag = "beta_v4_sculpted_hair_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4SculptedHair = !betaV4SculptedHair
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined facial structure & nose",
-                                        subtitle = "Softer rounder nasal tip & wings, smoother cheek transition, gentler philtrum & jawline",
-                                        checked = betaV4FacialStructure,
-                                        tag = "beta_v4_facial_structure_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4FacialStructure = !betaV4FacialStructure
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined eyes & eyelids",
-                                        subtitle = "3D eyelid rims, seated eyeballs, anchored lashes, natural iris & softbox reflections",
-                                        checked = betaV4EyesAndEyelids,
-                                        tag = "beta_v4_eyes_eyelids_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4EyesAndEyelids = !betaV4EyesAndEyelids
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "3D mouth, teeth & jaw",
-                                        subtitle = "Sculpted 3D lips, recessed teeth & moist tongue interior with hinged jaw opening",
-                                        checked = betaV4MouthAndJaw,
-                                        tag = "beta_v4_mouth_jaw_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4MouthAndJaw = !betaV4MouthAndJaw
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Procedural skin pores & roughness",
-                                        subtitle = "Multi-scale facial pores, subtle lip creases & regional satin vs velvety-matte skin",
-                                        checked = betaV4ProceduralSkin,
-                                        tag = "beta_v4_procedural_skin_toggle",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4ProceduralSkin = !betaV4ProceduralSkin
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Show heart rate (BPM)",
-                                        subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
-                                        checked = betaLife2ShowHeartRate,
-                                        tag = "toggle_beta_life2_show_heart_rate",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2ShowHeartRate = !betaLife2ShowHeartRate
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Full front-thigh hip mobility",
-                                        subtitle = "Moves the full upper & inner thigh from the hip while keeping the vulva & perineum anchored",
-                                        checked = betaRealismFullFrontThigh,
-                                        tag = "toggle_beta_realism_full_front_thigh",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismFullFrontThigh = !betaRealismFullFrontThigh
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Proximal medial thigh volume",
-                                        subtitle = "Restores localized upper-inner adductor fullness & smooths the adduction contour",
-                                        checked = betaRealismProximalMedialThighVolume,
-                                        tag = "toggle_beta_realism_proximal_medial_thigh_volume",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismProximalMedialThighVolume = !betaRealismProximalMedialThighVolume
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
-                                        Column {
-                                            BetaStrengthSliderRow(
-                                                label = "Volume strength",
-                                                value = betaRealismProximalMedialThighVolumeStrength,
-                                                tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
-                                                onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
-                                            )
-                                            BetaStrengthSliderRow(
-                                                label = "Superior correction reach",
-                                                value = betaRealismProximalMedialSuperiorReach,
-                                                tag = "slider_beta_realism_proximal_medial_superior_reach",
-                                                onValueChange = { betaRealismProximalMedialSuperiorReach = it }
-                                            )
-                                            BetaStrengthSliderRow(
-                                                label = "Proximal femoral influence",
-                                                value = betaRealismProximalMedialFemoralInfluence,
-                                                tag = "slider_beta_realism_proximal_medial_femoral_influence",
-                                                onValueChange = { betaRealismProximalMedialFemoralInfluence = it }
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "SDF thigh-pelvis ownership",
-                                        subtitle = "Uses 3D SDF thigh-vs-pelvis geometry so upper-inner thigh roots follow the femur naturally without pinching",
-                                        checked = betaRealismSdfThighOwnership,
-                                        tag = "toggle_beta_realism_sdf_thigh_ownership",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismSdfThighOwnership = !betaRealismSdfThighOwnership
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Anatomical thigh-pelvis ring",
-                                        subtitle = "Smooth continuous 3D SDF ring around the upper thigh root with stationary pelvic core (off = v57)",
-                                        checked = betaRealismCleanSdfThighRing,
-                                        tag = "toggle_beta_realism_clean_sdf_thigh_ring",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismCleanSdfThighRing = !betaRealismCleanSdfThighRing
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Gluteal-femoral structural continuity",
-                                        subtitle = "Couples posterior buttocks continuously into upper thighs during extension & closes cheeks over anus when legs close (off = v58)",
-                                        checked = betaRealismGlutealFemoralContinuity,
-                                        tag = "toggle_beta_realism_gluteal_femoral_continuity",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Inferomedial gluteal coupling",
-                                        subtitle = "Couples perianal & lower-inner buttock skin smoothly with thigh flexion, extension, abduction & adduction while anchoring vulva and anus (off = v60)",
-                                        checked = betaRealismInferomedialGlutealCoupling,
-                                        tag = "toggle_beta_realism_inferomedial_gluteal_coupling",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismInferomedialGlutealCoupling = !betaRealismInferomedialGlutealCoupling
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Pelvic-thigh seam & root continuity",
-                                        subtitle = "Unconditionally locks outer patch seam, shifts medial thigh-root contour superiorly & eliminates inferior gluteal pincers (off = v61)",
-                                        checked = betaRealismPelvicSeamContinuity,
-                                        tag = "toggle_beta_realism_pelvic_seam_continuity",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismPelvicSeamContinuity = !betaRealismPelvicSeamContinuity
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Inferior gluteal & pelvic seam reconciliation",
-                                        subtitle = "Fills inferomedial buttock-to-thigh transition, smooths sub-anal cleft & reconciles bilateral ownership and patch overlap (off = v62)",
-                                        checked = betaRealismInferiorGlutealReconcile,
-                                        tag = "toggle_beta_realism_inferior_gluteal_reconcile",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismInferiorGlutealReconcile = !betaRealismInferiorGlutealReconcile
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Core mask smoothing & gluteal curve",
-                                        subtitle = "C2-smoothed pelvic core mask boundary & refined lower inner buttock-to-thigh curvature (off = v63)",
-                                        checked = betaRealismCoreMaskSmoothAndGluteCurve,
-                                        tag = "toggle_beta_realism_core_mask_smooth_glute_curve",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismCoreMaskSmoothAndGluteCurve = !betaRealismCoreMaskSmoothAndGluteCurve
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Knee extension deformation repair",
-                                        subtitle = "Smooth anti-compression knee transition, patellar glide & extended knee normal continuity",
-                                        checked = betaRealismKneeDeformationCorrection,
-                                        tag = "toggle_beta_realism_knee_deformation_correction",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismKneeDeformationCorrection = !betaRealismKneeDeformationCorrection
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Joint volume preservation",
-                                        subtitle = "Localized pose-driven anti-collapse support across hip, knee, shoulder & elbow joints",
-                                        checked = betaRealismJointVolumePreservation,
-                                        tag = "toggle_beta_realism_joint_volume_preservation",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismJointVolumePreservation = !betaRealismJointVolumePreservation
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Perineal proportion refinement",
-                                        subtitle = "Modestly shifts anal landmark anteriorly for more natural introitus-to-anus spacing",
-                                        checked = betaRealismPerinealProportion,
-                                        tag = "toggle_beta_realism_perineal_proportion",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismPerinealProportion = !betaRealismPerinealProportion
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Inferomedial gluteal volume refinement",
-                                        subtitle = "Restores natural lower-inner buttock projection, cleft walls & dynamic leg-closure continuity (off/0% = v64)",
-                                        checked = betaRealismInferomedialGlutealVolume,
-                                        tag = "toggle_beta_realism_inferomedial_gluteal_volume",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismInferomedialGlutealVolume = !betaRealismInferomedialGlutealVolume
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
-                                        Column {
-                                            BetaStrengthSliderRow(
-                                                label = "Volume refinement intensity",
-                                                value = betaRealismInferomedialGlutealVolumeStrength,
-                                                tag = "slider_beta_realism_inferomedial_gluteal_volume_strength",
-                                                onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
-                                            )
-                                            VulvaBetaToggleRow(
-                                                title = "Distributed gluteal volume refinement",
-                                                subtitle = "Replaces localized ridge with broad curved C2 cheek-to-thigh volume & extended-leg contour (off = v65)",
-                                                checked = betaRealismDistributedGlutealVolume,
-                                                tag = "toggle_beta_realism_distributed_gluteal_volume",
-                                                compact = true,
-                                                onToggle = {
-                                                    betaRealismDistributedGlutealVolume = !betaRealismDistributedGlutealVolume
-                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                                }
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Mesh & skinning diagnostics",
-                                        subtitle = "12-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
-                                        checked = betaDiagThighWeightHeatmap,
-                                        tag = "toggle_beta_diag_thigh_weight_heatmap",
-                                        compact = true,
-                                        onToggle = {
-                                            betaDiagThighWeightHeatmap = !betaDiagThighWeightHeatmap
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
-                                        BetaDiagHeatmapModeSelector(
-                                            selectedMode = betaDiagThighWeightMode,
-                                            wireframeEnabled = betaDiagWireframe,
-                                            selectedStage = betaDiagDeformStage,
-                                            tagPrefix = "diag_mode_compact",
-                                            onSelect = { mode ->
-                                                betaDiagThighWeightMode = mode
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            },
-                                            onToggleWireframe = {
-                                                betaDiagWireframe = !betaDiagWireframe
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            },
-                                            onSelectStage = { stage ->
-                                                betaDiagDeformStage = stage
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Dynamic creases & landmarks",
-                                        subtitle = "Adjustable hip creases, kneecaps, neck tendons & clavicles",
-                                        checked = betaRealismDynamicCreases,
-                                        tag = "toggle_beta_realism_dynamic_creases",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismDynamicCreases = !betaRealismDynamicCreases
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaRealismDynamicCreases) {
-                                        BetaStrengthSliderRow(
-                                            label = "Crease intensity",
-                                            value = betaRealismDynamicCreasesStrength,
-                                            tag = "slider_beta_realism_dynamic_creases_strength",
-                                            onValueChange = { betaRealismDynamicCreasesStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Event gestures",
-                                        subtitle = "Optional automatic hand gestures during the 136 BPM sequence (respects your posed arms)",
-                                        checked = betaEventGesturesEnabled,
-                                        tag = "toggle_beta_event_gestures",
-                                        compact = true,
-                                        onToggle = {
-                                            val next = !betaEventGesturesEnabled
-                                            betaEventGesturesEnabled = next
-                                            if (!next) {
-                                                applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
-                                            }
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    BetaLabGesturePreviewSection(
-                                        selectedRoutine = selectedGesturePreviewRoutine,
-                                        isPreviewActive = gesturePreviewActive,
-                                        canReplay = sessionState.eventGestureController.lastPreviewSpec?.routine == selectedGesturePreviewRoutine,
-                                        statusText = gesturePreviewStatusText,
-                                        isRealEventActive = peakPreEventActive || peakEpisodeActive || peakPostCooldownActive,
-                                        onSelectRoutine = { routine ->
-                                            selectedGesturePreviewRoutine = routine
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        onPreview = {
-                                            val nowMs = System.currentTimeMillis()
-                                            val out = sessionState.eventGestureController.startPreview(
-                                                routine = selectedGesturePreviewRoutine,
-                                                leftCurrentPose = leftArmPose,
-                                                rightCurrentPose = rightArmPose,
-                                                twoHandSpreadActive = blossomSpreadPoseActive,
-                                                nowMs = nowMs
-                                            )
-                                            applyAutoArmCommands(out)
-                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
-                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        onReplay = {
-                                            val nowMs = System.currentTimeMillis()
-                                            val out = sessionState.eventGestureController.replayPreview(
-                                                fallbackRoutine = selectedGesturePreviewRoutine,
-                                                leftCurrentPose = leftArmPose,
-                                                rightCurrentPose = rightArmPose,
-                                                twoHandSpreadActive = blossomSpreadPoseActive,
-                                                nowMs = nowMs
-                                            )
-                                            applyAutoArmCommands(out)
-                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
-                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        onStop = {
-                                            applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
-                                            gesturePreviewActive = false
-                                            gesturePreviewStatusText = ""
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                } else if (betaMenuTab == 0) {
-                                    Text(
-                                        text = "v38.0 tuned defaults (toggles preserve last slider value)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "1. Organic tissue continuity",
-                                        subtitle = "Softens labial cushion slopes, commissure bridges & sulcus transitions",
-                                        checked = betaV3OrganicContinuity,
-                                        tag = "toggle_beta_v3_organic_continuity",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3OrganicContinuity = !betaV3OrganicContinuity
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3OrganicContinuity) {
-                                        BetaStrengthSliderRow(
-                                            label = "Continuity strength (3×)",
-                                            value = betaV3ContinuityStrength,
-                                            tag = "slider_beta_v3_continuity_strength",
-                                            onValueChange = { betaV3ContinuityStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "2. Soft spatial pigmentation",
-                                        subtitle = "Organically varies mucocutaneous edges & subtle vascular/melanin tones",
-                                        checked = betaV3SoftPigmentation,
-                                        tag = "toggle_beta_v3_soft_pigmentation",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3SoftPigmentation = !betaV3SoftPigmentation
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3SoftPigmentation) {
-                                        BetaStrengthSliderRow(
-                                            label = "Pigmentation blend (3×)",
-                                            value = betaV3PigmentStrength,
-                                            tag = "slider_beta_v3_pigment_strength",
-                                            onValueChange = { betaV3PigmentStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "3. Subtle anatomical asymmetry",
-                                        subtitle = "Natural bilateral fullness, lobe contour & fold variation",
-                                        checked = betaV3AnatomicalAsymmetry,
-                                        tag = "toggle_beta_v3_anatomical_asymmetry",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3AnatomicalAsymmetry = !betaV3AnatomicalAsymmetry
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3AnatomicalAsymmetry) {
-                                        BetaStrengthSliderRow(
-                                            label = "Asymmetry strength (3×)",
-                                            value = betaV3AsymmetryStrength,
-                                            tag = "slider_beta_v3_asymmetry_strength",
-                                            onValueChange = { betaV3AsymmetryStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "4. Regional curvature & material",
-                                        subtitle = "Differentiates outer skin grain, transitional satin, moist mucosa & glans",
-                                        checked = betaV3RegionalSurfaceDetail,
-                                        tag = "toggle_beta_v3_regional_surface",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3RegionalSurfaceDetail = !betaV3RegionalSurfaceDetail
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3RegionalSurfaceDetail) {
-                                        BetaStrengthSliderRow(
-                                            label = "Surface detail (3×)",
-                                            value = betaV3SurfaceStrength,
-                                            tag = "slider_beta_v3_surface_strength",
-                                            onValueChange = { betaV3SurfaceStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "5. Labial-vestibule color blend",
-                                        subtitle = "Smoothly melts the inner labial base into the vulvar vestibule color & tone",
-                                        checked = betaV3LabialVestibuleBlend,
-                                        tag = "toggle_beta_v3_labial_vestibule_blend",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3LabialVestibuleBlend = !betaV3LabialVestibuleBlend
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3LabialVestibuleBlend) {
-                                        BetaStrengthSliderRow(
-                                            label = "Base blend strength",
-                                            value = betaV3LabialBlendStrength,
-                                            tag = "slider_beta_v3_labial_blend_strength",
-                                            onValueChange = { betaV3LabialBlendStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "6. Intricate labial folds & border",
-                                        subtitle = "Wavy asymmetric border with tangled inner folds, varied wetness & rosy tint",
-                                        checked = betaV3IntricateLabiaFolds,
-                                        tag = "toggle_beta_v3_intricate_labia_folds",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3IntricateLabiaFolds = !betaV3IntricateLabiaFolds
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3IntricateLabiaFolds) {
-                                        BetaStrengthSliderRow(
-                                            label = "Folds & border strength",
-                                            value = betaV3LabiaFoldsStrength,
-                                            tag = "slider_beta_v3_labia_folds_strength",
-                                            onValueChange = { betaV3LabiaFoldsStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "7. Vestibule-labial patch alignment",
-                                        subtitle = "Aligns underlying mucosal patch to inner labia to remove pale skin bands",
-                                        checked = betaV3MedialRootContinuity,
-                                        tag = "toggle_beta_v3_medial_root_continuity",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3MedialRootContinuity = !betaV3MedialRootContinuity
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3MedialRootContinuity) {
-                                        BetaStrengthSliderRow(
-                                            label = "Patch alignment strength",
-                                            value = betaV3MedialRootStrength,
-                                            tag = "slider_beta_v3_medial_root_strength",
-                                            onValueChange = { betaV3MedialRootStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Vulva elastic resistance",
-                                        subtitle = "Firms labial pull resistance & lowers max spread up to 60%",
-                                        checked = betaVulvaElasticityEnabled,
-                                        tag = "toggle_beta_vulva_elasticity",
-                                        compact = true,
-                                        onToggle = {
-                                            betaVulvaElasticityEnabled = !betaVulvaElasticityEnabled
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaVulvaElasticityEnabled) {
-                                        val elasticPct = (betaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) * 100f).roundToInt()
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
-                                            verticalArrangement = Arrangement.spacedBy(0.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = "Resistance (max 60%)",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = "+$elasticPct%",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            Slider(
-                                                value = betaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE),
-                                                onValueChange = { betaVulvaElasticity = it },
-                                                valueRange = 0f..VULVA_ELASTIC_MAX_RESISTANCE,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("slider_beta_vulva_elasticity")
-                                                    .semantics {
-                                                        contentDescription = "Vulva elastic resistance, $elasticPct percent"
-                                                    }
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 8.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Breast size boost",
-                                        subtitle = "Boosts breast size up to +50% except the most petite setting",
-                                        checked = betaBreastSizeBoostEnabled,
-                                        tag = "toggle_beta_breast_size_boost",
-                                        compact = true,
-                                        onToggle = {
-                                            betaBreastSizeBoostEnabled = !betaBreastSizeBoostEnabled
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaBreastSizeBoostEnabled) {
-                                        val boostPct = (betaBreastSizeBoost.coerceIn(0f, 0.50f) * 100f).roundToInt()
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
-                                            verticalArrangement = Arrangement.spacedBy(0.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = "Boost amount (max 50%)",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = "+$boostPct%",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            Slider(
-                                                value = betaBreastSizeBoost.coerceIn(0f, 0.50f),
-                                                onValueChange = { betaBreastSizeBoost = it },
-                                                valueRange = 0f..0.50f,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("slider_beta_breast_size_boost")
-                                                    .semantics {
-                                                        contentDescription = "Breast size boost, $boostPct percent"
-                                                    }
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 8.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "v28.0 Vulva Beta",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "8. Hood–mons skin blend",
-                                        subtitle = "Softly harmonizes dorsal clitoral hood pigmentation into surrounding mons pubis skin",
-                                        checked = betaV3HoodMonsBlend,
-                                        tag = "toggle_beta_v3_hood_mons_blend",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3HoodMonsBlend = !betaV3HoodMonsBlend
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3HoodMonsBlend) {
-                                        BetaStrengthSliderRow(
-                                            label = "Hood–mons blend strength",
-                                            value = betaV3HoodMonsStrength,
-                                            tag = "slider_beta_v3_hood_mons_strength",
-                                            onValueChange = { betaV3HoodMonsStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "9. Upper hood–mons color blend",
-                                        subtitle = "Blends the triangular upper hood patch & shoulders into adjacent mons skin while preserving the glans",
-                                        checked = betaV3HoodMonsUpperBlend,
-                                        tag = "toggle_beta_v3_hood_mons_upper_blend",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3HoodMonsUpperBlend = !betaV3HoodMonsUpperBlend
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3HoodMonsUpperBlend) {
-                                        BetaStrengthSliderRow(
-                                            label = "Upper hood–mons blend strength",
-                                            value = betaV3HoodMonsUpperStrength,
-                                            tag = "slider_beta_v3_hood_mons_upper_strength",
-                                            onValueChange = { betaV3HoodMonsUpperStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "v35.0 Vulva Surface, Contour & Wetness",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    BetaStrengthSliderRow(
-                                        label = "Inner tissue sheen",
-                                        value = betaV3InnerTissueSheenStrength,
-                                        tag = "slider_beta_v3_inner_tissue_sheen",
-                                        onValueChange = { betaV3InnerTissueSheenStrength = it }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    BetaStrengthSliderRow(
-                                        label = "Rounder vaginal opening",
-                                        value = betaV3IntroitusRoundness,
-                                        tag = "slider_beta_v3_introitus_roundness",
-                                        onValueChange = { betaV3IntroitusRoundness = it }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    BetaStrengthSliderRow(
-                                        label = "Peak wetness intensity",
-                                        value = betaV3PeakWetnessIntensity,
-                                        tag = "slider_beta_v3_peak_wetness_intensity",
-                                        onValueChange = { betaV3PeakWetnessIntensity = it }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Mucosal pinkness",
-                                        subtitle = "Shifts inner labia & vestibule slightly away from dark reddish-brown toward soft rosy pink while keeping outer skin natural",
-                                        checked = betaV3MucosalPinkness,
-                                        tag = "toggle_beta_v3_mucosal_pinkness",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV3MucosalPinkness = !betaV3MucosalPinkness
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaV3MucosalPinkness) {
-                                        BetaStrengthSliderRow(
-                                            label = "Mucosal pinkness strength",
-                                            value = betaV3MucosalPinknessStrength,
-                                            tag = "slider_beta_v3_mucosal_pinkness",
-                                            onValueChange = { betaV3MucosalPinknessStrength = it }
-                                        )
-                                    }
-                                } else if (betaMenuTab == 1) {
-                                    Text(
-                                        text = "Subtle, irregular micro-behaviors (ON by default)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Eye microsaccades",
-                                        subtitle = "Tiny irregular eye movements and occasional soft gaze shifts",
-                                        checked = betaLifeEyeMicrosaccades,
-                                        tag = "toggle_beta_life_eye_microsaccades",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLifeEyeMicrosaccades = !betaLifeEyeMicrosaccades
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Occasional double blinking",
-                                        subtitle = "Irregular blink rhythm with asymmetric double-blinks and soft flutters",
-                                        checked = betaLifeDoubleBlinking,
-                                        tag = "toggle_beta_life_double_blinking",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLifeDoubleBlinking = !betaLifeDoubleBlinking
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Gentle head repositioning",
-                                        subtitle = "Infrequent, unhurried pillow head shifts and subtle tilt",
-                                        checked = betaLifeHeadRepositioning,
-                                        tag = "toggle_beta_life_head_repositioning",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLifeHeadRepositioning = !betaLifeHeadRepositioning
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Deeper breaths & sighs",
-                                        subtitle = "Irregular breath variation with occasional slower deep inhales and sighs",
-                                        checked = betaLifeDeepBreathsSighs,
-                                        tag = "toggle_beta_life_deep_breaths_sighs",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLifeDeepBreathsSighs = !betaLifeDeepBreathsSighs
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Subtle shoulder relaxation",
-                                        subtitle = "Occasional gentle, slightly asymmetric shoulder drop and softening",
-                                        checked = betaLifeShoulderRelaxation,
-                                        tag = "toggle_beta_life_shoulder_relaxation",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLifeShoulderRelaxation = !betaLifeShoulderRelaxation
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Subtle facial expressions",
-                                        subtitle = "Quiet micro-smile warmth, gentle brow softening, and relaxed lip ease",
-                                        checked = betaLifeFacialExpressions,
-                                        tag = "toggle_beta_life_facial_expressions",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLifeFacialExpressions = !betaLifeFacialExpressions
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                } else {
-                                    Text(
-                                        text = "Next-gen realism (all ON by default except Heart Rate HUD & Upper-thigh hip pivot)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Eyelid tracking",
-                                        subtitle = "Subtle upper eyelid follow accompanying vertical gaze shifts",
-                                        checked = betaLife2EyelidTracking,
-                                        tag = "toggle_beta_life2_eyelid_tracking",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2EyelidTracking = !betaLife2EyelidTracking
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Asymmetric blinking",
-                                        subtitle = "Slight natural timing difference (8–19ms) between left and right eyelids",
-                                        checked = betaLife2AsymmetricBlinking,
-                                        tag = "toggle_beta_life2_asymmetric_blinking",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2AsymmetricBlinking = !betaLife2AsymmetricBlinking
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Gaze anticipation",
-                                        subtitle = "Eyes glance toward a new fixation point shortly before the head follows",
-                                        checked = betaLife2GazeAnticipation,
-                                        tag = "toggle_beta_life2_gaze_anticipation",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2GazeAnticipation = !betaLife2GazeAnticipation
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Subtle swallowing",
-                                        subtitle = "Occasional gentle throat and submental jaw swallow wave",
-                                        checked = betaLife2SubtleSwallowing,
-                                        tag = "toggle_beta_life2_subtle_swallowing",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2SubtleSwallowing = !betaLife2SubtleSwallowing
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Postural settling",
-                                        subtitle = "Small, coordinated cushion, shoulder & head ease after larger movements",
-                                        checked = betaLife2PosturalSettling,
-                                        tag = "toggle_beta_life2_postural_settling",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2PosturalSettling = !betaLife2PosturalSettling
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Breath-linked face softness",
-                                        subtitle = "Whisper-soft nostril flare and relaxed lip ease synced to breathing",
-                                        checked = betaLife2BreathFaceCoupling,
-                                        tag = "toggle_beta_life2_breath_face_coupling",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2BreathFaceCoupling = !betaLife2BreathFaceCoupling
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Subtle capillary warmth",
-                                        subtitle = "Natural living rosy warmth across cheeks & upper chest responding gently to touch",
-                                        checked = betaLife2LivingWarmth,
-                                        tag = "toggle_beta_life2_living_warmth",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2LivingWarmth = !betaLife2LivingWarmth
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "Visual realism (v27–v30 Beta)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Layered hair & Kajiya-Kay",
-                                        subtitle = "62 head-locked multi-tier locks, natural scalp part, soft sheen & flyaways",
-                                        checked = betaRealismLayeredHair,
-                                        tag = "toggle_beta_realism_layered_hair",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismLayeredHair = !betaRealismLayeredHair
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "3D lashes & iris depth",
-                                        subtitle = "Curved blink-synced 3D eyelashes, wet tear-line meniscus & refracted iris glow",
-                                        checked = betaRealismEyesAndLashes,
-                                        tag = "toggle_beta_realism_eyes_lashes",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismEyesAndLashes = !betaRealismEyesAndLashes
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Cushion contact shadows",
-                                        subtitle = "Pose-aware soft grounding shadows & linen tension ripples under weight",
-                                        checked = betaRealismContactShadows,
-                                        tag = "toggle_beta_realism_contact_shadows",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismContactShadows = !betaRealismContactShadows
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Dynamic creases & landmarks",
-                                        subtitle = "Leg-locked hip creases & kneecaps, turn-linked neck tendons & clavicles",
-                                        checked = betaRealismDynamicCreases,
-                                        tag = "toggle_beta_realism_dynamic_creases",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismDynamicCreases = !betaRealismDynamicCreases
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaRealismDynamicCreases) {
-                                        BetaStrengthSliderRow(
-                                            label = "Crease intensity",
-                                            value = betaRealismDynamicCreasesStrength,
-                                            tag = "slider_beta_realism_dynamic_creases_strength",
-                                            onValueChange = { betaRealismDynamicCreasesStrength = it }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Lip, brow & freckle detail",
-                                        subtitle = "Head-locked subtle organic lip texture, soft feathered brows & delicate freckles",
-                                        checked = betaRealismFacialMicro,
-                                        tag = "toggle_beta_realism_facial_micro",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismFacialMicro = !betaRealismFacialMicro
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Areola, nail & dermal detail",
-                                        subtitle = "Subtle areolar relief, whisper-soft sub-dermal veins & ribbed lunula nails",
-                                        checked = betaRealismSurfaceMicro,
-                                        tag = "toggle_beta_realism_surface_micro",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismSurfaceMicro = !betaRealismSurfaceMicro
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Hip-anchored thigh swing",
-                                        subtitle = "Length-preserving 2-bone leg IK with planted heels, opposite-thigh soft-tissue contact & synced toes",
-                                        checked = betaRealismHipThighSwing,
-                                        tag = "toggle_beta_realism_hip_thigh_swing",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismHipThighSwing = !betaRealismHipThighSwing
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Full front-thigh hip mobility",
-                                        subtitle = "Moves the full upper & inner thigh from the hip while keeping the vulva & perineum anchored",
-                                        checked = betaRealismFullFrontThigh,
-                                        tag = "toggle_beta_realism_full_front_thigh",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismFullFrontThigh = !betaRealismFullFrontThigh
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Proximal medial thigh volume",
-                                        subtitle = "Restores localized upper-inner adductor fullness & smooths the adduction contour",
-                                        checked = betaRealismProximalMedialThighVolume,
-                                        tag = "toggle_beta_realism_proximal_medial_thigh_volume",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismProximalMedialThighVolume = !betaRealismProximalMedialThighVolume
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
-                                        Column {
-                                            BetaStrengthSliderRow(
-                                                label = "Volume strength",
-                                                value = betaRealismProximalMedialThighVolumeStrength,
-                                                tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
-                                                onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
-                                            )
-                                            BetaStrengthSliderRow(
-                                                label = "Superior correction reach",
-                                                value = betaRealismProximalMedialSuperiorReach,
-                                                tag = "slider_beta_realism_proximal_medial_superior_reach",
-                                                onValueChange = { betaRealismProximalMedialSuperiorReach = it }
-                                            )
-                                            BetaStrengthSliderRow(
-                                                label = "Proximal femoral influence",
-                                                value = betaRealismProximalMedialFemoralInfluence,
-                                                tag = "slider_beta_realism_proximal_medial_femoral_influence",
-                                                onValueChange = { betaRealismProximalMedialFemoralInfluence = it }
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "SDF thigh-pelvis ownership",
-                                        subtitle = "Uses 3D SDF thigh-vs-pelvis geometry so upper-inner thigh roots follow the femur naturally without pinching",
-                                        checked = betaRealismSdfThighOwnership,
-                                        tag = "toggle_beta_realism_sdf_thigh_ownership_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismSdfThighOwnership = !betaRealismSdfThighOwnership
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Anatomical thigh-pelvis ring",
-                                        subtitle = "Smooth continuous 3D SDF ring around the upper thigh root with stationary pelvic core (off = v57)",
-                                        checked = betaRealismCleanSdfThighRing,
-                                        tag = "toggle_beta_realism_clean_sdf_thigh_ring_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismCleanSdfThighRing = !betaRealismCleanSdfThighRing
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Gluteal-femoral structural continuity",
-                                        subtitle = "Couples posterior buttocks continuously into upper thighs during extension & closes cheeks over anus when legs close (off = v58)",
-                                        checked = betaRealismGlutealFemoralContinuity,
-                                        tag = "toggle_beta_realism_gluteal_femoral_continuity_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Inferomedial gluteal coupling",
-                                        subtitle = "Couples perianal & lower-inner buttock skin smoothly with thigh flexion, extension, abduction & adduction while anchoring vulva and anus (off = v60)",
-                                        checked = betaRealismInferomedialGlutealCoupling,
-                                        tag = "toggle_beta_realism_inferomedial_gluteal_coupling_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismInferomedialGlutealCoupling = !betaRealismInferomedialGlutealCoupling
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Pelvic-thigh seam & root continuity",
-                                        subtitle = "Unconditionally locks outer patch seam, shifts medial thigh-root contour superiorly & eliminates inferior gluteal pincers (off = v61)",
-                                        checked = betaRealismPelvicSeamContinuity,
-                                        tag = "toggle_beta_realism_pelvic_seam_continuity_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismPelvicSeamContinuity = !betaRealismPelvicSeamContinuity
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Inferior gluteal & pelvic seam reconciliation",
-                                        subtitle = "Fills inferomedial buttock-to-thigh transition, smooths sub-anal cleft & reconciles bilateral ownership and patch overlap (off = v62)",
-                                        checked = betaRealismInferiorGlutealReconcile,
-                                        tag = "toggle_beta_realism_inferior_gluteal_reconcile_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismInferiorGlutealReconcile = !betaRealismInferiorGlutealReconcile
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Core mask smoothing & gluteal curve",
-                                        subtitle = "C2-smoothed pelvic core mask boundary & refined lower inner buttock-to-thigh curvature (off = v63)",
-                                        checked = betaRealismCoreMaskSmoothAndGluteCurve,
-                                        tag = "toggle_beta_realism_core_mask_smooth_glute_curve_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismCoreMaskSmoothAndGluteCurve = !betaRealismCoreMaskSmoothAndGluteCurve
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Knee extension deformation repair",
-                                        subtitle = "Smooth anti-compression knee transition, patellar glide & extended knee normal continuity",
-                                        checked = betaRealismKneeDeformationCorrection,
-                                        tag = "toggle_beta_realism_knee_deformation_correction_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismKneeDeformationCorrection = !betaRealismKneeDeformationCorrection
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Joint volume preservation",
-                                        subtitle = "Localized pose-driven anti-collapse support across hip, knee, shoulder & elbow joints",
-                                        checked = betaRealismJointVolumePreservation,
-                                        tag = "toggle_beta_realism_joint_volume_preservation_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismJointVolumePreservation = !betaRealismJointVolumePreservation
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Perineal proportion refinement",
-                                        subtitle = "Modestly shifts anal landmark anteriorly for more natural introitus-to-anus spacing",
-                                        checked = betaRealismPerinealProportion,
-                                        tag = "toggle_beta_realism_perineal_proportion_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismPerinealProportion = !betaRealismPerinealProportion
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Inferomedial gluteal volume refinement",
-                                        subtitle = "Restores natural lower-inner buttock projection, cleft walls & dynamic leg-closure continuity (off/0% = v64)",
-                                        checked = betaRealismInferomedialGlutealVolume,
-                                        tag = "toggle_beta_realism_inferomedial_gluteal_volume_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismInferomedialGlutealVolume = !betaRealismInferomedialGlutealVolume
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
-                                        Column {
-                                            BetaStrengthSliderRow(
-                                                label = "Volume refinement intensity",
-                                                value = betaRealismInferomedialGlutealVolumeStrength,
-                                                tag = "slider_beta_realism_inferomedial_gluteal_volume_strength_full",
-                                                onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
-                                            )
-                                            VulvaBetaToggleRow(
-                                                title = "Distributed gluteal volume refinement",
-                                                subtitle = "Replaces localized ridge with broad curved C2 cheek-to-thigh volume & extended-leg contour (off = v65)",
-                                                checked = betaRealismDistributedGlutealVolume,
-                                                tag = "toggle_beta_realism_distributed_gluteal_volume_full",
-                                                compact = true,
-                                                onToggle = {
-                                                    betaRealismDistributedGlutealVolume = !betaRealismDistributedGlutealVolume
-                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                                }
-                                            )
-                                        }
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Mesh & skinning diagnostics",
-                                        subtitle = "12-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
-                                        checked = betaDiagThighWeightHeatmap,
-                                        tag = "toggle_beta_diag_thigh_weight_heatmap_full",
-                                        compact = true,
-                                        onToggle = {
-                                            betaDiagThighWeightHeatmap = !betaDiagThighWeightHeatmap
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
-                                        BetaDiagHeatmapModeSelector(
-                                            selectedMode = betaDiagThighWeightMode,
-                                            wireframeEnabled = betaDiagWireframe,
-                                            selectedStage = betaDiagDeformStage,
-                                            tagPrefix = "diag_mode_full",
-                                            onSelect = { mode ->
-                                                betaDiagThighWeightMode = mode
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            },
-                                            onToggleWireframe = {
-                                                betaDiagWireframe = !betaDiagWireframe
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            },
-                                            onSelectStage = { stage ->
-                                                betaDiagDeformStage = stage
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Relaxed held hands",
-                                        subtitle = "Gentler cascade curl on free fingers and softer palm knuckle outline during spread hold",
-                                        checked = betaRealismRelaxedHands,
-                                        tag = "toggle_beta_realism_relaxed_hands",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismRelaxedHands = !betaRealismRelaxedHands
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Soft resting eyelids",
-                                        subtitle = "Subtle extra neutral upper-lid overlap over the iris with locked upper eyelashes",
-                                        checked = betaRealismSoftRestingEyes,
-                                        tag = "toggle_beta_realism_soft_resting_eyes",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismSoftRestingEyes = !betaRealismSoftRestingEyes
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "Classic Blossom HD Face Polish (v80)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Classic Blossom HD face polish",
-                                        subtitle = "Preserves Blossom's original head & look with softer nose, plush lips, HD eyes, silky brows & clean forehead",
-                                        checked = betaClassicFacePolish,
-                                        tag = "toggle_beta_classic_face_polish",
-                                        compact = true,
-                                        onToggle = {
-                                            betaClassicFacePolish = !betaClassicFacePolish
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "Facial Realism Refinements (v81)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Anatomical eyelids & natural eyes",
-                                        subtitle = "Smooth globe-hugging eyelids, natural iris depth, crisp corneal reflections & soft sclera shading",
-                                        checked = betaV81EyelidAndEyeRealism,
-                                        tag = "toggle_beta_v81_eyelid_eye",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV81EyelidAndEyeRealism = !betaV81EyelidAndEyeRealism
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined nose, lips & open mouth",
-                                        subtitle = "Softer nose tip & nostrils, full pigmented open-mouth lips, and anchored 3D teeth, gums & tongue",
-                                        checked = betaV81NoseAndLipMouth,
-                                        tag = "toggle_beta_v81_nose_lip_mouth",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV81NoseAndLipMouth = !betaV81NoseAndLipMouth
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Facial structure, jaw-neck & skin detail",
-                                        subtitle = "Subtle cheekbone & orbital contours, cleaner side-profile jaw-neck line & fine natural skin texture",
-                                        checked = betaV81FacialContourAndSkin,
-                                        tag = "toggle_beta_v81_facial_contour_skin",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV81FacialContourAndSkin = !betaV81FacialContourAndSkin
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "Adult Facial Realism Polish (v82)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined face contour, jawline & nose",
-                                        subtitle = "Heart-oval cheek & jaw profile, clean neck transition, smooth nasal bridge, rounded tip & sculpted nostrils",
-                                        checked = betaV82FacialSculptAndNose,
-                                        tag = "toggle_beta_v82_facial_sculpt_nose",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV82FacialSculptAndNose = !betaV82FacialSculptAndNose
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Seamless eyelids, brows & natural eyes",
-                                        subtitle = "Flush eyelid seams with subtle inner corners, finer arched lashes, fuller brows & natural sapphire iris depth",
-                                        checked = betaV82EyelidEyeIntegration,
-                                        tag = "toggle_beta_v82_eyelid_eye_integration",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV82EyelidEyeIntegration = !betaV82EyelidEyeIntegration
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Natural open mouth, teeth & skin realism",
-                                        subtitle = "Connected lower lip & chin during speech, seated upper teeth & moist pink tongue, plus balanced skin tone",
-                                        checked = betaV82OpenMouthAndSkin,
-                                        tag = "toggle_beta_v82_open_mouth_skin",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Unified 3D SDF craniofacial head (v84 M1)",
-                                        subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
-                                        checked = betaV84CraniofacialSdf,
-                                        tag = "toggle_beta_v84_craniofacial_sdf",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV84CraniofacialSdf = !betaV84CraniofacialSdf
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Anatomical portrait face sculpt (v83)",
-                                        subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
-                                        checked = betaV83AnatomicalFaceSculpt,
-                                        tag = "toggle_beta_v83_anatomical_face_sculpt",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "Portrait Face & Layered Bob (v76 Beta)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Natural layered bob & fringe",
-                                        subtitle = "Continuous wavy layered bob with airy wispy bangs (off = previous v4 hair)",
-                                        checked = betaV5NaturalHair,
-                                        tag = "toggle_beta_v5_natural_hair",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV5NaturalHair = !betaV5NaturalHair
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined portrait face & oval mouth",
-                                        subtitle = "Heart-oval profile, smooth eyelids, feathered brows & natural oval mouth (off = previous v4 face)",
-                                        checked = betaV5PortraitFace,
-                                        tag = "toggle_beta_v5_portrait_face",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV5PortraitFace = !betaV5PortraitFace
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    Text(
-                                        text = "Face & Hair Overhaul (v75 Beta)",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Sculpted volumetric hair",
-                                        subtitle = "3D curved layered clumps with root lift, clean hairline, coherent flow & soft feathered ends",
-                                        checked = betaV4SculptedHair,
-                                        tag = "toggle_beta_v4_sculpted_hair",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4SculptedHair = !betaV4SculptedHair
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined facial structure & nose",
-                                        subtitle = "Softer rounder nasal tip & wings, smoother cheek transition, gentler philtrum & jawline",
-                                        checked = betaV4FacialStructure,
-                                        tag = "toggle_beta_v4_facial_structure",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4FacialStructure = !betaV4FacialStructure
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Refined eyes & eyelids",
-                                        subtitle = "3D eyelid rims, seated eyeballs, anchored lashes, natural iris & softbox reflections",
-                                        checked = betaV4EyesAndEyelids,
-                                        tag = "toggle_beta_v4_eyes_eyelids",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4EyesAndEyelids = !betaV4EyesAndEyelids
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "3D mouth, teeth & jaw",
-                                        subtitle = "Sculpted 3D lips, recessed teeth & moist tongue interior with hinged jaw opening",
-                                        checked = betaV4MouthAndJaw,
-                                        tag = "toggle_beta_v4_mouth_jaw",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4MouthAndJaw = !betaV4MouthAndJaw
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Procedural skin pores & roughness",
-                                        subtitle = "Multi-scale facial pores, subtle lip creases & regional satin vs velvety-matte skin",
-                                        checked = betaV4ProceduralSkin,
-                                        tag = "toggle_beta_v4_procedural_skin",
-                                        compact = true,
-                                        onToggle = {
-                                            betaV4ProceduralSkin = !betaV4ProceduralSkin
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Show heart rate (BPM)",
-                                        subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
-                                        checked = betaLife2ShowHeartRate,
-                                        tag = "toggle_beta_life2_show_heart_rate",
-                                        compact = true,
-                                        onToggle = {
-                                            betaLife2ShowHeartRate = !betaLife2ShowHeartRate
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Event gestures",
-                                        subtitle = "Optional automatic hand gestures during the 136 BPM sequence (respects your posed arms)",
-                                        checked = betaEventGesturesEnabled,
-                                        tag = "toggle_beta_event_gestures",
-                                        compact = true,
-                                        onToggle = {
-                                            val next = !betaEventGesturesEnabled
-                                            betaEventGesturesEnabled = next
-                                            if (!next) {
-                                                applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
-                                            }
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                    )
-                                    BetaLabGesturePreviewSection(
-                                        selectedRoutine = selectedGesturePreviewRoutine,
-                                        isPreviewActive = gesturePreviewActive,
-                                        canReplay = sessionState.eventGestureController.lastPreviewSpec?.routine == selectedGesturePreviewRoutine,
-                                        statusText = gesturePreviewStatusText,
-                                        isRealEventActive = peakPreEventActive || peakEpisodeActive || peakPostCooldownActive,
-                                        onSelectRoutine = { routine ->
-                                            selectedGesturePreviewRoutine = routine
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        onPreview = {
-                                            val nowMs = System.currentTimeMillis()
-                                            val out = sessionState.eventGestureController.startPreview(
-                                                routine = selectedGesturePreviewRoutine,
-                                                leftCurrentPose = leftArmPose,
-                                                rightCurrentPose = rightArmPose,
-                                                twoHandSpreadActive = blossomSpreadPoseActive,
-                                                nowMs = nowMs
-                                            )
-                                            applyAutoArmCommands(out)
-                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
-                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        onReplay = {
-                                            val nowMs = System.currentTimeMillis()
-                                            val out = sessionState.eventGestureController.replayPreview(
-                                                fallbackRoutine = selectedGesturePreviewRoutine,
-                                                leftCurrentPose = leftArmPose,
-                                                rightCurrentPose = rightArmPose,
-                                                twoHandSpreadActive = blossomSpreadPoseActive,
-                                                nowMs = nowMs
-                                            )
-                                            applyAutoArmCommands(out)
-                                            gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
-                                            gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        onStop = {
-                                            applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
-                                            gesturePreviewActive = false
-                                            gesturePreviewStatusText = ""
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                betaControls()
 
                 // Floating Movements Sub-Menu Overlay (v47.0: independent Left & Right arm poses + eyes + quick poses)
                 androidx.compose.animation.AnimatedVisibility(
@@ -7433,6 +7683,21 @@ fun InteractiveVulva3DCanvas(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = if (clitoralRubActive) "Clitoral Rub (On)" else "Clitoral Rub",
+                                        selected = clitoralRubActive,
+                                        tag = "movements_clitoral_rub",
+                                        onClick = {
+                                            setClitoralRubActive(!clitoralRubActive)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
 
                                 Text(
                                     text = "Left Arm",
@@ -7521,6 +7786,21 @@ fun InteractiveVulva3DCanvas(
                                                 BlossomArmPose.REST
                                             } else {
                                                 BlossomArmPose.UPPER_CHEST_REST
+                                            }
+                                            setSideArmPose(isLeft = true, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Clit Rub",
+                                        selected = leftArmPose == BlossomArmPose.RUB_CLITORIS,
+                                        tag = "movements_left_clit_rub",
+                                        onClick = {
+                                            val next = if (leftArmPose == BlossomArmPose.RUB_CLITORIS) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.RUB_CLITORIS
                                             }
                                             setSideArmPose(isLeft = true, next)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -7616,6 +7896,21 @@ fun InteractiveVulva3DCanvas(
                                                 BlossomArmPose.REST
                                             } else {
                                                 BlossomArmPose.UPPER_CHEST_REST
+                                            }
+                                            setSideArmPose(isLeft = false, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Clit Rub",
+                                        selected = rightArmPose == BlossomArmPose.RUB_CLITORIS,
+                                        tag = "movements_right_clit_rub",
+                                        onClick = {
+                                            val next = if (rightArmPose == BlossomArmPose.RUB_CLITORIS) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.RUB_CLITORIS
                                             }
                                             setSideArmPose(isLeft = false, next)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -7948,6 +8243,88 @@ fun InteractiveVulva3DCanvas(
             }
         }
 
+        // Butt Plug & Peak Voice Toggles Row
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("accessory_toggles_row")
+        ) {
+            item {
+                FilterChip(
+                    selected = showButtPlug,
+                    onClick = {
+                        showButtPlug = !showButtPlug
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_butt_plug"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = if (showButtPlug) {
+                                "Remove butt plug from Blossom"
+                            } else {
+                                "Insert butt plug into Blossom"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (showButtPlug) "Remove Butt Plug" else "Add Butt Plug",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
+            item {
+                FilterChip(
+                    selected = peakAudioEnabled,
+                    onClick = {
+                        val nextAudio = !peakAudioEnabled
+                        peakAudioEnabled = nextAudio
+                        if (!nextAudio) {
+                            peakAudioEngine.stop()
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_peak_audio"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (peakAudioEnabled) {
+                                Icons.AutoMirrored.Filled.VolumeUp
+                            } else {
+                                Icons.AutoMirrored.Filled.VolumeOff
+                            },
+                            contentDescription = if (peakAudioEnabled) {
+                                "Mute climax vocal audio"
+                            } else {
+                                "Unmute climax vocal audio"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (peakAudioEnabled) "Voice: On" else "Voice: Muted",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+        }
+
         // Row 1: 3D Motion, Pose & Studio Controls (separate from Camera Views)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -8132,6 +8509,9 @@ fun InteractiveVulva3DCanvas(
                             rightArmFromPose = BlossomArmPose.REST
                             showMovementsMenu = false
                             eyesHeldClosed = false
+                            over100AudioArmed = false
+                            peakAudioEngine.stop()
+                            clitoralRubRadiusScaleState.floatValue = 0f
                             coroutineScope.launch {
                                 selfSpreadPose.snapTo(0f)
                                 leftArmProgress.snapTo(0f)
@@ -9088,6 +9468,8 @@ private class BlossomViewportAnimatables(
     val rightArmProgress: Animatable<Float, AnimationVector1D>,
     val leftArmTransition: Animatable<Float, AnimationVector1D>,
     val rightArmTransition: Animatable<Float, AnimationVector1D>,
+    val clitoralRubAngleState: MutableFloatState,
+    val clitoralRubRadiusScaleState: MutableFloatState,
     val camYaw: Animatable<Float, AnimationVector1D>,
     val camPitch: Animatable<Float, AnimationVector1D>,
     val camZoom: Animatable<Float, AnimationVector1D>,
@@ -9293,12 +9675,15 @@ private fun BlossomGlViewportSync(
         leftArmTransition = animatables.leftArmTransition.value,
         rightArmFromPose = sessionState.rightArmFromPose,
         rightArmTransition = animatables.rightArmTransition.value,
+        clitoralRubAngleRad = animatables.clitoralRubAngleState.floatValue,
+        clitoralRubRadiusScale = animatables.clitoralRubRadiusScaleState.floatValue,
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
         rightLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeR.value else 0f,
         leftFootPlanted = sessionState.leftFootPlanted,
         rightFootPlanted = sessionState.rightFootPlanted,
         leftLegExtend = animatables.leftLegExtend.value,
-        rightLegExtend = animatables.rightLegExtend.value
+        rightLegExtend = animatables.rightLegExtend.value,
+        showButtPlug = sessionState.showButtPlug
     )
     val currentCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,

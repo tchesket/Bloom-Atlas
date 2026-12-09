@@ -32,7 +32,8 @@ enum class BlossomArmPose(val displayLabel: String, val wireLabel: String) {
     SPREAD_LABIA_1H_V("V-Spread", "one-hand V labia spread"),
     GRAB_BREAST("Grab Breast", "holding breast"),
     HAND_OVER_MOUTH("Over Mouth", "hand over mouth"),
-    UPPER_CHEST_REST("Upper Chest", "resting on upper chest")
+    UPPER_CHEST_REST("Upper Chest", "resting on upper chest"),
+    RUB_CLITORIS("Clit Rub", "rubbing clitoral hood in circles")
 }
 
 internal object BlossomArmIkRig {
@@ -159,7 +160,10 @@ internal object BlossomArmIkRig {
         val headPitch: Float = 0f,
         val headRollOffset: Float = 0f,
         val dualHandOverMouthBlend: Float = 0f,
-        val dualUpperChestBlend: Float = 0f
+        val dualUpperChestBlend: Float = 0f,
+        val clitoralContactTarget: Vec3? = null,
+        val clitoralRubAngleRad: Float = 0f,
+        val clitoralRubRadiusScale: Float = 0f
     )
 
     internal data class SideArmIkSolution(
@@ -694,6 +698,34 @@ internal object BlossomArmIkRig {
                 checkBreastClearance = true
             }
 
+            BlossomArmPose.RUB_CLITORIS -> {
+                val reachT = smoothStep(0.05f, 0.65f, p)
+                val bClear = ctx.breastSize.coerceIn(0f, 1f)
+                shoulder = Vec3(
+                    s0.x + side * ((0.145f + 0.085f * bClear) * reachT + 0.010f * microArm * microFade),
+                    s0.y - 0.11f * reachT + 0.020f * abs(microArm) * microFade,
+                    s0.z + (0.48f + 0.12f * bClear) * reachT + 0.018f * abs(microArm) * microFade
+                )
+                val uArc = smoothStep(0.0f, 0.64f, p)
+                val arcSin = sin(uArc * PI.toFloat())
+                val b0 = w0
+                val b1 = Vec3(side * 2.58f, 1.60f, 1.14f)
+                val b2 = Vec3(side * 1.44f, 2.04f, 1.80f)
+                val b3 = Vec3(side * 0.20f, 1.46f, 1.09f)
+                val wristBase = cubicBezier(b0, b1, b2, b3, uArc)
+                wrist = clampWristReach(shoulder, Vec3(wristBase.x, wristBase.y, wristBase.z + 0.26f * arcSin))
+                orientT = smoothStep(0.16f, 0.62f, p)
+                fingerCurlWeight = smoothStep(0.16f, 0.58f, p)
+                dorsalHint = lerpVec(
+                    Vec3(0f, 0f, 1f),
+                    Vec3(-side * 0.06f, 0.26f, 0.96f).normalized(),
+                    orientT
+                ).normalized()
+                handAimTarget = Vec3(0f, 0.26f + 0.42f * arcSin, 0.28f + 0.72f * arcSin)
+                polePose = Vec3(side * 0.50f, 0.12f, 0.85f).normalized()
+                checkBreastClearance = true
+            }
+
             BlossomArmPose.GRAB_BREAST -> {
                 val reachT = smoothStep(0.05f, 0.72f, p)
                 // v67.0 Natural clavicle-coupled shoulder protraction (gentle forward/slightly inward sweep)
@@ -847,6 +879,28 @@ internal object BlossomArmIkRig {
                     val targetMid = curMid0 + (desiredMid - curMid0) * contactW
                     for (iter in 0 until 2) {
                         val curMid = evaluateIndexMiddleVMidpoint(side, restHand, poseHand, fingerCurlWeight)
+                        val residual = targetMid - curMid
+                        if (residual.len() < 1e-4f) break
+                        val nextW = clampWristReach(shoulder, wrist + residual)
+                        val shift = nextW - wrist
+                        wrist = nextW
+                        handAimTarget = handAimTarget + shift
+                        poseHand = buildCandidateHandFrame(wrist, handAimTarget)
+                    }
+                }
+            }
+
+            BlossomArmPose.RUB_CLITORIS -> {
+                val contactW = smoothStep(0.46f, 0.64f, p)
+                if (contactW > 1e-4f) {
+                    val rubAmp = ctx.clitoralRubRadiusScale.coerceIn(0f, 1f)
+                    val circDx = cos(ctx.clitoralRubAngleRad) * 0.036f * rubAmp
+                    val circDy = sin(ctx.clitoralRubAngleRad) * 0.044f * rubAmp
+                    val desiredMid = ctx.clitoralContactTarget ?: defaultClitoralRubTarget(circDx, circDy)
+                    val curMid0 = evaluateIndexMiddleMidpointForPose(side, restHand, poseHand, BlossomArmPose.RUB_CLITORIS, fingerCurlWeight)
+                    val targetMid = curMid0 + (desiredMid - curMid0) * contactW
+                    for (iter in 0 until 2) {
+                        val curMid = evaluateIndexMiddleMidpointForPose(side, restHand, poseHand, BlossomArmPose.RUB_CLITORIS, fingerCurlWeight)
                         val residual = targetMid - curMid
                         if (residual.len() < 1e-4f) break
                         val nextW = clampWristReach(shoulder, wrist + residual)
@@ -1013,7 +1067,7 @@ internal object BlossomArmIkRig {
 
         // Iterative live SDF clearance pass: pushes elbow/forearm outward (+side X, +Z) whenever any
         // upper-arm or forearm station approaches the torso, flank, ribcage, or breast dome!
-        val isOneHandV = pose == BlossomArmPose.SPREAD_LABIA_1H_V
+        val isOneHandV = pose == BlossomArmPose.SPREAD_LABIA_1H_V || pose == BlossomArmPose.RUB_CLITORIS
         val oneHandVActive = if (isOneHandV) smoothStep(0.28f, 0.58f, p) else 0f
         val torsoClearanceRadius = 0.22f + 0.055f * oneHandVActive
         val breastClearanceMargin = 0.19f + 0.055f * oneHandVActive
@@ -1333,14 +1387,25 @@ internal object BlossomArmIkRig {
         return (r - 1f) * min(halfX, halfZ)
     }
 
+    private fun defaultClitoralRubTarget(circDx: Float, circDy: Float): Vec3 =
+        Vec3(circDx, 0.278f + circDy, 0.125f)
+
     private fun evaluateIndexMiddleVMidpoint(
         side: Float,
         restHand: OrthoFrame,
         poseHand: OrthoFrame,
         fingerCurlWeight: Float
+    ): Vec3 = evaluateIndexMiddleMidpointForPose(side, restHand, poseHand, BlossomArmPose.SPREAD_LABIA_1H_V, fingerCurlWeight)
+
+    private fun evaluateIndexMiddleMidpointForPose(
+        side: Float,
+        restHand: OrthoFrame,
+        poseHand: OrthoFrame,
+        pose: BlossomArmPose,
+        fingerCurlWeight: Float
     ): Vec3 {
-        val idxPad = evaluateFingerPalmarPadPoint(1, side, restHand, poseHand, BlossomArmPose.SPREAD_LABIA_1H_V, fingerCurlWeight)
-        val midPad = evaluateFingerPalmarPadPoint(2, side, restHand, poseHand, BlossomArmPose.SPREAD_LABIA_1H_V, fingerCurlWeight)
+        val idxPad = evaluateFingerPalmarPadPoint(1, side, restHand, poseHand, pose, fingerCurlWeight)
+        val midPad = evaluateFingerPalmarPadPoint(2, side, restHand, poseHand, pose, fingerCurlWeight)
         return (idxPad + midPad) * 0.5f
     }
 
@@ -1571,6 +1636,41 @@ internal object BlossomArmIkRig {
                 )
             }
 
+            BlossomArmPose.RUB_CLITORIS -> when (fingerIndex) {
+                // Softly aligned index & middle fingers resting together on the clitoral hood/glans
+                0 -> FingerFlexPose(
+                    mcpFlexRad = 0.20f * w + 0.12f * m,
+                    pipFlexRad = 0.26f * w + 0.16f * m,
+                    dipFlexRad = 0f,
+                    splayRad = -0.30f * w - 0.04f * m,
+                    rollRad = 0.56f + 0.14f * w
+                )
+                1 -> FingerFlexPose(
+                    mcpFlexRad = 0.12f * w + 0.10f * m,
+                    pipFlexRad = 0.22f * w + 0.14f * m,
+                    dipFlexRad = 0.12f * w + 0.08f * m,
+                    splayRad = +0.02f * w
+                )
+                2 -> FingerFlexPose(
+                    mcpFlexRad = 0.14f * w + 0.10f * m,
+                    pipFlexRad = 0.24f * w + 0.14f * m,
+                    dipFlexRad = 0.14f * w + 0.08f * m,
+                    splayRad = -0.02f * w
+                )
+                3 -> FingerFlexPose(
+                    mcpFlexRad = (0.88f * w + 0.22f * m).coerceAtMost(1.24f),
+                    pipFlexRad = (1.06f * w + 0.26f * m).coerceAtMost(1.38f),
+                    dipFlexRad = (0.46f * w + 0.16f * m).coerceAtMost(0.58f),
+                    splayRad = +0.10f * w
+                )
+                else -> FingerFlexPose(
+                    mcpFlexRad = (0.98f * w + 0.24f * m).coerceAtMost(1.30f),
+                    pipFlexRad = (1.14f * w + 0.28f * m).coerceAtMost(1.44f),
+                    dipFlexRad = (0.50f * w + 0.18f * m).coerceAtMost(0.62f),
+                    splayRad = +0.14f * w
+                )
+            }
+
             BlossomArmPose.GRAB_BREAST -> when (fingerIndex) {
                 0 -> FingerFlexPose(
                     mcpFlexRad = 0.22f * w + 0.12f * m,
@@ -1734,8 +1834,11 @@ internal object BlossomArmIkRig {
         }
         val needsThighClearance = sol.pose == BlossomArmPose.SPREAD_LABIA_2H ||
             sol.pose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+            sol.pose == BlossomArmPose.RUB_CLITORIS ||
             (sol.poseTransition < 0.999f &&
-                (sol.fromPose == BlossomArmPose.SPREAD_LABIA_2H || sol.fromPose == BlossomArmPose.SPREAD_LABIA_1H_V))
+                (sol.fromPose == BlossomArmPose.SPREAD_LABIA_2H ||
+                    sol.fromPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                    sol.fromPose == BlossomArmPose.RUB_CLITORIS))
         if (!sol.isActivePose || !needsThighClearance || specIdx < 3 || sol.poseProgress < 0.14f) {
             return baseFlex
         }
@@ -2559,6 +2662,8 @@ internal object BlossomArmIkRig {
         breastShiftY = if (s < 0f) deform.leftBreastY else deform.rightBreastY,
         headTurn = deform.headTurn,
         headPitch = deform.headPitch,
-        headRollOffset = deform.headRollOffset
+        headRollOffset = deform.headRollOffset,
+        clitoralRubAngleRad = deform.clitoralRubAngleRad,
+        clitoralRubRadiusScale = deform.clitoralRubRadiusScale
     )
 }

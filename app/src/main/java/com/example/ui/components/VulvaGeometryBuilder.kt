@@ -266,7 +266,12 @@ data class VulvaDeformationState(
     val rightArmTransition: Float = 1f,
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
     val leftLegExtend: Float = 0f,
-    val rightLegExtend: Float = 0f
+    val rightLegExtend: Float = 0f,
+    // 3D butt plug accessory toggle (default false so baseline scene & tests stay bit-identical)
+    val showButtPlug: Boolean = false,
+    // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
+    val clitoralRubAngleRad: Float = 0f,
+    val clitoralRubRadiusScale: Float = 0f
 )
 
 class DynamicGlMesh(
@@ -468,6 +473,8 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedArmHeadTurn = Float.NaN
     private var lastAppliedArmHeadPitch = Float.NaN
     private var lastAppliedArmHeadRoll = Float.NaN
+    private var lastAppliedClitoralRubAngleRad = Float.NaN
+    private var lastAppliedClitoralRubRadiusScale = Float.NaN
     private var lastAppliedHeadTurn = Float.NaN
     private var lastAppliedHeadPitch = Float.NaN
     private var lastAppliedEyeBlink = Float.NaN
@@ -844,6 +851,12 @@ class VulvaAnatomySceneMesh {
         private set
     val blossomNailMeshes: List<DynamicGlMesh>
     val blossomDrapeMeshes: List<DynamicGlMesh>
+    var blossomButtPlugMesh: DynamicGlMesh? = null
+        private set
+    var blossomButtPlugMeshes: List<DynamicGlMesh> = emptyList()
+        private set
+    private var lastAppliedButtPlugShow = false
+    private var lastVulvaButtPlugShow = false
 
     init {
         pelvisMesh.setIndices(buildGridIndices(pelvisCols, pelvisRows))
@@ -1519,6 +1532,7 @@ class VulvaAnatomySceneMesh {
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
+                state.showButtPlug != lastVulvaButtPlugShow ||
                 (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
@@ -1911,6 +1925,11 @@ class VulvaAnatomySceneMesh {
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.HAND_OVER_MOUTH) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.HAND_OVER_MOUTH) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.HAND_OVER_MOUTH)
+            val anyClitoralRubActive =
+                (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.RUB_CLITORIS) ||
+                (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
+                (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
+                (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
             val armPoseNeedsUpdate = state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -1930,6 +1949,10 @@ class VulvaAnatomySceneMesh {
                     (vulvaNeedsUpdate ||
                         state.leftOuter != lastAppliedArmLeftOuter ||
                         state.rightOuter != lastAppliedArmRightOuter)) ||
+                (anyClitoralRubActive &&
+                    (vulvaNeedsUpdate ||
+                        state.clitoralRubAngleRad != lastAppliedClitoralRubAngleRad ||
+                        state.clitoralRubRadiusScale != lastAppliedClitoralRubRadiusScale)) ||
                 (anyBreastArmActive &&
                     (state.breastSize != lastAppliedArmBreastSize ||
                         state.betaBreastSizeBoost != lastAppliedArmBreastBoost ||
@@ -1947,6 +1970,9 @@ class VulvaAnatomySceneMesh {
                 } else null
                 val rightContact = if (anyLabiaArmActive) {
                     computeOuterLabiaContactTarget(+1f, state, includeLithotomy = true)
+                } else null
+                val clitoralContact = if (anyClitoralRubActive) {
+                    computeClitoralRubTarget(state, includeLithotomy = true)
                 } else null
                 if (!useIndependentArms) {
                     BlossomArmIkRig.applyArmAndHandPose(
@@ -1981,7 +2007,10 @@ class VulvaAnatomySceneMesh {
                         breastShiftY = state.leftBreastY,
                         headTurn = state.headTurn,
                         headPitch = state.headPitch,
-                        headRollOffset = state.headRollOffset
+                        headRollOffset = state.headRollOffset,
+                        clitoralContactTarget = clitoralContact,
+                        clitoralRubAngleRad = state.clitoralRubAngleRad,
+                        clitoralRubRadiusScale = state.clitoralRubRadiusScale
                     )
                     val rightCtx = BlossomArmIkRig.ArmPoseContext(
                         liveOuterSpread = state.rightOuter,
@@ -1994,7 +2023,10 @@ class VulvaAnatomySceneMesh {
                         breastShiftY = state.rightBreastY,
                         headTurn = state.headTurn,
                         headPitch = state.headPitch,
-                        headRollOffset = state.headRollOffset
+                        headRollOffset = state.headRollOffset,
+                        clitoralContactTarget = clitoralContact,
+                        clitoralRubAngleRad = state.clitoralRubAngleRad,
+                        clitoralRubRadiusScale = state.clitoralRubRadiusScale
                     )
                     BlossomArmIkRig.applyIndependentArmAndHandPose(
                         bodyMesh = blossomBodyMesh,
@@ -2050,6 +2082,8 @@ class VulvaAnatomySceneMesh {
                 lastAppliedArmHeadTurn = state.headTurn
                 lastAppliedArmHeadPitch = state.headPitch
                 lastAppliedArmHeadRoll = state.headRollOffset
+                lastAppliedClitoralRubAngleRad = state.clitoralRubAngleRad
+                lastAppliedClitoralRubRadiusScale = state.clitoralRubRadiusScale
             }
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
@@ -2271,6 +2305,25 @@ class VulvaAnatomySceneMesh {
             if (nailsMeshDirty) {
                 blossomNailsMesh.commitVertices()
             }
+            val buttPlugNeedsUpdate = state.showButtPlug &&
+                (state.showButtPlug != lastAppliedButtPlugShow || bodyMeshDirty || vulvaNeedsUpdate || glutesChanged)
+            if (buttPlugNeedsUpdate) {
+                val plugMesh = blossomButtPlugMesh ?: BlossomButtPlugBuilder.createEmptyButtPlugMesh().also {
+                    blossomButtPlugMesh = it
+                }
+                BlossomButtPlugBuilder.updateButtPlugMesh(
+                    plugMesh = plugMesh,
+                    anchor = computeButtPlugAnchor(state, includeLithotomy = true)
+                )
+            }
+            if (state.showButtPlug != lastAppliedButtPlugShow) {
+                blossomButtPlugMeshes = if (state.showButtPlug) {
+                    listOfNotNull(blossomButtPlugMesh)
+                } else {
+                    emptyList()
+                }
+                lastAppliedButtPlugShow = state.showButtPlug
+            }
         } else {
             val pelvisVulvaNeedsUpdate = lastVulvaLithotomy != false ||
                 state.leftOuter != lastVulvaLeftOuter ||
@@ -2315,7 +2368,8 @@ class VulvaAnatomySceneMesh {
                 state.betaV3HoodMonsUpperBlend != lastVulvaBetaV3HoodMonsUpperBlend ||
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
-                state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness
+                state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
+                state.showButtPlug != lastVulvaButtPlugShow
             val effectiveEngorgement = resolveClitoralEngorgement(state)
             if (pelvisVulvaNeedsUpdate) {
                 updateContouredPelvis(state)
@@ -2328,6 +2382,23 @@ class VulvaAnatomySceneMesh {
                 updateClitoralGlans(state, includeLithotomy = false)
                 lastGlansArousalSwell = state.arousalWetness
                 lastGlansEngorgement = effectiveEngorgement
+            }
+            if (state.showButtPlug && (state.showButtPlug != lastAppliedButtPlugShow || pelvisVulvaNeedsUpdate)) {
+                val plugMesh = blossomButtPlugMesh ?: BlossomButtPlugBuilder.createEmptyButtPlugMesh().also {
+                    blossomButtPlugMesh = it
+                }
+                BlossomButtPlugBuilder.updateButtPlugMesh(
+                    plugMesh = plugMesh,
+                    anchor = computeButtPlugAnchor(state, includeLithotomy = false)
+                )
+            }
+            if (state.showButtPlug != lastAppliedButtPlugShow) {
+                blossomButtPlugMeshes = if (state.showButtPlug) {
+                    listOfNotNull(blossomButtPlugMesh)
+                } else {
+                    emptyList()
+                }
+                lastAppliedButtPlugShow = state.showButtPlug
             }
         }
     }
@@ -2387,6 +2458,7 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3HoodMonsUpperBlend = state.betaV3HoodMonsUpperBlend
         lastVulvaBetaV3HoodMonsUpperStrength = state.betaV3HoodMonsUpperStrength
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
+        lastVulvaButtPlugShow = state.showButtPlug
         lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
     }
 
@@ -2494,6 +2566,55 @@ class VulvaAnatomySceneMesh {
         val cy = BlossomArmIkRig.LABIAL_CONTACT_Y
         val cz = sampleBodySurfaceZ(cx, cy, s, includeLithotomy)
         return BlossomArmIkRig.Vec3(cx, cy, cz)
+    }
+
+    /**
+     * Evaluates the live 3D clitoral hood / dorsal glans contact point for Blossom's index & middle
+     * fingertip pads during [BlossomArmPose.RUB_CLITORIS] circular self-touch.
+     */
+    internal fun computeClitoralRubTarget(
+        s: VulvaDeformationState,
+        includeLithotomy: Boolean = true
+    ): BlossomArmIkRig.Vec3 {
+        val rubAmp = s.clitoralRubRadiusScale.coerceIn(0f, 1f)
+        val circDx = kotlin.math.cos(s.clitoralRubAngleRad) * 0.036f * rubAmp
+        val circDy = kotlin.math.sin(s.clitoralRubAngleRad) * 0.044f * rubAmp
+        val ry = 0.278f + circDy
+        val surfZ = sampleBodySurfaceZ(circDx, ry, s, includeLithotomy)
+        val glansApexZ = if (glansMesh.vertexCount > 0) glansMesh.vertexData[2] else surfZ
+        val glansMix = exp(-((circDx / 0.045f).let { it * it } + ((ry - 0.258f) / 0.055f).let { it * it }))
+        val contactZ = max(surfZ, glansApexZ) + 0.008f + 0.006f * glansMix
+        return BlossomArmIkRig.Vec3(circDx, ry, contactZ)
+    }
+
+    /** Computes exact 3D position and outward anal canal axis for Blossom's butt plug. */
+    internal fun computeButtPlugAnchor(
+        s: VulvaDeformationState,
+        includeLithotomy: Boolean = true
+    ): BlossomButtPlugBuilder.ButtPlugAnchor {
+        val anusShiftY = (if (s.betaShortPerineum) 0.078f else 0f) +
+            (if (s.betaRealismPerinealProportion) BlossomSdfBodyBuilder.V64_PERINEAL_EXTRA_SHIFT_Y else 0f)
+        val anusY = -0.86f + anusShiftY
+        val lut = resolveAnteriorLut(s)
+        val baseZ = evaluateCentralBaseCurveZ(0f, anusY, includeLithotomy, lut)
+        val dy = 0.045f
+        val zUp = evaluateCentralBaseCurveZ(0f, anusY + dy, includeLithotomy, lut)
+        val zDn = evaluateCentralBaseCurveZ(0f, anusY - dy, includeLithotomy, lut)
+        val dzDy = (zUp - zDn) / (2f * dy)
+        var ny = -dzDy
+        var nz = 1f
+        val len = sqrt(ny * ny + nz * nz).coerceAtLeast(1e-5f)
+        ny /= len
+        nz /= len
+        val gluteShiftY = (s.leftGluteY + s.rightGluteY) * 0.06f
+        return BlossomButtPlugBuilder.ButtPlugAnchor(
+            cx = 0f,
+            cy = anusY + gluteShiftY,
+            cz = baseZ + 0.012f,
+            nx = 0f,
+            ny = ny,
+            nz = nz
+        )
     }
 
     internal fun evaluateVulvaDetailForTest(x: Float, y: Float, s: VulvaDeformationState): FloatArray {
@@ -2981,26 +3102,54 @@ class VulvaAnatomySceneMesh {
             dz -= rapheGroove
         }
 
-        val aDx = x / 0.068f
-        val aDy = (y - (-0.86f + anusShiftY)) / 0.080f
-        val aR2 = aDx * aDx + aDy * aDy
-        if (aR2 < 16f) {
-            val aR = sqrt(aR2)
-            val aAngle = fastAtan2(aDy, aDx)
-            val cos11 = fastCos(aAngle * 11f + 0.4f)
-            val radialFoldMask = fastExpNeg(((aR - 0.58f) / 0.48f).let { it * it }) * smoothStep(0.10f, 0.42f, aR)
-            val radialFolds = (0.012f * cos11 + 0.007f * fastSin(aAngle * 7f - 0.8f)) * radialFoldMask
-            val perianalRim = 0.014f * fastExpNeg(((aR - 0.72f) / 0.36f).let { it * it })
-            dz += perianalRim + radialFolds - 0.086f * fastExpNeg(aR2 * 3.8f)
-            w.anusMucosaHint = fastExpNeg(aR2 * 3.2f) * 0.24f
-            w.anusCenterAo = fastExpNeg(aR2 * 4.4f) * 0.66f + (0.5f - 0.5f * cos11) * radialFoldMask * 0.20f
-            w.anusWetnessHint = fastExpNeg(aR2 * 4.0f) * 0.10f
-            w.anusPigmentCore = fastExpNeg(aR2 * 1.15f) * 0.62f
+        val aCenterY = -0.86f + anusShiftY
+        if (s.showButtPlug) {
+            // Radially stretched anal orifice around the inserted butt plug neck + raised taut sphincter cuff
+            val aDx = x / 0.118f
+            val aDy = (y - aCenterY) / 0.130f
+            val aR2 = aDx * aDx + aDy * aDy
+            if (aR2 < 16f) {
+                val aR = sqrt(aR2)
+                val aAngle = fastAtan2(aDy, aDx)
+                val cos11 = fastCos(aAngle * 11f + 0.4f)
+                val radialFoldMask = fastExpNeg(((aR - 0.98f) / 0.52f).let { it * it }) * smoothStep(0.50f, 0.78f, aR)
+                val radialFolds = (0.0045f * cos11 + 0.0028f * fastSin(aAngle * 7f - 0.8f)) * radialFoldMask
+                val sphincterCuff = 0.030f * fastExpNeg(((aR - 0.68f) / 0.25f).let { it * it })
+                val spreadCushion = 0.010f * fastExpNeg(((aR - 1.15f) / 0.62f).let { it * it })
+                dz += sphincterCuff + spreadCushion + radialFolds - 0.145f * fastExpNeg(aR2 * 2.15f)
+                val cuffMask = fastExpNeg(((aR - 0.60f) / 0.30f).let { it * it })
+                w.anusMucosaHint = (fastExpNeg(aR2 * 2.4f) * 0.44f + cuffMask * 0.34f).coerceIn(0f, 0.72f)
+                w.anusCenterAo = (fastExpNeg(aR2 * 3.6f) * 0.76f + (0.5f - 0.5f * cos11) * radialFoldMask * 0.14f).coerceIn(0f, 0.88f)
+                w.anusWetnessHint = (fastExpNeg(aR2 * 2.8f) * 0.28f + cuffMask * 0.32f).coerceIn(0f, 0.65f)
+                w.anusPigmentCore = fastExpNeg(aR2 * 0.95f) * 0.54f
+            } else {
+                w.anusMucosaHint = 0f
+                w.anusCenterAo = 0f
+                w.anusWetnessHint = 0f
+                w.anusPigmentCore = 0f
+            }
         } else {
-            w.anusMucosaHint = 0f
-            w.anusCenterAo = 0f
-            w.anusWetnessHint = 0f
-            w.anusPigmentCore = 0f
+            val aDx = x / 0.068f
+            val aDy = (y - aCenterY) / 0.080f
+            val aR2 = aDx * aDx + aDy * aDy
+            if (aR2 < 16f) {
+                val aR = sqrt(aR2)
+                val aAngle = fastAtan2(aDy, aDx)
+                val cos11 = fastCos(aAngle * 11f + 0.4f)
+                val radialFoldMask = fastExpNeg(((aR - 0.58f) / 0.48f).let { it * it }) * smoothStep(0.10f, 0.42f, aR)
+                val radialFolds = (0.012f * cos11 + 0.007f * fastSin(aAngle * 7f - 0.8f)) * radialFoldMask
+                val perianalRim = 0.014f * fastExpNeg(((aR - 0.72f) / 0.36f).let { it * it })
+                dz += perianalRim + radialFolds - 0.086f * fastExpNeg(aR2 * 3.8f)
+                w.anusMucosaHint = fastExpNeg(aR2 * 3.2f) * 0.24f
+                w.anusCenterAo = fastExpNeg(aR2 * 4.4f) * 0.66f + (0.5f - 0.5f * cos11) * radialFoldMask * 0.20f
+                w.anusWetnessHint = fastExpNeg(aR2 * 4.0f) * 0.10f
+                w.anusPigmentCore = fastExpNeg(aR2 * 1.15f) * 0.62f
+            } else {
+                w.anusMucosaHint = 0f
+                w.anusCenterAo = 0f
+                w.anusWetnessHint = 0f
+                w.anusPigmentCore = 0f
+            }
         }
         return dz
     }

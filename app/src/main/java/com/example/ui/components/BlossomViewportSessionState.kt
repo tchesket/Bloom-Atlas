@@ -99,6 +99,8 @@ class BlossomViewportSessionState {
     var rightArmProgress: Float = 0f
     var leftArmTransition: Float = 1f
     var rightArmTransition: Float = 1f
+    var clitoralRubAngleRad: Float = 0f
+    var clitoralRubRadiusScale: Float = 0f
     internal val showMovementsMenuState = mutableStateOf(false)
     var showMovementsMenu: Boolean by showMovementsMenuState
     internal val eyesHeldClosedState = mutableStateOf(false)
@@ -209,6 +211,12 @@ class BlossomViewportSessionState {
 
     internal val showExperimentalLegsState = mutableStateOf(true)
     var showExperimentalLegs: Boolean by showExperimentalLegsState
+
+    internal val showButtPlugState = mutableStateOf(false)
+    var showButtPlug: Boolean by showButtPlugState
+
+    internal val peakAudioEnabledState = mutableStateOf(true)
+    var peakAudioEnabled: Boolean by peakAudioEnabledState
 
     internal val showAdvancedRenderingState = mutableStateOf(false)
     var showAdvancedRendering: Boolean by showAdvancedRenderingState
