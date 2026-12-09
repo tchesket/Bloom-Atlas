@@ -1063,7 +1063,7 @@ fun InteractiveVulva3DCanvas(
     val context = LocalContext.current
     val composeHaptic = LocalHapticFeedback.current
     val hapticsEngine = remember(context) { AnatomyHapticsEngine(context) }
-    val peakAudioEngine = remember { BlossomPeakAudioEngine() }
+    val peakAudioEngine = remember(context) { BlossomPeakAudioEngine(context) }
     val coroutineScope = rememberCoroutineScope()
 
     val tone = VulvaToneStyles[toneIndex.coerceIn(0, VulvaToneStyles.lastIndex)]
@@ -2751,14 +2751,6 @@ fun InteractiveVulva3DCanvas(
             val jInR = launch { shoulderRelaxR.animateTo(liftTarget * 0.94f, tween(inhaleMs + 60, easing = FastOutSlowInEasing)) }
             val jInM = launch {
                 if (!latestPeakEpisodeActive && manualMouthOpen.value < 0.05f) {
-                    if (latestPeakAudioEnabled && !latestPeakPreEventActive) {
-                        peakAudioEngine.playSingleHeavyBreath(
-                            enabled = true,
-                            inhale = true,
-                            intensity = (0.76f - idx * 0.14f).coerceIn(0.32f, 0.78f),
-                            seed = System.nanoTime() xor (idx.toLong() + 31L)
-                        )
-                    }
                     peakMouthOpen.animateTo(mouthPartTarget * 0.65f, tween(inhaleMs, easing = FastOutSlowInEasing))
                 }
             }
@@ -2774,8 +2766,7 @@ fun InteractiveVulva3DCanvas(
                         peakAudioEngine.playSingleSigh(
                             enabled = true,
                             sighIndex = idx,
-                            seed = System.nanoTime() xor idx.toLong(),
-                            includeHeavyInhale = false
+                            seed = System.nanoTime() xor idx.toLong()
                         )
                     }
                     peakMouthOpen.animateTo(mouthPartTarget, tween((exhaleMs * 0.45f).toInt(), easing = FastOutSlowInEasing))
@@ -2796,10 +2787,10 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    // Female Vocal & Heavy Breathing Audio Controller (synthesized real-time glottal + formant + breath audio):
-    //  - HR > 100 BPM: soft "mmm" hums + intimate heavy breathing
-    //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched moans & urgent breathy inhales
-    //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams + heavy breathing
+    // Female Vocal Audio Controller (synthesized real-time glottal + formant vocals & climax exclamations):
+    //  - HR > 100 BPM: soft "mmm" hums
+    //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched buildup moans (+ rare HR-scaled word)
+    //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams/moans + occasional random HR-scaled words
     LaunchedEffect(showExperimentalLegs, peakAudioEnabled, over100AudioArmed, peakPreEventActive, peakEpisodeActive) {
         if (!showExperimentalLegs || !peakAudioEnabled) {
             peakAudioEngine.stop()
@@ -2813,6 +2804,7 @@ fun InteractiveVulva3DCanvas(
                     enabled = true,
                     startMs = startMs,
                     endMs = endMs,
+                    getHeartRateBpm = { latestHeartRateBpm },
                     isStillPeak = { latestShowFullBody && latestPeakEpisodeActive && latestPeakAudioEnabled }
                 )
             }
@@ -2822,6 +2814,7 @@ fun InteractiveVulva3DCanvas(
                     enabled = true,
                     startMs = startMs,
                     durationMs = PEAK_PRE_EVENT_DURATION_MS,
+                    getHeartRateBpm = { latestHeartRateBpm },
                     isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
                 )
             }
