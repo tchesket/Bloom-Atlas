@@ -47,6 +47,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Close
@@ -1143,6 +1144,7 @@ fun InteractiveVulva3DCanvas(
     var peakRefractoryUntilMs by sessionState.peakRefractoryUntilMsState
     var postPeakSighToken by sessionState.postPeakSighTokenState
     var postPeakSighCount by sessionState.postPeakSighCountState
+    var over100AudioArmed by remember(sessionState) { mutableStateOf(false) }
     var arousalWetness by sessionState.arousalWetnessState
     var clitoralEngorgement by sessionState.clitoralEngorgementState
     var sessionLeftFootPlanted by sessionState.leftFootPlantedState
@@ -1195,6 +1197,7 @@ fun InteractiveVulva3DCanvas(
         (leftArmPose == BlossomArmPose.RUB_CLITORIS || rightArmPose == BlossomArmPose.RUB_CLITORIS)
     var showBra by sessionState.showBraState
     var showPanties by sessionState.showPantiesState
+    var showButtPlug by sessionState.showButtPlugState
     var peakAudioEnabled by sessionState.peakAudioEnabledState
     // Buried compatibility toggle: restores exact pre-Beta v1 vulva, seam, neck, and hair appearance
     var showAdvancedRendering by sessionState.showAdvancedRenderingState
@@ -1737,6 +1740,7 @@ fun InteractiveVulva3DCanvas(
             peakPreEventActive = false
             peakEpisodeActive = false
             peakPostCooldownActive = false
+            over100AudioArmed = false
             peakRecoveryFastEndMs = 0L
             peakRecoveryHoldUntilMs = 0L
             applyAutoArmCommands(sessionState.eventGestureController.onEventEndedOrCancelled())
@@ -2468,6 +2472,7 @@ fun InteractiveVulva3DCanvas(
             peakPreEventActive = false
             peakEpisodeActive = false
             peakPostCooldownActive = false
+            over100AudioArmed = false
             peakRecoveryFastEndMs = 0L
             peakRecoveryHoldUntilMs = 0L
             arousalWetness = 0f
@@ -2641,6 +2646,18 @@ fun InteractiveVulva3DCanvas(
                 }
             }
 
+            // Arousal > 100 BPM vocal trigger ("mmm" hums + heavy breathing, paused during cooldown unless re-stimulated)
+            val activeBuildupOver100 = !peakPreEventActive &&
+                !peakEpisodeActive &&
+                !peakPostCooldownActive &&
+                heartRateBpm >= 100f &&
+                (nowMs >= peakRecoveryHoldUntilMs || (nowMs >= peakRefractoryUntilMs && heartRateDrive > 0.08f))
+            if (activeBuildupOver100 && !over100AudioArmed) {
+                over100AudioArmed = true
+            } else if (peakPreEventActive || peakEpisodeActive || peakPostCooldownActive || heartRateBpm < 95f) {
+                over100AudioArmed = false
+            }
+
             // Optional 136 BPM Event Gestures + isolated Beta Lab Gesture Preview orchestration
             val gestureCtrl = sessionState.eventGestureController
             when {
@@ -2709,6 +2726,14 @@ fun InteractiveVulva3DCanvas(
             val jInR = launch { shoulderRelaxR.animateTo(liftTarget * 0.94f, tween(inhaleMs + 60, easing = FastOutSlowInEasing)) }
             val jInM = launch {
                 if (!latestPeakEpisodeActive && manualMouthOpen.value < 0.05f) {
+                    if (latestPeakAudioEnabled && !latestPeakPreEventActive) {
+                        peakAudioEngine.playSingleHeavyBreath(
+                            enabled = true,
+                            inhale = true,
+                            intensity = (0.76f - idx * 0.14f).coerceIn(0.32f, 0.78f),
+                            seed = System.nanoTime() xor (idx.toLong() + 31L)
+                        )
+                    }
                     peakMouthOpen.animateTo(mouthPartTarget * 0.65f, tween(inhaleMs, easing = FastOutSlowInEasing))
                 }
             }
@@ -2724,7 +2749,8 @@ fun InteractiveVulva3DCanvas(
                         peakAudioEngine.playSingleSigh(
                             enabled = true,
                             sighIndex = idx,
-                            seed = System.nanoTime() xor idx.toLong()
+                            seed = System.nanoTime() xor idx.toLong(),
+                            includeHeavyInhale = false
                         )
                     }
                     peakMouthOpen.animateTo(mouthPartTarget, tween((exhaleMs * 0.45f).toInt(), easing = FastOutSlowInEasing))
@@ -2837,21 +2863,54 @@ fun InteractiveVulva3DCanvas(
         swayJob.join()
     }
 
-    // Phase 1 Vocal Audio: Rising breathless anticipation moans & shaky inhales during the 8s pre-event climb
-    LaunchedEffect(showExperimentalLegs, peakPreEventActive, peakAudioEnabled) {
-        if (!showExperimentalLegs || !peakPreEventActive || !peakAudioEnabled) {
-            if (!latestPeakEpisodeActive) {
-                peakAudioEngine.stop()
-            }
+    // Unified Vocal Audio Controller:
+    //  - HR > 100 BPM: soft "mmm" hums + intimate heavy breathing
+    //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched moans & urgent breathy inhales
+    //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams + heavy breathing
+    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, over100AudioArmed, peakPreEventActive, peakEpisodeActive) {
+        if (!showExperimentalLegs || !peakAudioEnabled) {
+            peakAudioEngine.stop()
             return@LaunchedEffect
         }
-        val startMs = peakPreEventStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
-        peakAudioEngine.playPreEventMoans(
-            enabled = true,
-            startMs = startMs,
-            durationMs = PEAK_PRE_EVENT_DURATION_MS,
-            isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
-        )
+        when {
+            peakEpisodeActive -> {
+                val startMs = System.currentTimeMillis()
+                val endMs = peakEpisodeEndMs.coerceAtLeast(startMs + 1_000L)
+                peakAudioEngine.playPeakClimax(
+                    enabled = true,
+                    startMs = startMs,
+                    endMs = endMs,
+                    isStillPeak = { latestShowFullBody && latestPeakEpisodeActive && latestPeakAudioEnabled }
+                )
+            }
+            peakPreEventActive -> {
+                val startMs = peakPreEventStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                peakAudioEngine.playPreEventMoans(
+                    enabled = true,
+                    startMs = startMs,
+                    durationMs = PEAK_PRE_EVENT_DURATION_MS,
+                    isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
+                )
+            }
+            over100AudioArmed -> {
+                peakAudioEngine.playArousedHumsOver100(
+                    enabled = true,
+                    getHeartRateBpm = { latestHeartRateBpm },
+                    shouldKeepPlaying = {
+                        latestShowFullBody &&
+                            latestPeakAudioEnabled &&
+                            !latestPeakPreEventActive &&
+                            !latestPeakEpisodeActive &&
+                            latestHeartRateBpm >= 95f
+                    }
+                )
+            }
+            else -> {
+                if (peakAudioEngine.currentMode != BlossomPeakAudioEngine.AudioMode.POST_SIGH) {
+                    peakAudioEngine.stop()
+                }
+            }
+        }
     }
 
     // Phase 2 — 16-Second Dramatic Peak Event Choreography (starts right after 8s pre-event at 152 BPM):
@@ -3354,23 +3413,6 @@ fun InteractiveVulva3DCanvas(
 
     // Beat-synchronized pulse for the optional top-left Heart Rate HUD badge, switching to a slow,
     // glowing green pulsation across the entire pill during the 7-second pre-event delay
-    LaunchedEffect(showExperimentalLegs, peakEpisodeActive, peakAudioEnabled) {
-        if (!showExperimentalLegs || !peakEpisodeActive || !peakAudioEnabled) {
-            if (!latestPeakPreEventActive) {
-                peakAudioEngine.stop()
-            }
-            return@LaunchedEffect
-        }
-        val startMs = System.currentTimeMillis()
-        val endMs = peakEpisodeEndMs.coerceAtLeast(startMs + 1_000L)
-        peakAudioEngine.playPeakClimax(
-            enabled = true,
-            startMs = startMs,
-            endMs = endMs,
-            isStillPeak = { latestShowFullBody && latestPeakEpisodeActive && latestPeakAudioEnabled }
-        )
-    }
-
     LaunchedEffect(showExperimentalLegs, betaLife2ShowHeartRate, peakPreEventActive) {
         if (!showExperimentalLegs || !betaLife2ShowHeartRate) {
             heartPulseScale.snapTo(1f)
@@ -4477,7 +4519,10 @@ fun InteractiveVulva3DCanvas(
                                             leftGluteX = leftGluteX.value,
                                             leftGluteY = leftGluteY.value,
                                             rightGluteX = rightGluteX.value,
-                                            rightGluteY = rightGluteY.value
+                                            rightGluteY = rightGluteY.value,
+                                            showBra = showBra,
+                                            showPanties = showPanties,
+                                            showButtPlug = showButtPlug
                                         )
 
                                         pressed.forEach { change ->
@@ -8460,6 +8505,39 @@ fun InteractiveVulva3DCanvas(
 
             item {
                 FilterChip(
+                    selected = showButtPlug,
+                    onClick = {
+                        showButtPlug = !showButtPlug
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_butt_plug"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = if (showButtPlug) {
+                                "Remove butt plug from Blossom"
+                            } else {
+                                "Insert butt plug into Blossom"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (showButtPlug) "Remove Butt Plug" else "Add Butt Plug",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
+            item {
+                FilterChip(
                     selected = peakAudioEnabled,
                     onClick = {
                         val nextAudio = !peakAudioEnabled
@@ -9649,7 +9727,8 @@ private fun BlossomGlViewportSync(
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
         showBra = sessionState.showBra,
-        showPanties = sessionState.showPanties
+        showPanties = sessionState.showPanties,
+        showButtPlug = sessionState.showButtPlug
     )
     val currentCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,

@@ -38,6 +38,8 @@ internal object BlossomClothingBuilder {
     private const val ZONE_ELASTIC_TRIM = 1.0f
     private const val ZONE_LACE_TRIM = 2.0f
     private const val ZONE_STRAP_CLASP = 3.0f
+    private const val ZONE_PLUG_SILICONE = 4.0f
+    private const val ZONE_PLUG_JEWEL = 5.0f
 
     // -------------------------------------------------------------------------
     // BRA MESH DIMENSIONS & STRUCTURAL CONSTANTS
@@ -70,6 +72,24 @@ internal object BlossomClothingBuilder {
 
     const val PANTY_VERTEX_COUNT = PANTY_COLS * PANTY_ROWS
     const val PANTY_INDEX_COUNT = (PANTY_COLS - 1) * (PANTY_ROWS - 1) * 6
+
+    // -------------------------------------------------------------------------
+    // 3D CONTOURED BUTT PLUG MESH DIMENSIONS (TEARDROP SILICONE + CRYSTAL GEM BASE)
+    // -------------------------------------------------------------------------
+    const val PLUG_RADIAL_COLS = 49 // wraps smoothly around 0..2*PI
+    const val PLUG_PROFILE_ROWS = 44
+    const val PLUG_VERTEX_COUNT = PLUG_RADIAL_COLS * PLUG_PROFILE_ROWS
+    const val PLUG_INDEX_COUNT = (PLUG_RADIAL_COLS - 1) * (PLUG_PROFILE_ROWS - 1) * 6
+    const val PLUG_GEM_EXPOSED_OFFSET = 0.096f
+
+    data class ButtPlugAnchor(
+        val cx: Float,
+        val cy: Float,
+        val cz: Float,
+        val nx: Float,
+        val ny: Float,
+        val nz: Float
+    )
 
     private const val BIND_TYPE_NONE = 0
     private const val BIND_TYPE_BODY_TRI = 1
@@ -1043,7 +1063,8 @@ internal object BlossomClothingBuilder {
         glansMesh: DynamicGlMesh,
         state: VulvaDeformationState,
         lut: BlossomSdfBodyBuilder.AnteriorSurfaceLut,
-        includeLithotomyBody: Boolean
+        includeLithotomyBody: Boolean,
+        plugAnchor: ButtPlugAnchor? = null
     ) {
         val dst = pantiesMesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -1150,6 +1171,28 @@ internal object BlossomClothingBuilder {
                 }
             }
 
+            // If a butt plug is inserted alongside panties, smoothly tent back-gusset fabric over the external base/gem
+            if (state.showButtPlug && plugAnchor != null) {
+                val dx = px - plugAnchor.cx
+                val dy = py - plugAnchor.cy
+                val dz = pz - plugAnchor.cz
+                val axial = dx * plugAnchor.nx + dy * plugAnchor.ny + dz * plugAnchor.nz
+                val rx = dx - plugAnchor.nx * axial
+                val ry = dy - plugAnchor.ny * axial
+                val rz = dz - plugAnchor.nz * axial
+                val radial2 = rx * rx + ry * ry + rz * rz
+                if (radial2 < 0.084f && axial > -0.05f) {
+                    val radialEnv = exp(-radial2 / (0.145f * 0.145f))
+                    val targetAxial = 0.008f + (PLUG_GEM_EXPOSED_OFFSET + 0.014f) * radialEnv
+                    if (axial < targetAxial) {
+                        val lift = targetAxial - axial
+                        px += plugAnchor.nx * lift
+                        py += plugAnchor.ny * lift
+                        pz += plugAnchor.nz * lift
+                    }
+                }
+            }
+
             // Apply positive clothing thickness clearance outward along surface normal
             val off = cache.clearance[i]
             val wIdx = i * stride
@@ -1184,6 +1227,137 @@ internal object BlossomClothingBuilder {
         smoothPantiesSideSeamNormals(work)
         System.arraycopy(work, 0, dst, 0, work.size)
         pantiesMesh.commitVertices()
+    }
+
+    fun createEmptyButtPlugMesh(): DynamicGlMesh {
+        val mesh = DynamicGlMesh(PLUG_VERTEX_COUNT, PLUG_INDEX_COUNT)
+        mesh.setIndices(buildGridIndices(PLUG_RADIAL_COLS, PLUG_PROFILE_ROWS, flipWinding = false))
+        return mesh
+    }
+
+    private fun evaluateButtPlugProfile(t: Float): Triple<Float, Float, Float> {
+        val x = t.coerceIn(0f, 1f)
+        // Profile runs smoothly from internal bullet tip (s = -0.285f, r ~ 0) through swollen bulb,
+        // cinched anal sphincter neck (s = 0.0f, r = 0.068f), flared contoured flange base (s = +0.052f, r = 0.148f),
+        // bezel recess, and faceted rose crystal gem dome (s = +0.096f).
+        return when {
+            x <= 0.08f -> {
+                val u = x / 0.08f
+                val theta = u * (PI.toFloat() * 0.5f)
+                val s = -0.285f + 0.048f * (1f - cos(theta))
+                val r = max(0.0012f, 0.068f * sin(theta))
+                Triple(s, r, ZONE_PLUG_SILICONE)
+            }
+            x <= 0.36f -> {
+                val u = (x - 0.08f) / 0.28f
+                val s = -0.237f + 0.117f * u
+                val swell = sin(u * (PI.toFloat() * 0.5f))
+                val r = 0.068f + 0.062f * swell
+                Triple(s, r, ZONE_PLUG_SILICONE)
+            }
+            x <= 0.62f -> {
+                val u = (x - 0.36f) / 0.26f
+                val w = smoothStep(0f, 1f, u)
+                val s = -0.120f + 0.120f * u
+                val r = 0.130f - 0.062f * w
+                Triple(s, r, ZONE_PLUG_SILICONE)
+            }
+            x <= 0.78f -> {
+                val u = (x - 0.62f) / 0.16f
+                val w = smoothStep(0f, 1f, u)
+                val s = 0.0f + 0.052f * u
+                val r = 0.068f + 0.082f * w
+                Triple(s, r, ZONE_PLUG_SILICONE)
+            }
+            x <= 0.85f -> {
+                val u = (x - 0.78f) / 0.07f
+                val theta = u * (PI.toFloat() * 0.5f)
+                val s = 0.052f + 0.017f * sin(theta)
+                val r = 0.150f - 0.052f * (1f - cos(theta))
+                Triple(s, r, ZONE_PLUG_SILICONE)
+            }
+            x <= 0.93f -> {
+                val u = (x - 0.85f) / 0.08f
+                val s = 0.069f + 0.022f * smoothStep(0f, 1f, u)
+                val r = 0.098f - 0.036f * u
+                Triple(s, r, ZONE_PLUG_JEWEL)
+            }
+            else -> {
+                val u = (x - 0.93f) / 0.07f
+                val s = 0.091f + 0.005f * (1f - u * u)
+                val r = max(0.0012f, 0.062f * (1f - u))
+                Triple(s, r, ZONE_PLUG_JEWEL)
+            }
+        }
+    }
+
+    /**
+     * Generates/repositions Blossom's 3D contoured butt plug cleanly anchored into the stretched
+     * anal sphincter ring with lubricated neck seating and a sparkling faceted crystal jewel base.
+     */
+    fun updateButtPlugMesh(
+        plugMesh: DynamicGlMesh,
+        anchor: ButtPlugAnchor
+    ) {
+        val dst = plugMesh.vertexData
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        // Build right-handed orthonormal local frame around outward anal axis (nx, ny, nz)
+        var upX = if (abs(anchor.ny) < 0.88f) 0f else 1f
+        var upY = if (abs(anchor.ny) < 0.88f) 1f else 0f
+        var upZ = 0f
+        // uAxis = normalize(up x N), vAxis = normalize(N x uAxis) -> uAxis x vAxis = +N
+        var ux = upY * anchor.nz - upZ * anchor.ny
+        var uy = upZ * anchor.nx - upX * anchor.nz
+        var uz = upX * anchor.ny - upY * anchor.nx
+        val uLen = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-6f)
+        ux /= uLen; uy /= uLen; uz /= uLen
+        val vx = anchor.ny * uz - anchor.nz * uy
+        val vy = anchor.nz * ux - anchor.nx * uz
+        val vz = anchor.nx * uy - anchor.ny * ux
+
+        for (r in 0 until PLUG_PROFILE_ROWS) {
+            val t = r.toFloat() / (PLUG_PROFILE_ROWS - 1)
+            val (s, rawRadius, zone) = evaluateButtPlugProfile(t)
+            val ax = anchor.cx + anchor.nx * s
+            val ay = anchor.cy + anchor.ny * s
+            val az = anchor.cz + anchor.nz * s
+            val isFacetZone = zone > (ZONE_PLUG_SILICONE + 0.5f)
+            for (c in 0 until PLUG_RADIAL_COLS) {
+                val uNorm = c.toFloat() / (PLUG_RADIAL_COLS - 1)
+                val phi = uNorm * (2f * PI.toFloat())
+                // Subtle 12-crown crystal facet modulation on exposed gem bevel (seam-continuous c=0..48)
+                val facetScale = if (isFacetZone && rawRadius > 0.02f && t < 0.94f) {
+                    val crown = abs(cos(phi * 6f))
+                    0.965f + 0.035f * crown
+                } else {
+                    1f
+                }
+                val rad = rawRadius * facetScale
+                val cosP = cos(phi)
+                val sinP = sin(phi)
+                val rx = ux * cosP + vx * sinP
+                val ry = uy * cosP + vy * sinP
+                val rz = uz * cosP + vz * sinP
+
+                val out = (r * PLUG_RADIAL_COLS + c) * stride
+                dst[out] = ax + rx * rad
+                dst[out + 1] = ay + ry * rad
+                dst[out + 2] = az + rz * rad
+                dst[out + 6] = uNorm
+                dst[out + 7] = t
+                dst[out + 8] = if (t < 0.58f) 0.58f + 0.42f * t else 0.96f
+                dst[out + 9] = zone
+            }
+        }
+        computeGridNormals(dst, PLUG_RADIAL_COLS, PLUG_PROFILE_ROWS, flipNormals = false, wrapU = true)
+        // Stabilize pole vertices with clean exact axial normals (ZERO pole dimpling)
+        for (c in 0 until PLUG_RADIAL_COLS) {
+            val tipOut = c * stride
+            dst[tipOut + 3] = -anchor.nx; dst[tipOut + 4] = -anchor.ny; dst[tipOut + 5] = -anchor.nz
+            val capOut = ((PLUG_PROFILE_ROWS - 1) * PLUG_RADIAL_COLS + c) * stride
+            dst[capOut + 3] = anchor.nx; dst[capOut + 4] = anchor.ny; dst[capOut + 5] = anchor.nz
+        }
+        plugMesh.commitVertices()
     }
 
     private fun smoothPantiesSideSeamNormals(data: FloatArray) {

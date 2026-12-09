@@ -1679,6 +1679,14 @@ class VulvaGlTextureView(
             }
         } else {
             drawMeshList(mesh.coreMeshes, materialType = 0.0f)
+            if (currentDeform.showButtPlug) {
+                mesh.blossomButtPlugMesh?.let { plugMesh ->
+                    GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                    GLES20.glPolygonOffset(-1.5f, -1.5f)
+                    drawMeshList(listOf(plugMesh), materialType = 8.0f)
+                    GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+                }
+            }
         }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
@@ -2964,7 +2972,22 @@ class VulvaGlTextureView(
                     vec3 weaveAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
                     vec3 Ncloth = normalize(N + weaveAxis * ((knitA - knitB) * 0.025));
 
-                    if (cZone > 2.5) {
+                    if (cZone > 4.5) {
+                        // Faceted ruby-rose crystal gemstone base with prismatic facet sparkle
+                        float facetWave = abs(sin(cU * 37.69911));
+                        float facetFlash = pow(facetWave, 3.0) * (1.0 - smoothstep(0.92, 1.0, cV));
+                        clothAlbedo = mix(vec3(0.46, 0.05, 0.14), vec3(0.96, 0.42, 0.58), facetFlash * 0.72 + 0.18 * (1.0 - cV));
+                        sheenGain = 0.92;
+                        specExp = 112.0;
+                        Ncloth = normalize(N + weaveAxis * ((facetWave - 0.5) * 0.22));
+                    } else if (cZone > 3.5) {
+                        // Smooth body-safe deep plum-onyx satin silicone butt plug with lubricated neck sheen
+                        float lubeZone = 1.0 - smoothstep(0.28, 0.72, cV);
+                        clothAlbedo = mix(vec3(0.085, 0.042, 0.068), vec3(0.145, 0.072, 0.112), cV * 0.75);
+                        sheenGain = mix(0.42, 0.72, lubeZone);
+                        specExp = mix(46.0, 88.0, lubeZone);
+                        Ncloth = N;
+                    } else if (cZone > 2.5) {
                         // Satin shoulder strap weave + subtle brushed rose-gold slider hardware on back strap
                         float strapWeft = 0.5 + 0.5 * sin(cV * 280.0 + cU * 14.0);
                         clothAlbedo = mix(trimFabric, mainFabric, 0.62) * mix(0.94, 1.06, strapWeft);

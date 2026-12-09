@@ -3,9 +3,10 @@ package com.example.ui.components
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -16,18 +17,29 @@ import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * Pure-Kotlin formant-filtered human female vocalization synthesizer for Blossom's climax sequence.
+ * Pure-Kotlin cascade vocal-tract & breathing synthesizer for Blossom.
  *
- * Uses a source-filter laryngeal speech model:
- *  - Bandlimited multi-harmonic glottal excitation with pitch-period jitter, amplitude shimmer,
- *    spectral tilt modulation (`intensity`), and phase-coupled glottal aspiration turbulence (`[h]`).
- *  - Three continuous biquad vocal-tract formant resonators (`F1`, `F2`, `F3`) + sub-glottal
- *    chest warmth transitioning smoothly across closed-lip hums, open-mouth moans, and ecstatic cries.
- *  - Early studio room reflections + warm soft saturation for organic, non-electronic output.
+ * Acoustic architecture:
+ *  - Soft asymmetric Rosenberg/KLGLOTT88 glottal volume-velocity flow derivative with spectral-tilt
+ *    low-pass filtering, brownian micro-pitch drift, phase-locked open-glottis aspiration noise (`[h]`),
+ *    and ZERO buzzy static sine harmonics or mechanical vibrato.
+ *  - Series-cascade all-pole formant resonators (`F1 -> F2 -> F3 -> F4`, plus nasal murmur & oral-occlusion
+ *    antiformant branch for closed-lip `"mmm"` hums) tuned to natural female vocal tract acoustics.
+ *  - Dedicated pure turbulence-filtered **heavy breathing** (`BREATH_INHALE` / `BREATH_EXHALE`) for
+ *    intimate rushing inhales, gasped intakes between screams, and warm breathless exhales.
  */
 internal object BlossomVocalSynth {
 
     const val SAMPLE_RATE_HZ = 24_000
+
+    enum class VocalStyle {
+        HUM_MMM,
+        MOAN,
+        SCREAM,
+        BREATH_INHALE,
+        BREATH_EXHALE,
+        SIGH
+    }
 
     data class VocalPhraseSpec(
         val durationSec: Float,
@@ -37,97 +49,204 @@ internal object BlossomVocalSynth {
         val intensity: Float,
         val breathiness: Float,
         val vowelOpenness: Float,
-        val vibratoHz: Float = 5.4f,
-        val vibratoDepthHz: Float = 14f,
-        val seed: Long = 1L
+        val vibratoHz: Float = 5.2f,
+        val vibratoDepthHz: Float = 6f,
+        val seed: Long = 1L,
+        val style: VocalStyle = VocalStyle.MOAN
     )
 
-    private class BiquadResonator {
-        private var b0 = 0.0
-        private var b2 = 0.0
+    /** Unconditionally stable all-pole 2nd-order vocal tract formant resonator (exact DC unity gain). */
+    private class CascadeFormant {
+        private var b0 = 1.0
         private var a1 = 0.0
         private var a2 = 0.0
-        private var x1 = 0.0
-        private var x2 = 0.0
         private var y1 = 0.0
         private var y2 = 0.0
 
         fun tune(centerHz: Float, bandwidthHz: Float, sampleRate: Int = SAMPLE_RATE_HZ) {
-            val fc = centerHz.toDouble().coerceIn(80.0, sampleRate * 0.45)
-            val bw = bandwidthHz.toDouble().coerceIn(30.0, 1200.0)
+            val fc = centerHz.toDouble().coerceIn(80.0, sampleRate * 0.44)
+            val bw = bandwidthHz.toDouble().coerceIn(45.0, 1400.0)
+            val r = exp(-PI * bw / sampleRate.toDouble()).coerceIn(0.1, 0.992)
             val w0 = 2.0 * PI * fc / sampleRate.toDouble()
-            val q = (fc / bw).coerceAtLeast(0.75)
-            val alpha = sin(w0) / (2.0 * q)
-            val a0 = 1.0 + alpha
-            // Constant-skirt peak gain ~ Q-compensated for balanced vocal tract energy
-            b0 = (alpha * q.coerceAtMost(8.0)) / a0
-            b2 = -b0
-            a1 = (-2.0 * cos(w0)) / a0
-            a2 = (1.0 - alpha) / a0
+            a1 = -2.0 * r * cos(w0)
+            a2 = r * r
+            b0 = (1.0 + a1 + a2).coerceAtLeast(1e-5)
         }
 
         fun process(x: Double): Double {
-            val y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2
-            x2 = x1
-            x1 = x
+            val y = b0 * x - a1 * y1 - a2 * y2
             y2 = y1
             y1 = y
             return y
         }
     }
 
-    /**
-     * Synthesizes one natural continuous vocal phrase into normalized `[-1f, 1f]` PCM floats.
-     */
+    /** Subtle 2nd-order FIR antiformant zero for nasal coupling (`"mmm"` closed-lip murmur). */
+    private class NasalAntiZero {
+        private var b0 = 1.0
+        private var b1 = 0.0
+        private var b2 = 0.0
+        private var x1 = 0.0
+        private var x2 = 0.0
+
+        fun tune(zeroHz: Float, bandwidthHz: Float, sampleRate: Int = SAMPLE_RATE_HZ) {
+            val fz = zeroHz.toDouble().coerceIn(200.0, sampleRate * 0.44)
+            val bw = bandwidthHz.toDouble().coerceIn(80.0, 1200.0)
+            val r = exp(-PI * bw / sampleRate.toDouble()).coerceIn(0.2, 0.96)
+            val w0 = 2.0 * PI * fz / sampleRate.toDouble()
+            val c1 = -2.0 * r * cos(w0)
+            val c2 = r * r
+            val norm = (1.0 + c1 + c2).coerceAtLeast(0.05)
+            b0 = 1.0 / norm
+            b1 = c1 / norm
+            b2 = c2 / norm
+        }
+
+        fun process(x: Double): Double {
+            val y = b0 * x + b1 * x1 + b2 * x2
+            x2 = x1
+            x1 = x
+            return y
+        }
+    }
+
+    /** Evaluates one soft asymmetric Rosenberg glottal pulse flow sample at normalized phase [ph] in `[0, 1)`. */
+    private fun rosenbergFlow(ph: Double, openQuotient: Double): Double {
+        if (ph >= openQuotient) return 0.0
+        val tp = openQuotient * 0.64
+        return if (ph < tp) {
+            val x = ph / tp
+            0.5 * (1.0 - cos(PI * x))
+        } else {
+            val x = (ph - tp) / (openQuotient - tp).coerceAtLeast(0.04)
+            val c = 0.5 * (1.0 + cos(PI * x))
+            c * sqrt(c.coerceAtLeast(0.0))
+        }
+    }
+
+    /** Synthesizes one organic continuous vocal or breathing phrase into normalized `[-1f, 1f]` PCM floats. */
     fun synthesizePhrase(spec: VocalPhraseSpec): FloatArray {
-        val totalSamples = (spec.durationSec.coerceIn(0.25f, 4.0f) * SAMPLE_RATE_HZ).toInt()
+        val totalSamples = (spec.durationSec.coerceIn(0.20f, 3.8f) * SAMPLE_RATE_HZ).toInt()
         val out = FloatArray(totalSamples)
         val rng = Random(spec.seed)
-
-        val f1Filter = BiquadResonator()
-        val f2Filter = BiquadResonator()
-        val f3Filter = BiquadResonator()
-        val airFilter = BiquadResonator()
-        airFilter.tune(centerHz = 3400f, bandwidthHz = 1800f)
-
         val intensity = spec.intensity.coerceIn(0f, 1f)
         val breathiness = spec.breathiness.coerceIn(0f, 1f)
         val openness = spec.vowelOpenness.coerceIn(0.05f, 1f)
 
-        // Sub-glottal chest low-pass state + early room reflection delay taps
-        var chestLp = 0.0
-        var pinkNoise = 0.0
-        val delay1Len = (0.019f * SAMPLE_RATE_HZ).toInt()
-        val delay2Len = (0.033f * SAMPLE_RATE_HZ).toInt()
-        val delayBuf = DoubleArray(delay2Len + 4)
-        var delayHead = 0
+        if (spec.style == VocalStyle.BREATH_INHALE || spec.style == VocalStyle.BREATH_EXHALE) {
+            return synthesizeBreathOnly(spec, totalSamples, out, rng, intensity)
+        }
 
-        var phase = rng.nextDouble()
+        val f1 = CascadeFormant()
+        val f2 = CascadeFormant()
+        val f3 = CascadeFormant()
+        val f4 = CascadeFormant()
+        val fAir = CascadeFormant()
+        val nasalZero = NasalAntiZero()
+        val isHum = spec.style == VocalStyle.HUM_MMM
+        val isScream = spec.style == VocalStyle.SCREAM
+        val isSigh = spec.style == VocalStyle.SIGH
+
+        nasalZero.tune(zeroHz = 960f, bandwidthHz = 280f)
+        fAir.tune(centerHz = if (isScream) 2250f else 1720f, bandwidthHz = 980f)
+
+        var phase = rng.nextDouble() * 0.35
+        var prevFlow = 0.0
+        var tiltLp = 0.0
+        var dcBlockX1 = 0.0
+        var dcBlockY1 = 0.0
+        var pinkA = 0.0
+        var pinkB = 0.0
+        var driftWalk = 0.0
+        var ampDrift = 1.0
         var jitterMul = 1.0
         var shimmerMul = 1.0
-        var subState = 0.0
+        var subFreqMul = 1.0
 
-        val attackSec = (0.045f + (1f - intensity) * 0.065f).coerceIn(0.03f, 0.16f)
-        val releaseSec = (0.18f + (1f - intensity) * 0.18f).coerceIn(0.12f, 0.42f)
+        // Short intimate studio room taps (subtle soft-room reflection without metallic comb)
+        val tap1Len = (0.017f * SAMPLE_RATE_HZ).toInt()
+        val tap2Len = (0.029f * SAMPLE_RATE_HZ).toInt()
+        val roomBuf = DoubleArray(tap2Len + 4)
+        var roomHead = 0
+        var roomLp = 0.0
+
+        // Pre-phonation soft breathy `[h]` onset (`35..105ms`) makes moans & cries enter organically
+        val onsetBreathSec = when (spec.style) {
+            VocalStyle.SCREAM -> 0.028f + rng.nextFloat() * 0.016f
+            VocalStyle.HUM_MMM -> 0.040f + rng.nextFloat() * 0.025f
+            VocalStyle.SIGH -> 0.085f
+            else -> 0.055f + rng.nextFloat() * 0.035f
+        }
+        val voiceAttackSec = when (spec.style) {
+            VocalStyle.SCREAM -> 0.052f
+            VocalStyle.HUM_MMM -> 0.095f
+            else -> 0.085f + (1f - intensity) * 0.045f
+        }
+        val releaseSec = when (spec.style) {
+            VocalStyle.SCREAM -> 0.24f + rng.nextFloat() * 0.12f
+            VocalStyle.HUM_MMM -> 0.22f
+            VocalStyle.SIGH -> 0.42f
+            else -> 0.26f + (1f - intensity) * 0.14f
+        }
+        val crestPos = when (spec.style) {
+            VocalStyle.SCREAM -> 0.22f + rng.nextFloat() * 0.12f
+            VocalStyle.HUM_MMM -> 0.46f + rng.nextFloat() * 0.10f
+            VocalStyle.SIGH -> 0.16f
+            else -> 0.34f + rng.nextFloat() * 0.14f
+        }
+        val driftPhase = rng.nextDouble() * 2.0 * PI
 
         for (i in 0 until totalSamples) {
             val tSec = i.toFloat() / SAMPLE_RATE_HZ
             val u = i.toFloat() / max(1, totalSamples - 1)
 
-            // Update formant filters gently every 64 samples (~2.7ms) along vowel evolution
-            if ((i and 63) == 0) {
-                val archOpen = (openness * (0.76f + 0.24f * sin(u * PI.toFloat()))).coerceIn(0.05f, 1f)
-                // Smooth morph: hum/uh [340,940] -> oh [560,1040] -> ecstasy open ah [880,1480]
-                val f1 = 360f + 520f * archOpen + intensity * 75f * sin(u * PI.toFloat())
-                val f2 = 960f + 540f * archOpen - 110f * (1f - archOpen)
-                val f3 = 2620f + 290f * archOpen
-                f1Filter.tune(f1, 78f + 38f * intensity)
-                f2Filter.tune(f2, 108f + 42f * intensity)
-                f3Filter.tune(f3, 175f + 55f * intensity)
+            // Morph vocal tract formants smoothly every 48 samples (~2ms) with zero heap allocation
+            if ((i % 48) == 0) {
+                val breathSwell = sin(u * PI.toFloat())
+                val f1Hz: Float
+                val bw1: Float
+                val f2Hz: Float
+                val bw2: Float
+                val f3Hz: Float
+                val bw3: Float
+                val f4Hz: Float
+                val bw4: Float
+                when {
+                    isHum -> {
+                        f1Hz = 265f + 42f * breathSwell; bw1 = 105f
+                        f2Hz = 1060f + 120f * breathSwell; bw2 = 230f
+                        f3Hz = 2520f + 90f * breathSwell; bw3 = 320f
+                        f4Hz = 3620f; bw4 = 440f
+                    }
+                    isScream -> {
+                        val open = (0.78f + 0.22f * breathSwell).coerceIn(0.6f, 1f)
+                        f1Hz = 780f + 175f * open; bw1 = 128f + 32f * intensity
+                        f2Hz = 1380f + 260f * open; bw2 = 175f + 40f * intensity
+                        f3Hz = 2920f + 190f * open; bw3 = 240f
+                        f4Hz = 3820f + 90f * open; bw4 = 350f
+                    }
+                    isSigh -> {
+                        f1Hz = 480f + 140f * (1f - u); bw1 = 145f
+                        f2Hz = 1180f + 160f * (1f - u); bw2 = 210f
+                        f3Hz = 2720f; bw3 = 280f
+                        f4Hz = 3680f; bw4 = 400f
+                    }
+                    else -> {
+                        // Feminine moan morphing softly: warm [uh/oh] -> parted open [ah] -> soft [uh]
+                        val aMix = smoothStep(0.08f, 0.38f, u) * (1f - 0.35f * smoothStep(0.65f, 1f, u)) * openness
+                        f1Hz = 470f + 340f * aMix + 45f * intensity; bw1 = 112f + 26f * intensity
+                        f2Hz = 1040f + 380f * aMix; bw2 = 155f + 35f * intensity
+                        f3Hz = 2780f + 170f * aMix; bw3 = 235f
+                        f4Hz = 3740f + 80f * aMix; bw4 = 360f
+                    }
+                }
+                f1.tune(f1Hz, bw1)
+                f2.tune(f2Hz, bw2)
+                f3.tune(f3Hz, bw3)
+                f4.tune(f4Hz, bw4)
             }
 
-            // Smooth pitch arch: onset rise -> trembling peak -> expressive trailing fall
-            val crestPos = 0.34f
+            // Smooth pitch arch + organic aperiodic inflection (avoid rigid sinusoidal synth vibrato)
             val pitchContour = if (u < crestPos) {
                 val p = smoothStep(0f, crestPos, u)
                 spec.baseF0Hz + (spec.peakF0Hz - spec.baseF0Hz) * p
@@ -135,166 +254,310 @@ internal object BlossomVocalSynth {
                 val p = smoothStep(crestPos, 1f, u)
                 spec.peakF0Hz + (spec.endF0Hz - spec.peakF0Hz) * p
             }
-            val vibEnv = smoothStep(0.08f, 0.28f, u) * (1f - smoothStep(0.84f, 1f, u) * 0.55f)
-            val vibHz = spec.vibratoHz * (0.94f + 0.12f * sin(u * 3.1f))
-            val vibrato = sin(2.0 * PI * vibHz * tSec) * spec.vibratoDepthHz * vibEnv
-            // Slow organic instability + mild pitch wobble on high screams
-            val macroSway = sin(2.0 * PI * 1.45 * tSec + 0.7) * (4.0 + 7.5 * intensity)
-            val instF0 = (pitchContour + vibrato + macroSway).coerceIn(135.0, 620.0) * jitterMul
+            // Organic slow random pitch inflection + faint emotional laryngeal tremor ONLY near emotional peaks
+            driftWalk = driftWalk * 0.9992 + (rng.nextDouble() - 0.5) * 0.055
+            val emoQuiver = if (isScream || intensity > 0.72f) {
+                val qEnv = smoothStep(0.18f, 0.55f, u) * (1f - smoothStep(0.75f, 1f, u) * 0.6f)
+                sin(2.0 * PI * spec.vibratoHz * tSec + driftPhase + driftWalk * 2.2) *
+                    (spec.vibratoDepthHz * 0.55) * qEnv
+            } else {
+                sin(2.0 * PI * 2.1 * tSec + driftPhase) * 2.5
+            }
+            val instF0 = (pitchContour + emoQuiver + driftWalk * 12.0).coerceIn(195.0, 740.0) * jitterMul * subFreqMul
+
+            val oq = when {
+                isHum -> 0.80
+                isSigh -> 0.82
+                isScream -> (0.58 + 0.08 * (1.0 - intensity)).coerceIn(0.55, 0.68)
+                else -> (0.69 + 0.11 * breathiness).coerceIn(0.64, 0.82)
+            }
 
             phase += instF0 / SAMPLE_RATE_HZ
             if (phase >= 1.0) {
                 phase -= phase.toInt().toDouble()
-                // Subtle cycle-to-cycle physiological jitter & shimmer prevents metallic buzz
-                jitterMul = 1.0 + (rng.nextDouble() - 0.5) * 0.022
-                shimmerMul = 1.0 + (rng.nextDouble() - 0.5) * 0.065
-                subState = (rng.nextDouble() - 0.5) * 0.04
+                val jit = if (isScream) 0.028 else 0.016
+                jitterMul = 1.0 + (rng.nextDouble() - 0.5) * jit
+                shimmerMul = 1.0 + (rng.nextDouble() - 0.5) * (if (isScream) 0.09 else 0.045)
+                ampDrift = (ampDrift * 0.82 + 0.18 * (1.0 + (rng.nextDouble() - 0.5) * 0.16)).coerceIn(0.84, 1.16)
+                // Rare tiny period-doubling / emotional vocal catch on intense climax screams
+                subFreqMul = if (isScream && u in 0.45f..0.80f && rng.nextFloat() < 0.08f) 0.975 else 1.0
             }
 
-            // Amplitude envelope: breathy onset -> sustained emotional surge (or trembling sob/catch) -> soft exhale
-            val att = smoothStep(0f, attackSec, tSec)
-            val rel = 1f - smoothStep((spec.durationSec - releaseSec).coerceAtLeast(attackSec), spec.durationSec, tSec)
-            val tremoloPulse = 1.0 - (0.14 * intensity * (0.5 + 0.5 * sin(2.0 * PI * 6.8 * tSec + 1.1)))
-            val ampEnv = att * rel * tremoloPulse * shimmerMul
-
-            // Bandlimited Chebyshev harmonic laryngeal stack (single sin/cos per sample, 0 aliasing!)
-            val theta = 2.0 * PI * phase
-            val cosT = cos(theta)
-            val sinT = sin(theta)
-            var sPrev2 = 0.0
-            var sPrev1 = sinT
-            val spectralTilt = 1.48 - 0.68 * intensity
-            val maxHarmonic = min(14, (9600.0 / instF0).toInt().coerceAtLeast(2))
-            var glottal = sinT * 1.0
-            for (h in 2..maxHarmonic) {
-                val sCur = 2.0 * cosT * sPrev1 - sPrev2
-                sPrev2 = sPrev1
-                sPrev1 = sCur
-                val weight = exp(-spectralTilt * (h - 1) * 0.34) / sqrt(h.toDouble())
-                // Slight natural harmonic phase skew creates warmer female glottal asymmetry
-                glottal += sCur * weight * (if ((h and 1) == 0) 0.92 else 1.0)
+            // Glottal flow derivative -> spectral tilt smoothing (warm human voice, NO sharp saw/comb!)
+            val flow = rosenbergFlow(phase, oq)
+            val rawGlottal = (flow - prevFlow) * (SAMPLE_RATE_HZ / instF0.coerceAtLeast(180.0)) * 0.12
+            prevFlow = flow
+            val tiltCutoffHz = when {
+                isHum -> 620.0
+                isScream -> 2400.0 + 900.0 * intensity
+                isSigh -> 1150.0
+                else -> 1350.0 + 850.0 * intensity
             }
-            glottal = glottal * 0.42 + subState
+            val tiltAlpha = (2.0 * PI * tiltCutoffHz / SAMPLE_RATE_HZ).coerceIn(0.05, 0.72)
+            tiltLp += tiltAlpha * (rawGlottal - tiltLp)
 
-            // Phased glottal aspiration turbulence (stronger when vocal folds are open + during exhales!)
-            val white = rng.nextDouble() * 2.0 - 1.0
-            pinkNoise = pinkNoise * 0.72 + white * 0.28
-            val glottalOpenMod = 0.58 + 0.42 * sin(theta + 0.4)
-            val airBurst = pinkNoise * glottalOpenMod * (0.16 + 0.58 * breathiness + 0.20 * (1f - rel))
-            val airShaped = airFilter.process(airBurst)
+            // Pink + velvet breath aspiration coupled to open glottis + trailing breathy exhale tail
+            val w1 = rng.nextDouble() * 2.0 - 1.0
+            pinkA = pinkA * 0.76 + w1 * 0.24
+            pinkB = pinkB * 0.92 + pinkA * 0.08
+            val airNoise = fAir.process(pinkA * 0.70 + pinkB * 0.30)
 
-            // Vocal tract filtering: F1/F2/F3 resonance + chest warmth
-            val exc = glottal * (0.55 + 0.45 * intensity) + airShaped * 0.32
-            val y1 = f1Filter.process(exc)
-            val y2 = f2Filter.process(exc)
-            val y3 = f3Filter.process(exc)
-            chestLp = chestLp * 0.92 + glottal * 0.08
+            val phonStart = (onsetBreathSec - 0.012f).coerceAtLeast(0f)
+            val voiceAtt = smoothStep(phonStart, phonStart + voiceAttackSec, tSec)
+            val voiceRel = 1f - smoothStep((spec.durationSec - releaseSec).coerceAtLeast(phonStart + voiceAttackSec), spec.durationSec, tSec)
+            val gaspCatchMod = if (isScream && u > 0.62f) {
+                1.0 - 0.18 * (0.5 + 0.5 * sin(2.0 * PI * 7.2 * tSec + 0.4))
+            } else 1.0
 
-            val rawVoice = (y1 * 0.54 + y2 * 0.30 + y3 * 0.14 + chestLp * 0.22 + airShaped * 0.36) * ampEnv
+            val glottalAirGate = 0.24 + 0.76 * (flow / 1.0).coerceIn(0.0, 1.0)
+            val preAndPostBreath = smoothStep(0f, 0.025f, tSec) * (1f - smoothStep(spec.durationSec - 0.14f, spec.durationSec, tSec))
+            val airLevel = when {
+                isHum -> 0.10f * preAndPostBreath + 0.22f * smoothStep(0.65f, 0.95f, u) * preAndPostBreath
+                isScream -> (0.28f + 0.34f * (1f - voiceRel)) * preAndPostBreath
+                isSigh -> 0.68f * preAndPostBreath
+                else -> (0.26f + 0.42f * breathiness + 0.32f * (1f - voiceRel)) * preAndPostBreath
+            }
 
-            // Soft natural early room reflection (subtle intimate presence)
-            val tap1 = delayBuf[(delayHead - delay1Len + delayBuf.size) % delayBuf.size]
-            val tap2 = delayBuf[(delayHead - delay2Len + delayBuf.size) % delayBuf.size]
-            delayBuf[delayHead] = rawVoice
-            delayHead = (delayHead + 1) % delayBuf.size
+            val voiceExc = tiltLp * voiceAtt * voiceRel * shimmerMul * ampDrift * gaspCatchMod
+            val exc = voiceExc + airNoise * glottalAirGate * airLevel * 0.42
 
-            val mixed = (rawVoice + tap1 * 0.16 + tap2 * 0.09) * (0.34 + 0.62 * intensity)
-            out[i] = tanh(mixed * 1.15).toFloat().coerceIn(-0.98f, 0.98f)
+            var y = f1.process(exc)
+            if (isHum) {
+                // Soft closed-lip nasal murmur: attenuate oral upper brightness & roll through nasal antiformant
+                y = nasalZero.process(y) * 0.92
+                y = f2.process(y * 0.45) + y * 0.55
+                y = f3.process(y) * 0.25 + y * 0.75
+            } else {
+                y = f2.process(y)
+                y = f3.process(y)
+                y = f4.process(y)
+            }
+
+            // Gentle DC blocker removes any slow flow offset
+            val dcOut = y - dcBlockX1 + 0.995 * dcBlockY1
+            dcBlockX1 = y
+            dcBlockY1 = dcOut
+
+            // Mix clean breathy vocal-tract air shimmer softly alongside phonation
+            val routedVoice = dcOut + airNoise * airLevel * (if (isHum) 0.14 else 0.26)
+
+            val tap1 = roomBuf[(roomHead - tap1Len + roomBuf.size) % roomBuf.size]
+            val tap2 = roomBuf[(roomHead - tap2Len + roomBuf.size) % roomBuf.size]
+            roomLp = roomLp * 0.55 + (tap1 * 0.13 + tap2 * 0.08) * 0.45
+            roomBuf[roomHead] = routedVoice
+            roomHead = (roomHead + 1) % roomBuf.size
+
+            val levelScale = when {
+                isHum -> 0.56f + 0.22f * intensity
+                isScream -> 1.15f + 0.32f * intensity
+                isSigh -> 0.52f + 0.18f * intensity
+                else -> 0.78f + 0.32f * intensity
+            }
+            out[i] = tanh((routedVoice + roomLp) * levelScale).toFloat().coerceIn(-0.98f, 0.98f)
         }
-        return out
+        return normalizePeakSoftly(out, targetPeak = when {
+            isScream -> 0.88f
+            isHum -> 0.46f
+            isSigh -> 0.42f
+            else -> 0.68f + 0.14f * intensity
+        })
     }
 
-    fun buildPreEventPhrase(progress: Float, seed: Long): VocalPhraseSpec {
-        val u = progress.coerceIn(0f, 1f)
+    private fun synthesizeBreathOnly(
+        spec: VocalPhraseSpec,
+        totalSamples: Int,
+        out: FloatArray,
+        rng: Random,
+        intensity: Float
+    ): FloatArray {
+        val isInhale = spec.style == VocalStyle.BREATH_INHALE
+        val throatF1 = CascadeFormant().apply {
+            tune(if (isInhale) 610f else 440f, if (isInhale) 260f else 220f)
+        }
+        val mouthF2 = CascadeFormant().apply {
+            tune(if (isInhale) 1680f else 1240f, if (isInhale) 440f else 360f)
+        }
+        val softAir = CascadeFormant().apply {
+            tune(if (isInhale) 2450f else 1950f, 680f)
+        }
+        var pinkA = 0.0
+        var pinkB = 0.0
+        var lpBreath = 0.0
+
+        val peakU = if (isInhale) 0.58f else 0.26f
+        for (i in 0 until totalSamples) {
+            val u = i.toFloat() / max(1, totalSamples - 1)
+            val env = if (isInhale) {
+                // Quick gasping intake cresting slightly past middle, finishing with crisp soft palate close
+                smoothStep(0f, peakU, u) * (1f - smoothStep(0.74f, 1f, u))
+            } else {
+                // Warm rushing open-mouth exhale tapering organically
+                smoothStep(0f, 0.16f, u) * (1f - smoothStep(0.26f, 1f, u))
+            }
+            // Subtle turbulent tremor during heavy trembling breaths
+            val tremor = 1.0 - 0.12 * intensity * (0.5 + 0.5 * sin(2.0 * PI * 5.2 * (i.toFloat() / SAMPLE_RATE_HZ)))
+            val white = rng.nextDouble() * 2.0 - 1.0
+            pinkA = pinkA * 0.78 + white * 0.22
+            pinkB = pinkB * 0.91 + pinkA * 0.09
+            val colored = mouthF2.process(throatF1.process(pinkA * 0.62 + pinkB * 0.38))
+            val shimmer = softAir.process(pinkA * 0.45)
+            // Keep breath noise smooth & warm (< 3.4 kHz, never harsh white hiss!)
+            lpBreath += 0.38 * ((colored * 0.72 + shimmer * 0.28) - lpBreath)
+            out[i] = tanh(lpBreath * env * tremor * (0.95 + 0.65 * intensity)).toFloat().coerceIn(-0.95f, 0.95f)
+        }
+        return normalizePeakSoftly(out, targetPeak = if (isInhale) 0.38f + 0.16f * intensity else 0.34f + 0.14f * intensity)
+    }
+
+    private fun normalizePeakSoftly(samples: FloatArray, targetPeak: Float): FloatArray {
+        var maxAbs = 0f
+        for (s in samples) {
+            val a = abs(s)
+            if (a > maxAbs) maxAbs = a
+        }
+        if (maxAbs < 1e-5f) return samples
+        val scale = (targetPeak / maxAbs).coerceAtMost(3.2f)
+        for (i in samples.indices) {
+            samples[i] = (samples[i] * scale).coerceIn(-0.98f, 0.98f)
+        }
+        return samples
+    }
+
+    /** Soft closed-lip `"mmm"` aroused hums when HR > 100 BPM (`255–345 Hz` feminine melodic hum). */
+    fun buildArousedHumPhrase(hrFractionOver100: Float, seed: Long): VocalPhraseSpec {
+        val u = hrFractionOver100.coerceIn(0f, 1f)
         val rng = Random(seed)
+        val risingQuery = rng.nextFloat() < 0.48f
+        val base = 252f + 26f * u + rng.nextFloat() * 22f
+        val peak = base + 34f + rng.nextFloat() * 34f
+        val end = if (risingQuery) base + 24f + rng.nextFloat() * 18f else base - 16f + rng.nextFloat() * 14f
         return VocalPhraseSpec(
-            durationSec = 0.75f + rng.nextFloat() * 0.45f,
-            baseF0Hz = 198f + 46f * u + (rng.nextFloat() - 0.5f) * 14f,
-            peakF0Hz = 228f + 78f * u + rng.nextFloat() * 22f,
-            endF0Hz = 178f + 26f * u,
-            intensity = (0.26f + 0.42f * u).coerceIn(0.22f, 0.72f),
-            breathiness = (0.76f - 0.22f * u).coerceIn(0.45f, 0.85f),
-            vowelOpenness = (0.28f + 0.36f * u).coerceIn(0.20f, 0.70f),
-            vibratoHz = 4.9f + u * 0.6f,
-            vibratoDepthHz = 7f + 7f * u,
-            seed = seed
+            durationSec = 0.62f + rng.nextFloat() * 0.38f,
+            baseF0Hz = base,
+            peakF0Hz = peak,
+            endF0Hz = end.coerceAtLeast(225f),
+            intensity = (0.28f + 0.30f * u).coerceIn(0.24f, 0.62f),
+            breathiness = 0.44f,
+            vowelOpenness = 0.18f,
+            vibratoHz = 4.2f,
+            vibratoDepthHz = 3.5f,
+            seed = seed,
+            style = VocalStyle.HUM_MMM
         )
     }
 
+    /** Heavy breathing phrases (audible rapid inhales & breathless warm exhales). */
+    fun buildHeavyBreathPhrase(inhale: Boolean, intensity: Float, seed: Long): VocalPhraseSpec {
+        val rng = Random(seed)
+        return VocalPhraseSpec(
+            durationSec = if (inhale) 0.34f + rng.nextFloat() * 0.22f else 0.48f + rng.nextFloat() * 0.32f,
+            baseF0Hz = 280f,
+            peakF0Hz = 280f,
+            endF0Hz = 260f,
+            intensity = intensity.coerceIn(0.25f, 1f),
+            breathiness = 1f,
+            vowelOpenness = if (inhale) 0.55f else 0.72f,
+            seed = seed,
+            style = if (inhale) VocalStyle.BREATH_INHALE else VocalStyle.BREATH_EXHALE
+        )
+    }
+
+    /** Higher-pitched feminine buildup moans during the 136 -> 152 BPM pre-event sequence. */
+    fun buildPreEventPhrase(progress: Float, seed: Long): VocalPhraseSpec {
+        val u = progress.coerceIn(0f, 1f)
+        val rng = Random(seed)
+        val base = 292f + 62f * u + (rng.nextFloat() - 0.5f) * 20f
+        val peak = 348f + 102f * u + rng.nextFloat() * 28f
+        return VocalPhraseSpec(
+            durationSec = 0.72f + rng.nextFloat() * 0.42f,
+            baseF0Hz = base,
+            peakF0Hz = peak,
+            endF0Hz = 258f + 38f * u + rng.nextFloat() * 18f,
+            intensity = (0.42f + 0.38f * u).coerceIn(0.36f, 0.84f),
+            breathiness = (0.72f - 0.18f * u).coerceIn(0.42f, 0.80f),
+            vowelOpenness = (0.42f + 0.38f * u).coerceIn(0.32f, 0.86f),
+            vibratoHz = 4.9f + u * 0.6f,
+            vibratoDepthHz = 4f + 5f * u,
+            seed = seed,
+            style = VocalStyle.MOAN
+        )
+    }
+
+    /** Pleasurable screams at HR 152 leg-slam (`waveIndex == 0`) & surging higher-pitched climax waves. */
     fun buildPeakClimaxPhrase(elapsedFrac: Float, waveIndex: Int, seed: Long): VocalPhraseSpec {
         val f = elapsedFrac.coerceIn(0f, 1f)
         val rng = Random(seed)
         return when {
-            // Initial ecstasy surge & sustained pleasure screams/cries (first ~5.5s)
-            f < 0.36f -> {
-                val base = 315f + rng.nextFloat() * 65f
-                val peak = if (waveIndex == 0) {
-                    445f + rng.nextFloat() * 75f
-                } else {
-                    405f + rng.nextFloat() * 90f
-                }
+            // Immediate pleasurable scream when HR hits 152 & legs slam shut, plus first intense climax waves
+            f < 0.42f -> {
+                val isFirstLegSlam = waveIndex == 0
+                val base = if (isFirstLegSlam) 435f + rng.nextFloat() * 45f else 390f + rng.nextFloat() * 55f
+                val peak = if (isFirstLegSlam) 565f + rng.nextFloat() * 80f else 510f + rng.nextFloat() * 85f
                 VocalPhraseSpec(
-                    durationSec = if (waveIndex == 0) 1.65f else (1.15f + rng.nextFloat() * 0.70f),
+                    durationSec = if (isFirstLegSlam) 1.55f else (1.05f + rng.nextFloat() * 0.60f),
                     baseF0Hz = base,
                     peakF0Hz = peak,
-                    endF0Hz = 250f + rng.nextFloat() * 48f,
-                    intensity = (0.86f + rng.nextFloat() * 0.14f).coerceIn(0f, 1f),
-                    breathiness = 0.44f + rng.nextFloat() * 0.18f,
-                    vowelOpenness = 0.84f + rng.nextFloat() * 0.16f,
-                    vibratoHz = 5.4f + rng.nextFloat() * 0.8f,
-                    vibratoDepthHz = 16f + rng.nextFloat() * 9f,
-                    seed = seed
+                    endF0Hz = 345f + rng.nextFloat() * 55f,
+                    intensity = (if (isFirstLegSlam) 0.96f else 0.84f + rng.nextFloat() * 0.15f).coerceIn(0f, 1f),
+                    breathiness = 0.46f + rng.nextFloat() * 0.18f,
+                    vowelOpenness = 0.88f + rng.nextFloat() * 0.12f,
+                    vibratoHz = 5.4f + rng.nextFloat() * 0.9f,
+                    vibratoDepthHz = 10f + rng.nextFloat() * 6f,
+                    seed = seed,
+                    style = VocalStyle.SCREAM
                 )
             }
-            // Middle surging climax waves: alternating emotional pleasure cries & deep quivering moans
-            f < 0.74f -> {
-                val isHighCry = rng.nextFloat() < 0.58f
-                val base = if (isHighCry) 275f + rng.nextFloat() * 55f else 225f + rng.nextFloat() * 35f
-                val peak = if (isHighCry) 375f + rng.nextFloat() * 85f else 285f + rng.nextFloat() * 50f
+            // Middle surging climax waves: high pleasure cries mixed with breathless higher-pitched moans
+            f < 0.76f -> {
+                val isScream = waveIndex % 2 == 0 || rng.nextFloat() < 0.45f
+                val base = if (isScream) 375f + rng.nextFloat() * 55f else 318f + rng.nextFloat() * 42f
+                val peak = if (isScream) 495f + rng.nextFloat() * 75f else 395f + rng.nextFloat() * 52f
                 VocalPhraseSpec(
-                    durationSec = 0.95f + rng.nextFloat() * 0.75f,
+                    durationSec = 0.88f + rng.nextFloat() * 0.62f,
                     baseF0Hz = base,
                     peakF0Hz = peak,
-                    endF0Hz = 195f + rng.nextFloat() * 45f,
-                    intensity = (if (isHighCry) 0.76f else 0.58f) + rng.nextFloat() * 0.16f,
-                    breathiness = 0.52f + rng.nextFloat() * 0.22f,
-                    vowelOpenness = if (isHighCry) 0.76f + rng.nextFloat() * 0.22f else 0.52f + rng.nextFloat() * 0.24f,
-                    vibratoHz = 5.1f + rng.nextFloat() * 0.7f,
-                    vibratoDepthHz = 12f + rng.nextFloat() * 8f,
-                    seed = seed
+                    endF0Hz = 278f + rng.nextFloat() * 40f,
+                    intensity = ((if (isScream) 0.82f else 0.66f) + rng.nextFloat() * 0.14f).coerceIn(0f, 1f),
+                    breathiness = 0.56f + rng.nextFloat() * 0.20f,
+                    vowelOpenness = if (isScream) 0.82f + rng.nextFloat() * 0.16f else 0.60f + rng.nextFloat() * 0.22f,
+                    vibratoHz = 5.0f + rng.nextFloat() * 0.8f,
+                    vibratoDepthHz = 7f + rng.nextFloat() * 5f,
+                    seed = seed,
+                    style = if (isScream) VocalStyle.SCREAM else VocalStyle.MOAN
                 )
             }
-            // Late aftershock moans & breathless tapering gasps
+            // Late aftershock higher-pitched quivering moans
             else -> {
                 VocalPhraseSpec(
-                    durationSec = 0.75f + rng.nextFloat() * 0.65f,
-                    baseF0Hz = 212f + rng.nextFloat() * 32f,
-                    peakF0Hz = 248f + rng.nextFloat() * 44f,
-                    endF0Hz = 168f + rng.nextFloat() * 24f,
-                    intensity = (0.34f + (1f - f) * 0.85f).coerceIn(0.28f, 0.65f),
-                    breathiness = 0.70f + rng.nextFloat() * 0.18f,
-                    vowelOpenness = 0.40f + rng.nextFloat() * 0.30f,
-                    vibratoHz = 4.6f + rng.nextFloat() * 0.6f,
-                    vibratoDepthHz = 8f + rng.nextFloat() * 5f,
-                    seed = seed
+                    durationSec = 0.72f + rng.nextFloat() * 0.52f,
+                    baseF0Hz = 286f + rng.nextFloat() * 34f,
+                    peakF0Hz = 342f + rng.nextFloat() * 46f,
+                    endF0Hz = 242f + rng.nextFloat() * 24f,
+                    intensity = (0.44f + (1f - f) * 0.72f).coerceIn(0.36f, 0.72f),
+                    breathiness = 0.74f + rng.nextFloat() * 0.16f,
+                    vowelOpenness = 0.48f + rng.nextFloat() * 0.24f,
+                    vibratoHz = 4.6f,
+                    vibratoDepthHz = 4.5f,
+                    seed = seed,
+                    style = VocalStyle.MOAN
                 )
             }
         }
     }
 
     fun buildPostPeakSighPhrase(sighIndex: Int, seed: Long): VocalPhraseSpec {
-        val fade = (1f - sighIndex * 0.18f).coerceIn(0.35f, 1f)
+        val fade = (1f - sighIndex * 0.16f).coerceIn(0.42f, 1f)
         return VocalPhraseSpec(
-            durationSec = 1.15f + (sighIndex.coerceAtMost(3) * 0.15f),
-            baseF0Hz = 205f - sighIndex * 7f,
-            peakF0Hz = 218f - sighIndex * 8f,
-            endF0Hz = 158f,
-            intensity = (0.28f * fade).coerceIn(0.14f, 0.34f),
-            breathiness = 0.84f,
-            vowelOpenness = (0.32f * fade).coerceIn(0.16f, 0.38f),
-            vibratoHz = 4.3f,
-            vibratoDepthHz = 5f,
-            seed = seed
+            durationSec = 1.05f + (sighIndex.coerceAtMost(3) * 0.15f),
+            baseF0Hz = 276f - sighIndex * 9f,
+            peakF0Hz = 294f - sighIndex * 10f,
+            endF0Hz = 224f - sighIndex * 6f,
+            intensity = (0.34f * fade).coerceIn(0.20f, 0.42f),
+            breathiness = 0.86f,
+            vowelOpenness = (0.42f * fade).coerceIn(0.24f, 0.50f),
+            vibratoHz = 4.1f,
+            vibratoDepthHz = 3f,
+            seed = seed,
+            style = VocalStyle.SIGH
         )
     }
 
@@ -306,28 +569,106 @@ internal object BlossomVocalSynth {
 }
 
 /**
- * Lifecycle-safe Android [AudioTrack] streamer driving Blossom's procedural moans, screams in
- * pleasure, and recovery sighs during the climax sequence.
+ * Race-free, persistent-stream Android [AudioTrack] engine driving Blossom's vocalizations:
+ *  - Aroused `"mmm"` hums + heavy breathing when HR > 100 BPM
+ *  - Higher-pitched buildup moans & urgent breathy gasps during 136 -> 152 BPM pre-event
+ *  - Immediate pleasurable screams + heavy breathing synchronized with the 152 BPM leg-slam climax
+ *  - Heavy recovery breaths & exhausted sighs during post-climax cooldown
  */
 internal class BlossomPeakAudioEngine {
 
-    private val playbackActive = AtomicBoolean(false)
+    enum class AudioMode {
+        NONE,
+        AROUSED_HUM_100,
+        PRE_EVENT_136,
+        PEAK_CLIMAX_152,
+        POST_SIGH
+    }
+
+    private val sessionGen = AtomicInteger(0)
+    private val activeMode = AtomicReference(AudioMode.NONE)
     private val currentTrackRef = AtomicReference<AudioTrack?>(null)
     @Volatile
     private var workerThread: Thread? = null
 
-    fun playPreEventMoans(enabled: Boolean, startMs: Long, durationMs: Long, isStillPreEvent: () -> Boolean) {
-        stop()
-        if (!enabled) return
-        startStreamLoop("blossom_pre_peak_audio", startMs) { rng ->
-            while (playbackActive.get() && isStillPreEvent()) {
+    val currentMode: AudioMode
+        get() = activeMode.get()
+
+    fun playArousedHumsOver100(
+        enabled: Boolean,
+        getHeartRateBpm: () -> Float,
+        shouldKeepPlaying: () -> Boolean
+    ) {
+        if (!enabled) {
+            stopIfMode(AudioMode.AROUSED_HUM_100)
+            return
+        }
+        startSession("blossom_hum_100_audio", AudioMode.AROUSED_HUM_100, System.nanoTime()) { myGen, track, rng ->
+            var phraseIdx = 0
+            while (isSessionCurrent(myGen) && shouldKeepPlaying()) {
+                val bpm = getHeartRateBpm()
+                val frac = ((bpm - 100f) / 36f).coerceIn(0f, 1f)
+                // Alternate warm closed-lip "mmm" hums with intimate heavy breathing
+                if (phraseIdx % 3 == 1) {
+                    val inh = BlossomVocalSynth.synthesizePhrase(
+                        BlossomVocalSynth.buildHeavyBreathPhrase(inhale = true, intensity = 0.35f + 0.35f * frac, seed = rng.nextLong())
+                    )
+                    writeSamplesBlocking(myGen, track, inh, gain = 0.56f)
+                    if (!isSessionCurrent(myGen) || !shouldKeepPlaying()) break
+                    val exh = BlossomVocalSynth.synthesizePhrase(
+                        BlossomVocalSynth.buildHeavyBreathPhrase(inhale = false, intensity = 0.32f + 0.32f * frac, seed = rng.nextLong())
+                    )
+                    writeSamplesBlocking(myGen, track, exh, gain = 0.54f)
+                } else {
+                    val humSpec = BlossomVocalSynth.buildArousedHumPhrase(frac, rng.nextLong())
+                    writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(humSpec), gain = 0.64f)
+                    if (!isSessionCurrent(myGen) || !shouldKeepPlaying()) break
+                    if (rng.nextFloat() < 0.65f) {
+                        val pant = BlossomVocalSynth.synthesizePhrase(
+                            BlossomVocalSynth.buildHeavyBreathPhrase(inhale = true, intensity = 0.30f + 0.30f * frac, seed = rng.nextLong())
+                        )
+                        writeSilenceMs(myGen, track, 80L + rng.nextInt(120))
+                        writeSamplesBlocking(myGen, track, pant, gain = 0.46f)
+                    }
+                }
+                if (!isSessionCurrent(myGen) || !shouldKeepPlaying()) break
+                val restMs = ((1f - frac * 0.52f) * (900L + rng.nextInt(750))).toLong().coerceIn(320L, 1650L)
+                writeSilenceMs(myGen, track, restMs)
+                phraseIdx++
+            }
+        }
+    }
+
+    fun playPreEventMoans(
+        enabled: Boolean,
+        startMs: Long,
+        durationMs: Long,
+        isStillPreEvent: () -> Boolean
+    ) {
+        if (!enabled) {
+            stop()
+            return
+        }
+        startSession("blossom_pre_peak_audio", AudioMode.PRE_EVENT_136, startMs) { myGen, track, rng ->
+            var step = 0
+            while (isSessionCurrent(myGen) && isStillPreEvent()) {
                 val now = System.currentTimeMillis()
                 val progress = ((now - startMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                // Urgent shaky heavy inhale right before higher-pitched moan
+                if (step > 0 || rng.nextFloat() < 0.7f) {
+                    val gasp = BlossomVocalSynth.synthesizePhrase(
+                        BlossomVocalSynth.buildHeavyBreathPhrase(inhale = true, intensity = 0.45f + 0.40f * progress, seed = rng.nextLong())
+                    )
+                    writeSamplesBlocking(myGen, track, gasp, gain = 0.62f)
+                    if (!isSessionCurrent(myGen) || !isStillPreEvent()) break
+                    writeSilenceMs(myGen, track, 35L + rng.nextInt(45))
+                }
                 val spec = BlossomVocalSynth.buildPreEventPhrase(progress, rng.nextLong())
-                playSynthesizedSamples(BlossomVocalSynth.synthesizePhrase(spec), gain = 0.62f)
-                if (!playbackActive.get() || !isStillPreEvent()) break
-                val gapMs = ((1f - progress * 0.62f) * (620L + rng.nextInt(480))).toLong().coerceIn(160L, 1050L)
-                sleepInterruptibly(gapMs)
+                writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(spec), gain = 0.74f + 0.14f * progress)
+                if (!isSessionCurrent(myGen) || !isStillPreEvent()) break
+                val gapMs = ((1f - progress * 0.65f) * (420L + rng.nextInt(320))).toLong().coerceIn(110L, 760L)
+                writeSilenceMs(myGen, track, gapMs)
+                step++
             }
         }
     }
@@ -338,48 +679,97 @@ internal class BlossomPeakAudioEngine {
         endMs: Long,
         isStillPeak: () -> Boolean
     ) {
-        stop()
-        if (!enabled) return
+        if (!enabled) {
+            stop()
+            return
+        }
         val totalDur = (endMs - startMs).coerceAtLeast(1_000L).toFloat()
-        startStreamLoop("blossom_peak_climax_audio", startMs xor 0x6A09E667L) { rng ->
+        startSession("blossom_peak_climax_audio", AudioMode.PEAK_CLIMAX_152, startMs xor 0x6A09E667L) { myGen, track, rng ->
             var waveIdx = 0
-            while (playbackActive.get() && isStillPeak() && System.currentTimeMillis() < endMs) {
+            while (isSessionCurrent(myGen) && isStillPeak() && System.currentTimeMillis() < endMs) {
                 val now = System.currentTimeMillis()
                 val elapsedFrac = ((now - startMs).toFloat() / totalDur).coerceIn(0f, 1f)
+                // waveIdx == 0 erupts IMMEDIATELY at 0ms when HR hits 152 & legs slam shut!
                 val spec = BlossomVocalSynth.buildPeakClimaxPhrase(elapsedFrac, waveIdx, rng.nextLong())
                 val samples = BlossomVocalSynth.synthesizePhrase(spec)
-                val gain = if (elapsedFrac < 0.36f) 0.96f else if (elapsedFrac < 0.74f) 0.84f else 0.68f
-                playSynthesizedSamples(samples, gain = gain)
-                if (!playbackActive.get() || !isStillPeak() || System.currentTimeMillis() >= endMs) break
-                val basePause = if (elapsedFrac < 0.36f) 110L else if (elapsedFrac < 0.74f) 180L else 320L
-                val jitterPause = rng.nextInt(if (elapsedFrac < 0.5f) 190 else 360).toLong()
-                sleepInterruptibly((basePause + jitterPause).coerceAtMost((endMs - System.currentTimeMillis()).coerceAtLeast(0L)))
+                val gain = if (elapsedFrac < 0.42f) 0.96f else if (elapsedFrac < 0.76f) 0.88f else 0.72f
+                writeSamplesBlocking(myGen, track, samples, gain = gain)
+                if (!isSessionCurrent(myGen) || !isStillPeak() || System.currentTimeMillis() >= endMs) break
+
+                // Heavy gasping inhale & ragged exhale between climax screams/moans
+                val breathIntensity = (0.95f - elapsedFrac * 0.35f).coerceIn(0.45f, 0.96f)
+                val gaspIn = BlossomVocalSynth.synthesizePhrase(
+                    BlossomVocalSynth.buildHeavyBreathPhrase(inhale = true, intensity = breathIntensity, seed = rng.nextLong())
+                )
+                writeSilenceMs(myGen, track, 45L)
+                writeSamplesBlocking(myGen, track, gaspIn, gain = 0.72f)
+                if (!isSessionCurrent(myGen) || !isStillPeak() || System.currentTimeMillis() >= endMs) break
+
+                if (elapsedFrac >= 0.40f && rng.nextFloat() < 0.55f) {
+                    val gaspOut = BlossomVocalSynth.synthesizePhrase(
+                        BlossomVocalSynth.buildHeavyBreathPhrase(inhale = false, intensity = breathIntensity * 0.88f, seed = rng.nextLong())
+                    )
+                    writeSamplesBlocking(myGen, track, gaspOut, gain = 0.62f)
+                    if (!isSessionCurrent(myGen) || !isStillPeak() || System.currentTimeMillis() >= endMs) break
+                }
+
+                val pause = ((if (elapsedFrac < 0.42f) 60L else 120L) + rng.nextInt(140))
+                    .coerceAtMost((endMs - System.currentTimeMillis()).coerceAtLeast(0L))
+                writeSilenceMs(myGen, track, pause)
                 waveIdx++
             }
         }
     }
 
-    fun playSingleSigh(enabled: Boolean, sighIndex: Int, seed: Long) {
+    fun playSingleHeavyBreath(enabled: Boolean, inhale: Boolean, intensity: Float, seed: Long) {
         if (!enabled) return
-        stop()
-        startStreamLoop("blossom_sigh_audio", seed) {
+        startSession("blossom_heavy_breath_audio", AudioMode.POST_SIGH, seed) { myGen, track, _ ->
+            val spec = BlossomVocalSynth.buildHeavyBreathPhrase(
+                inhale = inhale,
+                intensity = intensity,
+                seed = seed
+            )
+            writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(spec), gain = 0.58f)
+        }
+    }
+
+    fun playSingleSigh(enabled: Boolean, sighIndex: Int, seed: Long, includeHeavyInhale: Boolean = true) {
+        if (!enabled) return
+        startSession("blossom_sigh_audio", AudioMode.POST_SIGH, seed) { myGen, track, rng ->
+            if (includeHeavyInhale) {
+                val inhale = BlossomVocalSynth.synthesizePhrase(
+                    BlossomVocalSynth.buildHeavyBreathPhrase(
+                        inhale = true,
+                        intensity = (0.78f - sighIndex * 0.14f).coerceIn(0.32f, 0.80f),
+                        seed = rng.nextLong()
+                    )
+                )
+                writeSamplesBlocking(myGen, track, inhale, gain = 0.62f)
+                if (!isSessionCurrent(myGen)) return@startSession
+                writeSilenceMs(myGen, track, 120L)
+            }
             val spec = BlossomVocalSynth.buildPostPeakSighPhrase(sighIndex, seed)
-            playSynthesizedSamples(BlossomVocalSynth.synthesizePhrase(spec), gain = 0.55f)
+            writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(spec), gain = 0.64f)
+            if (isSessionCurrent(myGen)) {
+                val trailBreath = BlossomVocalSynth.synthesizePhrase(
+                    BlossomVocalSynth.buildHeavyBreathPhrase(inhale = false, intensity = 0.40f, seed = rng.nextLong())
+                )
+                writeSamplesBlocking(myGen, track, trailBreath, gain = 0.48f)
+            }
+        }
+    }
+
+    fun stopIfMode(mode: AudioMode) {
+        if (activeMode.get() == mode) {
+            stop()
         }
     }
 
     fun stop() {
-        playbackActive.set(false)
-        currentTrackRef.getAndSet(null)?.let { track ->
-            runCatching {
-                track.pause()
-                track.flush()
-                track.release()
-            }
-        }
-        workerThread?.let { t ->
-            runCatching { t.interrupt() }
-        }
+        sessionGen.incrementAndGet()
+        activeMode.set(AudioMode.NONE)
+        releaseCurrentTrack()
+        workerThread?.let { t -> runCatching { t.interrupt() } }
         workerThread = null
     }
 
@@ -387,42 +777,24 @@ internal class BlossomPeakAudioEngine {
         stop()
     }
 
-    private fun startStreamLoop(threadName: String, seed: Long, block: (Random) -> Unit) {
-        playbackActive.set(true)
-        val thread = Thread(
-            {
-                val rng = Random(seed)
-                try {
-                    block(rng)
-                } catch (_: InterruptedException) {
-                    // Normal cancellation when phase ends or paused
-                } catch (_: Exception) {
-                    // Safe fallback on restricted audio hardware / Robolectric
-                } finally {
-                    playbackActive.set(false)
-                }
-            },
-            threadName
-        ).apply {
-            isDaemon = true
+    private fun isSessionCurrent(gen: Int): Boolean = sessionGen.get() == gen
+
+    private fun releaseCurrentTrack() {
+        currentTrackRef.getAndSet(null)?.let { track ->
+            runCatching {
+                track.pause()
+                track.flush()
+            }
         }
-        workerThread = thread
-        thread.start()
     }
 
-    private fun playSynthesizedSamples(samples: FloatArray, gain: Float) {
-        if (!playbackActive.get() || samples.isEmpty()) return
-        val pcm16 = ShortArray(samples.size) { idx ->
-            val v = (samples[idx] * gain).coerceIn(-1f, 1f)
-            (v * 32767f).toInt().toShort()
-        }
+    private fun openStreamingTrack(): AudioTrack? {
         val minBufBytes = AudioTrack.getMinBufferSize(
             BlossomVocalSynth.SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(2048)
-
-        val track = runCatching {
+        ).coerceAtLeast(4096)
+        return runCatching {
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -440,30 +812,85 @@ internal class BlossomPeakAudioEngine {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(minBufBytes)
                 .build()
-        }.getOrNull() ?: return
+                .also { it.play() }
+        }.getOrNull()
+    }
 
-        currentTrackRef.set(track)
-        try {
-            track.play()
-            val chunkSize = 1024
-            var offset = 0
-            while (offset < pcm16.size && playbackActive.get()) {
-                val count = min(chunkSize, pcm16.size - offset)
-                val written = track.write(pcm16, offset, count)
-                if (written <= 0) break
-                offset += written
-            }
-        } finally {
-            currentTrackRef.compareAndSet(track, null)
-            runCatching {
-                track.stop()
-                track.release()
-            }
+    private fun startSession(
+        threadName: String,
+        mode: AudioMode,
+        seed: Long,
+        block: (myGen: Int, track: AudioTrack, rng: Random) -> Unit
+    ) {
+        val myGen = sessionGen.incrementAndGet()
+        activeMode.set(mode)
+        releaseCurrentTrack()
+        workerThread?.let { t -> runCatching { t.interrupt() } }
+
+        val thread = Thread(
+            {
+                val rng = Random(seed)
+                val track = openStreamingTrack() ?: return@Thread
+                if (!isSessionCurrent(myGen)) {
+                    runCatching { track.release() }
+                    return@Thread
+                }
+                currentTrackRef.set(track)
+                try {
+                    block(myGen, track, rng)
+                } catch (_: InterruptedException) {
+                    // Expected cancellation when transitioning to next vocal phase or mute
+                } catch (_: Exception) {
+                    // Safe fallback on hardware without AudioTrack output (e.g. headless/Robolectric)
+                } finally {
+                    // Owning worker thread releases its own AudioTrack after exiting any blocking write()
+                    currentTrackRef.compareAndSet(track, null)
+                    runCatching {
+                        track.pause()
+                        track.flush()
+                        track.release()
+                    }
+                    if (isSessionCurrent(myGen)) {
+                        activeMode.compareAndSet(mode, AudioMode.NONE)
+                    }
+                }
+            },
+            threadName
+        ).apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY - 1
+        }
+        workerThread = thread
+        thread.start()
+    }
+
+    private fun writeSamplesBlocking(gen: Int, track: AudioTrack, samples: FloatArray, gain: Float) {
+        if (!isSessionCurrent(gen) || samples.isEmpty()) return
+        val pcm16 = ShortArray(samples.size) { idx ->
+            val v = (samples[idx] * gain).coerceIn(-1f, 1f)
+            (v * 32767f).toInt().toShort()
+        }
+        val chunkSize = 768
+        var offset = 0
+        while (offset < pcm16.size && isSessionCurrent(gen)) {
+            val count = min(chunkSize, pcm16.size - offset)
+            val written = track.write(pcm16, offset, count)
+            if (written <= 0) break
+            offset += written
         }
     }
 
-    private fun sleepInterruptibly(ms: Long) {
-        if (ms <= 0L) return
-        Thread.sleep(ms)
+    private fun writeSilenceMs(gen: Int, track: AudioTrack, durationMs: Long) {
+        if (!isSessionCurrent(gen) || durationMs <= 0L) return
+        val totalShorts = ((durationMs.coerceIn(0L, 2500L) * BlossomVocalSynth.SAMPLE_RATE_HZ) / 1000L).toInt()
+        if (totalShorts <= 0) return
+        val zeroBuf = ShortArray(min(768, totalShorts))
+        var remaining = totalShorts
+        while (remaining > 0 && isSessionCurrent(gen)) {
+            val n = min(zeroBuf.size, remaining)
+            val written = track.write(zeroBuf, 0, n)
+            if (written <= 0) break
+            remaining -= written
+        }
     }
 }
