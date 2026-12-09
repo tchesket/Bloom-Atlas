@@ -1567,6 +1567,23 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose) {
+        sessionState.eventGestureController.onUserArmCommand(isLeft)
+        val (nextLeft, nextRight, nextTwoHand) = resolveSideArmPoseTransition(
+            currentLeft = leftArmPose,
+            currentRight = rightArmPose,
+            currentTwoHandActive = blossomSpreadPoseActive,
+            isLeft = isLeft,
+            targetPose = targetPose
+        )
+        if (nextTwoHand) {
+            sessionState.eventGestureController.onUserBothArmsCommand()
+        }
+        blossomSpreadPoseActive = nextTwoHand
+        leftArmPose = nextLeft
+        rightArmPose = nextRight
+    }
+
     fun setClitoralRubActive(active: Boolean) {
         if (active) {
             val useLeft = leftArmPose == BlossomArmPose.RUB_CLITORIS ||
@@ -1585,23 +1602,6 @@ fun InteractiveVulva3DCanvas(
                 rightArmPose = BlossomArmPose.REST
             }
         }
-    }
-
-    fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose) {
-        sessionState.eventGestureController.onUserArmCommand(isLeft)
-        val (nextLeft, nextRight, nextTwoHand) = resolveSideArmPoseTransition(
-            currentLeft = leftArmPose,
-            currentRight = rightArmPose,
-            currentTwoHandActive = blossomSpreadPoseActive,
-            isLeft = isLeft,
-            targetPose = targetPose
-        )
-        if (nextTwoHand) {
-            sessionState.eventGestureController.onUserBothArmsCommand()
-        }
-        blossomSpreadPoseActive = nextTwoHand
-        leftArmPose = nextLeft
-        rightArmPose = nextRight
     }
 
     fun setLegExtension(leftTarget: Float? = null, rightTarget: Float? = null) {
