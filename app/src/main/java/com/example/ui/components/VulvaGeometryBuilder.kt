@@ -266,7 +266,10 @@ data class VulvaDeformationState(
     val rightArmTransition: Float = 1f,
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
     val leftLegExtend: Float = 0f,
-    val rightLegExtend: Float = 0f
+    val rightLegExtend: Float = 0f,
+    // Tailored 3D lingerie overlay toggles (default false so default Blossom scene & tests stay bit-identical)
+    val showBra: Boolean = false,
+    val showPanties: Boolean = false
 )
 
 class DynamicGlMesh(
@@ -845,6 +848,16 @@ class VulvaAnatomySceneMesh {
         private set
     val blossomNailMeshes: List<DynamicGlMesh>
     val blossomDrapeMeshes: List<DynamicGlMesh>
+    var blossomBraMesh: DynamicGlMesh? = null
+        private set
+    var blossomPantiesMesh: DynamicGlMesh? = null
+        private set
+    var blossomClothingMeshes: List<DynamicGlMesh> = emptyList()
+        private set
+    private var blossomBraCache: BlossomClothingBuilder.BlossomBraCache? = null
+    private var blossomPantiesCache: BlossomClothingBuilder.BlossomPantiesCache? = null
+    private var lastAppliedBraShow = false
+    private var lastAppliedPantiesShow = false
 
     init {
         pelvisMesh.setIndices(buildGridIndices(pelvisCols, pelvisRows))
@@ -1529,6 +1542,8 @@ class VulvaAnatomySceneMesh {
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
             val effectiveEngorgement = resolveClitoralEngorgement(state)
+            val glansSwellChanged = state.arousalWetness != lastGlansArousalSwell ||
+                effectiveEngorgement != lastGlansEngorgement
             if (vulvaNeedsUpdate) {
                 val deferPatchCommit = state.betaRealismFullFrontThigh ||
                     (state.betaRealismProximalMedialThighVolume && (
@@ -2276,6 +2291,57 @@ class VulvaAnatomySceneMesh {
             }
             if (nailsMeshDirty) {
                 blossomNailsMesh.commitVertices()
+            }
+
+            // Lazy-built & live-deforming 3D Bra and Panties (zero cost when toggled OFF)
+            val braNeedsUpdate = state.showBra && (state.showBra != lastAppliedBraShow || breastsChanged)
+            if (braNeedsUpdate) {
+                val cache = blossomBraCache ?: BlossomClothingBuilder.buildBraCache().also {
+                    blossomBraCache = it
+                }
+                val braMesh = blossomBraMesh ?: BlossomClothingBuilder.createEmptyBraMesh().also {
+                    blossomBraMesh = it
+                }
+                BlossomClothingBuilder.updateBraMesh(
+                    braMesh = braMesh,
+                    cache = cache,
+                    breastsMesh = blossomBreastsMesh,
+                    state = state
+                )
+            }
+            val pantiesNeedUpdate = state.showPanties &&
+                (state.showPanties != lastAppliedPantiesShow || bodyMeshDirty || vulvaNeedsUpdate || glansSwellChanged)
+            if (pantiesNeedUpdate) {
+                val activeLut = resolveAnteriorLut(state)
+                val cache = blossomPantiesCache ?: BlossomClothingBuilder.buildPantiesCache(
+                    bodyMesh = blossomBodyMesh,
+                    legCache = blossomLegSkinCache,
+                    patchCache = blossomVulvaPatchCache,
+                    lut = activeLut
+                ).also {
+                    blossomPantiesCache = it
+                }
+                val pantiesMesh = blossomPantiesMesh ?: BlossomClothingBuilder.createEmptyPantiesMesh().also {
+                    blossomPantiesMesh = it
+                }
+                BlossomClothingBuilder.updatePantiesMesh(
+                    pantiesMesh = pantiesMesh,
+                    cache = cache,
+                    bodyMesh = blossomBodyMesh,
+                    vulvaPatchMesh = blossomVulvaPatchMesh,
+                    glansMesh = glansMesh,
+                    state = state,
+                    lut = activeLut,
+                    includeLithotomyBody = true
+                )
+            }
+            if (state.showBra != lastAppliedBraShow || state.showPanties != lastAppliedPantiesShow) {
+                val activeClothing = ArrayList<DynamicGlMesh>(2)
+                if (state.showBra) blossomBraMesh?.let { activeClothing.add(it) }
+                if (state.showPanties) blossomPantiesMesh?.let { activeClothing.add(it) }
+                blossomClothingMeshes = activeClothing
+                lastAppliedBraShow = state.showBra
+                lastAppliedPantiesShow = state.showPanties
             }
         } else {
             val pelvisVulvaNeedsUpdate = lastVulvaLithotomy != false ||

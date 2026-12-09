@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -1184,6 +1185,8 @@ fun InteractiveVulva3DCanvas(
     var isOrbitMode by sessionState.isOrbitModeState
     var dramaticSideLight by sessionState.dramaticSideLightState
     var showExperimentalLegs by sessionState.showExperimentalLegsState
+    var showBra by sessionState.showBraState
+    var showPanties by sessionState.showPantiesState
     // Buried compatibility toggle: restores exact pre-Beta v1 vulva, seam, neck, and hair appearance
     var showAdvancedRendering by sessionState.showAdvancedRenderingState
     var legacyVulvaMode by sessionState.legacyVulvaModeState
@@ -8129,6 +8132,86 @@ fun InteractiveVulva3DCanvas(
             }
         }
 
+        // Garment Toggles Row: Add / Remove Panties & Bra
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("garment_toggles_row")
+        ) {
+            FilterChip(
+                selected = showPanties,
+                onClick = {
+                    val nextPanties = !showPanties
+                    showPanties = nextPanties
+                    if (nextPanties && !showExperimentalLegs) {
+                        showExperimentalLegs = true
+                        animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
+                    }
+                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                },
+                modifier = Modifier.testTag("toggle_blossom_panties"),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Checkroom,
+                        contentDescription = if (showPanties) {
+                            "Remove panties from Blossom"
+                        } else {
+                            "Add panties to Blossom"
+                        },
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        text = if (showPanties) "Remove Panties" else "Add Panties",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            )
+
+            FilterChip(
+                selected = showBra,
+                onClick = {
+                    val nextBra = !showBra
+                    showBra = nextBra
+                    if (nextBra && !showExperimentalLegs) {
+                        showExperimentalLegs = true
+                        animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
+                    }
+                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                },
+                modifier = Modifier.testTag("toggle_blossom_bra"),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Checkroom,
+                        contentDescription = if (showBra) {
+                            "Remove bra from Blossom"
+                        } else {
+                            "Add bra to Blossom"
+                        },
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        text = if (showBra) "Remove Bra" else "Add Bra",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            )
+        }
+
         // Row 2: Dedicated Camera View Presets Row
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -9272,7 +9355,9 @@ private fun BlossomGlViewportSync(
         leftFootPlanted = sessionState.leftFootPlanted,
         rightFootPlanted = sessionState.rightFootPlanted,
         leftLegExtend = animatables.leftLegExtend.value,
-        rightLegExtend = animatables.rightLegExtend.value
+        rightLegExtend = animatables.rightLegExtend.value,
+        showBra = showBra,
+        showPanties = showPanties
     )
     val currentCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,

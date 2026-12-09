@@ -1366,6 +1366,7 @@ class VulvaGlTextureView(
                 val allowBreathMode = when {
                     legsMode && materialType < 0.5f && glMesh === mesh.blossomBodyMesh -> 1.25f
                     legsMode && materialType < 0.5f && glMesh === mesh.blossomBreastsMesh -> 1.0f
+                    legsMode && materialType > 7.5f -> 1.0f
                     isHandBreathMesh && (handBreathL > 0.0001f || handBreathR > 0.0001f) -> 2.0f
                     else -> 0.0f
                 }
@@ -1632,6 +1633,13 @@ class VulvaGlTextureView(
             // v64.0 Front-to-back opaque ordering: render opaque body/skin/nails/eyes/hair BEFORE
             // background cushion drape so hardware Early-Z skips occluded mattress fragments!
             drawMeshList(mesh.blossomSkinMeshes, materialType = 0.0f)
+            if (mesh.blossomClothingMeshes.isNotEmpty()) {
+                // Pull form-fitting garments slightly forward in depth buffer to prevent any grazing Z-fighting against skin
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(-1.5f, -1.5f)
+                drawMeshList(mesh.blossomClothingMeshes, materialType = 8.0f)
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            }
             if ((currentDeform.betaV4MouthAndJaw || currentDeform.betaV5PortraitFace || currentDeform.betaV81NoseAndLipMouth || currentDeform.betaV82OpenMouthAndSkin || currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf) && currentDeform.mouthOpen > 0.01f) {
                 // Pass H (v75.0 / v76.0 / v81.0 / v82.0 / v83.0 / v84.0): 3D recessed oral vault, sculpted upper & lower teeth/gumlines, and moist 3D tongue
                 drawMeshList(mesh.blossomMouthInteriorMeshes, materialType = 7.0f)
@@ -2928,6 +2936,83 @@ class VulvaGlTextureView(
                 vec3 Lrim = normalize(vec3(0.42, 0.28, -0.84));
 
                 // -----------------------------------------------------------------
+                // -----------------------------------------------------------------
+                // PASS I: TAILORED LINGERIE (BRA & PANTIES — MICROFIBER, ELASTIC TRIM,
+                //         SCALLOPED FLORAL LACE & SATIN STRAPS)
+                // -----------------------------------------------------------------
+                if (uMaterialType > 7.5) {
+                    float cU = vMat.x;
+                    float cV = clamp(vMat.y, 0.0, 1.0);
+                    float cAo = clamp(vMat.z, 0.45, 1.0);
+                    float cZone = vMat.w; // 0=microfiber body, 1=elastic trim, 2=lace border, 3=strap/clasp
+
+                    // Two-axis knit tricot weave in true 3D object/UV coordinates
+                    float knitA = 0.5 + 0.5 * sin(vRestPos.x * 240.0 + vRestPos.y * 195.0);
+                    float knitB = 0.5 + 0.5 * cos(vRestPos.x * 195.0 - vRestPos.y * 240.0);
+                    float tricot = mix(0.955, 1.045, knitA * 0.55 + knitB * 0.45);
+                    float microTex = vnoise3(vRestPos * 62.0);
+
+                    // Harmonized dusty rose-mauve studio lingerie palette with rich heather trim
+                    vec3 mainFabric = vec3(0.39, 0.175, 0.235) * tricot * mix(0.96, 1.04, microTex);
+                    vec3 trimFabric = vec3(0.285, 0.120, 0.168);
+                    vec3 laceThread = vec3(0.54, 0.285, 0.355);
+                    vec3 stitchHighlight = vec3(0.62, 0.40, 0.46);
+
+                    vec3 clothAlbedo = mainFabric;
+                    float sheenGain = 0.16;
+                    float specExp = 24.0;
+                    vec3 weaveAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                    vec3 Ncloth = normalize(N + weaveAxis * ((knitA - knitB) * 0.025));
+
+                    if (cZone > 2.5) {
+                        // Satin shoulder strap weave + subtle brushed rose-gold slider hardware on back strap
+                        float strapWeft = 0.5 + 0.5 * sin(cV * 280.0 + cU * 14.0);
+                        clothAlbedo = mix(trimFabric, mainFabric, 0.62) * mix(0.94, 1.06, strapWeft);
+                        float claspMask = exp(-sq((cV - 0.76) / 0.014)) * (1.0 - smoothstep(0.55, 0.92, abs(cU - 0.5) * 2.0));
+                        clothAlbedo = mix(clothAlbedo, vec3(0.78, 0.58, 0.46), claspMask * 0.85);
+                        sheenGain = mix(0.24, 0.55, claspMask);
+                        specExp = mix(42.0, 88.0, claspMask);
+                        Ncloth = normalize(N + weaveAxis * ((strapWeft - 0.5) * 0.032));
+                    } else if (cZone > 1.5) {
+                        // Delicate floral-diamond scalloped lace border with raised embroidery relief
+                        float lu = cU * 54.0;
+                        float lv = cV * 72.0;
+                        float latticeA = abs(sin(lu + lv));
+                        float latticeB = abs(sin(lu - lv));
+                        float netPattern = smoothstep(0.26, 0.72, latticeA * latticeB);
+                        float motif = pow(0.5 + 0.5 * sin(lu * 0.5) * cos(lv * 0.5 + microTex * 1.4), 1.6);
+                        float laceRelief = clamp(netPattern * 0.62 + motif * 0.38, 0.0, 1.0);
+                        clothAlbedo = mix(trimFabric * 0.90, laceThread, laceRelief);
+                        float scallopEdge = smoothstep(0.94, 0.99, cV) * 0.14;
+                        clothAlbedo = mix(clothAlbedo, stitchHighlight, scallopEdge * laceRelief);
+                        sheenGain = 0.21;
+                        specExp = 32.0;
+                        Ncloth = normalize(N + weaveAxis * ((laceRelief - 0.5) * 0.075));
+                    } else if (cZone > 0.5) {
+                        // Soft ribbed satin elastic waistband, underband, & leg-opening trim + picot stitch
+                        float rib = 0.5 + 0.5 * sin(vRestPos.x * 165.0 + vRestPos.y * 85.0);
+                        float picot = exp(-sq((fract(cV * 12.0) - 0.5) / 0.12)) * 0.12;
+                        clothAlbedo = trimFabric * mix(0.91, 1.09, rib) + vec3(0.08, 0.04, 0.05) * picot;
+                        sheenGain = 0.22;
+                        specExp = 36.0;
+                        Ncloth = normalize(N + weaveAxis * ((rib - 0.5) * 0.045));
+                    }
+
+                    // Soft studio wrap diffuse + silky rim & satin micro-sheen (Zero plastic glare!)
+                    float dKeyC = clamp((dot(Ncloth, Lkey) + 0.24) / 1.24, 0.0, 1.0);
+                    float dFillC = clamp((dot(Ncloth, Lfill) + 0.26) / 1.26, 0.0, 1.0);
+                    vec3 HkeyC = normalize(Lkey + V);
+                    float satSpec = pow(max(dot(Ncloth, HkeyC), 0.0), specExp) * sheenGain;
+                    float velvetRim = pow(clamp(1.0 - max(dot(Ncloth, V), 0.0), 0.0, 1.0), 2.5) * 0.22;
+
+                    vec3 clothLit = clothAlbedo * (0.28 + dKeyC * 0.68 + dFillC * 0.24) * cAo +
+                                    mix(clothAlbedo * 1.45, vec3(0.92, 0.78, 0.82), 0.35) * (satSpec + velvetRim) * cAo;
+                    vec3 clothMapped = clothLit / (clothLit + vec3(0.74));
+                    clothMapped = pow(clamp(clothMapped * 1.28, 0.0, 1.0), vec3(1.01));
+                    gl_FragColor = vec4(clothMapped, 1.0);
+                    return;
+                }
+
                 // -----------------------------------------------------------------
                 // PASS H (v75.0): 3D INTERNAL MOUTH — DARK ORAL VAULT, SCULPTED
                 //                 UPPER/LOWER TEETH & GUMLINES, AND MOIST 3D TONGUE

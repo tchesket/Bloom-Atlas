@@ -210,6 +210,12 @@ class BlossomViewportSessionState {
     internal val showExperimentalLegsState = mutableStateOf(true)
     var showExperimentalLegs: Boolean by showExperimentalLegsState
 
+    internal val showBraState = mutableStateOf(false)
+    var showBra: Boolean by showBraState
+
+    internal val showPantiesState = mutableStateOf(false)
+    var showPanties: Boolean by showPantiesState
+
     internal val showAdvancedRenderingState = mutableStateOf(false)
     var showAdvancedRendering: Boolean by showAdvancedRenderingState
 
