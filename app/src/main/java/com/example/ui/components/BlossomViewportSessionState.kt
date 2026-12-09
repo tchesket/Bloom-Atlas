@@ -99,6 +99,8 @@ class BlossomViewportSessionState {
     var rightArmProgress: Float = 0f
     var leftArmTransition: Float = 1f
     var rightArmTransition: Float = 1f
+    var clitoralRubAngleRad: Float = 0f
+    var clitoralRubRadiusScale: Float = 0f
     internal val showMovementsMenuState = mutableStateOf(false)
     var showMovementsMenu: Boolean by showMovementsMenuState
     internal val eyesHeldClosedState = mutableStateOf(false)

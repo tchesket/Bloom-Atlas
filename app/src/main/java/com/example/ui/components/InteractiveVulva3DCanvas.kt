@@ -121,6 +121,7 @@ import com.example.data.model.SensitivityTier
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -1173,6 +1174,8 @@ fun InteractiveVulva3DCanvas(
     val rightArmProgress = remember(sessionState) { Animatable(sessionState.rightArmProgress) }
     val leftArmTransition = remember(sessionState) { Animatable(sessionState.leftArmTransition) }
     val rightArmTransition = remember(sessionState) { Animatable(sessionState.rightArmTransition) }
+    val clitoralRubAngleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubAngleRad) }
+    val clitoralRubRadiusScaleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubRadiusScale) }
     var showMovementsMenu by sessionState.showMovementsMenuState
     var eyesHeldClosed by sessionState.eyesHeldClosedState
 
@@ -1188,6 +1191,8 @@ fun InteractiveVulva3DCanvas(
     var isOrbitMode by sessionState.isOrbitModeState
     var dramaticSideLight by sessionState.dramaticSideLightState
     var showExperimentalLegs by sessionState.showExperimentalLegsState
+    val clitoralRubActive = showExperimentalLegs &&
+        (leftArmPose == BlossomArmPose.RUB_CLITORIS || rightArmPose == BlossomArmPose.RUB_CLITORIS)
     var showBra by sessionState.showBraState
     var showPanties by sessionState.showPantiesState
     var peakAudioEnabled by sessionState.peakAudioEnabledState
@@ -1380,6 +1385,8 @@ fun InteractiveVulva3DCanvas(
         sessionState.rightArmProgress = rightArmProgress.value
         sessionState.leftArmTransition = leftArmTransition.value
         sessionState.rightArmTransition = rightArmTransition.value
+        sessionState.clitoralRubAngleRad = clitoralRubAngleState.floatValue
+        sessionState.clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue
         sessionState.camYaw = camYaw.value
         sessionState.camPitch = camPitch.value
         sessionState.camZoom = camZoom.value
@@ -1486,6 +1493,8 @@ fun InteractiveVulva3DCanvas(
             rightArmProgress = rightArmProgress,
             leftArmTransition = leftArmTransition,
             rightArmTransition = rightArmTransition,
+            clitoralRubAngleState = clitoralRubAngleState,
+            clitoralRubRadiusScaleState = clitoralRubRadiusScaleState,
             camYaw = camYaw,
             camPitch = camPitch,
             camZoom = camZoom,
@@ -1552,6 +1561,26 @@ fun InteractiveVulva3DCanvas(
             blossomSpreadPoseActive = false
             if (leftArmPose == BlossomArmPose.SPREAD_LABIA_2H) leftArmPose = BlossomArmPose.REST
             if (rightArmPose == BlossomArmPose.SPREAD_LABIA_2H) rightArmPose = BlossomArmPose.REST
+        }
+    }
+
+    fun setClitoralRubActive(active: Boolean) {
+        if (active) {
+            val useLeft = leftArmPose == BlossomArmPose.RUB_CLITORIS ||
+                (rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST)
+            if (blossomSpreadPoseActive) {
+                setTwoHandSpreadActive(false)
+            }
+            setSideArmPose(isLeft = useLeft, targetPose = BlossomArmPose.RUB_CLITORIS)
+        } else {
+            if (leftArmPose == BlossomArmPose.RUB_CLITORIS) {
+                sessionState.eventGestureController.onUserArmCommand(true)
+                leftArmPose = BlossomArmPose.REST
+            }
+            if (rightArmPose == BlossomArmPose.RUB_CLITORIS) {
+                sessionState.eventGestureController.onUserArmCommand(false)
+                rightArmPose = BlossomArmPose.REST
+            }
         }
     }
 
@@ -1651,7 +1680,15 @@ fun InteractiveVulva3DCanvas(
         } else {
             0f
         }
-        val hoodRestTarget = if (anyOneHandVHeld) BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET else 0f
+        val anyRubClitorisHeld = !resetLegs && (
+            latestLeftArmPose == BlossomArmPose.RUB_CLITORIS ||
+                latestRightArmPose == BlossomArmPose.RUB_CLITORIS
+            )
+        val hoodRestTarget = when {
+            anyOneHandVHeld -> BlossomArmIkRig.ONE_HAND_V_HOOD_LIFT_TARGET
+            anyRubClitorisHeld -> 0.05f
+            else -> 0f
+        }
         val leftBreastHeld = !resetLegs && latestLeftArmPose == BlossomArmPose.GRAB_BREAST
         val rightBreastHeld = !resetLegs && latestRightArmPose == BlossomArmPose.GRAB_BREAST
         coroutineScope.launch { leftOuterSpread.animateTo(outerRestTarget, tissueSpring) }
@@ -1677,6 +1714,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { rightGluteY.animateTo(0f, gluteSpring) }
         // Only reset legs & head pose when explicitly requested (e.g., Reset button) — they are positional, not elastic
         if (resetLegs) {
+            clitoralRubRadiusScaleState.floatValue = 0f
             val positionalSpring = spring<Float>(
                 dampingRatio = 0.78f,
                 stiffness = Spring.StiffnessVeryLow
@@ -1872,7 +1910,11 @@ fun InteractiveVulva3DCanvas(
             leftArmProgress.value > 0.35f
 
         if (canDirectTransition) {
-            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || target == BlossomArmPose.SPREAD_LABIA_1H_V) {
+            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                target == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                prevPose == BlossomArmPose.RUB_CLITORIS ||
+                target == BlossomArmPose.RUB_CLITORIS
+            ) {
                 1120
             } else {
                 860
@@ -1956,9 +1998,11 @@ fun InteractiveVulva3DCanvas(
                 launch { leftBreastX.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
                 launch { leftBreastY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
             }
-            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
@@ -2006,9 +2050,11 @@ fun InteractiveVulva3DCanvas(
                 launch { leftBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
                 launch { leftBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
-            if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevLowerPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestRightArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
             }
@@ -2018,7 +2064,8 @@ fun InteractiveVulva3DCanvas(
             val startP = leftArmProgress.value
             val remaining = (1f - startP).coerceIn(0.05f, 1f)
             val baseMs = when (target) {
-                BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
+                BlossomArmPose.SPREAD_LABIA_1H_V,
+                BlossomArmPose.RUB_CLITORIS -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
                 BlossomArmPose.HAND_OVER_MOUTH -> 1380f
                 BlossomArmPose.UPPER_CHEST_REST -> 1320f
@@ -2085,7 +2132,11 @@ fun InteractiveVulva3DCanvas(
             rightArmProgress.value > 0.35f
 
         if (canDirectTransition) {
-            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || target == BlossomArmPose.SPREAD_LABIA_1H_V) {
+            val durTransition = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                target == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                prevPose == BlossomArmPose.RUB_CLITORIS ||
+                target == BlossomArmPose.RUB_CLITORIS
+            ) {
                 1120
             } else {
                 860
@@ -2169,9 +2220,11 @@ fun InteractiveVulva3DCanvas(
                 launch { rightBreastX.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
                 launch { rightBreastY.animateTo(0f, tween(200, easing = FastOutSlowInEasing)) }
             }
-            if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
@@ -2219,9 +2272,11 @@ fun InteractiveVulva3DCanvas(
                 launch { rightBreastX.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
                 launch { rightBreastY.animateTo(0f, tween(220, easing = FastOutSlowInEasing)) }
             }
-            if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V &&
+            if ((prevLowerPose == BlossomArmPose.SPREAD_LABIA_1H_V || prevLowerPose == BlossomArmPose.RUB_CLITORIS) &&
                 !latestHoldOpen &&
-                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V
+                latestLeftArmPose != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.SPREAD_LABIA_1H_V &&
+                target != BlossomArmPose.RUB_CLITORIS
             ) {
                 launch { hoodRetraction.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
             }
@@ -2231,7 +2286,8 @@ fun InteractiveVulva3DCanvas(
             val startP = rightArmProgress.value
             val remaining = (1f - startP).coerceIn(0.05f, 1f)
             val baseMs = when (target) {
-                BlossomArmPose.SPREAD_LABIA_1H_V -> 1750f
+                BlossomArmPose.SPREAD_LABIA_1H_V,
+                BlossomArmPose.RUB_CLITORIS -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
                 BlossomArmPose.HAND_OVER_MOUTH -> 1380f
                 BlossomArmPose.UPPER_CHEST_REST -> 1320f
@@ -2277,6 +2333,83 @@ fun InteractiveVulva3DCanvas(
                             }
                         }
                         else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    // Gentle small-circle clitoral hood self-touch & physiological heart-rate driver for RUB_CLITORIS.
+    // Seats index+middle fingertips softly on the clitoral hood, circles gently, elevates HR via the exact
+    // user glans-rubbing sensitivity curve (1.0f), keeps rubbing through the 136->152 BPM pre-event sequence,
+    // and smoothly winds down when HR hits 152 BPM (Phase 1 -> Phase 2) or when pose returns to REST.
+    LaunchedEffect(showExperimentalLegs, leftArmPose, rightArmPose) {
+        val leftRub = leftArmPose == BlossomArmPose.RUB_CLITORIS
+        val rightRub = rightArmPose == BlossomArmPose.RUB_CLITORIS
+        val anyRubActive = showExperimentalLegs && (leftRub || rightRub)
+        val twoPi = 2f * PI.toFloat()
+        if (!anyRubActive) {
+            var lastNs = System.nanoTime()
+            while (clitoralRubRadiusScaleState.floatValue > 0.001f) {
+                delay(16L)
+                val nowNs = System.nanoTime()
+                val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+                lastNs = nowNs
+                clitoralRubRadiusScaleState.floatValue = (clitoralRubRadiusScaleState.floatValue - dtSec * 3.8f).coerceAtLeast(0f)
+                clitoralRubAngleState.floatValue = (clitoralRubAngleState.floatValue + dtSec * 3.0f * clitoralRubRadiusScaleState.floatValue) % twoPi
+            }
+            clitoralRubRadiusScaleState.floatValue = 0f
+            return@LaunchedEffect
+        }
+
+        var lastNs = System.nanoTime()
+        var lastStimPushMs = 0L
+        while (true) {
+            delay(16L)
+            val nowNs = System.nanoTime()
+            val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+            lastNs = nowNs
+
+            val leftEngage = if (leftRub) {
+                if (leftArmFromPose != BlossomArmPose.REST) leftArmTransition.value else leftArmProgress.value
+            } else {
+                0f
+            }
+            val rightEngage = if (rightRub) {
+                if (rightArmFromPose != BlossomArmPose.REST) rightArmTransition.value else rightArmProgress.value
+            } else {
+                0f
+            }
+            val engage = max(leftEngage, rightEngage).coerceIn(0f, 1f)
+            val targetRadiusScale = smoothStepPose(0.68f, 0.94f, engage)
+            val curScale = clitoralRubRadiusScaleState.floatValue
+            val nextScale = if (curScale < targetRadiusScale) {
+                (curScale + dtSec * 2.8f).coerceAtMost(targetRadiusScale)
+            } else {
+                (curScale - dtSec * 3.6f).coerceAtLeast(targetRadiusScale)
+            }
+            clitoralRubRadiusScaleState.floatValue = nextScale
+
+            if (nextScale > 0.02f) {
+                val ang = clitoralRubAngleState.floatValue
+                val omega = (5.35f + 0.55f * sin(ang * 0.5f)) * (0.45f + 0.55f * nextScale)
+                val nextAng = (ang + omega * dtSec) % twoPi
+                clitoralRubAngleState.floatValue = nextAng
+
+                val anyManualTissueTouch = !latestOrbitMode && activePointerCount > 0
+                val otherHoldingHood = latestHoldOpen ||
+                    latestLeftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                    latestRightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V
+                if (!anyManualTissueTouch && !otherHoldingHood && engage >= 0.72f) {
+                    val subtleHood = (0.035f + 0.055f * ((sin(nextAng) + 1f) * 0.5f)) * nextScale
+                    coroutineScope.launch { hoodRetraction.snapTo(subtleHood) }
+                }
+
+                if (engage >= 0.72f) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastStimPushMs >= 42L) {
+                        lastStimPushMs = nowMs
+                        registerPhysiologicalStimulus(1.0f, isDragMotion = true)
                     }
                 }
             }
@@ -2398,6 +2531,9 @@ fun InteractiveVulva3DCanvas(
                 heartRateBpm = PEAK_PRE_EVENT_TARGET_BPM
                 arousalWetness = 1f
                 clitoralEngorgement = CLITORAL_ENGORGEMENT_PEAK_MAX
+                // Stop clitoral self-rubbing and return arm/hand to resting position once HR reaches 152 BPM
+                if (leftArmPose == BlossomArmPose.RUB_CLITORIS) leftArmPose = BlossomArmPose.REST
+                if (rightArmPose == BlossomArmPose.RUB_CLITORIS) rightArmPose = BlossomArmPose.REST
             }
 
             // Phase 2 -> Phase 3 Transition: end 16-second peak event -> 3–4 deep slow heavy recovery sighs
@@ -4331,6 +4467,8 @@ fun InteractiveVulva3DCanvas(
                                             leftArmTransition = leftArmTransition.value,
                                             rightArmFromPose = sessionState.rightArmFromPose,
                                             rightArmTransition = rightArmTransition.value,
+                                            clitoralRubAngleRad = clitoralRubAngleState.floatValue,
+                                            clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue,
                                             headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
                                             headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
                                             headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
@@ -7470,6 +7608,21 @@ fun InteractiveVulva3DCanvas(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = if (clitoralRubActive) "Clitoral Rub (On)" else "Clitoral Rub",
+                                        selected = clitoralRubActive,
+                                        tag = "movements_clitoral_rub",
+                                        onClick = {
+                                            setClitoralRubActive(!clitoralRubActive)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
 
                                 Text(
                                     text = "Left Arm",
@@ -7558,6 +7711,21 @@ fun InteractiveVulva3DCanvas(
                                                 BlossomArmPose.REST
                                             } else {
                                                 BlossomArmPose.UPPER_CHEST_REST
+                                            }
+                                            setSideArmPose(isLeft = true, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Clit Rub",
+                                        selected = leftArmPose == BlossomArmPose.RUB_CLITORIS,
+                                        tag = "movements_left_clit_rub",
+                                        onClick = {
+                                            val next = if (leftArmPose == BlossomArmPose.RUB_CLITORIS) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.RUB_CLITORIS
                                             }
                                             setSideArmPose(isLeft = true, next)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -7653,6 +7821,21 @@ fun InteractiveVulva3DCanvas(
                                                 BlossomArmPose.REST
                                             } else {
                                                 BlossomArmPose.UPPER_CHEST_REST
+                                            }
+                                            setSideArmPose(isLeft = false, next)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Clit Rub",
+                                        selected = rightArmPose == BlossomArmPose.RUB_CLITORIS,
+                                        tag = "movements_right_clit_rub",
+                                        onClick = {
+                                            val next = if (rightArmPose == BlossomArmPose.RUB_CLITORIS) {
+                                                BlossomArmPose.REST
+                                            } else {
+                                                BlossomArmPose.RUB_CLITORIS
                                             }
                                             setSideArmPose(isLeft = false, next)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -9250,6 +9433,8 @@ private class BlossomViewportAnimatables(
     val rightArmProgress: Animatable<Float, AnimationVector1D>,
     val leftArmTransition: Animatable<Float, AnimationVector1D>,
     val rightArmTransition: Animatable<Float, AnimationVector1D>,
+    val clitoralRubAngleState: MutableFloatState,
+    val clitoralRubRadiusScaleState: MutableFloatState,
     val camYaw: Animatable<Float, AnimationVector1D>,
     val camPitch: Animatable<Float, AnimationVector1D>,
     val camZoom: Animatable<Float, AnimationVector1D>,
@@ -9455,6 +9640,8 @@ private fun BlossomGlViewportSync(
         leftArmTransition = animatables.leftArmTransition.value,
         rightArmFromPose = sessionState.rightArmFromPose,
         rightArmTransition = animatables.rightArmTransition.value,
+        clitoralRubAngleRad = animatables.clitoralRubAngleState.floatValue,
+        clitoralRubRadiusScale = animatables.clitoralRubRadiusScaleState.floatValue,
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
         rightLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeR.value else 0f,
         leftFootPlanted = sessionState.leftFootPlanted,

@@ -269,7 +269,10 @@ data class VulvaDeformationState(
     val rightLegExtend: Float = 0f,
     // Tailored 3D lingerie overlay toggles (default false so default Blossom scene & tests stay bit-identical)
     val showBra: Boolean = false,
-    val showPanties: Boolean = false
+    val showPanties: Boolean = false,
+    // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
+    val clitoralRubAngleRad: Float = 0f,
+    val clitoralRubRadiusScale: Float = 0f
 )
 
 class DynamicGlMesh(
@@ -471,6 +474,8 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedArmHeadTurn = Float.NaN
     private var lastAppliedArmHeadPitch = Float.NaN
     private var lastAppliedArmHeadRoll = Float.NaN
+    private var lastAppliedClitoralRubAngleRad = Float.NaN
+    private var lastAppliedClitoralRubRadiusScale = Float.NaN
     private var lastAppliedHeadTurn = Float.NaN
     private var lastAppliedHeadPitch = Float.NaN
     private var lastAppliedEyeBlink = Float.NaN
@@ -1932,6 +1937,11 @@ class VulvaAnatomySceneMesh {
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.HAND_OVER_MOUTH) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.HAND_OVER_MOUTH) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.HAND_OVER_MOUTH)
+            val anyClitoralRubActive =
+                (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.RUB_CLITORIS) ||
+                (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
+                (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
+                (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
             val armPoseNeedsUpdate = state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -1951,6 +1961,10 @@ class VulvaAnatomySceneMesh {
                     (vulvaNeedsUpdate ||
                         state.leftOuter != lastAppliedArmLeftOuter ||
                         state.rightOuter != lastAppliedArmRightOuter)) ||
+                (anyClitoralRubActive &&
+                    (vulvaNeedsUpdate ||
+                        state.clitoralRubAngleRad != lastAppliedClitoralRubAngleRad ||
+                        state.clitoralRubRadiusScale != lastAppliedClitoralRubRadiusScale)) ||
                 (anyBreastArmActive &&
                     (state.breastSize != lastAppliedArmBreastSize ||
                         state.betaBreastSizeBoost != lastAppliedArmBreastBoost ||
@@ -1968,6 +1982,9 @@ class VulvaAnatomySceneMesh {
                 } else null
                 val rightContact = if (anyLabiaArmActive) {
                     computeOuterLabiaContactTarget(+1f, state, includeLithotomy = true)
+                } else null
+                val clitoralContact = if (anyClitoralRubActive) {
+                    computeClitoralRubTarget(state, includeLithotomy = true)
                 } else null
                 if (!useIndependentArms) {
                     BlossomArmIkRig.applyArmAndHandPose(
@@ -2002,7 +2019,10 @@ class VulvaAnatomySceneMesh {
                         breastShiftY = state.leftBreastY,
                         headTurn = state.headTurn,
                         headPitch = state.headPitch,
-                        headRollOffset = state.headRollOffset
+                        headRollOffset = state.headRollOffset,
+                        clitoralContactTarget = clitoralContact,
+                        clitoralRubAngleRad = state.clitoralRubAngleRad,
+                        clitoralRubRadiusScale = state.clitoralRubRadiusScale
                     )
                     val rightCtx = BlossomArmIkRig.ArmPoseContext(
                         liveOuterSpread = state.rightOuter,
@@ -2015,7 +2035,10 @@ class VulvaAnatomySceneMesh {
                         breastShiftY = state.rightBreastY,
                         headTurn = state.headTurn,
                         headPitch = state.headPitch,
-                        headRollOffset = state.headRollOffset
+                        headRollOffset = state.headRollOffset,
+                        clitoralContactTarget = clitoralContact,
+                        clitoralRubAngleRad = state.clitoralRubAngleRad,
+                        clitoralRubRadiusScale = state.clitoralRubRadiusScale
                     )
                     BlossomArmIkRig.applyIndependentArmAndHandPose(
                         bodyMesh = blossomBodyMesh,
@@ -2071,6 +2094,8 @@ class VulvaAnatomySceneMesh {
                 lastAppliedArmHeadTurn = state.headTurn
                 lastAppliedArmHeadPitch = state.headPitch
                 lastAppliedArmHeadRoll = state.headRollOffset
+                lastAppliedClitoralRubAngleRad = state.clitoralRubAngleRad
+                lastAppliedClitoralRubRadiusScale = state.clitoralRubRadiusScale
             }
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
@@ -2566,6 +2591,25 @@ class VulvaAnatomySceneMesh {
         val cy = BlossomArmIkRig.LABIAL_CONTACT_Y
         val cz = sampleBodySurfaceZ(cx, cy, s, includeLithotomy)
         return BlossomArmIkRig.Vec3(cx, cy, cz)
+    }
+
+    /**
+     * Evaluates the live 3D clitoral hood / dorsal glans contact point for Blossom's index & middle
+     * fingertip pads during [BlossomArmPose.RUB_CLITORIS] circular self-touch.
+     */
+    internal fun computeClitoralRubTarget(
+        s: VulvaDeformationState,
+        includeLithotomy: Boolean = true
+    ): BlossomArmIkRig.Vec3 {
+        val rubAmp = s.clitoralRubRadiusScale.coerceIn(0f, 1f)
+        val circDx = kotlin.math.cos(s.clitoralRubAngleRad) * 0.036f * rubAmp
+        val circDy = kotlin.math.sin(s.clitoralRubAngleRad) * 0.044f * rubAmp
+        val ry = 0.278f + circDy
+        val surfZ = sampleBodySurfaceZ(circDx, ry, s, includeLithotomy)
+        val glansApexZ = if (glansMesh.vertexCount > 0) glansMesh.vertexData[2] else surfZ
+        val glansMix = exp(-((circDx / 0.045f).let { it * it } + ((ry - 0.258f) / 0.055f).let { it * it }))
+        val contactZ = max(surfZ, glansApexZ) + 0.008f + 0.006f * glansMix
+        return BlossomArmIkRig.Vec3(circDx, ry, contactZ)
     }
 
     internal fun evaluateVulvaDetailForTest(x: Float, y: Float, s: VulvaDeformationState): FloatArray {
