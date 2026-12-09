@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/audio-clitrub-buttplug
 
 jobs:
   build:
@@ -44,12 +45,12 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Build APK
-        run: gradle :app:assembleDebug --stacktrace
+      - name: Run Unit Tests & Build APK
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bloom-Atlas-main-APK
+          name: ${{ github.ref_name == 'feature/audio-clitrub-buttplug' && 'Bloom-Atlas-test-APK' || 'Bloom-Atlas-main-APK' }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
