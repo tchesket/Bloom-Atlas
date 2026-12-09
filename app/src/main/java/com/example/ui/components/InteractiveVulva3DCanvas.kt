@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bolt
@@ -1059,6 +1061,7 @@ fun InteractiveVulva3DCanvas(
     val context = LocalContext.current
     val composeHaptic = LocalHapticFeedback.current
     val hapticsEngine = remember(context) { AnatomyHapticsEngine(context) }
+    val peakAudioEngine = remember { BlossomPeakAudioEngine() }
     val coroutineScope = rememberCoroutineScope()
 
     val tone = VulvaToneStyles[toneIndex.coerceIn(0, VulvaToneStyles.lastIndex)]
@@ -1187,6 +1190,7 @@ fun InteractiveVulva3DCanvas(
     var showExperimentalLegs by sessionState.showExperimentalLegsState
     var showBra by sessionState.showBraState
     var showPanties by sessionState.showPantiesState
+    var peakAudioEnabled by sessionState.peakAudioEnabledState
     // Buried compatibility toggle: restores exact pre-Beta v1 vulva, seam, neck, and hair appearance
     var showAdvancedRendering by sessionState.showAdvancedRenderingState
     var legacyVulvaMode by sessionState.legacyVulvaModeState
@@ -1388,7 +1392,21 @@ fun InteractiveVulva3DCanvas(
     DisposableEffect(sessionState) {
         onDispose {
             hapticsEngine.cancel()
+            peakAudioEngine.release()
             persistAnimatablesToSession()
+        }
+    }
+
+    val canvasLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(canvasLifecycleOwner, peakAudioEngine) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                peakAudioEngine.stop()
+            }
+        }
+        canvasLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            canvasLifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -1506,6 +1524,7 @@ fun InteractiveVulva3DCanvas(
     val latestBetaBreastSizeBoost by rememberUpdatedState(activeBreastSizeBoost)
     val latestPeakPreEventActive by rememberUpdatedState(peakPreEventActive)
     val latestPeakEpisodeActive by rememberUpdatedState(peakEpisodeActive)
+    val latestPeakAudioEnabled by rememberUpdatedState(peakAudioEnabled)
 
     fun applyAutoArmCommands(output: EventGestureArmOutput) {
         if (!output.hasCommands) return
@@ -2565,6 +2584,13 @@ fun InteractiveVulva3DCanvas(
             val jExR = launch { shoulderRelaxR.animateTo(dropTarget * 0.96f, tween(exhaleMs + 80, easing = FastOutSlowInEasing)) }
             val jExM = launch {
                 if (!latestPeakEpisodeActive && manualMouthOpen.value < 0.05f) {
+                    if (latestPeakAudioEnabled && !latestPeakPreEventActive) {
+                        peakAudioEngine.playSingleSigh(
+                            enabled = true,
+                            sighIndex = idx,
+                            seed = System.nanoTime() xor idx.toLong()
+                        )
+                    }
                     peakMouthOpen.animateTo(mouthPartTarget, tween((exhaleMs * 0.45f).toInt(), easing = FastOutSlowInEasing))
                     peakMouthOpen.animateTo(0f, tween((exhaleMs * 0.55f).toInt(), easing = FastOutSlowInEasing))
                 }
@@ -2673,6 +2699,23 @@ fun InteractiveVulva3DCanvas(
 
         vibrationJob.join()
         swayJob.join()
+    }
+
+    // Phase 1 Vocal Audio: Rising breathless anticipation moans & shaky inhales during the 8s pre-event climb
+    LaunchedEffect(showExperimentalLegs, peakPreEventActive, peakAudioEnabled) {
+        if (!showExperimentalLegs || !peakPreEventActive || !peakAudioEnabled) {
+            if (!latestPeakEpisodeActive) {
+                peakAudioEngine.stop()
+            }
+            return@LaunchedEffect
+        }
+        val startMs = peakPreEventStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+        peakAudioEngine.playPreEventMoans(
+            enabled = true,
+            startMs = startMs,
+            durationMs = PEAK_PRE_EVENT_DURATION_MS,
+            isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
+        )
     }
 
     // Phase 2 — 16-Second Dramatic Peak Event Choreography (starts right after 8s pre-event at 152 BPM):
@@ -3175,6 +3218,23 @@ fun InteractiveVulva3DCanvas(
 
     // Beat-synchronized pulse for the optional top-left Heart Rate HUD badge, switching to a slow,
     // glowing green pulsation across the entire pill during the 7-second pre-event delay
+    LaunchedEffect(showExperimentalLegs, peakEpisodeActive, peakAudioEnabled) {
+        if (!showExperimentalLegs || !peakEpisodeActive || !peakAudioEnabled) {
+            if (!latestPeakPreEventActive) {
+                peakAudioEngine.stop()
+            }
+            return@LaunchedEffect
+        }
+        val startMs = System.currentTimeMillis()
+        val endMs = peakEpisodeEndMs.coerceAtLeast(startMs + 1_000L)
+        peakAudioEngine.playPeakClimax(
+            enabled = true,
+            startMs = startMs,
+            endMs = endMs,
+            isStillPeak = { latestShowFullBody && latestPeakEpisodeActive && latestPeakAudioEnabled }
+        )
+    }
+
     LaunchedEffect(showExperimentalLegs, betaLife2ShowHeartRate, peakPreEventActive) {
         if (!showExperimentalLegs || !betaLife2ShowHeartRate) {
             heartPulseScale.snapTo(1f)
@@ -8132,84 +8192,129 @@ fun InteractiveVulva3DCanvas(
             }
         }
 
-        // Garment Toggles Row: Add / Remove Panties & Bra
-        Row(
+        // Garment & Sound Toggles Row: Add / Remove Panties, Bra, and Peak Voice Audio
+        LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("garment_toggles_row")
         ) {
-            FilterChip(
-                selected = showPanties,
-                onClick = {
-                    val nextPanties = !showPanties
-                    showPanties = nextPanties
-                    if (nextPanties && !showExperimentalLegs) {
-                        showExperimentalLegs = true
-                        animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
-                    }
-                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                },
-                modifier = Modifier.testTag("toggle_blossom_panties"),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.Checkroom,
-                        contentDescription = if (showPanties) {
-                            "Remove panties from Blossom"
-                        } else {
-                            "Add panties to Blossom"
-                        },
-                        modifier = Modifier.size(16.dp)
+            item {
+                FilterChip(
+                    selected = showPanties,
+                    onClick = {
+                        val nextPanties = !showPanties
+                        showPanties = nextPanties
+                        if (nextPanties && !showExperimentalLegs) {
+                            showExperimentalLegs = true
+                            animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_panties"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Checkroom,
+                            contentDescription = if (showPanties) {
+                                "Remove panties from Blossom"
+                            } else {
+                                "Add panties to Blossom"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (showPanties) "Remove Panties" else "Add Panties",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                },
-                label = {
-                    Text(
-                        text = if (showPanties) "Remove Panties" else "Add Panties",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-            )
+            }
 
-            FilterChip(
-                selected = showBra,
-                onClick = {
-                    val nextBra = !showBra
-                    showBra = nextBra
-                    if (nextBra && !showExperimentalLegs) {
-                        showExperimentalLegs = true
-                        animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
-                    }
-                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                },
-                modifier = Modifier.testTag("toggle_blossom_bra"),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.Checkroom,
-                        contentDescription = if (showBra) {
-                            "Remove bra from Blossom"
-                        } else {
-                            "Add bra to Blossom"
-                        },
-                        modifier = Modifier.size(16.dp)
+            item {
+                FilterChip(
+                    selected = showBra,
+                    onClick = {
+                        val nextBra = !showBra
+                        showBra = nextBra
+                        if (nextBra && !showExperimentalLegs) {
+                            showExperimentalLegs = true
+                            animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_bra"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Checkroom,
+                            contentDescription = if (showBra) {
+                                "Remove bra from Blossom"
+                            } else {
+                                "Add bra to Blossom"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (showBra) "Remove Bra" else "Add Bra",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                },
-                label = {
-                    Text(
-                        text = if (showBra) "Remove Bra" else "Add Bra",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-            )
+            }
+
+            item {
+                FilterChip(
+                    selected = peakAudioEnabled,
+                    onClick = {
+                        val nextAudio = !peakAudioEnabled
+                        peakAudioEnabled = nextAudio
+                        if (!nextAudio) {
+                            peakAudioEngine.stop()
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_peak_audio"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (peakAudioEnabled) {
+                                Icons.AutoMirrored.Filled.VolumeUp
+                            } else {
+                                Icons.AutoMirrored.Filled.VolumeOff
+                            },
+                            contentDescription = if (peakAudioEnabled) {
+                                "Mute climax vocal audio"
+                            } else {
+                                "Unmute climax vocal audio"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (peakAudioEnabled) "Voice: On" else "Voice: Muted",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                )
+            }
         }
 
         // Row 2: Dedicated Camera View Presets Row
