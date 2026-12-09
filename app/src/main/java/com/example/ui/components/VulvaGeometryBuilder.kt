@@ -3114,10 +3114,10 @@ class VulvaAnatomySceneMesh {
                 val cos11 = fastCos(aAngle * 11f + 0.4f)
                 val radialFoldMask = fastExpNeg(((aR - 0.98f) / 0.52f).let { it * it }) * smoothStep(0.50f, 0.78f, aR)
                 val radialFolds = (0.0045f * cos11 + 0.0028f * fastSin(aAngle * 7f - 0.8f)) * radialFoldMask
-                val sphincterCuff = 0.030f * fastExpNeg(((aR - 0.68f) / 0.25f).let { it * it })
+                val sphincterCuff = 0.030f * fastExpNeg(((aR - 0.80f) / 0.25f).let { it * it })
                 val spreadCushion = 0.010f * fastExpNeg(((aR - 1.15f) / 0.62f).let { it * it })
-                dz += sphincterCuff + spreadCushion + radialFolds - 0.145f * fastExpNeg(aR2 * 2.15f)
-                val cuffMask = fastExpNeg(((aR - 0.60f) / 0.30f).let { it * it })
+                dz += sphincterCuff + spreadCushion + radialFolds - 0.145f * fastExpNeg(aR2 * 3.15f)
+                val cuffMask = fastExpNeg(((aR - 0.72f) / 0.30f).let { it * it })
                 w.anusMucosaHint = (fastExpNeg(aR2 * 2.4f) * 0.44f + cuffMask * 0.34f).coerceIn(0f, 0.72f)
                 w.anusCenterAo = (fastExpNeg(aR2 * 3.6f) * 0.76f + (0.5f - 0.5f * cos11) * radialFoldMask * 0.14f).coerceIn(0f, 0.88f)
                 w.anusWetnessHint = (fastExpNeg(aR2 * 2.8f) * 0.28f + cuffMask * 0.32f).coerceIn(0f, 0.65f)

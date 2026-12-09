@@ -77,17 +77,18 @@ class BlossomButtPlugTest {
         val restState = VulvaDeformationState(showButtPlug = false)
         val plugState = VulvaDeformationState(showButtPlug = true)
 
-        // Compare anal orifice & perianal sphincter cuff at resting anus center (0f, -0.86f)
-        val restCenter = scene.evaluateVulvaDetailForTest(0f, -0.86f, restState)
-        val plugCenter = scene.evaluateVulvaDetailForTest(0f, -0.86f, plugState)
+        // Compare anal orifice & perianal sphincter cuff at resting anus center (-0.86 + 0.078 short-perineum shift)
+        val anusCenterY = -0.86f + 0.078f
+        val restCenter = scene.evaluateVulvaDetailForTest(0f, anusCenterY, restState)
+        val plugCenter = scene.evaluateVulvaDetailForTest(0f, anusCenterY, plugState)
         assertTrue(
             "Inserted butt plug must deepen stretched anal canal (rest dz=${restCenter[0]}, plug dz=${plugCenter[0]})",
             plugCenter[0] < restCenter[0] - 0.04f
         )
 
         // Stretched anus expands outward radially past r = 0.095f where un-stretched anus already faded out
-        val restOuterRing = scene.evaluateVulvaDetailForTest(0.098f, -0.86f, restState)
-        val plugOuterRing = scene.evaluateVulvaDetailForTest(0.098f, -0.86f, plugState)
+        val restOuterRing = scene.evaluateVulvaDetailForTest(0.098f, anusCenterY, restState)
+        val plugOuterRing = scene.evaluateVulvaDetailForTest(0.098f, anusCenterY, plugState)
         assertTrue(
             "Stretched anal cuff at x=0.098 must expose stretched mucosa (rest=${restOuterRing[1]}, plug=${plugOuterRing[1]})",
             plugOuterRing[1] > restOuterRing[1] + 0.15f
