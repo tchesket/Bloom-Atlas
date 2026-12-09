@@ -9356,8 +9356,8 @@ private fun BlossomGlViewportSync(
         rightFootPlanted = sessionState.rightFootPlanted,
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
-        showBra = showBra,
-        showPanties = showPanties
+        showBra = sessionState.showBra,
+        showPanties = sessionState.showPanties
     )
     val currentCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,
