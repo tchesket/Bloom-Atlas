@@ -4,13 +4,6 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
-import java.util.Locale
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
@@ -538,113 +531,13 @@ internal object BlossomVocalSynth {
 }
 
 /**
- * Random occasional spoken climax exclamation planner & heart-rate intensity mapper.
- * Keeps delivery infrequent and varied during climaxes while scaling volume, pitch, and
- * urgency continuously from Blossom's current heart rate.
- */
-internal object BlossomClimaxSpeech {
-
-    val PHRASES: List<String> = listOf(
-        "fuck",
-        "oh",
-        "oh my god",
-        "yes",
-        "oh god",
-        "holy fuck",
-        "yes yes yes",
-        "ooh",
-        "Jesus"
-    )
-
-    data class ClimaxSpeechParams(
-        val phrase: String,
-        val spokenText: String,
-        val intensity: Float,
-        val volume: Float,
-        val pitch: Float,
-        val speechRate: Float
-    )
-
-    fun intensityForHeartRate(heartRateBpm: Float): Float =
-        ((heartRateBpm - 92f) / 60f).coerceIn(0.18f, 1.0f)
-
-    fun formatForTts(phrase: String, intensity: Float): String {
-        val urgent = intensity >= 0.65f
-        return when (phrase) {
-            "oh my god" -> if (urgent) "Oh, my god!" else "Oh, my god..."
-            "holy fuck" -> if (urgent) "Holy fuck!" else "Holy fuck..."
-            "yes yes yes" -> if (urgent) "Yes, yes, yes!" else "Yes... yes... yes..."
-            "oh god" -> if (urgent) "Oh god!" else "Oh god..."
-            "Jesus" -> if (urgent) "Jesus!" else "Jesus..."
-            "fuck" -> if (urgent) "Fuck!" else "Fuck..."
-            "yes" -> if (urgent) "Yes!" else "Yes..."
-            "ooh" -> if (urgent) "Ooh!" else "Ooh..."
-            "oh" -> if (urgent) "Oh!" else "Oh..."
-            else -> if (urgent) "$phrase!" else "$phrase..."
-        }
-    }
-
-    fun buildSpeechParams(phrase: String, heartRateBpm: Float): ClimaxSpeechParams {
-        val intensity = intensityForHeartRate(heartRateBpm)
-        val volume = (0.36f + 0.64f * intensity).coerceIn(0.30f, 1.0f)
-        val pitch = (1.03f + 0.21f * intensity).coerceIn(1.00f, 1.26f)
-        val speechRate = (0.90f + 0.24f * intensity).coerceIn(0.86f, 1.16f)
-        return ClimaxSpeechParams(
-            phrase = phrase,
-            spokenText = formatForTts(phrase, intensity),
-            intensity = intensity,
-            volume = volume,
-            pitch = pitch,
-            speechRate = speechRate
-        )
-    }
-
-    fun rollEpisodeSpeechBudget(rng: Random): Int {
-        val roll = rng.nextFloat()
-        return when {
-            roll < 0.22f -> 0
-            roll < 0.72f -> 1
-            else -> 2
-        }
-    }
-
-    fun pickNextPhrase(lastSpoken: String?, intensity: Float, rng: Random): String {
-        val pool = PHRASES.filter { it != lastSpoken }.ifEmpty { PHRASES }
-        if (intensity < 0.80f && rng.nextFloat() < 0.55f) {
-            val softerPool = pool.filter {
-                it == "oh" || it == "ooh" || it == "yes" || it == "oh god" || it == "oh my god"
-            }
-            if (softerPool.isNotEmpty()) {
-                return softerPool[rng.nextInt(softerPool.size)]
-            }
-        }
-        return pool[rng.nextInt(pool.size)]
-    }
-
-    fun shouldSpeakInPeakWave(
-        waveIndex: Int,
-        elapsedFrac: Float,
-        spokenCount: Int,
-        episodeBudget: Int,
-        msSinceLastSpoken: Long,
-        minGapMs: Long,
-        rng: Random
-    ): Boolean {
-        if (episodeBudget <= 0 || spokenCount >= episodeBudget || waveIndex < 1) return false
-        if (msSinceLastSpoken < minGapMs) return false
-        val prob = if (elapsedFrac < 0.55f) 0.28f else 0.20f
-        return rng.nextFloat() < prob
-    }
-}
-
-/**
- * Race-free, persistent-stream Android [AudioTrack] + optional [TextToSpeech] engine driving Blossom's vocalizations:
+ * Race-free, persistent-stream Android [AudioTrack] engine driving Blossom's vocalizations:
  *  - Aroused `"mmm"` hums when HR > 100 BPM
  *  - Higher-pitched buildup moans during 136 -> 152 BPM pre-event
- *  - Immediate pleasurable screams + moans synchronized with the 152 BPM leg-slam climax,
- *    plus occasional random HR-scaled spoken exclamations
+ *  - Immediate pleasurable screams + moans synchronized with the 152 BPM leg-slam climax
  *  - Exhausted sighs during post-climax cooldown
  */
+@Suppress("UNUSED_PARAMETER")
 internal class BlossomPeakAudioEngine(context: Context? = null) {
 
     enum class AudioMode {
@@ -655,107 +548,11 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         POST_SIGH
     }
 
-    private val appContext = context?.applicationContext ?: context
     private val sessionGen = AtomicInteger(0)
     private val activeMode = AtomicReference(AudioMode.NONE)
     private val currentTrackRef = AtomicReference<AudioTrack?>(null)
     @Volatile
     private var workerThread: Thread? = null
-
-    private val ttsLock = Any()
-    private val ttsUtteranceCounter = AtomicInteger(0)
-    private val activeUtteranceId = AtomicReference<String?>(null)
-    private val ttsWaitLatchRef = AtomicReference<CountDownLatch?>(null)
-    @Volatile
-    private var ttsEngine: TextToSpeech? = null
-    @Volatile
-    private var ttsInitialized = false
-
-    init {
-        initTtsIfAvailable()
-    }
-
-    private fun initTtsIfAvailable() {
-        val ctx = appContext ?: return
-        runCatching {
-            var created: TextToSpeech? = null
-            created = TextToSpeech(ctx) { status ->
-                if (status != TextToSpeech.SUCCESS) return@TextToSpeech
-                synchronized(ttsLock) {
-                    val engine = ttsEngine ?: created ?: return@synchronized
-                    runCatching {
-                        engine.setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                .build()
-                        )
-                    }
-                    val langResult = engine.setLanguage(Locale.US)
-                    if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                        engine.setLanguage(Locale.getDefault())
-                    }
-                    runCatching {
-                        val preferred = engine.voices
-                            ?.asSequence()
-                            ?.filter { it.locale?.language == Locale.ENGLISH.language }
-                            ?.sortedWith(
-                                compareByDescending<Voice> {
-                                    val n = it.name.lowercase(Locale.ROOT)
-                                    n.contains("female") ||
-                                        n.contains("sfg") ||
-                                        n.contains("tpf") ||
-                                        n.contains("iol") ||
-                                        n.contains("iob") ||
-                                        n.contains("kpf") ||
-                                        n.contains("sfb") ||
-                                        n.contains("samantha") ||
-                                        n.contains("ava") ||
-                                        n.contains("karen")
-                                }.thenByDescending { !it.isNetworkConnectionRequired }
-                                    .thenByDescending { it.locale == Locale.US }
-                            )
-                            ?.firstOrNull()
-                        if (preferred != null) {
-                            engine.voice = preferred
-                        }
-                    }
-                    engine.setOnUtteranceProgressListener(
-                        object : UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) = Unit
-
-                            override fun onDone(utteranceId: String?) {
-                                if (utteranceId == null || utteranceId == activeUtteranceId.get()) {
-                                    ttsWaitLatchRef.getAndSet(null)?.countDown()
-                                }
-                            }
-
-                            @Deprecated("Deprecated in Java")
-                            override fun onError(utteranceId: String?) {
-                                if (utteranceId == null || utteranceId == activeUtteranceId.get()) {
-                                    ttsWaitLatchRef.getAndSet(null)?.countDown()
-                                }
-                            }
-
-                            override fun onError(utteranceId: String?, errorCode: Int) {
-                                if (utteranceId == null || utteranceId == activeUtteranceId.get()) {
-                                    ttsWaitLatchRef.getAndSet(null)?.countDown()
-                                }
-                            }
-
-                            override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                                if (utteranceId == null || utteranceId == activeUtteranceId.get()) {
-                                    ttsWaitLatchRef.getAndSet(null)?.countDown()
-                                }
-                            }
-                        }
-                    )
-                    ttsInitialized = true
-                }
-            }
-            ttsEngine = created
-        }
-    }
 
     val currentMode: AudioMode
         get() = activeMode.get()
@@ -794,9 +591,6 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
             return
         }
         startSession("blossom_pre_peak_audio", AudioMode.PRE_EVENT_136, startMs) { myGen, track, rng ->
-            var step = 0
-            var preEventSpoken = false
-            val allowPreEventWord = rng.nextFloat() < 0.22f
             while (isSessionCurrent(myGen) && isStillPreEvent()) {
                 val now = System.currentTimeMillis()
                 val progress = ((now - startMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -804,22 +598,8 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
                 writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(spec), gain = 0.74f + 0.14f * progress)
                 if (!isSessionCurrent(myGen) || !isStillPreEvent()) break
 
-                if (allowPreEventWord && !preEventSpoken && progress >= 0.58f && step >= 2) {
-                    val liveHr = getHeartRateBpm()
-                    val params = BlossomClimaxSpeech.buildSpeechParams(
-                        phrase = BlossomClimaxSpeech.pickNextPhrase(null, BlossomClimaxSpeech.intensityForHeartRate(liveHr), rng),
-                        heartRateBpm = liveHr
-                    )
-                    if (speakExclamationBlocking(myGen, params, maxWaitMs = 1350L)) {
-                        preEventSpoken = true
-                        writeSilenceMs(myGen, track, 120L)
-                        if (!isSessionCurrent(myGen) || !isStillPreEvent()) break
-                    }
-                }
-
                 val gapMs = ((1f - progress * 0.65f) * (420L + rng.nextInt(320))).toLong().coerceIn(120L, 760L)
                 writeSilenceMs(myGen, track, gapMs)
-                step++
             }
         }
     }
@@ -838,11 +618,6 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         val totalDur = (endMs - startMs).coerceAtLeast(1_000L).toFloat()
         startSession("blossom_peak_climax_audio", AudioMode.PEAK_CLIMAX_152, startMs xor 0x6A09E667L) { myGen, track, rng ->
             var waveIdx = 0
-            val episodeBudget = BlossomClimaxSpeech.rollEpisodeSpeechBudget(rng)
-            var spokenCount = 0
-            var lastSpoken: String? = null
-            var lastSpokenMs = startMs
-            var nextMinGapMs = 2_400L + rng.nextInt(2_200)
             while (isSessionCurrent(myGen) && isStillPeak() && System.currentTimeMillis() < endMs) {
                 val now = System.currentTimeMillis()
                 val elapsedFrac = ((now - startMs).toFloat() / totalDur).coerceIn(0f, 1f)
@@ -852,36 +627,6 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
                 val gain = if (elapsedFrac < 0.42f) 0.96f else if (elapsedFrac < 0.76f) 0.88f else 0.72f
                 writeSamplesBlocking(myGen, track, samples, gain = gain)
                 if (!isSessionCurrent(myGen) || !isStillPeak() || System.currentTimeMillis() >= endMs) break
-
-                val afterWaveMs = System.currentTimeMillis()
-                val afterElapsedFrac = ((afterWaveMs - startMs).toFloat() / totalDur).coerceIn(0f, 1f)
-                val remainingMs = (endMs - afterWaveMs).coerceAtLeast(0L)
-                if (remainingMs >= 900L &&
-                    BlossomClimaxSpeech.shouldSpeakInPeakWave(
-                        waveIndex = waveIdx,
-                        elapsedFrac = afterElapsedFrac,
-                        spokenCount = spokenCount,
-                        episodeBudget = episodeBudget,
-                        msSinceLastSpoken = afterWaveMs - lastSpokenMs,
-                        minGapMs = nextMinGapMs,
-                        rng = rng
-                    )
-                ) {
-                    val liveHr = getHeartRateBpm()
-                    val phrase = BlossomClimaxSpeech.pickNextPhrase(
-                        lastSpoken = lastSpoken,
-                        intensity = BlossomClimaxSpeech.intensityForHeartRate(liveHr),
-                        rng = rng
-                    )
-                    val params = BlossomClimaxSpeech.buildSpeechParams(phrase, liveHr)
-                    if (speakExclamationBlocking(myGen, params, maxWaitMs = min(1_550L, remainingMs))) {
-                        spokenCount++
-                        lastSpoken = phrase
-                        lastSpokenMs = System.currentTimeMillis()
-                        nextMinGapMs = 3_200L + rng.nextInt(3_200)
-                        if (!isSessionCurrent(myGen) || !isStillPeak() || System.currentTimeMillis() >= endMs) break
-                    }
-                }
 
                 val pause = ((if (elapsedFrac < 0.42f) 110L else 170L) + rng.nextInt(170))
                     .coerceAtMost((endMs - System.currentTimeMillis()).coerceAtLeast(0L))
@@ -899,45 +644,6 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         }
     }
 
-    private fun speakExclamationBlocking(
-        gen: Int,
-        params: BlossomClimaxSpeech.ClimaxSpeechParams,
-        maxWaitMs: Long
-    ): Boolean {
-        if (!isSessionCurrent(gen) || !ttsInitialized || maxWaitMs < 200L) return false
-        val latch = CountDownLatch(1)
-        val uid = "blossom_peak_word_${ttsUtteranceCounter.incrementAndGet()}"
-        val started = synchronized(ttsLock) {
-            val engine = ttsEngine
-            if (!isSessionCurrent(gen) || !ttsInitialized || engine == null) {
-                false
-            } else {
-                activeUtteranceId.set(uid)
-                ttsWaitLatchRef.set(latch)
-                runCatching {
-                    engine.setPitch(params.pitch)
-                    engine.setSpeechRate(params.speechRate)
-                    val bundle = Bundle().apply {
-                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, params.volume)
-                    }
-                    engine.speak(params.spokenText, TextToSpeech.QUEUE_FLUSH, bundle, uid) == TextToSpeech.SUCCESS
-                }.getOrDefault(false)
-            }
-        }
-        if (!started) {
-            ttsWaitLatchRef.compareAndSet(latch, null)
-            return false
-        }
-        val deadline = System.currentTimeMillis() + maxWaitMs
-        while (isSessionCurrent(gen)) {
-            val rem = deadline - System.currentTimeMillis()
-            if (rem <= 0L) break
-            if (latch.await(min(60L, rem), TimeUnit.MILLISECONDS)) break
-        }
-        ttsWaitLatchRef.compareAndSet(latch, null)
-        return true
-    }
-
     fun stopIfMode(mode: AudioMode) {
         if (activeMode.get() == mode) {
             stop()
@@ -948,22 +654,12 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         sessionGen.incrementAndGet()
         activeMode.set(AudioMode.NONE)
         releaseCurrentTrack()
-        ttsWaitLatchRef.getAndSet(null)?.countDown()
-        synchronized(ttsLock) {
-            activeUtteranceId.set(null)
-            runCatching { ttsEngine?.stop() }
-        }
         workerThread?.let { t -> runCatching { t.interrupt() } }
         workerThread = null
     }
 
     fun release() {
         stop()
-        synchronized(ttsLock) {
-            ttsInitialized = false
-            runCatching { ttsEngine?.shutdown() }
-            ttsEngine = null
-        }
     }
 
     private fun isSessionCurrent(gen: Int): Boolean = sessionGen.get() == gen

@@ -218,7 +218,7 @@ class BlossomBlinkControllerTest {
             for (i in 0 until headResult.headNeckVertCount) {
                 if (tags[i] != BlossomCraniofacialV84Builder.TAG_EYE_SOCKET) continue
                 val o = i * stride
-                val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[o], headData[o + 1], headData[o + 2])
+                val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(headData[o], headData[o + 1], headData[o + 2])
                 val ax = abs(lp[0])
                 val eyeU = ((ax - eyeCx) / BlossomCraniofacialV84Builder.EYE_HALF_W).coerceIn(-1f, 1f)
                 val uCut = BlossomCraniofacialV84Builder.evaluateV84UpperCutY(eyeU)
@@ -257,7 +257,7 @@ class BlossomBlinkControllerTest {
         for (i in 0 until headResult.headNeckVertCount) {
             if (tags[i] == BlossomCraniofacialV84Builder.TAG_EYE_SOCKET) continue
             val o = i * stride
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(closedHead[o], closedHead[o + 1], closedHead[o + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(closedHead[o], closedHead[o + 1], closedHead[o + 2])
             val ax = abs(lp[0])
             val dx = ax - eyeCx
             val dy = lp[1] - eyeCy

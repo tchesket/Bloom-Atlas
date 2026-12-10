@@ -90,13 +90,14 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
         // When closed, retract cleanly behind the closed upper lid so ZERO outer-corner wing peeks out!
         val crestBoost = sin(smoothStep(0.0f, 0.92f, v) * PI.toFloat()) *
             (if (isUpper) 0.0044f else 0.0038f) * (0.14f + 0.86f * spanTaper) * (if (closedPose) 0.40f else 1f)
-        val closedRetract = if (closedPose) -0.0024f - 0.0056f * smoothStep(0.50f, 0.78f, u) else 0f
+        val closedRetract = if (closedPose) -0.0034f - 0.0068f * smoothStep(0.46f, 0.78f, u) else 0f
         val outerRetract = -0.0046f * smoothStep(0.50f, 1.0f, v) - 0.0058f * (1f - outerTaper) + closedRetract
         // Subtle anatomical medial caruncle pillow filling the inner tear-duct cleanly from front & below
         val caruncleBoost = if (!closedPose && u < -0.66f) {
             0.0034f * exp(-((u + 0.84f) / 0.10f).let { it * it }) * sin(v * PI.toFloat())
         } else 0f
-        val wrapR = (EYE_R + 0.0026f + crestBoost + outerRetract + caruncleBoost).coerceAtLeast(EYE_R + 0.0008f)
+        val minWrapR = if (closedPose) EYE_R - 0.0024f else EYE_R + 0.0008f
+        val wrapR = (EYE_R + 0.0026f + crestBoost + outerRetract + caruncleBoost).coerceAtLeast(minWrapR)
         val safeRad2 = rad2.coerceAtMost(wrapR * wrapR - 0.0003f)
         val lz = EYE_CZ + sqrt((wrapR * wrapR - safeRad2).coerceAtLeast(0.0003f))
         return floatArrayOf(lx, ly, lz)
@@ -181,7 +182,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                     nx /= nLen; ny /= nLen; nz /= nLen
 
                     val pt = grid[r][c]
-                    val wPt = BlossomUpperBodyBuilder.headLocalToWorld(pt[0], pt[1], pt[2])
+                    val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(pt[0], pt[1], pt[2])
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
 
                     // Natural moist pink inner waterline & soft lacrimal caruncle; subtle tightline on upper rim
@@ -238,7 +239,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 val v = r.toFloat() / (WATERLINE_ROWS - 1)
                 for (c in 0 until WATERLINE_COLS) {
                     val u01 = c.toFloat() / (WATERLINE_COLS - 1)
-                    val eyeU = -0.92f + 1.70f * u01 // [-0.92 .. +0.78]: strictly monotonic & tucked behind closed outer lid!
+                    val eyeU = -0.92f + 1.695f * u01 // [-0.92 .. +0.775]: strictly monotonic & tucked behind closed outer lid!
                     grid[r][c] = evaluateWaterlinePointLocal(cfg.side, cfg.upper, eyeU, v, closedPose = true)
                 }
             }
@@ -266,7 +267,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
 
                     val vIdx = baseVert + r * WATERLINE_COLS + c
                     val pt = grid[r][c]
-                    val wPt = BlossomUpperBodyBuilder.headLocalToWorld(pt[0], pt[1], pt[2])
+                    val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(pt[0], pt[1], pt[2])
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
                     val d = vIdx * 6
                     closed[d] = wPt[0]; closed[d + 1] = wPt[1]; closed[d + 2] = wPt[2]
@@ -377,7 +378,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                     }
 
                     val pt = grid[r][c]
-                    val wPt = BlossomUpperBodyBuilder.headLocalToWorld(pt[0], pt[1], pt[2])
+                    val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(pt[0], pt[1], pt[2])
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
                     val vIdx = baseVert + r * cols + c
                     val dst = vIdx * stride
@@ -435,8 +436,8 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 val uS = u * 2f - 1f // -1..+1 across arch
                 val absU = abs(uS)
                 val archAng = uS * 1.18f
-                val archRx = 0.136f
-                val archRz = 0.126f
+                val archRx = 0.126f
+                val archRz = 0.118f
 
                 // Anatomical feminine tooth spacing with TWO symmetric upper central incisors meeting
                 // cleanly at a crisp midline seam (uS = 0 -> toothPhase = 0.5 -> inTooth = 1.0)!
@@ -449,74 +450,74 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 // Soft scalloped individual tooth crowns + refined porcelain midline & interdental embrasures
                 val embrasureNotch = smoothStep(0.64f, 1.0f, inTooth)
                 val interdentalGroove = -(0.0038f + 0.0018f * midlineAccent) * embrasureNotch * toothCrownW
-                val toothConvexZ = 0.0036f * (1f - inTooth * inTooth) * sin(smoothStep(0.20f, 1.0f, v) * PI.toFloat())
+                val toothConvexZ = 0.0034f * (1f - inTooth * inTooth) * sin(smoothStep(0.20f, 1.0f, v) * PI.toFloat())
                 // Slight natural incisal edge bevel curving inward cleanly at the biting edge (v -> 1)
                 val tipTuckZ = -0.0056f * smoothStep(0.76f, 1.0f, v)
 
                 // Natural smile-arc tooth lengths (slightly more compact so a crisp dark oral cavity space
                 // opens cleanly beneath the upper central incisors, matching Reference Panel 4!):
-                val centralBoost = 0.0056f * exp(-((absU - 0.11f) / 0.13f).let { it * it })
-                val canineBoost = 0.0030f * exp(-((absU - 0.48f) / 0.10f).let { it * it })
-                val incisalEmbrasureScallop = -(0.0036f + 0.0018f * midlineAccent) * smoothStep(0.62f, 1.0f, inTooth) * smoothStep(0.62f, 1.0f, v)
+                val centralBoost = 0.0052f * exp(-((absU - 0.11f) / 0.13f).let { it * it })
+                val canineBoost = 0.0028f * exp(-((absU - 0.48f) / 0.10f).let { it * it })
+                val incisalEmbrasureScallop = -(0.0034f + 0.0016f * midlineAccent) * smoothStep(0.62f, 1.0f, inTooth) * smoothStep(0.62f, 1.0f, v)
 
                 val lx = sin(archAng) * archRx
-                val baseLz = 0.562f + cos(archAng) * archRz
+                val baseLz = 0.548f + cos(archAng) * archRz
                 val lz = baseLz + toothConvexZ + interdentalGroove + tipTuckZ
 
-                val gumTopY = -0.347f + 0.011f * uS * uS
-                val toothLen = (0.064f + centralBoost + canineBoost - 0.011f * uS * uS + incisalEmbrasureScallop)
+                val gumTopY = -0.352f + 0.011f * uS * uS
+                val toothLen = (0.059f + centralBoost + canineBoost - 0.010f * uS * uS + incisalEmbrasureScallop)
                 val ly = gumTopY - v * toothLen
 
                 upperGrid[r][c] = floatArrayOf(lx, ly, lz)
                 upperM0[r][c] = v
                 upperM1[r][c] = (inTooth * (1f + 0.25f * midlineAccent * smoothStep(0.72f, 1.0f, inTooth))).coerceIn(0f, 1f)
-                upperM2[r][c] = (0.98f - 0.26f * uS * uS - (0.11f + 0.07f * midlineAccent) * embrasureNotch * toothCrownW).coerceIn(0.52f, 1.0f)
+                upperM2[r][c] = (0.96f - 0.26f * uS * uS - (0.11f + 0.07f * midlineAccent) * embrasureNotch * toothCrownW).coerceIn(0.50f, 0.98f)
             }
         }
         emitGridPart(vVault, upperCols, upperRows, upperGrid, upperM0, upperM1, upperM2, 1.0f, upperJaw, floatArrayOf(0f, 0f, 1f))
 
-        // --- Part 3: Sculpted Curved Lower Dental Arch (subtly visible when mouth opens, hidden at rest!) ---
+        // --- Part 3: Sculpted Curved Lower Dental Arch (very subtle peek behind lower lip when open, hidden at rest!) ---
         val lowerGrid = Array(lowerRows) { Array(lowerCols) { FloatArray(3) } }
         val lowerM0 = Array(lowerRows) { FloatArray(lowerCols) }
         val lowerM1 = Array(lowerRows) { FloatArray(lowerCols) }
         val lowerM2 = Array(lowerRows) { FloatArray(lowerCols) }
-        // Jaw weight 0.78 keeps the lower arch rotating naturally with the mandible while allowing
-        // the upper biting edges of the lower incisors to peek subtly above the open lower lip!
-        val lowerJaw = Array(lowerRows) { FloatArray(lowerCols) { 0.78f } }
+        // Jaw weight 0.90 rotates the lower arch naturally down with the mandible so lower incisors
+        // remain subtly tucked behind the soft rounded lower lip (matching Reference Panel 4!)
+        val lowerJaw = Array(lowerRows) { FloatArray(lowerCols) { 0.90f } }
         for (r in 0 until lowerRows) {
             val v = r.toFloat() / (lowerRows - 1) // 0=lower gum base -> 1=biting tip
             for (c in 0 until lowerCols) {
                 val u = c.toFloat() / (lowerCols - 1)
                 val uS = u * 2f - 1f
                 val archAng = uS * 1.15f
-                val archRx = 0.118f
-                val archRz = 0.112f
+                val archRx = 0.110f
+                val archRz = 0.104f
 
                 // 10 narrower natural lower anterior teeth (lower incisors are slimmer than upper centrals)
                 val toothPhase = uS * 5.2f + 0.5f
                 val inTooth = abs(toothPhase - floor(toothPhase + 0.5f)) * 2f
                 val toothCrownW = smoothStep(0.18f, 0.44f, v)
                 val embrasureNotch = smoothStep(0.66f, 1.0f, inTooth)
-                val interdentalGroove = -0.0028f * embrasureNotch * toothCrownW
-                val toothConvexZ = 0.0024f * (1f - inTooth * inTooth) * sin(smoothStep(0.20f, 1.0f, v) * PI.toFloat())
-                val tipTuckZ = -0.0042f * smoothStep(0.76f, 1.0f, v)
+                val interdentalGroove = -0.0026f * embrasureNotch * toothCrownW
+                val toothConvexZ = 0.0022f * (1f - inTooth * inTooth) * sin(smoothStep(0.20f, 1.0f, v) * PI.toFloat())
+                val tipTuckZ = -0.0040f * smoothStep(0.76f, 1.0f, v)
 
                 val lx = sin(archAng) * archRx
-                // Sits naturally ~0.015 behind upper arch (healthy slight overjet) and well behind closed lips (~0.74)
-                val baseLz = 0.548f + cos(archAng) * archRz
+                // Sits naturally behind upper arch (healthy slight overjet) and well behind closed lips
+                val baseLz = 0.536f + cos(archAng) * archRz
                 val lz = baseLz + toothConvexZ + interdentalGroove + tipTuckZ
 
-                // Resting biting edge at ly = -0.442 (safely below closed lip part -0.415);
-                // at mouthOpen = 1.0, top ~35% of the lower incisors peek subtly above the open lower lip!
-                val gumBotY = -0.490f + 0.010f * uS * uS
-                val toothLen = 0.048f - 0.006f * uS * uS - 0.0020f * embrasureNotch * smoothStep(0.70f, 1.0f, v)
+                // Resting biting edge at ly = -0.460 (safely below closed lip part -0.415);
+                // at mouthOpen = 1.0, only a soft subtle hint of lower incisors peeks behind the rolled lower lip!
+                val gumBotY = -0.502f + 0.010f * uS * uS
+                val toothLen = 0.042f - 0.006f * uS * uS - 0.0018f * embrasureNotch * smoothStep(0.70f, 1.0f, v)
                 val ly = gumBotY + v * toothLen
 
                 lowerGrid[r][c] = floatArrayOf(lx, ly, lz)
                 lowerM0[r][c] = v
                 lowerM1[r][c] = inTooth
-                // Soft, shadowed lower-enamel AO so bottom teeth read subtly rather than glowing brightly
-                lowerM2[r][c] = (0.70f - 0.28f * uS * uS - 0.10f * embrasureNotch * toothCrownW).coerceIn(0.36f, 0.74f)
+                // Soft shadowed lower-enamel AO so bottom teeth remain understated and never glare stark white
+                lowerM2[r][c] = (0.56f - 0.24f * uS * uS - 0.10f * embrasureNotch * toothCrownW).coerceIn(0.30f, 0.60f)
             }
         }
         emitGridPart(vVault + vUpper, lowerCols, lowerRows, lowerGrid, lowerM0, lowerM1, lowerM2, 1.0f, lowerJaw, floatArrayOf(0f, 0f, 1f))
@@ -537,18 +538,18 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
             // stays full & wide across the open lower oral cavity and closes broadly behind the lower incisors
             val tipT = smoothStep(0.76f, 1.0f, tLen)
             val tipDome = Math.pow((1.0 - Math.pow(tipT.toDouble(), 2.8)).coerceAtLeast(0.0004), 0.34).toFloat()
-            val halfW = 0.126f * (0.96f - 0.10f * smoothStep(0.35f, 0.88f, tLen)) * tipDome
+            val halfW = 0.118f * (0.96f - 0.10f * smoothStep(0.35f, 0.88f, tLen)) * tipDome
             val halfH = 0.036f * (0.88f + 0.12f * sin(tLen * PI.toFloat())) *
-                (0.42f + 0.58f * (1f - smoothStep(0.62f, 1.0f, tLen))) * tipDome
+                (0.44f + 0.56f * (1f - smoothStep(0.62f, 1.0f, tLen))) * tipDome
 
             // Broad dorsal body sits comfortably below the dark cavity crescent beneath the upper incisors,
             // with anterior tip tucked slightly behind the subtle lower dental arch so teeth & tongue never collide
             val zProgress = tLen - 0.14f * smoothStep(0.68f, 1.0f, tLen)
-            val spineZ = 0.362f + 0.284f * zProgress
-            val spineY = -0.468f + 0.014f * sin(tLen * PI.toFloat() * 0.85f) - 0.028f * smoothStep(0.64f, 1.0f, tLen)
+            val spineZ = 0.352f + 0.272f * zProgress
+            val spineY = -0.464f + 0.015f * sin(tLen * PI.toFloat() * 0.85f) - 0.024f * smoothStep(0.64f, 1.0f, tLen)
 
-            // Posterior root anchors gently toward pharynx (0.64), anterior body/tip moves with mandible (0.88)
-            val rowJawW = 0.64f + 0.24f * smoothStep(0.10f, 0.72f, tLen)
+            // Posterior root anchors gently toward pharynx (0.62), anterior body/tip moves with mandible (0.86)
+            val rowJawW = 0.62f + 0.24f * smoothStep(0.10f, 0.72f, tLen)
 
             for (c in 0 until tongueCols) {
                 val uWrap = c.toFloat() / (tongueCols - 1) // 0..1 -> 0..2*PI
@@ -630,7 +631,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                 out[d + 3] = src[s + 3]; out[d + 4] = src[s + 4]; out[d + 5] = src[s + 5]
             } else {
                 val ang = maxJawRad * jw
-                val lp = BlossomUpperBodyBuilder.headWorldToLocal(src[s], src[s + 1], src[s + 2])
+                val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(src[s], src[s + 1], src[s + 2])
                 val rp = BlossomFaceHairV4Builder.rotateLocalAroundJawHinge(lp[0], lp[1], lp[2], ang)
                 // Relax broad U-rounded tongue cleanly onto open mandibular floor behind lower lip
                 if (src[s + 9] > 1.5f) {
@@ -638,7 +639,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                     rp[1] += 0.002f * (1f - 0.50f * tipT)
                     rp[2] += 0.008f * tipT
                 }
-                val wp = BlossomUpperBodyBuilder.headLocalToWorld(rp[0], rp[1], rp[2])
+                val wp = BlossomUpperBodyBuilder.v84HeadLocalToWorld(rp[0], rp[1], rp[2])
 
                 val wnx = src[s + 3]; val wny = src[s + 4]; val wnz = src[s + 5]
                 val lny = wny * BlossomUpperBodyBuilder.COS_PITCH + wnz * BlossomUpperBodyBuilder.SIN_PITCH

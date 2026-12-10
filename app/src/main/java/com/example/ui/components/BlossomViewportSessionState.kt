@@ -548,8 +548,8 @@ class BlossomViewportSessionState {
     internal val betaV83AnatomicalFaceSculptState = mutableStateOf(true)
     var betaV83AnatomicalFaceSculpt: Boolean by betaV83AnatomicalFaceSculptState
 
-    // v84.0 Milestone 1: Unified 3D Craniofacial-Cervical SDF & Feature-Conforming Quad-Loop Topology (ON by default; toggle OFF for v83 A/B)
-    internal val betaV84CraniofacialSdfState = mutableStateOf(true)
+    // v84.0 Milestone 1: Unified 3D Craniofacial-Cervical SDF & Feature-Conforming Quad-Loop Topology (OFF by default; toggle ON in Beta Lab to evaluate)
+    internal val betaV84CraniofacialSdfState = mutableStateOf(false)
     var betaV84CraniofacialSdf: Boolean by betaV84CraniofacialSdfState
 
     /** Effective vulva elastic resistance (0f when toggled OFF while preserving last slider value). */

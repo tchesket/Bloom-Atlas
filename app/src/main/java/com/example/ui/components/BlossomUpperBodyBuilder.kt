@@ -25,6 +25,10 @@ internal object BlossomUpperBodyBuilder {
     const val HEAD_CENTER_Y = 6.42f
     val HEAD_CENTER_Z: Float = BlossomBodyBuilder.mattressSurfaceZ(HEAD_CENTER_Y) + 1.25f
     internal const val HEAD_SCALE = 1.14f
+    // v84 craniofacial SDF head frame (+10% scale to match v83 head-to-body proportion & natural neck length)
+    internal const val V84_HEAD_SCALE = HEAD_SCALE * 1.10f
+    const val V84_HEAD_CENTER_Y = 6.39f
+    val V84_HEAD_CENTER_Z: Float = BlossomBodyBuilder.mattressSurfaceZ(V84_HEAD_CENTER_Y) + 1.22f
     private const val HEAD_PITCH_RAD = 0.09f
     internal val COS_PITCH = cos(HEAD_PITCH_RAD)
     internal val SIN_PITCH = sin(HEAD_PITCH_RAD)
@@ -57,6 +61,23 @@ internal object BlossomUpperBodyBuilder {
         return floatArrayOf(wx / HEAD_SCALE, sy / HEAD_SCALE, sz / HEAD_SCALE)
     }
 
+    internal fun v84HeadLocalToWorld(lx: Float, ly: Float, lz: Float): FloatArray {
+        val sx = lx * V84_HEAD_SCALE
+        val sy = ly * V84_HEAD_SCALE
+        val sz = lz * V84_HEAD_SCALE
+        val wy = V84_HEAD_CENTER_Y + sy * COS_PITCH - sz * SIN_PITCH
+        val wz = V84_HEAD_CENTER_Z + sy * SIN_PITCH + sz * COS_PITCH
+        return floatArrayOf(sx, wy, wz)
+    }
+
+    internal fun v84HeadWorldToLocal(wx: Float, wy: Float, wz: Float): FloatArray {
+        val dy = wy - V84_HEAD_CENTER_Y
+        val dz = wz - V84_HEAD_CENTER_Z
+        val sy = dy * COS_PITCH + dz * SIN_PITCH
+        val sz = -dy * SIN_PITCH + dz * COS_PITCH
+        return floatArrayOf(wx / V84_HEAD_SCALE, sy / V84_HEAD_SCALE, sz / V84_HEAD_SCALE)
+    }
+
     internal fun headNormalToWorld(nx: Float, ny: Float, nz: Float): FloatArray {
         val wy = ny * COS_PITCH - nz * SIN_PITCH
         val wz = ny * SIN_PITCH + nz * COS_PITCH
@@ -74,17 +95,22 @@ internal object BlossomUpperBodyBuilder {
         lz: Float,
         headTurn: Float,
         headPitch: Float = 0f,
-        headRollOffset: Float = 0f
+        headRollOffset: Float = 0f,
+        useV84Pivot: Boolean = false
     ): FloatArray {
-        val wPt = headLocalToWorld(lx, ly, lz)
+        val wPt = if (useV84Pivot) v84HeadLocalToWorld(lx, ly, lz) else headLocalToWorld(lx, ly, lz)
         val turn = headTurn.coerceIn(-1f, 1f)
         val pitch = headPitch.coerceIn(-1f, 1f)
         val rollExtra = headRollOffset.coerceIn(-0.12f, 0.12f)
         if (abs(turn) < 1e-4f && abs(pitch) < 1e-4f && abs(rollExtra) < 1e-4f) {
             return wPt
         }
-        val pivotY = HEAD_CENTER_Y - 0.18f
-        val pivotZ = HEAD_CENTER_Z - 0.22f
+        val pivotY = if (useV84Pivot) V84_HEAD_CENTER_Y - 0.42f else HEAD_CENTER_Y - 0.18f
+        val pivotZ = if (useV84Pivot) {
+            BlossomCraniofacialV84Builder.neckAxisZAt(pivotY) + 0.04f
+        } else {
+            HEAD_CENTER_Z - 0.22f
+        }
         val fullPitch = if (pitch >= 0f) pitch * 0.21f else pitch * 0.34f
         val fullYaw = turn * 0.488f
         val fullRoll = -turn * 0.068f + rollExtra
@@ -2561,7 +2587,7 @@ internal object BlossomUpperBodyBuilder {
                     val ly = eyeCenterY + lny * eyeRadius
                     val lz = eyeCenterZ + lnz * eyeRadius
 
-                    val wPt = headLocalToWorld(lx, ly, lz)
+                    val wPt = if (useV84Eyes) v84HeadLocalToWorld(lx, ly, lz) else headLocalToWorld(lx, ly, lz)
                     val wN = headNormalToWorld(lnx, lny, lnz)
 
                     val irisR = sinA
@@ -3402,7 +3428,11 @@ internal object BlossomUpperBodyBuilder {
         if (!useV4Eyes) {
             for (i in 0 until headMesh.vertexCount) {
                 val s = i * stride
-                val lp = headWorldToLocal(headData[s], headData[s + 1], headData[s + 2])
+                val lp = if (v84Lash) {
+                    v84HeadWorldToLocal(headData[s], headData[s + 1], headData[s + 2])
+                } else {
+                    headWorldToLocal(headData[s], headData[s + 1], headData[s + 2])
+                }
                 if (lp[2] > 0.48f && abs(lp[0]) in 0.08f..0.46f && lp[1] in -0.10f..0.22f) {
                     headLocalPts.add(lp)
                 }
@@ -3606,7 +3636,11 @@ internal object BlossomUpperBodyBuilder {
                     nx /= nLen; ny /= nLen; nz /= nLen
 
                     val pt = localGrid[r][c]
-                    val wPt = headLocalToWorld(pt[0], pt[1], pt[2])
+                    val wPt = if (v84Lash) {
+                        v84HeadLocalToWorld(pt[0], pt[1], pt[2])
+                    } else {
+                        headLocalToWorld(pt[0], pt[1], pt[2])
+                    }
                     val wN = headNormalToWorld(nx, ny, nz)
                     val idx = (baseVert + r * LASH_COLS + c) * stride
                     data[idx] = wPt[0]; data[idx + 1] = wPt[1]; data[idx + 2] = wPt[2]
@@ -3854,16 +3888,21 @@ internal object BlossomUpperBodyBuilder {
         val lidLiftDeltaBuf = FloatArray(headMesh.vertexCount * 6)
         var lidLiftCount = 0
 
+        val rigHeadScale = if (useV84Face && !useV4Eyes) V84_HEAD_SCALE else HEAD_SCALE
         fun localDeltaToWorldPre(dlx: Float, dly: Float, dlz: Float): FloatArray {
-            val sx = dlx * HEAD_SCALE
-            val sy = dly * HEAD_SCALE
-            val sz = dlz * HEAD_SCALE
+            val sx = dlx * rigHeadScale
+            val sy = dly * rigHeadScale
+            val sz = dlz * rigHeadScale
             return floatArrayOf(sx, sy * COS_PITCH - sz * SIN_PITCH, sy * SIN_PITCH + sz * COS_PITCH)
         }
 
         for (i in 0 until headMesh.vertexCount) {
             val s = i * 6
-            val local = headWorldToLocal(headRest[s], headRest[s + 1], headRest[s + 2])
+            val local = if (useV84Face && !useV4Eyes) {
+                v84HeadWorldToLocal(headRest[s], headRest[s + 1], headRest[s + 2])
+            } else {
+                headWorldToLocal(headRest[s], headRest[s + 1], headRest[s + 2])
+            }
             val lx = local[0]
             val ly = local[1]
             val lz = local[2]
@@ -3984,7 +4023,11 @@ internal object BlossomUpperBodyBuilder {
                 }
             }
 
-            val closedW = headLocalToWorld(lx, targetLy, targetLz)
+            val closedW = if (useV84Face && !useV4Eyes) {
+                v84HeadLocalToWorld(lx, targetLy, targetLz)
+            } else {
+                headLocalToWorld(lx, targetLy, targetLz)
+            }
             var cnx = headRest[s + 3]
             var cny = headRest[s + 4]
             var cnz = headRest[s + 5]
@@ -4111,17 +4154,21 @@ internal object BlossomUpperBodyBuilder {
         var nostrilCount = 0
 
         fun localDeltaToWorld(dlx: Float, dly: Float, dlz: Float): FloatArray {
-            val sx = dlx * HEAD_SCALE
-            val sy = dly * HEAD_SCALE
-            val sz = dlz * HEAD_SCALE
+            val sx = dlx * rigHeadScale
+            val sy = dly * rigHeadScale
+            val sz = dlz * rigHeadScale
             return floatArrayOf(sx, sy * COS_PITCH - sz * SIN_PITCH, sy * SIN_PITCH + sz * COS_PITCH)
         }
 
         for (i in 0 until headMesh.vertexCount) {
             val s = i * 6
             val wy = headRest[s + 1]
-            if (wy <= (if (useV84Face) 5.36f else 5.58f)) continue
-            val local = headWorldToLocal(headRest[s], wy, headRest[s + 2])
+            if (wy <= (if (useV84Face) 5.30f else 5.58f)) continue
+            val local = if (useV84Face && !useV4Eyes) {
+                v84HeadWorldToLocal(headRest[s], wy, headRest[s + 2])
+            } else {
+                headWorldToLocal(headRest[s], wy, headRest[s + 2])
+            }
             val lx = local[0]
             val ly = local[1]
             val lz = local[2]
@@ -4129,7 +4176,7 @@ internal object BlossomUpperBodyBuilder {
             val ax = abs(lx)
             val side = if (lx >= 0f) 1f else -1f
 
-            if (wy > 5.81f) {
+            if (wy > (if (useV84Face) 5.54f else 5.81f)) {
                 // 1. v74.0 Serene natural micro-smile warmth (aligned to narrower mouth corners ax=0.178, gentle apple lift without wide stretching)
                 if (ly in -0.58f..0.06f && ax < 0.48f) {
                     val cornerW = exp(-(((ax - 0.178f) / 0.072f).let { it * it } + ((ly + 0.432f) / 0.058f).let { it * it }))
@@ -4316,14 +4363,15 @@ internal object BlossomUpperBodyBuilder {
                 //   around the anatomical TMJ pivot (`V84_JAW_OPEN_MAX_RAD`) into a rounded oval U-curve!
                 val od = v84OralSleeveDepth[i]
                 val oSign = v84OralUpperSign[i]
-                if ((ly in -0.92f..-0.28f && ax < 0.46f && lz > 0.14f) || od > 0.001f) {
+                if ((ly in -0.92f..-0.28f && ax < 0.48f && lz > 0.02f) || od > 0.001f) {
                     val lipHalfW = BlossomCraniofacialV84Builder.LIP_HALF_W
                     val lipU = (ax / lipHalfW).coerceIn(0f, 1.50f)
-                    val uOval = (ax / 0.156f).coerceIn(0f, 1f)
-                    val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 1.18).toFloat()
+                    val uOval = (ax / 0.152f).coerceIn(0f, 1f)
+                    val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 1.06).toFloat()
                     val lipPartY = BlossomCraniofacialV84Builder.LIP_PART_CENTER_Y + 0.0115f * lipU * lipU
                     val dyFromSlit = ly - lipPartY
-                    val neckFade = smoothStep(5.36f, 5.50f, wy) * smoothStep(0.16f, 0.38f, lz)
+                    // Smooth submental-to-neck transition so mandible swings down gracefully without a 90-deg throat notch
+                    val neckFade = smoothStep(5.30f, 5.47f, wy) * smoothStep(0.02f, 0.36f, lz)
 
                     // Exact topological upper/lower lip & sleeve split:
                     // - Every vertex on the concentric mouth rings (`abs(oSign) > 0.02` OR `od > 0.001`)
@@ -4332,8 +4380,8 @@ internal object BlossomUpperBodyBuilder {
                     // - Exterior cheek/chin vertices outside the mouth loops (`oSign == 0, od == 0`) use
                     //   a smooth, corner-widened vertical blend `belowExt` so cheeks & modiolus stretch cleanly!
                     val isSleeve = smoothStep(0.002f, 0.05f, od)
-                    val cornerRamp = smoothStep(0.115f, 0.195f, ax)
-                    val splitHalf = 0.012f + 0.098f * cornerRamp * cornerRamp
+                    val cornerRamp = smoothStep(0.108f, 0.190f, ax)
+                    val splitHalf = 0.012f + 0.102f * cornerRamp * cornerRamp
                     val belowExt = smoothStep(splitHalf, -splitHalf, dyFromSlit)
                     val belowTopo = smoothStep(0.65f, -0.65f, oSign)
                     val topoTrust = max(isSleeve, smoothStep(0.05f, 0.35f, abs(oSign)))
@@ -4343,10 +4391,9 @@ internal object BlossomUpperBodyBuilder {
                     val aboveTopo = smoothStep(-0.65f, 0.65f, oSign)
                     val finalAboveW = aboveExt * (1f - topoTrust) + aboveTopo * topoTrust
 
-                    // Cohesive, fold-proof upper-lip arch lift: broad smooth vertical/horizontal falloff
-                    // guarantees strictly positive surface Jacobian (ZERO quad fold-overs or corner specks!)
-                    val upperVertEnv = (1f - smoothStep(0.024f, 0.160f, dyFromSlit.coerceAtLeast(0f)))
-                    val upperHorizEnv = exp(-((ax / 0.138f).let { it * it })) * smoothStep(0.24f, 0.13f, ax)
+                    // Cohesive, fold-proof upper-lip arch lift (restrained so upper lip never flares outward in profile)
+                    val upperVertEnv = (1f - smoothStep(0.022f, 0.148f, dyFromSlit.coerceAtLeast(0f)))
+                    val upperHorizEnv = exp(-((ax / 0.132f).let { it * it })) * smoothStep(0.23f, 0.12f, ax)
                     val upperLiftExt = finalAboveW * upperVertEnv * (0.55f * ovalArc + 0.45f * upperHorizEnv) * smoothStep(0.42f, 0.56f, lz) * neckFade
                     val upperLiftSleeve = aboveTopo * ovalArc * (1f - smoothStep(0.28f, 0.82f, od))
                     val upperLiftW = (upperLiftExt * (1f - isSleeve) + upperLiftSleeve * isSleeve).coerceIn(0f, 1f)
@@ -4371,20 +4418,21 @@ internal object BlossomUpperBodyBuilder {
                     val cornerBuccalBackZ = -0.044f * cornerBuccalW
 
                     // True anatomical TMJ jaw hinge carrying lower lip, chin, anterior mandible & lower oral floor
-                    val jawOvalBell = exp(-((ax / 0.310f).let { it * it }))
-                    val jawBottomFade = smoothStep(-0.92f, -0.76f, ly)
+                    // Broadened lateral oval bell (0.395) keeps the open chin softly oval instead of pinching into a V!
+                    val jawOvalBell = exp(-((ax / 0.395f).let { it * it }))
+                    val jawBottomFade = smoothStep(-0.90f, -0.68f, ly)
                     val sleeveDepthDamp = 1f - 0.48f * smoothStep(0.58f, 1.0f, od)
                     val extJawEnv = jawOvalBell * jawBottomFade * neckFade
-                    val sleeveJawEnv = (0.45f + 0.55f * ovalArc) * sleeveDepthDamp
+                    val sleeveJawEnv = (0.48f + 0.52f * ovalArc) * sleeveDepthDamp
                     val jawWeight = (finalBelowW * (extJawEnv * (1f - isSleeve) + sleeveJawEnv * isSleeve)).coerceIn(0f, 1f)
 
-                    // Plush lower-lip roll staying soft, rounded & strictly IN FRONT of the solid 3D tongue
+                    // Gentle lower-lip tuck hugging the curved lower dental arch (eliminates profile shovel overhang!)
                     val lowerLipPillowW = finalBelowW * (1f - isSleeve) *
-                        exp(-(((dyFromSlit + 0.030f) / 0.032f).let { it * it })) * ovalArc *
+                        exp(-(((dyFromSlit + 0.028f) / 0.030f).let { it * it })) * ovalArc *
                         smoothStep(0.44f, 0.58f, lz) * neckFade
 
-                    // Soft natural commissure rounding pulling corners gently inward into an expressive oval
-                    val cornerExtW = exp(-(((ax - 0.148f) / 0.046f).let { it * it } + ((ly + 0.414f) / 0.056f).let { it * it })) *
+                    // Soft natural commissure rounding pulling corners gently inward into Reference Panel 4's rounded oval
+                    val cornerExtW = exp(-(((ax - 0.142f) / 0.044f).let { it * it } + ((ly + 0.415f) / 0.054f).let { it * it })) *
                         smoothStep(0.38f, 0.56f, lz) * neckFade
                     val cornerInW = (cornerExtW * (1f - isSleeve) + cornerBuccalW * isSleeve).coerceIn(0f, 1f)
 
@@ -4399,14 +4447,19 @@ internal object BlossomUpperBodyBuilder {
                     val jawDly = if (hinged != null) hinged[1] - ly else 0f
                     val jawDlz = if (hinged != null) hinged[2] - lz else 0f
 
+                    // Gentle submental stretch ease so underside of chin glides smoothly into the throat without a sharp notch
+                    val submentalEaseZ = if (isSleeve < 0.05f && ly < -0.52f && lz < 0.56f) {
+                        0.022f * smoothStep(0.56f, 0.18f, lz) * smoothStep(-0.52f, -0.68f, ly) * jawWeight
+                    } else 0f
+
                     // Subtle lower oral floor recession strictly behind the lower dental arch & solid 3D tongue
                     val lowerFloorDropY = if (od > 0.15f && oSign < -0.15f) {
                         -0.024f * smoothStep(0.15f, 0.58f, od) * smoothStep(-0.15f, -0.75f, oSign) * (1f - smoothStep(0.75f, 1.0f, od))
                     } else 0f
 
-                    val dlxM = -side * 0.015f * cornerInW
-                    var dlyM = 0.034f * upperLiftW + palateLiftY + jawDly + lowerFloorDropY
-                    var dlzM = jawDlz + 0.003f * upperLiftW * (1f - isSleeve) + 0.011f * lowerLipPillowW + palateBackZ + cornerBuccalBackZ
+                    val dlxM = -side * 0.012f * cornerInW
+                    var dlyM = 0.025f * upperLiftW + palateLiftY + jawDly + lowerFloorDropY
+                    var dlzM = jawDlz - 0.003f * upperLiftW * (1f - isSleeve) - 0.010f * lowerLipPillowW + submentalEaseZ + palateBackZ + cornerBuccalBackZ
 
                     // Hard geometric invariant: upper & corner oral mucosal sleeve (od > 0.002, oSign >= -0.05) MUST
                     // stay strictly below the philtrum hollow AND strictly behind the curved exterior philtrum/cheek
@@ -4417,7 +4470,7 @@ internal object BlossomUpperBodyBuilder {
                             dlyM = (maxSafeRoofY - ly).coerceAtLeast(0f)
                         }
                         val sleeveRecessT = smoothStep(0.002f, 0.22f, od)
-                        val maxSafeSleeveZ = 0.706f - 1.25f * ax * ax - 0.064f * sleeveRecessT
+                        val maxSafeSleeveZ = 0.682f - 1.25f * ax * ax - 0.064f * sleeveRecessT
                         if (lz + dlzM > maxSafeSleeveZ) {
                             dlzM = maxSafeSleeveZ - lz
                         }
@@ -4795,7 +4848,7 @@ internal object BlossomUpperBodyBuilder {
                 val isUpper = stripIdx < 2
                 val v84LashRig = useV84Face && !useV4Eyes
                 val uMin = if (v84LashRig) (if (isUpper) -0.88f else -0.82f) else (if (isUpper) LASH_UPPER_U_MIN else LASH_LOWER_U_MIN)
-                val uMax = if (v84LashRig) (if (isUpper) 0.92f else 0.86f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
+                val uMax = if (v84LashRig) (if (isUpper) 0.88f else 0.82f) else (if (isUpper) LASH_UPPER_U_MAX else LASH_LOWER_U_MAX)
                 val closedGrid = Array(LASH_ROWS) { Array(LASH_COLS) { FloatArray(3) } }
 
                 for (c in 0 until LASH_COLS) {
@@ -4803,7 +4856,11 @@ internal object BlossomUpperBodyBuilder {
                     val eyeU = uMin + (uMax - uMin) * u01
                     val rootVert = baseVert + c
                     val rs = rootVert * 6
-                    val rootLocal = headWorldToLocal(lashRest[rs], lashRest[rs + 1], lashRest[rs + 2])
+                    val rootLocal = if (v84LashRig) {
+                        v84HeadWorldToLocal(lashRest[rs], lashRest[rs + 1], lashRest[rs + 2])
+                    } else {
+                        headWorldToLocal(lashRest[rs], lashRest[rs + 1], lashRest[rs + 2])
+                    }
                     for (r in 0 until LASH_ROWS) {
                         val t = r.toFloat() / (LASH_ROWS - 1)
                         closedGrid[r][c] = evaluateLashPointLocal(
@@ -4849,7 +4906,11 @@ internal object BlossomUpperBodyBuilder {
 
                         val vIdx = baseVert + r * LASH_COLS + c
                         val pt = closedGrid[r][c]
-                        val wPt = headLocalToWorld(pt[0], pt[1], pt[2])
+                        val wPt = if (v84LashRig) {
+                            v84HeadLocalToWorld(pt[0], pt[1], pt[2])
+                        } else {
+                            headLocalToWorld(pt[0], pt[1], pt[2])
+                        }
                         val wN = headNormalToWorld(nx, ny, nz)
                         val d = vIdx * 6
                         lashClosed[d] = wPt[0]; lashClosed[d + 1] = wPt[1]; lashClosed[d + 2] = wPt[2]
@@ -4965,7 +5026,8 @@ internal object BlossomUpperBodyBuilder {
         headTurn: Float,
         headPitch: Float = 0f,
         headRollOffset: Float = 0f,
-        outMat4: FloatArray
+        outMat4: FloatArray,
+        useV84Pivot: Boolean = false
     ) {
         val turn = headTurn.coerceIn(-1f, 1f)
         val pitch = headPitch.coerceIn(-1f, 1f)
@@ -4977,8 +5039,12 @@ internal object BlossomUpperBodyBuilder {
             outMat4[12] = 0f; outMat4[13] = 0f; outMat4[14] = 0f; outMat4[15] = 1f
             return
         }
-        val pivotY = HEAD_CENTER_Y - 0.18f
-        val pivotZ = HEAD_CENTER_Z - 0.22f
+        val pivotY = if (useV84Pivot) V84_HEAD_CENTER_Y - 0.42f else HEAD_CENTER_Y - 0.18f
+        val pivotZ = if (useV84Pivot) {
+            BlossomCraniofacialV84Builder.neckAxisZAt(pivotY) + 0.04f
+        } else {
+            HEAD_CENTER_Z - 0.22f
+        }
         val fullPitch = if (pitch >= 0f) pitch * 0.21f else pitch * 0.34f
         val fullYaw = turn * 0.488f
         val fullRoll = -turn * 0.068f + rollExtra
@@ -5086,8 +5152,17 @@ internal object BlossomUpperBodyBuilder {
         val nostrilW = nostrilBreath.coerceIn(0f, 1f)
         val mouthOpenW = mouthOpen.coerceIn(0f, 1f)
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val pivotY = HEAD_CENTER_Y - 0.18f
-        val pivotZ = HEAD_CENTER_Z - 0.22f
+        val activeHeadScale = if (cache.useV84CraniofacialSdf) V84_HEAD_SCALE else HEAD_SCALE
+        val activeHeadCy = if (cache.useV84CraniofacialSdf) V84_HEAD_CENTER_Y else HEAD_CENTER_Y
+        val activeHeadCz = if (cache.useV84CraniofacialSdf) V84_HEAD_CENTER_Z else HEAD_CENTER_Z
+        // For v84, anchor head-turn pivot directly on the anatomical atlanto-occipital cervical spine axis
+        // so yaw twists the neck cleanly in place without pendulum swing and pitch/roll bend naturally.
+        val pivotY = if (cache.useV84CraniofacialSdf) V84_HEAD_CENTER_Y - 0.42f else HEAD_CENTER_Y - 0.18f
+        val pivotZ = if (cache.useV84CraniofacialSdf) {
+            BlossomCraniofacialV84Builder.neckAxisZAt(pivotY) + 0.04f
+        } else {
+            HEAD_CENTER_Z - 0.22f
+        }
 
         // Per-submesh dirty checks: idle blinks, saccades, nostril flare & mouth morphs skip untouched hair & body VBOs
         val needMouthMat = cache.mouthMatDirty || mouthOpenW != cache.lastMouthMatOpenW
@@ -5230,7 +5305,7 @@ internal object BlossomUpperBodyBuilder {
                 val v84EyeCz = BlossomCraniofacialV84Builder.EYE_CENTER_Z
                 val v84EyeR = BlossomCraniofacialV84Builder.EYE_RADIUS
                 // v74.0 Smooth spherical-arc chord lift during partial blink/wink (0 at open=0 & closed=1; prevents inward lid collapse over cornea!)
-                val arcScaleZ = 0.0062f * HEAD_SCALE
+                val arcScaleZ = 0.0062f * activeHeadScale
                 val arcWy = -arcScaleZ * SIN_PITCH
                 val arcWz = arcScaleZ * COS_PITCH
                 for (k in bIdx.indices) {
@@ -5245,7 +5320,7 @@ internal object BlossomUpperBodyBuilder {
                         buf[h + 2] = buf[h + 2] + (bClosed[b + 2] - buf[h + 2]) * vBlink
                     } else {
                         val dyTravel = abs(bClosed[b + 1] - buf[h + 1]) + abs(bClosed[b + 2] - buf[h + 2])
-                        val arcW = (4f * vBlink * (1f - vBlink)) * (dyTravel / (0.048f * HEAD_SCALE)).coerceIn(0f, 1f)
+                        val arcW = (4f * vBlink * (1f - vBlink)) * (dyTravel / (0.048f * activeHeadScale)).coerceIn(0f, 1f)
                         var wx = buf[h] + (bClosed[b] - buf[h]) * vBlink
                         var wy = buf[h + 1] + (bClosed[b + 1] - buf[h + 1]) * vBlink + arcWy * arcW
                         var wz = buf[h + 2] + (bClosed[b + 2] - buf[h + 2]) * vBlink + arcWz * arcW
@@ -5254,11 +5329,11 @@ internal object BlossomUpperBodyBuilder {
                         if (isV84Blink && dyTravel > 0.004f) {
                             val side = if (bRight[k]) 1f else -1f
                             val hw = bHorizW[k]
-                            val dyL = wy - HEAD_CENTER_Y
-                            val dzL = wz - HEAD_CENTER_Z
-                            val lx = wx / HEAD_SCALE
-                            val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
-                            var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                            val dyL = wy - activeHeadCy
+                            val dzL = wz - activeHeadCz
+                            val lx = wx / activeHeadScale
+                            val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / activeHeadScale
+                            var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / activeHeadScale
                             val dxE = lx - side * v84EyeCxAbs
                             val dyE = ly - v84EyeCy
                             val rad2 = dxE * dxE + dyE * dyE
@@ -5267,12 +5342,12 @@ internal object BlossomUpperBodyBuilder {
                                 val minLz = v84EyeCz + sqrt(clearR * clearR - rad2)
                                 if (lz < minLz) {
                                     lz = lz + (minLz - lz) * hw
-                                    val sxW = lx * HEAD_SCALE
-                                    val syW = ly * HEAD_SCALE
-                                    val szW = lz * HEAD_SCALE
+                                    val sxW = lx * activeHeadScale
+                                    val syW = ly * activeHeadScale
+                                    val szW = lz * activeHeadScale
                                     wx = sxW
-                                    wy = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
-                                    wz = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
+                                    wy = activeHeadCy + syW * COS_PITCH - szW * SIN_PITCH
+                                    wz = activeHeadCz + syW * SIN_PITCH + szW * COS_PITCH
                                 }
                             }
                         }
@@ -5358,11 +5433,11 @@ internal object BlossomUpperBodyBuilder {
                 val eyeCx = side * eyeCxAbs
                 val s = i * 6
                 // Inline scalar equivalent of headWorldToLocal -> rotate -> headLocalToWorld
-                val dyL = src[s + 1] - HEAD_CENTER_Y
-                val dzL = src[s + 2] - HEAD_CENTER_Z
-                val lPtX = src[s] / HEAD_SCALE
-                val lPtY = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
-                val lPtZ = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                val dyL = src[s + 1] - activeHeadCy
+                val dzL = src[s + 2] - activeHeadCz
+                val lPtX = src[s] / activeHeadScale
+                val lPtY = (dyL * COS_PITCH + dzL * SIN_PITCH) / activeHeadScale
+                val lPtZ = (-dyL * SIN_PITCH + dzL * COS_PITCH) / activeHeadScale
                 val rx = lPtX - eyeCx
                 val ry = lPtY - eyeCenterY
                 val rz = lPtZ - eyeCenterZ
@@ -5370,11 +5445,11 @@ internal object BlossomUpperBodyBuilder {
                 val z0 = ry * spG + rz * cpG
                 val x1 = rx * cyG + z0 * syG
                 val z1 = -rx * syG + z0 * cyG
-                val sxW = (eyeCx + x1) * HEAD_SCALE
-                val syW = (eyeCenterY + y0) * HEAD_SCALE
-                val szW = (eyeCenterZ + z1) * HEAD_SCALE
-                val wPtY = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
-                val wPtZ = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
+                val sxW = (eyeCx + x1) * activeHeadScale
+                val syW = (eyeCenterY + y0) * activeHeadScale
+                val szW = (eyeCenterZ + z1) * activeHeadScale
+                val wPtY = activeHeadCy + syW * COS_PITCH - szW * SIN_PITCH
+                val wPtZ = activeHeadCz + syW * SIN_PITCH + szW * COS_PITCH
 
                 // Rotate rest world normal in head-local frame (inline headNormalToWorld)
                 val wnx = src[s + 3]; val wny = src[s + 4]; val wnz = src[s + 5]
@@ -5403,11 +5478,11 @@ internal object BlossomUpperBodyBuilder {
             val buf = cache.lashWorkScratch
             System.arraycopy(src, 0, buf, 0, buf.size)
             val vCount = eyelashesMesh.vertexCount
-            val liftSy = 0.0080f * HEAD_SCALE
-            val liftSz = -0.0022f * HEAD_SCALE
+            val liftSy = 0.0080f * activeHeadScale
+            val liftSz = -0.0022f * activeHeadScale
             val liftWy = liftSy * COS_PITCH - liftSz * SIN_PITCH
             val liftWz = liftSy * SIN_PITCH + liftSz * COS_PITCH
-            val arcLashScaleZ = 0.0062f * HEAD_SCALE
+            val arcLashScaleZ = 0.0062f * activeHeadScale
             val arcLashWy = -arcLashScaleZ * SIN_PITCH
             val arcLashWz = arcLashScaleZ * COS_PITCH
             for (i in 0 until vCount) {
@@ -5426,11 +5501,11 @@ internal object BlossomUpperBodyBuilder {
                     var wz = buf[s + 2] + (closed[s + 2] - buf[s + 2]) * sideBlink + arcLashWz * arcW
                     if (cache.useV84CraniofacialSdf && isUpper) {
                         val side = if (cache.lashVertIsRight[i]) 1f else -1f
-                        val dyL = wy - HEAD_CENTER_Y
-                        val dzL = wz - HEAD_CENTER_Z
-                        val lx = wx / HEAD_SCALE
-                        val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
-                        var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                        val dyL = wy - activeHeadCy
+                        val dzL = wz - activeHeadCz
+                        val lx = wx / activeHeadScale
+                        val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / activeHeadScale
+                        var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / activeHeadScale
                         val dxE = lx - side * BlossomCraniofacialV84Builder.EYE_CENTER_X
                         val dyE = ly - BlossomCraniofacialV84Builder.EYE_CENTER_Y
                         val rad2 = dxE * dxE + dyE * dyE
@@ -5439,10 +5514,10 @@ internal object BlossomUpperBodyBuilder {
                             val minLz = BlossomCraniofacialV84Builder.EYE_CENTER_Z + sqrt(lashClearR * lashClearR - rad2)
                             if (lz < minLz) {
                                 lz = minLz
-                                val syW = ly * HEAD_SCALE
-                                val szW = lz * HEAD_SCALE
-                                wy = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
-                                wz = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
+                                val syW = ly * activeHeadScale
+                                val szW = lz * activeHeadScale
+                                wy = activeHeadCy + syW * COS_PITCH - szW * SIN_PITCH
+                                wz = activeHeadCz + syW * SIN_PITCH + szW * COS_PITCH
                             }
                         }
                     }
@@ -5470,11 +5545,11 @@ internal object BlossomUpperBodyBuilder {
             val buf = cache.eyelidRimsWorkScratch
             System.arraycopy(src, 0, buf, 0, buf.size)
             val vCount = eyelidRimsMesh.vertexCount
-            val liftSy = 0.0080f * HEAD_SCALE
-            val liftSz = -0.0022f * HEAD_SCALE
+            val liftSy = 0.0080f * activeHeadScale
+            val liftSz = -0.0022f * activeHeadScale
             val liftWy = liftSy * COS_PITCH - liftSz * SIN_PITCH
             val liftWz = liftSy * SIN_PITCH + liftSz * COS_PITCH
-            val arcRimScaleZ = 0.0062f * HEAD_SCALE
+            val arcRimScaleZ = 0.0062f * activeHeadScale
             val arcRimWy = -arcRimScaleZ * SIN_PITCH
             val arcRimWz = arcRimScaleZ * COS_PITCH
             for (i in 0 until vCount) {
@@ -5493,11 +5568,11 @@ internal object BlossomUpperBodyBuilder {
                     var wz = buf[s + 2] + (closed[s + 2] - buf[s + 2]) * sideBlink + arcRimWz * arcW
                     if (cache.useV84CraniofacialSdf && isUpper) {
                         val side = if (cache.eyelidRimsIsRight[i]) 1f else -1f
-                        val dyL = wy - HEAD_CENTER_Y
-                        val dzL = wz - HEAD_CENTER_Z
-                        val lx = wx / HEAD_SCALE
-                        val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / HEAD_SCALE
-                        var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / HEAD_SCALE
+                        val dyL = wy - activeHeadCy
+                        val dzL = wz - activeHeadCz
+                        val lx = wx / activeHeadScale
+                        val ly = (dyL * COS_PITCH + dzL * SIN_PITCH) / activeHeadScale
+                        var lz = (-dyL * SIN_PITCH + dzL * COS_PITCH) / activeHeadScale
                         val dxE = lx - side * BlossomCraniofacialV84Builder.EYE_CENTER_X
                         val dyE = ly - BlossomCraniofacialV84Builder.EYE_CENTER_Y
                         val rad2 = dxE * dxE + dyE * dyE
@@ -5506,10 +5581,10 @@ internal object BlossomUpperBodyBuilder {
                             val minLz = BlossomCraniofacialV84Builder.EYE_CENTER_Z + sqrt(rimClearR * rimClearR - rad2)
                             if (lz < minLz) {
                                 lz = minLz
-                                val syW = ly * HEAD_SCALE
-                                val szW = lz * HEAD_SCALE
-                                wy = HEAD_CENTER_Y + syW * COS_PITCH - szW * SIN_PITCH
-                                wz = HEAD_CENTER_Z + syW * SIN_PITCH + szW * COS_PITCH
+                                val syW = ly * activeHeadScale
+                                val szW = lz * activeHeadScale
+                                wy = activeHeadCy + syW * COS_PITCH - szW * SIN_PITCH
+                                wz = activeHeadCz + syW * SIN_PITCH + szW * COS_PITCH
                             }
                         }
                     }
@@ -5765,11 +5840,11 @@ internal object BlossomUpperBodyBuilder {
                                 val scmBand = exp(-((ax - scmX) / 0.088f).let { it * it }) *
                                     smoothBell(ry, 4.94f, 5.62f, 0.11f) * smoothStep(0.05f, 0.65f, tmp[5])
                                 val isContralateral = (fullYaw > 0f && rx < 0f) || (fullYaw < 0f && rx > 0f)
-                                val scmDrive = (if (isContralateral) (yawAbsH / 0.55f).coerceIn(0f, 1f) * 0.015f else 0f) +
-                                    (extHeadH / 0.45f).coerceIn(0f, 1f) * 0.008f
+                                val scmDrive = (if (isContralateral) (yawAbsH / 0.55f).coerceIn(0f, 1f) * 0.009f else 0f) +
+                                    (extHeadH / 0.45f).coerceIn(0f, 1f) * 0.0045f
                                 if (scmDrive > 1e-4f && scmBand > 1e-3f) {
                                     val wScm = wBodyStitch + (1f - wBodyStitch) * w
-                                    val lift = scmDrive * scmBand * smoothStep(0.02f, 0.30f, wScm)
+                                    val lift = scmDrive * scmBand * smoothStep(0.05f, 0.35f, wScm)
                                     tmp[2] += lift
                                     val nShiftX = (if (rx >= 0f) 1f else -1f) * (ax - scmX) * (-1.4f) * lift
                                     val nx = tmp[3] + nShiftX; val ny = tmp[4]; val nz = tmp[5]

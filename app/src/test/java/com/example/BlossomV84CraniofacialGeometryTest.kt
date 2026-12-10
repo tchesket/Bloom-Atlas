@@ -171,7 +171,7 @@ class BlossomV84CraniofacialGeometryTest {
                 val cx = (data[ba] + data[bb] + data[bc]) / 3f
                 val cy = (data[ba + 1] + data[bb + 1] + data[bc + 1]) / 3f
                 val cz = (data[ba + 2] + data[bb + 2] + data[bc + 2]) / 3f
-                val lp = BlossomUpperBodyBuilder.headWorldToLocal(cx, cy, cz)
+                val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(cx, cy, cz)
                 worstTriInfo = "tri=$t dot=$alignDot world=($cx,$cy,$cz) local=(${lp[0]},${lp[1]},${lp[2]}) tags=(${res.vertexTags[a]},${res.vertexTags[b]},${res.vertexTags[c]})"
             }
             if (alignDot <= 0f) {
@@ -238,7 +238,7 @@ class BlossomV84CraniofacialGeometryTest {
                 absSdfSum += d
                 if (d > maxAbsSdf) {
                     maxAbsSdf = d
-                    val lp = BlossomUpperBodyBuilder.headWorldToLocal(wx, wy, wz)
+                    val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(wx, wy, wz)
                     maxSdfInfo = "v=$i d=$d tag=${res.vertexTags[i]} od=$od local=(${lp[0]},${lp[1]},${lp[2]})"
                 }
             }
@@ -251,13 +251,13 @@ class BlossomV84CraniofacialGeometryTest {
         // Verify left and right eye margin loops sit symmetrically around EYE_CENTER_X / EYE_CENTER_Y
         for (idx in res.eyeMarginLeftIndices) {
             val b = idx * stride
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(data[b], data[b + 1], data[b + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[b], data[b + 1], data[b + 2])
             eyeLeftCenterX += lp[0]
             eyeLeftCenterY += lp[1]
         }
         for (idx in res.eyeMarginRightIndices) {
             val b = idx * stride
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(data[b], data[b + 1], data[b + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[b], data[b + 1], data[b + 2])
             eyeRightCenterX += lp[0]
             eyeRightCenterY += lp[1]
         }
@@ -432,7 +432,7 @@ class BlossomV84CraniofacialGeometryTest {
 
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(data[b], data[b + 1], data[b + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[b], data[b + 1], data[b + 2])
             val ax = abs(lp[0])
             val ly = lp[1]
             val lz = lp[2]
@@ -582,7 +582,9 @@ class BlossomV84CraniofacialGeometryTest {
             VulvaDeformationState().betaV84CraniofacialSdf
         )
         val session = BlossomViewportSessionState()
-        assertTrue("App UI session enables betaV84CraniofacialSdf by default for Milestone 1 evaluation", session.betaV84CraniofacialSdf)
+        assertFalse("App UI session disables betaV84CraniofacialSdf by default so v83 is the active baseline", session.betaV84CraniofacialSdf)
+        assertTrue("App UI session keeps betaV83AnatomicalFaceSculpt enabled by default", session.betaV83AnatomicalFaceSculpt)
+        session.betaV84CraniofacialSdf = true
         session.disableAllBetaToggles()
         assertFalse("disableAllBetaToggles clears betaV84CraniofacialSdf", session.betaV84CraniofacialSdf)
 
@@ -646,7 +648,7 @@ class BlossomV84CraniofacialGeometryTest {
             var maxOuterProtrusion = Float.NEGATIVE_INFINITY
             for (i in 0 until scene.blossomEyelidRimsMesh.vertexCount) {
                 val b = i * stride
-                val lp = BlossomUpperBodyBuilder.headWorldToLocal(rimData[b], rimData[b + 1], rimData[b + 2])
+                val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(rimData[b], rimData[b + 1], rimData[b + 2])
                 val eyeU = (abs(lp[0]) - eyeCx) / eyeHalfW
                 maxAbsEyeU = max(maxAbsEyeU, abs(eyeU))
                 if (eyeU > 0.78f) {
@@ -671,14 +673,14 @@ class BlossomV84CraniofacialGeometryTest {
         var socketChecked = 0
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
             if (lp[2] < 0.50f) continue
             val dx = abs(lp[0]) - eyeCx
             val dy = lp[1] - eyeCy
             val dz = lp[2] - eyeCz
             if (abs(dx) < 0.085f && abs(dy) < 0.045f) {
                 val clearance = sqrt(dx * dx + dy * dy + dz * dz) - eyeR
-                val lpRest = BlossomUpperBodyBuilder.headWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
+                val lpRest = BlossomUpperBodyBuilder.v84HeadWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
                 val rDx = abs(lpRest[0]) - eyeCx
                 val rDy = lpRest[1] - eyeCy
                 val rDz = lpRest[2] - eyeCz
@@ -727,7 +729,7 @@ class BlossomV84CraniofacialGeometryTest {
         for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
             val b = i * stride
             val part = restMouthData[b + 9]
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(restMouthData[b], restMouthData[b + 1], restMouthData[b + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(restMouthData[b], restMouthData[b + 1], restMouthData[b + 2])
             if (part in 0.7f..1.3f) {
                 maxTeethRestZ = max(maxTeethRestZ, lp[2])
             } else if (part > 1.7f) {
@@ -740,7 +742,7 @@ class BlossomV84CraniofacialGeometryTest {
         var maxLipRestZ = Float.NEGATIVE_INFINITY
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
             if (abs(lp[0]) < 0.06f && lp[1] in -0.45f..-0.37f && lp[2] > 0.55f) {
                 maxLipRestZ = max(maxLipRestZ, lp[2])
             }
@@ -770,10 +772,10 @@ class BlossomV84CraniofacialGeometryTest {
         var restChinMinY = Float.POSITIVE_INFINITY
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
-            val lpR = BlossomUpperBodyBuilder.headWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
+            val lpR = BlossomUpperBodyBuilder.v84HeadWorldToLocal(restHeadData[b], restHeadData[b + 1], restHeadData[b + 2])
             if (abs(lpR[0]) < 0.05f && lpR[1] in -0.67f..-0.50f && lpR[2] > 0.52f) {
                 restChinMinY = min(restChinMinY, lpR[1])
-                val lpO = BlossomUpperBodyBuilder.headWorldToLocal(openHeadData[b], openHeadData[b + 1], openHeadData[b + 2])
+                val lpO = BlossomUpperBodyBuilder.v84HeadWorldToLocal(openHeadData[b], openHeadData[b + 1], openHeadData[b + 2])
                 openChinMinY = min(openChinMinY, lpO[1])
             }
         }
@@ -786,7 +788,7 @@ class BlossomV84CraniofacialGeometryTest {
         for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
             val b = i * stride
             if (openMouthData[b + 9] > 1.7f) {
-                val lp = BlossomUpperBodyBuilder.headWorldToLocal(openMouthData[b], openMouthData[b + 1], openMouthData[b + 2])
+                val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(openMouthData[b], openMouthData[b + 1], openMouthData[b + 2])
                 openTongueMinY = min(openTongueMinY, lp[1])
                 openTongueMaxZ = max(openTongueMaxZ, lp[2])
             }
@@ -844,7 +846,7 @@ class BlossomV84CraniofacialGeometryTest {
             var philtrumCount = 0
             for (i in 0 until scene.blossomHeadMesh.vertexCount) {
                 val b = i * stride
-                val lp = BlossomUpperBodyBuilder.headWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
+                val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
                 val mucosa = headData[b + 6]
                 if (abs(lp[0]) < 0.09f && lp[1] in -0.355f..-0.265f && lp[2] > 0.55f) {
                     if (mucosa < 0.05f) {
@@ -894,7 +896,7 @@ class BlossomV84CraniofacialGeometryTest {
         for (i in 0 until scene.blossomMouthInteriorMesh.vertexCount) {
             val b = i * stride
             val part = openMouthData[b + 9]
-            val lp = BlossomUpperBodyBuilder.headWorldToLocal(openMouthData[b], openMouthData[b + 1], openMouthData[b + 2])
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(openMouthData[b], openMouthData[b + 1], openMouthData[b + 2])
             if (part in 0.7f..1.3f && lp[1] > -0.50f) { // Upper dental arch
                 val vCrown = openMouthData[b + 6]
                 val embrasure = openMouthData[b + 7]
@@ -928,6 +930,179 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue(
             "Open mouth must show a clear dark cavity gap between upper incisors ($upperIncisorMinY) and anterior tongue ($openAnteriorTongueMaxY); gap=$cavityGap >= 0.035f",
             cavityGap >= 0.035f
+        )
+    }
+
+    @Test
+    fun v84HeadMatchesV83ScaleShorterNeckAndRigidJawDuringTurn() {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val v83Scene = VulvaAnatomySceneMesh()
+        v83Scene.update(v83FallbackState(), includeLithotomyBody = true)
+        val v84Scene = VulvaAnatomySceneMesh()
+        v84Scene.update(v84State(), includeLithotomyBody = true)
+
+        fun measureHeadBounds(mesh: DynamicGlMesh): FloatArray {
+            val d = extractFloatSnapshot(mesh)
+            var maxAbsX = 0f
+            var maxY = Float.NEGATIVE_INFINITY
+            var minChinY = Float.POSITIVE_INFINITY
+            for (i in 0 until mesh.vertexCount) {
+                val b = i * stride
+                val ax = abs(d[b]); val wy = d[b + 1]; val wz = d[b + 2]
+                if (wy > 5.75f && ax < 0.85f) {
+                    maxAbsX = max(maxAbsX, ax)
+                }
+                maxY = max(maxY, wy)
+                // Anterior chin surface (in front of cervical throat)
+                if (ax < 0.14f && wz > BlossomCraniofacialV84Builder.neckAxisZAt(5.55f) + 0.44f && wy in 5.35f..5.95f) {
+                    minChinY = min(minChinY, wy)
+                }
+            }
+            return floatArrayOf(maxAbsX, maxY, minChinY)
+        }
+
+        val v83Bounds = measureHeadBounds(v83Scene.blossomHeadMesh)
+        val v84Bounds = measureHeadBounds(v84Scene.blossomHeadMesh)
+        // 1. v84 cranium/head width (~10% larger than old 1.14 scale) should closely match v83 head width
+        assertEquals(
+            "v84 head half-width (${v84Bounds[0]}) should match v83 reference (${v83Bounds[0]}) within 0.05",
+            v83Bounds[0],
+            v84Bounds[0],
+            0.05f
+        )
+        // 2. v84 crown height matches v83 reference
+        assertEquals(
+            "v84 crown Y (${v84Bounds[1]}) should match v83 reference (${v83Bounds[1]}) within 0.06",
+            v83Bounds[1],
+            v84Bounds[1],
+            0.06f
+        )
+        // 3. v84 anterior chin sits close to v83 chin height (shorter natural neck, not ~5.60 high!)
+        assertTrue(
+            "v84 anterior chin Y (${v84Bounds[2]}) must drop into natural neck range <= 5.54f (v83=${v83Bounds[2]})",
+            v84Bounds[2] <= 5.54f && v84Bounds[2] >= 5.38f
+        )
+
+        // 4. Verify 100% rigid jaw, chin, and lower cheeks during head turn (zero rubbery jaw warp!)
+        val stitchCache = BlossomCraniofacialV84Builder.buildBodyNeckStitchCache(v84Scene.blossomBodyMesh)
+        val v84Built = BlossomCraniofacialV84Builder.buildV84HeadMesh(stitchCache)
+        val restData = extractFloatSnapshot(v84Built.mesh)
+        var jawChecked = 0
+        var minJawWeight = 1f
+        for (i in 0 until v84Built.headNeckVertCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(restData[b], restData[b + 1], restData[b + 2])
+            // Anterior chin, jawline, and lower cheeks
+            if (lp[1] in -0.68f..-0.35f && lp[2] > 0.22f) {
+                jawChecked++
+                minJawWeight = min(minJawWeight, v84Built.cervicalRotWeights[i])
+            }
+        }
+        assertTrue("Must check jaw/chin/cheek vertices (got $jawChecked)", jawChecked >= 500)
+        assertTrue(
+            "Anterior chin, jawline, and lower cheeks must stay 100% rigid (w >= 0.999f, got min=$minJawWeight)",
+            minJawWeight >= 0.999f
+        )
+    }
+
+    @Test
+    fun v84InverseHeadMatrixMatchesTurnedPoseAndRefinedProfileBounds() {
+        // 1. Verify computeInverseHeadMatrix(..., useV84Pivot = true) inverts transformHeadPoint(..., useV84Pivot = true)
+        //    to sub-millimeter precision across turned/pitched/rolled poses so shader lips/brows/nostrils NEVER slide!
+        val poses = listOf(
+            floatArrayOf(0.55f, -0.45f, 0.25f),
+            floatArrayOf(-0.60f, 0.35f, -0.20f),
+            floatArrayOf(0.35f, 0.20f, 0.15f)
+        )
+        val sampleLocals = listOf(
+            floatArrayOf(0.0f, -0.415f, 0.72f),  // lip center
+            floatArrayOf(0.25f, 0.05f, 0.68f),   // eye / brow
+            floatArrayOf(0.0f, -0.18f, 0.82f),   // nose tip
+            floatArrayOf(0.0f, -0.62f, 0.66f)    // chin
+        )
+        val invMat = FloatArray(16)
+        for (pose in poses) {
+            BlossomUpperBodyBuilder.computeInverseHeadMatrix(
+                headTurn = pose[0],
+                headPitch = pose[1],
+                headRollOffset = pose[2],
+                outMat4 = invMat,
+                useV84Pivot = true
+            )
+            for (lp in sampleLocals) {
+                val wRest = BlossomUpperBodyBuilder.v84HeadLocalToWorld(lp[0], lp[1], lp[2])
+                val wTurned = BlossomUpperBodyBuilder.transformHeadPoint(
+                    lx = lp[0], ly = lp[1], lz = lp[2],
+                    headTurn = pose[0], headPitch = pose[1], headRollOffset = pose[2],
+                    useV84Pivot = true
+                )
+                // Column-major 4x4 multiply: invMat * [wTurned, 1]
+                val rx = invMat[0] * wTurned[0] + invMat[4] * wTurned[1] + invMat[8] * wTurned[2] + invMat[12]
+                val ry = invMat[1] * wTurned[0] + invMat[5] * wTurned[1] + invMat[9] * wTurned[2] + invMat[13]
+                val rz = invMat[2] * wTurned[0] + invMat[6] * wTurned[1] + invMat[10] * wTurned[2] + invMat[14]
+                val err = sqrt((rx - wRest[0]) * (rx - wRest[0]) + (ry - wRest[1]) * (ry - wRest[1]) + (rz - wRest[2]) * (rz - wRest[2]))
+                assertTrue(
+                    "v84 inverse head matrix must recover exact rest position during turn (pose=${pose.contentToString()}, err=$err)",
+                    err < 1e-4f
+                )
+            }
+        }
+
+        // 2. Verify orthognathic rest lips, soft rounded chin bottom (no flat tabletop), and clean open-mouth lower lip tuck
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        scene.update(v84State(mouthOpen = 0f), includeLithotomyBody = true)
+        val restData = extractFloatSnapshot(scene.blossomHeadMesh)
+
+        var noseTipZ = Float.NEGATIVE_INFINITY
+        var upperLipZ = Float.NEGATIVE_INFINITY
+        var chinMidMinY = Float.POSITIVE_INFINITY
+        var chinSideMinY = Float.POSITIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(restData[b], restData[b + 1], restData[b + 2])
+            val ax = abs(lp[0]); val ly = lp[1]; val lz = lp[2]
+            if (ax < 0.04f && ly in -0.24f..-0.12f && lz > 0.65f) {
+                noseTipZ = max(noseTipZ, lz)
+            }
+            if (ax < 0.05f && ly in -0.42f..-0.36f && lz > 0.60f) {
+                upperLipZ = max(upperLipZ, lz)
+            }
+            if (ax < 0.04f && ly in -0.74f..-0.56f && lz > 0.44f) {
+                chinMidMinY = min(chinMidMinY, ly)
+            }
+            if (ax in 0.13f..0.18f && ly in -0.74f..-0.54f && lz > 0.40f) {
+                chinSideMinY = min(chinSideMinY, ly)
+            }
+        }
+        assertTrue("Refined orthognathic upper lip Z ($upperLipZ) must stay balanced in 0.715..0.758", upperLipZ in 0.715f..0.758f)
+        assertTrue(
+            "Nose tip ($noseTipZ) must project cleanly ahead of refined upper lip ($upperLipZ) by >= 0.060",
+            noseTipZ - upperLipZ >= 0.060f
+        )
+        assertTrue(
+            "Chin midline ($chinMidMinY) must curve smoothly lower than lateral chin ($chinSideMinY) (no flat tabletop!)",
+            chinSideMinY - chinMidMinY >= 0.010f
+        )
+
+        scene.update(v84State(mouthOpen = 1f), includeLithotomyBody = true)
+        val openData = extractFloatSnapshot(scene.blossomHeadMesh)
+        var openLowerLipMaxZ = Float.NEGATIVE_INFINITY
+        var openChinMaxZ = Float.NEGATIVE_INFINITY
+        for (i in 0 until scene.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(openData[b], openData[b + 1], openData[b + 2])
+            val ax = abs(lp[0]); val ly = lp[1]; val lz = lp[2]
+            if (ax < 0.05f && ly in -0.60f..-0.47f && lz > 0.50f) {
+                openLowerLipMaxZ = max(openLowerLipMaxZ, lz)
+            }
+            if (ax < 0.06f && ly in -0.82f..-0.64f && lz > 0.45f) {
+                openChinMaxZ = max(openChinMaxZ, lz)
+            }
+        }
+        assertTrue(
+            "Open-mouth lower lip ($openLowerLipMaxZ) must not dramatically overhang open chin ($openChinMaxZ) (delta=${openLowerLipMaxZ - openChinMaxZ})",
+            (openLowerLipMaxZ - openChinMaxZ) <= 0.095f
         )
     }
 }

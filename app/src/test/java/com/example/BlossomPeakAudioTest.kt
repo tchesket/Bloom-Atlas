@@ -1,16 +1,13 @@
 package com.example
 
-import com.example.ui.components.BlossomClimaxSpeech
 import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.components.BlossomVocalSynth
 import com.example.ui.components.BlossomVocalSynth.VocalStyle
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.sqrt
-import kotlin.random.Random
 
 class BlossomPeakAudioTest {
 
@@ -86,69 +83,5 @@ class BlossomPeakAudioTest {
             "Climax scream peak F0 (${legSlamScreamSpec.peakF0Hz}) should exceed pre-event base pitch (${preSpec.baseF0Hz})",
             legSlamScreamSpec.peakF0Hz > preSpec.baseF0Hz + 120f
         )
-    }
-
-    @Test
-    fun climaxSpeechPhrasesScaleWithHeartRateAndOccurAtLowRandomFrequency() {
-        val expectedPhrases = listOf(
-            "fuck", "oh", "oh my god", "yes", "oh god", "holy fuck", "yes yes yes", "ooh", "Jesus"
-        )
-        assertEquals(expectedPhrases, BlossomClimaxSpeech.PHRASES)
-
-        // Higher HR produces strictly stronger vocal intensity (volume, pitch, urgency) without spelling acronyms in all-caps
-        val calm = BlossomClimaxSpeech.buildSpeechParams("oh my god", heartRateBpm = 105f)
-        val building = BlossomClimaxSpeech.buildSpeechParams("oh my god", heartRateBpm = 136f)
-        val peak = BlossomClimaxSpeech.buildSpeechParams("oh my god", heartRateBpm = 152f)
-        assertTrue("Intensity must increase with HR", calm.intensity < building.intensity && building.intensity < peak.intensity)
-        assertTrue("Volume must increase with HR", calm.volume < building.volume && building.volume < peak.volume)
-        assertTrue("Pitch must rise with HR", calm.pitch < building.pitch && building.pitch < peak.pitch)
-        assertTrue("Rate must accelerate with HR", calm.speechRate < building.speechRate && building.speechRate < peak.speechRate)
-        assertFalse("TTS string must not be all-uppercase", peak.spokenText == peak.spokenText.uppercase())
-
-        // Simulated climax episodes produce low random frequency with natural variation & full phrase coverage
-        val rng = Random(2026L)
-        var zeroEpisodes = 0
-        var multiEpisodes = 0
-        var totalSpoken = 0
-        val seenPhrases = mutableSetOf<String>()
-        val episodes = 150
-        for (ep in 0 until episodes) {
-            val budget = BlossomClimaxSpeech.rollEpisodeSpeechBudget(rng)
-            var spoken = 0
-            var lastSpoken: String? = null
-            var lastMs = 0L
-            var minGap = 2400L + rng.nextInt(2200)
-            // Initial waveIdx == 0 (leg slam) must never be interrupted by spoken words
-            assertFalse(
-                BlossomClimaxSpeech.shouldSpeakInPeakWave(
-                    waveIndex = 0,
-                    elapsedFrac = 0.08f,
-                    spokenCount = spoken,
-                    episodeBudget = budget,
-                    msSinceLastSpoken = 5000L,
-                    minGapMs = minGap,
-                    rng = rng
-                )
-            )
-            for (wave in 1..8) {
-                val simMs = 1800L + wave * 1500L
-                val frac = (simMs / 16_000f).coerceIn(0f, 1f)
-                if (BlossomClimaxSpeech.shouldSpeakInPeakWave(wave, frac, spoken, budget, simMs - lastMs, minGap, rng)) {
-                    val nextPhrase = BlossomClimaxSpeech.pickNextPhrase(lastSpoken, 1.0f, rng)
-                    seenPhrases.add(nextPhrase)
-                    lastSpoken = nextPhrase
-                    spoken++
-                    lastMs = simMs
-                    minGap = 3200L + rng.nextInt(3200)
-                }
-            }
-            if (spoken == 0) zeroEpisodes++
-            if (spoken >= 2) multiEpisodes++
-            totalSpoken += spoken
-        }
-        val avgPerEpisode = totalSpoken.toFloat() / episodes.toFloat()
-        assertTrue("Average climax words ($avgPerEpisode) should stay low (~0.4..1.8)", avgPerEpisode in 0.35f..1.85f)
-        assertTrue("Some climaxes should skip words (zero=$zeroEpisodes) and some include >1 (multi=$multiEpisodes)", zeroEpisodes > 5 && multiEpisodes > 5)
-        assertEquals("All 9 requested phrases should be reachable", expectedPhrases.toSet(), seenPhrases)
     }
 }
