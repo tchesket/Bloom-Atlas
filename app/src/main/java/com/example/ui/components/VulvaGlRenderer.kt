@@ -3167,15 +3167,19 @@ class VulvaGlTextureView(
                         float warp5 = (vnoise3(vec3(uCross * 3.0 + seed * 11.3, tLen * 1.8, seed * 7.1)) - 0.5) * mix(0.06, 0.08, isV84HairF);
                         float uFib5 = uCross + warp5;
                         float subClump5 = vnoise3(vec3(uFib5 * 10.5 + seed * 17.1, tLen * 1.2 + seed * 5.3, seed * 13.7));
-                        float strandM5 = vnoise3(vec3(uFib5 * 46.0 + seed * 29.4, tLen * 2.2 - seed * 3.7, seed * 19.3));
-                        float strandF5 = vnoise3(vec3(uFib5 * 108.0 - seed * 13.9, tLen * 3.2 + seed * 8.1, seed * 23.1));
+                        float strandM5 = vnoise3(vec3(uFib5 * mix(46.0, 34.0, isV84HairF) + seed * 29.4, tLen * 2.2 - seed * 3.7, seed * 19.3));
+                        float strandF5 = vnoise3(vec3(uFib5 * mix(108.0, 78.0, isV84HairF) - seed * 13.9, tLen * 3.2 + seed * 8.1, seed * 23.1));
                         float fineSilk5 = strandM5 * 0.56 + strandF5 * 0.44;
-                        float strandComp5 = subClump5 * 0.22 + fineSilk5 * 0.78;
+                        float strandComp5 = subClump5 * mix(0.22, 0.34, isV84HairF) + fineSilk5 * mix(0.78, 0.66, isV84HairF);
+                        // v84: mid-scale strand clumps with soft shadowed valleys between them (reads as real lock depth)
+                        float clumpV84 = vnoise3(vec3(uFib5 * 18.0 + seed * 5.3, tLen * 0.9 + seed * 2.1, seed * 3.7));
+                        float clumpValley5 = mix(1.0, mix(mix(0.92, 0.70, smoothstep(0.0, 0.25, tLen)), 1.06, smoothstep(0.22, 0.66, clumpV84)), isV84HairF);
 
                         // Cohesive dense salon-cut body with delicate soft feathered wispy tips
-                        float tipReach5 = mix(mix(0.84, 0.82, isV84HairF), 0.996, subClump5 * 0.28 + strandM5 * 0.44 + strandF5 * 0.28);
-                        float tipTaper5 = 1.0 - smoothstep(tipReach5 - mix(0.15, 0.16, isV84HairF), tipReach5, tLen);
-                        float rootEase5 = smoothstep(0.0, mix(0.045, 0.012, isVolLock), tLen);
+                        float tipReach5 = mix(mix(0.84, 0.70, isV84HairF), 0.998,
+                            mix(subClump5 * 0.28 + strandM5 * 0.44 + strandF5 * 0.28, clumpV84 * 0.52 + strandM5 * 0.30 + strandF5 * 0.18, isV84HairF));
+                        float tipTaper5 = 1.0 - smoothstep(tipReach5 - mix(0.15, 0.20, isV84HairF), tipReach5, tLen);
+                        float rootEase5 = smoothstep(0.0, mix(mix(0.045, 0.012, isVolLock), mix(0.12, 0.07, isVolLock), isV84HairF), tLen);
                         float edgeFade5 = 1.0 - smoothstep(mix(0.46, mix(0.72, 0.72, isV84HairF), isVolLock), 0.99, uCentered);
                         float tipThresh5 = mix(mix(0.14, 0.04, isVolLock), mix(0.56, mix(0.40, 0.42, isV84HairF), isVolLock), smoothstep(0.62, 0.98, tLen));
                         float strandMask5 = smoothstep(tipThresh5 - 0.14, tipThresh5 + 0.14, strandComp5);
@@ -3221,22 +3225,29 @@ class VulvaGlTextureView(
                         vec3 softSun5 = mix(uHairBase * mix(0.96, 0.90, isV84HairF), uHairHighlight * mix(0.82, 0.84, isV84HairF), 0.40);
                         vec3 alb5 = mix(rootDeep5, midChestnut5, smoothstep(0.08, 0.56, mel5));
                         alb5 = mix(alb5, softSun5, smoothstep(0.48, 0.92, mel5) * (0.28 + 0.24 * tLen));
-                        float rootGrad5 = mix(mix(0.68, 0.74, isV84HairF), 1.04, smoothstep(0.0, 0.36, tLen));
+                        float rootGrad5 = mix(mix(0.68, 0.86, isV84HairF), 1.04, smoothstep(0.0, 0.36, tLen));
+                        alb5 *= mix(vec3(1.0), mix(vec3(0.94, 0.95, 0.97), vec3(1.06, 1.02, 0.97), seed), isV84HairF);
+                        alb5 = mix(alb5, alb5 * vec3(1.10, 1.06, 1.00), isV84HairF * smoothstep(0.55, 1.0, tLen) * 0.6);
 
                         float edgeAo5 = mix(1.0, 0.86, smoothstep(0.52, 0.96, uCentered));
-                        float fibAo5 = clamp(wispAo * edgeAo5 * mix(0.84, 1.05, fineSilk5), 0.36, 1.0);
+                        float fibAo5 = clamp(wispAo * edgeAo5 * mix(0.84, 1.05, fineSilk5) * clumpValley5, 0.30, 1.0);
 
                         float dKey5 = clamp((dot(Nw5, Lkey) + 0.34) / 1.34, 0.0, 1.0);
                         float dFill5 = clamp((dot(Nw5, Lfill) + 0.34) / 1.34, 0.0, 1.0);
                         float keyVis5 = smoothstep(-0.24, 0.34, dot(Nw5, Lkey));
-                        float specR5 = pow(sinTH1_5, 58.0) * (0.09 + 0.16 * smoothstep(0.28, 0.86, fineSilk5)) * keyVis5;
-                        float specTRT5 = (pow(sinTH2_5, 16.0) * 0.20 * keyVis5 + pow(sinTH2f_5, 16.0) * 0.10) * (0.68 + 0.32 * fineSilk5);
+                        float specR5 = pow(sinTH1_5, mix(58.0, 84.0, isV84HairF)) *
+                            mix(0.09 + 0.16 * smoothstep(0.28, 0.86, fineSilk5), 0.12 + 0.30 * smoothstep(0.24, 0.84, fineSilk5), isV84HairF) * keyVis5 *
+                            mix(1.0, smoothstep(0.18, 0.62, clumpV84), isV84HairF);
+                        float specTRT5 = (pow(sinTH2_5, mix(16.0, 11.0, isV84HairF)) * mix(0.20, 0.24, isV84HairF) * keyVis5 + pow(sinTH2f_5, 16.0) * 0.10) * (0.68 + 0.32 * fineSilk5);
+                        float transTip5 = isV84HairF * smoothstep(0.45, 1.0, tLen) * pow(clamp(1.0 - max(dot(Nw5, V), 0.0), 0.0, 1.0), 1.6) *
+                            clamp(dot(-V, Lkey) * 0.5 + 0.5, 0.0, 1.0) * 0.20;
                         float halo5 = pow(clamp(1.0 - max(dot(Nw5, V), 0.0), 0.0, 1.0), 2.5) *
                                       (0.10 + 0.13 * clamp(dot(Nw5, Lrim) * 0.5 + 0.5, 0.22, 1.0));
 
                         vec3 lit5 = alb5 * rootGrad5 * (0.24 + dKey5 * 0.76 + dFill5 * 0.26) * fibAo5 +
                                     mix(uHairHighlight, uHairSheen, 0.44) * specR5 * fibAo5 +
-                                    uHairHighlight * specTRT5 * 0.92 * fibAo5 +
+                                    mix(uHairHighlight, uHairHighlight * alb5 * 2.2, isV84HairF * 0.5) * specTRT5 * 0.92 * fibAo5 +
+                                    alb5 * vec3(1.20, 0.95, 0.70) * transTip5 +
                                     mix(uHairHighlight, uHairSheen, 0.34) * halo5 * (0.45 + 0.55 * (1.0 - isVolLock));
                         vec3 map5 = lit5 / (lit5 + vec3(0.72));
                         map5 = pow(clamp(map5 * 1.24, 0.0, 1.0), vec3(1.01));
@@ -3495,8 +3506,13 @@ class VulvaGlTextureView(
                         float isV84HairC = uBetaV81Flags.w * (1.0 - uBetaV5Flags.x);
                         vec3 hp5 = vRestPos;
                         float uRad5 = strandRib + (vnoise3(vec3(strandRib * 12.0, strandFlow * 2.5, 1.7)) - 0.5) * 0.02;
-                        float strandC5 = vnoise3(vec3(uRad5 * 52.0, strandFlow * 3.0, 2.3)) * 0.55 +
-                                         vnoise3(vec3(uRad5 * 114.0, strandFlow * 4.5, 5.1)) * 0.45;
+                        float strandC5 = vnoise3(vec3(uRad5 * mix(52.0, 40.0, isV84HairC), strandFlow * 3.0, 2.3)) * 0.55 +
+                                         vnoise3(vec3(uRad5 * mix(114.0, 86.0, isV84HairC), strandFlow * 4.5, 5.1)) * 0.45;
+                        // v84: radial strand stripes converge at the crown pole -> fade them out there (no starburst whorl)
+                        float poleFadeC5 = mix(1.0, smoothstep(0.03, 0.22, strandFlow), isV84HairC);
+                        strandC5 = mix(0.5, strandC5, poleFadeC5);
+                        float clumpC84 = mix(0.5, vnoise3(vec3(uRad5 * 20.0, strandFlow * 1.1, 3.9)), poleFadeC5);
+                        float clumpValleyC5 = mix(1.0, mix(0.76, 1.05, smoothstep(0.22, 0.66, clumpC84)), isV84HairC);
                         float crownFlowC5 = smoothstep(6.48, 6.96, hp5.y);
                         vec3 partOutC5 = normalize(vec3(hp5.x - 0.018, -0.34, hp5.z - 0.02) + vec3(0.001));
                         vec3 baseFlowC5 = normalize(mix(vec3(0.0, -1.0, 0.0), partOutC5, crownFlowC5 * 0.84));
@@ -3507,7 +3523,7 @@ class VulvaGlTextureView(
 
                         vec3 albC5 = mix(uHairBase * mix(vec3(0.58, 0.54, 0.50), vec3(0.54, 0.54, 0.52), isV84HairC), uHairBase * mix(vec3(0.86, 0.80, 0.75), vec3(0.80, 0.82, 0.80), isV84HairC), smoothstep(0.10, 0.58, strandC5));
                         albC5 = mix(albC5, mix(uHairBase * mix(0.96, 0.90, isV84HairC), uHairHighlight * mix(0.82, 0.84, isV84HairC), 0.40), smoothstep(0.48, 0.92, strandC5) * 0.30);
-                        float capAo5 = clamp(hairAo * mix(0.86, 1.04, strandC5), 0.52, 1.0);
+                        float capAo5 = clamp(hairAo * mix(0.86, 1.04, strandC5) * clumpValleyC5, 0.46, 1.0);
 
                         vec3 Tk1c5 = normalize(Tc5 + Nc5 * (-0.075 + (strandC5 - 0.5) * 0.06));
                         vec3 Tk2c5 = normalize(Tc5 + Nc5 * 0.135);
@@ -3519,8 +3535,10 @@ class VulvaGlTextureView(
                         float dKeyC5 = clamp((dot(Nc5, Lkey) + 0.34) / 1.34, 0.0, 1.0);
                         float dFillC5 = clamp((dot(Nc5, Lfill) + 0.34) / 1.34, 0.0, 1.0);
                         float keyVisC5 = smoothstep(-0.24, 0.34, dot(Nc5, Lkey));
-                        float specRc5 = pow(sinTH1c5, 58.0) * (0.08 + 0.14 * strandC5) * keyVisC5;
-                        float specTRTc5 = (pow(sinTH2c5, 16.0) * 0.18 * keyVisC5 + pow(sinTH2fc5, 16.0) * 0.09);
+                        float specRc5 = pow(sinTH1c5, mix(58.0, 84.0, isV84HairC)) *
+                            mix(0.08 + 0.14 * strandC5, 0.11 + 0.28 * strandC5, isV84HairC) * keyVisC5 *
+                            mix(1.0, smoothstep(0.18, 0.62, clumpC84), isV84HairC);
+                        float specTRTc5 = (pow(sinTH2c5, mix(16.0, 11.0, isV84HairC)) * mix(0.18, 0.22, isV84HairC) * keyVisC5 + pow(sinTH2fc5, 16.0) * 0.09);
 
                         vec3 capLit5 = albC5 * (0.24 + dKeyC5 * 0.76 + dFillC5 * 0.24) * capAo5 +
                                        mix(uHairHighlight, uHairSheen, 0.44) * specRc5 * capAo5 +

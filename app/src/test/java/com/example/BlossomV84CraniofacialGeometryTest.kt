@@ -583,7 +583,7 @@ class BlossomV84CraniofacialGeometryTest {
             VulvaDeformationState().betaV84CraniofacialSdf
         )
         val session = BlossomViewportSessionState()
-        assertFalse("App UI session disables betaV84CraniofacialSdf by default so v83 is the active baseline", session.betaV84CraniofacialSdf)
+        assertTrue("App UI session enables betaV84CraniofacialSdf by default (v83 is the fallback when toggled OFF)", session.betaV84CraniofacialSdf)
         assertTrue("App UI session keeps betaV83AnatomicalFaceSculpt enabled by default", session.betaV83AnatomicalFaceSculpt)
         session.betaV84CraniofacialSdf = true
         session.disableAllBetaToggles()

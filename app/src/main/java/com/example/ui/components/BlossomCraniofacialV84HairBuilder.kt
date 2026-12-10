@@ -181,7 +181,7 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val earNotch = exp(-(((cosP + 0.06f) / 0.20f).let { it * it })) * smoothStep(0.62f, 0.96f, abs(sinP))
                 val maxTheta = (0.335f + 0.165f * templeWrap + 0.225f * rearSweep + 0.175f * napeDeep - 0.025f * earNotch)
                     .coerceIn(0.32f, 0.74f) * PI.toFloat()
-                val theta = (0.014f + v * (maxTheta - 0.014f)).coerceIn(0.014f, 0.74f * PI.toFloat())
+                val theta = (0.0015f + v * (maxTheta - 0.0015f)).coerceIn(0.0015f, 0.74f * PI.toFloat())
                 val sinT = sin(theta)
                 val cosT = cos(theta)
 
@@ -224,6 +224,10 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val pt = localGrid[r][c]
                 if (nx * (pt[0] - ox) + ny * (pt[1] - oy) + nz * (pt[2] - oz) < 0f) {
                     nx = -nx; ny = -ny; nz = -nz
+                }
+                if (r == 0) {
+                    // Crown pole ring is (almost) a single point: use the radial direction so the apex has no pinhole or normal spike
+                    nx = pt[0] - ox; ny = pt[1] - oy; nz = pt[2] - oz
                 }
                 val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                 nx /= nLen; ny /= nLen; nz /= nLen
@@ -330,7 +334,7 @@ internal object BlossomCraniofacialV84HairBuilder {
             // Organic scalloped choppy brow-grazing hem: softly shorter airy center wave
             // letting the brow arches peek subtly, curving seamlessly into outer temple locks!
             val centerArch = 0.036f * exp(-((s / 0.44f).let { it * it }))
-            val choppyRipple = 0.022f * sin(i * 1.85f + 0.5f) + jLen * 0.030f
+            val choppyRipple = 0.024f * sin(i * 1.85f + 0.5f) + jLen * 0.040f
             val templeDrop = -0.095f * smoothStep(0.52f, 1.0f, absS)
             val sweepBias = if (absS < 0.34f) (if (s >= 0f) 0.014f else -0.010f) else 0f
             val x3 = s * 0.575f + sweepBias + jB * 0.016f
@@ -702,7 +706,7 @@ internal object BlossomCraniofacialV84HairBuilder {
 
                 // Silky salon-feathered body holding full width down to lower mid-lengths, then softly tapering
                 val tipTaper = if (lock.isBang) {
-                    (0.78f + 0.28f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.56f * t.pow(2.35f))
+                    (0.78f + 0.28f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.70f * t.pow(2.10f))
                 } else {
                     (0.76f + 0.30f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.50f * t.pow(2.20f))
                 }

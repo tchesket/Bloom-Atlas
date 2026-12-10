@@ -8,7 +8,17 @@
   - Adult nasal profile (longer dorsum, more tip projection, reshaped alae, repositioned nostril cavities), wider mouth (`LIP_HALF_W` 0.150 → 0.178) set forward on a maxillary arch, fuller vermilion, and a slightly lower upper lid with deeper crease and hooding.
   - Longer, more curled v84 lashes, with the open-mouth oval following the new lip width.
   - Shader: warmer, less bright sclera with stronger lid shadow and corner AO, a deeper supratarsal crease and lash-line shading, a more natural lip tone, and a head-only satin/specular sheen layer on v84 skin.
+- **Softer Feminine Face (`BlossomCraniofacialV84Builder.kt`)**
+  - Slimmer mandible with a rounded, non-flared jaw angle blended into the chin; gentle V taper along the jawline; narrower, shorter, rounder chin; fuller youthful cheeks (much subtler buccal hollow) and softer cheekbones.
+  - Softer nose: slimmer bridge and root, smaller slightly upturned tip, compact alae, smoother tip/columella/alar blends; nostril cavities re-seated under the alae.
+- **Hair Realism (`VulvaGlRenderer.kt`, `BlossomCraniofacialV84HairBuilder.kt`, v84 path only)**
+  - Mid-scale strand clumps with soft shadowed valleys, lower-contrast (less aliased) fine strands, per-lock tone variation and lighter tips.
+  - Stronger, tighter primary highlight band, broader hair-coloured secondary highlight, and subtle backlit tip translucency (locks and crown cap).
+  - Piecey, staggered bang ends instead of a blunt hem; crown pole pinhole closed and the radial starburst at the crown faded out.
+- **Defaults (`BlossomViewportSessionState.kt`)**
+  - The v84 head (`betaV84CraniofacialSdf`) is now ON by default; v83 remains the fallback when toggled OFF.
 - **Tests (`BlossomV84CraniofacialGeometryTest.kt`)**
+  - Session-default assertion updated for v84 ON by default.
   - Widened the nose-tip projection window (0.845..0.895) and the upper-lip Z window (0.740..0.785) for the adult profile. All other v84 geometry, blink, sclera and topology checks pass unchanged.
 
 ---
