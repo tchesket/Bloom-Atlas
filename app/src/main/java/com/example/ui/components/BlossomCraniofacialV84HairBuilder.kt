@@ -252,7 +252,7 @@ internal object BlossomCraniofacialV84HairBuilder {
     }
 
     /**
-     * Builds 198 continuous root-to-tip shaggy bob & choppy feathered bang locks matching the
+     * Builds 184 continuous root-to-tip shaggy bob & choppy feathered bang locks matching the
      * four-panel reference silhouette across front, 3/4, and side profile views.
      */
     fun buildV84ReferenceHairLocksMesh(): DynamicGlMesh {
@@ -273,7 +273,7 @@ internal object BlossomCraniofacialV84HairBuilder {
             val clearEar: Boolean = true
         )
 
-        val locks = ArrayList<LockSpec>(204)
+        val locks = ArrayList<LockSpec>(190)
         val partX = 0.020f
 
         fun addLock(
@@ -359,52 +359,8 @@ internal object BlossomCraniofacialV84HairBuilder {
             )
         }
 
-        // ---------------------------------------------------------------------
-        // LAYER 1B (14 locks): Delicate Piecey Choppy Bang Wisps (overlay)
-        // Adds organic hand-cut feathery texture across the front fringe!
-        // ---------------------------------------------------------------------
-        for (i in 0 until 14) {
-            val f = i.toFloat() / 13f
-            val s = (f * 2f - 1f) * 0.90f
-            val absS = abs(s)
-            val jA = hash01(160 + i, 2.3f) - 0.5f
-            val jB = hash01(160 + i, 6.1f) - 0.5f
-            val seed = hash01(160 + i, 8.7f)
-
-            val x0 = partX + s * 0.15f + jA * 0.014f
-            val z0 = 0.14f + 0.12f * (1f - s * s)
-            val y0 = 0.938f - 0.045f * (x0 * x0 + z0 * z0)
-
-            val x1 = s * 0.39f + jB * 0.016f
-            val y1 = 0.72f - 0.045f * (s * s)
-            val z1 = 0.675f - 0.24f * (x1 * x1) + 0.028f
-
-            val x2 = s * 0.49f + jA * 0.018f
-            val y2 = 0.44f - 0.050f * absS + jB * 0.016f
-            val z2 = 0.742f - 0.46f * (x2 * x2) + 0.024f
-
-            val pieceLen = 0.034f * exp(-((s / 0.42f).let { it * it })) + jA * 0.040f - 0.068f * smoothStep(0.55f, 0.92f, absS)
-            val x3 = s * 0.535f + (if (i % 2 == 0) 0.016f else -0.016f) + jB * 0.014f
-            val y3 = (0.158f + pieceLen).coerceIn(0.080f, 0.245f)
-            val z3 = 0.735f - 0.52f * (x3 * x3) + 0.022f
-
-            addLock(
-                p0 = floatArrayOf(x0, y0, z0),
-                p1 = floatArrayOf(x1, y1, z1),
-                p2 = floatArrayOf(x2, y2, z2),
-                p3 = floatArrayOf(x3, y3, z3),
-                halfW = 0.038f + 0.008f * seed,
-                depthThick = 0.012f,
-                skullClearance = 0.036f,
-                waveAmp = 0.010f + 0.006f * seed,
-                wavePhase = f * 5.0f + seed * 3.1f,
-                isVolumetric = false,
-                layerAo = 0.90f + 0.08f * seed,
-                seed = seed,
-                isBang = true,
-                clearEar = false
-            )
-        }
+        // (Former LAYER 1B airy overlay bang wisps removed: their noise-cut alpha edges interpenetrated the
+        //  main bangs and read as torn, patchy cut-outs across the fringe and crown.)
 
         // ---------------------------------------------------------------------
         // LAYER 2 (22 locks, 11 per side): Seamless Temple-Bridge & Cheek-Framing Locks
@@ -513,7 +469,7 @@ internal object BlossomCraniofacialV84HairBuilder {
                     waveAmp = 0.020f + 0.009f * seed,
                     wavePhase = f * 3.8f + seed * 2.4f,
                     isVolumetric = true,
-                    layerAo = (if (isOuter) 0.82f else 0.64f) + 0.12f * (1f - 0.30f * f),
+                    layerAo = (if (isOuter) 0.84f else 0.74f) + 0.10f * (1f - 0.30f * f),
                     seed = seed,
                     isBang = false,
                     clearEar = true
@@ -573,7 +529,7 @@ internal object BlossomCraniofacialV84HairBuilder {
                 waveAmp = 0.018f + 0.008f * seed,
                 wavePhase = az * 2.4f + seed * 1.8f,
                 isVolumetric = true,
-                layerAo = (if (isOuter) 0.80f else 0.60f) + 0.13f * (1f - 0.35f * cosA),
+                layerAo = (if (isOuter) 0.82f else 0.72f) + 0.11f * (1f - 0.35f * cosA),
                 seed = seed,
                 isBang = false,
                 clearEar = true
@@ -626,7 +582,7 @@ internal object BlossomCraniofacialV84HairBuilder {
             )
         }
 
-        // 198 locks * 7 * 16 = 22,176 vertices (safely under GL_UNSIGNED_SHORT 65,535!)
+        // 184 locks * 7 * 16 = 20,608 vertices (safely under GL_UNSIGNED_SHORT 65,535!)
         val wispCols = 7
         val wispRows = 16
         val vertsPerLock = wispCols * wispRows
@@ -653,7 +609,16 @@ internal object BlossomCraniofacialV84HairBuilder {
                 }
             }
 
-            val p0 = lock.p0; val p1 = lock.p1; val p2 = lock.p2; val p3 = lock.p3
+            // Seat each root on the actual scalp (same skull raycast the crown cap uses) instead of a fixed
+            // crown height, so roots never float above the cap and stick up as a fin/wedge at the crown.
+            val p0 = run {
+                val rx0 = lock.p0[0]; val ry0 = lock.p0[1] - 0.12f; val rz0 = lock.p0[2] + 0.03f
+                val rLen = sqrt(rx0 * rx0 + ry0 * ry0 + rz0 * rz0).coerceAtLeast(1e-4f)
+                val dxr = rx0 / rLen; val dyr = ry0 / rLen; val dzr = rz0 / rLen
+                val seatR = raycastV84SkullRadius(dxr, dyr, dzr) + lock.skullClearance * 0.72f
+                floatArrayOf(dxr * seatR, 0.12f + dyr * seatR, -0.03f + dzr * seatR)
+            }
+            val p1 = lock.p1; val p2 = lock.p2; val p3 = lock.p3
             for (r in 0 until wispRows) {
                 val t = r.toFloat() / (wispRows - 1)
                 val omt = 1f - t
@@ -741,7 +706,12 @@ internal object BlossomCraniofacialV84HairBuilder {
 
                     val rootSoft = 0.78f + 0.22f * smoothStep(0.0f, 0.24f, t)
                     val edgeShade = 0.86f + 0.14f * archCrown
-                    val ao = (lock.layerAo * rootSoft * edgeShade).coerceIn(0.42f, 1.0f)
+                    // All layers converge (and interpenetrate) at the crown roots: give every layer the same crown
+                    // brightness there so darker inner under-layers can't show through the bangs as a dark wedge.
+                    // Per-layer depth darkening fades in further down the length where the layering is real.
+                    val layerDepthW = smoothStep(0.10f, 0.42f, t)
+                    val crownAo = 0.90f * (0.93f + 0.07f * archCrown)
+                    val ao = (crownAo + (lock.layerAo * rootSoft * edgeShade - crownAo) * layerDepthW).coerceIn(0.42f, 1.0f)
 
                     val vIdx = (baseVert + r * wispCols + c) * stride
                     data[vIdx] = wPt[0]; data[vIdx + 1] = wPt[1]; data[vIdx + 2] = wPt[2]

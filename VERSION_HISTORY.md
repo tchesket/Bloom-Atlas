@@ -15,6 +15,15 @@
   - Mid-scale strand clumps with soft shadowed valleys, lower-contrast (less aliased) fine strands, per-lock tone variation and lighter tips.
   - Stronger, tighter primary highlight band, broader hair-coloured secondary highlight, and subtle backlit tip translucency (locks and crown cap).
   - Piecey, staggered bang ends instead of a blunt hem; crown pole pinhole closed and the radial starburst at the crown faded out.
+- **Oval Face, Rounder Nose, Softer Brows (`BlossomCraniofacialV84Builder.kt`, `VulvaGlRenderer.kt`)**
+  - Lower face reshaped from a straight V taper to a soft oval: fuller lower cheeks, gentler facial-ovoid taper and a rounder submental/chin curve (front silhouette half-width now 0.456 / 0.418 / 0.368 / 0.328 / 0.270 at ly -0.40 / -0.45 / -0.50 / -0.55 / -0.60).
+  - Rounder nose front-on: softer, slightly wider bridge, fuller round tip and alae with smoother blends.
+  - Softer, gently arched brows (inner head ~0.02 below the arch instead of a steep rise) and slightly fuller brow hairs.
+  - Eye spacing measured (intercanthal 1.13x eye width, inside the normal adult range) and left unchanged: the eye-socket topology is built around the current eye position.
+- **Crown Wedge Fix (`BlossomCraniofacialV84HairBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - Lock roots are now seated on the scalp via the same skull raycast as the crown cap (they were at a fixed crown height and floated above the lowered cranium, sticking up as a dark fin/wedge).
+  - Every layer shares the same crown brightness near the roots (inner under-layers no longer show through as dark patches); inner-layer depth darkening is gentler.
+  - Removed the airy overlay bang wisps whose noise-cut edges read as torn patches; strand texture and highlight are calmed near the roots.
 - **Defaults (`BlossomViewportSessionState.kt`)**
   - The v84 head (`betaV84CraniofacialSdf`) is now ON by default; v83 remains the fallback when toggled OFF.
 - **Tests (`BlossomV84CraniofacialGeometryTest.kt`)**

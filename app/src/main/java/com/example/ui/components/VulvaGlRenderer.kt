@@ -3171,9 +3171,13 @@ class VulvaGlTextureView(
                         float strandF5 = vnoise3(vec3(uFib5 * mix(108.0, 78.0, isV84HairF) - seed * 13.9, tLen * 3.2 + seed * 8.1, seed * 23.1));
                         float fineSilk5 = strandM5 * 0.56 + strandF5 * 0.44;
                         float strandComp5 = subClump5 * mix(0.22, 0.34, isV84HairF) + fineSilk5 * mix(0.78, 0.66, isV84HairF);
+                        // v84: near the crown roots, where every layer's locks cross at different angles, calm the strand
+                        // texture and highlight so the crossing roots read as one continuous crown instead of a seam/fin
+                        float rootCalm5 = mix(1.0, mix(0.40, 1.0, smoothstep(0.02, 0.26, tLen)), isV84HairF);
+                        fineSilk5 = mix(0.5, fineSilk5, rootCalm5);
                         // v84: mid-scale strand clumps with soft shadowed valleys between them (reads as real lock depth)
                         float clumpV84 = vnoise3(vec3(uFib5 * 18.0 + seed * 5.3, tLen * 0.9 + seed * 2.1, seed * 3.7));
-                        float clumpValley5 = mix(1.0, mix(mix(0.92, 0.70, smoothstep(0.0, 0.25, tLen)), 1.06, smoothstep(0.22, 0.66, clumpV84)), isV84HairF);
+                        float clumpValley5 = mix(1.0, mix(mix(0.96, 0.70, smoothstep(0.0, 0.28, tLen)), 1.06, smoothstep(0.22, 0.66, clumpV84)), isV84HairF);
 
                         // Cohesive dense salon-cut body with delicate soft feathered wispy tips
                         float tipReach5 = mix(mix(0.84, 0.70, isV84HairF), 0.998,
@@ -3237,7 +3241,7 @@ class VulvaGlTextureView(
                         float keyVis5 = smoothstep(-0.24, 0.34, dot(Nw5, Lkey));
                         float specR5 = pow(sinTH1_5, mix(58.0, 84.0, isV84HairF)) *
                             mix(0.09 + 0.16 * smoothstep(0.28, 0.86, fineSilk5), 0.12 + 0.30 * smoothstep(0.24, 0.84, fineSilk5), isV84HairF) * keyVis5 *
-                            mix(1.0, smoothstep(0.18, 0.62, clumpV84), isV84HairF);
+                            mix(1.0, smoothstep(0.18, 0.62, clumpV84), isV84HairF) * mix(1.0, 0.45 + 0.55 * rootCalm5, isV84HairF);
                         float specTRT5 = (pow(sinTH2_5, mix(16.0, 11.0, isV84HairF)) * mix(0.20, 0.24, isV84HairF) * keyVis5 + pow(sinTH2f_5, 16.0) * 0.10) * (0.68 + 0.32 * fineSilk5);
                         float transTip5 = isV84HairF * smoothstep(0.45, 1.0, tLen) * pow(clamp(1.0 - max(dot(Nw5, V), 0.0), 0.0, 1.0), 1.6) *
                             clamp(dot(-V, Lkey) * 0.5 + 0.5, 0.0, 1.0) * 0.20;
@@ -4922,9 +4926,9 @@ class VulvaGlTextureView(
                         if ((uBetaClassicFacePolish > 0.5 || v82BrowOn > 0.5) && hlyC > 0.10 && hlyC < 0.30 && axC > 0.060 && axC < 0.50 && antMaskC > 0.02) {
                             float bArchLegacy = mix(0.156, 0.152, uBetaV82Flags.y) + mix(0.032, 0.036, uBetaV82Flags.y) * exp(-sq((axC - 0.320) / 0.106)) -
                                                 mix(0.044, 0.040, uBetaV82Flags.y) * smoothstep(0.338, 0.478, axC);
-                            float bArchV83 = mix(0.158, 0.168, v84Face) + mix(0.030, 0.036, v84Face) * exp(-sq((axC - mix(0.305, 0.308, v84Face)) / mix(0.108, 0.098, v84Face))) - mix(0.034, 0.036, v84Face) * smoothstep(mix(0.335, 0.338, v84Face), mix(0.468, 0.456, v84Face), axC);
+                            float bArchV83 = mix(0.158, 0.180, v84Face) + mix(0.030, 0.022, v84Face) * exp(-sq((axC - mix(0.305, 0.300, v84Face)) / mix(0.108, 0.140, v84Face))) - mix(0.034, 0.036, v84Face) * smoothstep(mix(0.335, 0.338, v84Face), mix(0.468, 0.456, v84Face), axC);
                             float bArchYC = mix(bArchLegacy, bArchV83, v83Face);
-                            float bThickC = mix(mix(0.0185, 0.0205, v82BrowOn), mix(0.0148, 0.0156, v84Face), v83Face) *
+                            float bThickC = mix(mix(0.0185, 0.0205, v82BrowOn), mix(0.0148, 0.0180, v84Face), v83Face) *
                                             (1.0 - mix(0.54, 0.58, v83Face) * smoothstep(mix(0.285, 0.295, v83Face), mix(0.468, 0.458, v83Face), axC)) *
                                             (mix(0.76, 0.78, v83Face) + mix(0.24, 0.22, v83Face) * smoothstep(mix(0.090, 0.076, v83Face), mix(0.150, 0.132, v83Face), axC));
                             float bVertC = exp(-sq((hlyC - bArchYC) / max(bThickC, 0.0052)));

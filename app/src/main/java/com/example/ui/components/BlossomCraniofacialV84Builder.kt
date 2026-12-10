@@ -7,6 +7,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -236,7 +237,7 @@ internal object BlossomCraniofacialV84Builder {
         val midLowerT = smoothStep(0.06f, -0.70f, ly)
         val ovalCurve = midLowerT * midLowerT
         val upperT = smoothStep(0.18f, 0.58f, ly)
-        val rxOvoid = 0.492f * (1f - 0.252f * ovalCurve - 0.060f * upperT)
+        val rxOvoid = 0.492f * (1f - 0.175f * ovalCurve - 0.060f * upperT)
         val rzOvoid = 0.586f * (1f - 0.048f * smoothStep(-0.20f, -0.70f, ly))
         // Smooth orthognathic forward Z-progression down the facial midline (maxilla -> softly rounded petite chin)
         val zCenterOvoid = 0.106f +
@@ -276,12 +277,12 @@ internal object BlossomCraniofacialV84Builder {
         dHead = smin(dHead, dZygoma, 0.130f)
 
         val dLowerCheek = sdEllipsoid(
-            px = ax - 0.186f,
-            py = ly + 0.300f,
-            pz = lz - 0.352f,
-            rx = 0.164f,
-            ry = 0.172f,
-            rz = 0.192f
+            px = ax - 0.196f,
+            py = ly + 0.350f,
+            pz = lz - 0.346f,
+            rx = 0.172f,
+            ry = 0.228f,
+            rz = 0.196f
         )
         dHead = smin(dHead, dLowerCheek, 0.160f)
 
@@ -346,9 +347,9 @@ internal object BlossomCraniofacialV84Builder {
         // (ZERO flat horizontal chin tabletop in front view, ZERO skin chin-strap ridge under jaw!)
         if (ly < -0.18f && lz > -0.38f) {
             val chinU = (ax / 0.44f).coerceIn(0f, 1f)
-            val chinCurveY = -0.710f +
-                0.190f * (chinU * chinU * (1.30f - 0.30f * chinU)) +
-                0.108f * smoothStep(0.56f, -0.04f, lz) +
+            val chinCurveY = -0.704f +
+                0.168f * chinU.pow(2.4f) * (1.30f - 0.30f * chinU) +
+                0.066f * smoothStep(0.56f, -0.04f, lz) +
                 0.025f * smoothStep(0.10f, -0.22f, lz)
             val subTrimZone = smoothStep(-0.34f, -0.06f, lz)
             if (subTrimZone > 0.0001f) {
@@ -362,7 +363,7 @@ internal object BlossomCraniofacialV84Builder {
         // ---------------------------------------------------------------------
         if (lz > 0.22f && ly in -0.24f..0.36f && ax < 0.58f) {
             // 2A. Delicate, soft supraorbital brow ridge (follows Blossom's brow arch softly)
-            val browArchY = 0.170f + 0.030f * exp(-((ax - 0.305f) / 0.104f).let { it * it }) -
+            val browArchY = 0.180f + 0.022f * exp(-((ax - 0.300f) / 0.140f).let { it * it }) -
                 0.034f * smoothStep(0.335f, 0.465f, ax)
             val browRidge = exp(-((ly - browArchY) / 0.048f).let { it * it }) *
                 smoothStep(0.06f, 0.15f, ax) * (1f - smoothStep(0.39f, 0.49f, ax)) *
@@ -454,13 +455,13 @@ internal object BlossomCraniofacialV84Builder {
             val dDorsum = sdCapsule(
                 px = ax, py = ly, pz = lz - gentleBridgeSway,
                 ax0 = 0.0f, ay0 = 0.064f, az0 = 0.700f,
-                ax1 = 0.0f, ay1 = -0.184f, az1 = 0.826f,
-                r0 = 0.0205f, r1 = 0.0235f
+                ax1 = 0.0f, ay1 = -0.182f, az1 = 0.822f,
+                r0 = 0.0225f, r1 = 0.0265f
             )
 
             // Softly sloped deep nasal root blending smoothly into the medial orbital corner (zero inner-canthus cliff!)
             val dNoseRoot = sdCapsule(
-                px = ax * 0.80f, py = ly, pz = lz,
+                px = ax * 0.76f, py = ly, pz = lz,
                 ax0 = 0.0f, ay0 = 0.040f, az0 = 0.652f,
                 ax1 = 0.0f, ay1 = -0.206f, az1 = 0.746f,
                 r0 = 0.062f, r1 = 0.056f
@@ -470,10 +471,10 @@ internal object BlossomCraniofacialV84Builder {
             val dNoseTip = sdEllipsoid(
                 px = ax,
                 py = ly + 0.194f,
-                pz = lz - 0.824f,
-                rx = 0.0340f,
-                ry = 0.0300f,
-                rz = 0.0330f
+                pz = lz - 0.820f,
+                rx = 0.0375f,
+                ry = 0.0330f,
+                rz = 0.0350f
             )
 
             // Soft, gently curved columella meeting subnasale smoothly (~100 deg nasolabial curve)
@@ -486,18 +487,18 @@ internal object BlossomCraniofacialV84Builder {
 
             // Delicate, compact bilateral alar wings matching Reference Panel 1 & 2 proportions
             val dAla = sdEllipsoid(
-                px = ax - 0.059f,
-                py = ly + 0.218f,
-                pz = lz - 0.762f,
-                rx = 0.031f,
-                ry = 0.0240f,
-                rz = 0.032f
+                px = ax - 0.060f,
+                py = ly + 0.216f,
+                pz = lz - 0.764f,
+                rx = 0.032f,
+                ry = 0.0250f,
+                rz = 0.033f
             )
 
-            var dNose = smin(dDorsum, dNoseRoot, 0.048f)
-            dNose = smin(dNose, dNoseTip, 0.032f)
+            var dNose = smin(dDorsum, dNoseRoot, 0.058f)
+            dNose = smin(dNose, dNoseTip, 0.036f)
             dNose = smin(dNose, dColumella, 0.022f)
-            dNose = smin(dNose, dAla, 0.025f)
+            dNose = smin(dNose, dAla, 0.030f)
 
             // Smooth organic cheek-to-sidewall integration (zero inner-canthus fold!)
             dHead = smin(dHead, dNose, 0.078f)
