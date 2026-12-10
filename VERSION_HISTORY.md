@@ -27,7 +27,7 @@
 - **Recorded Voice Clips (`BlossomVoiceClips.kt`, `BlossomPeakAudioEngine.kt`, `assets/blossom_voice*/`)**
   - Blossom's hums, moans, climax and sighs now play real recorded clips instead of the synthesizer, sequenced on the same timeline (hums over 100 BPM, building moans through the 8 s pre-event, a full climax sequence at the leg-slam followed by cries and moans, then a come-down and sighs).
   - Default "Studio" set: 76 wordless clips by voice actress Jackie Calistahhh (CC BY 4.0, credited on the voice chip and in `assets/blossom_voice/CREDITS.txt`). Optional "Alt" set: 33 clips from CC0 recordings (`assets/blossom_voice_alt/`).
-  - New "Voice by Jackie Calistahhh" / "Voice: Alt (CC0)" chip next to "Voice: On" switches sets; the synthesizer remains as a fallback if a set's assets are missing.
+  - New voice-set chip next to "Voice: On" cycles Studio ("Voice by Jackie Calistahhh") -> Alt ("Voice: Alt (CC0)") -> Mix (Alt voice for hums, build-up and sighs; Studio voice for the climax); the synthesizer remains as a fallback if a set's assets are missing.
   - The engine now fades out over ~60 ms when stopping or changing phase instead of cutting, and lets a finished clip play out before releasing the track.
 - **Tests (`BlossomVoiceClipsTest.kt`)**
   - Both sets load and decode fully, every phase has clips (with fallbacks for the Alt set), clips are clean and unclipped, the Studio set ships its credits, and the leg-slam opens on a multi-second climax sequence.

@@ -8321,15 +8321,11 @@ fun InteractiveVulva3DCanvas(
             }
 
             item {
-                // Recorded voice set: Studio (default, credited voice actress) or the CC0 alternative.
+                // Recorded voice set: Studio (default, credited voice actress) -> Alt (CC0) -> Mix -> Studio.
                 FilterChip(
-                    selected = voiceClipSet == BlossomVoiceClipSet.ALT,
+                    selected = voiceClipSet != BlossomVoiceClipSet.STUDIO,
                     onClick = {
-                        voiceClipSetOrdinal = if (voiceClipSet == BlossomVoiceClipSet.STUDIO) {
-                            BlossomVoiceClipSet.ALT.ordinal
-                        } else {
-                            BlossomVoiceClipSet.STUDIO.ordinal
-                        }
+                        voiceClipSetOrdinal = voiceClipSet.next().ordinal
                         if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                     },
                     enabled = peakAudioEnabled,

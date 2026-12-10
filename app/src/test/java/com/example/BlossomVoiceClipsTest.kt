@@ -85,6 +85,27 @@ class BlossomVoiceClipsTest {
     }
 
     @Test
+    fun mixSetUsesAltOutsideClimaxAndStudioForClimax() {
+        assertEquals(BlossomVoiceClipSet.ALT.assetDir, BlossomVoiceClipSet.MIX.assetDir)
+        assertEquals(BlossomVoiceClipSet.STUDIO.assetDir, BlossomVoiceClipSet.MIX.climaxAssetDir)
+        assertEquals(BlossomVoiceClipSet.ALT, BlossomVoiceClipSet.STUDIO.next())
+        assertEquals(BlossomVoiceClipSet.MIX, BlossomVoiceClipSet.ALT.next())
+        assertEquals(BlossomVoiceClipSet.STUDIO, BlossomVoiceClipSet.MIX.next())
+
+        val alt = load(BlossomVoiceClipSet.ALT)!!
+        val studio = load(BlossomVoiceClipSet.STUDIO)!!
+        val performer = BlossomVoiceClipPerformer(alt, seed = 21L, climaxLibrary = studio)
+        val studioClimaxMax = studio.pool(Category.CLIMAX).maxOf { it.samples.size }
+        assertPlayable("mix hum", performer.humCycle(0.4f))
+        assertPlayable("mix buildup", performer.buildupCycle(0.5f))
+        val opening = performer.climaxCycle(0f, 0)
+        assertPlayable("mix climax opening", opening)
+        // The opening draws on the Studio climax pool (allowing for +-1.5% rate and a short gap).
+        assertTrue("mix climax opening should come from the Studio set", opening.size <= studioClimaxMax * 1.02 + BlossomVoiceClipLibrary.SAMPLE_RATE_HZ / 3)
+        assertPlayable("mix sigh", performer.sigh(0))
+    }
+
+    @Test
     fun missingAssetsReturnNullForSynthFallback() {
         assertEquals(null, BlossomVoiceClipLibrary.load("does_not_exist") { null })
     }

@@ -559,7 +559,7 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
 
     private val assets = context?.applicationContext?.assets
     private class LoadedLibrary(val library: BlossomVoiceClipLibrary?)
-    private val libraries = ConcurrentHashMap<BlossomVoiceClipSet, LoadedLibrary>()
+    private val libraries = ConcurrentHashMap<String, LoadedLibrary>()
 
     private val sessionGen = AtomicInteger(0)
     private val activeMode = AtomicReference(AudioMode.NONE)
@@ -713,11 +713,18 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
 
     private fun isSessionCurrent(gen: Int): Boolean = sessionGen.get() == gen
 
-    private fun libraryFor(set: BlossomVoiceClipSet): BlossomVoiceClipLibrary? {
+    private fun libraryFor(assetDir: String): BlossomVoiceClipLibrary? {
         val am = assets ?: return null
-        return libraries.getOrPut(set) {
-            LoadedLibrary(runCatching { BlossomVoiceClipLibrary.load(set.assetDir) { path -> runCatching { am.open(path) }.getOrNull() } }.getOrNull())
+        return libraries.getOrPut(assetDir) {
+            LoadedLibrary(runCatching { BlossomVoiceClipLibrary.load(assetDir) { path -> runCatching { am.open(path) }.getOrNull() } }.getOrNull())
         }.library
+    }
+
+    /** Clip performer for [set], or null (synthesizer fallback) if any of its assets are missing. */
+    private fun performerFor(set: BlossomVoiceClipSet, seed: Long): BlossomVoiceClipPerformer? {
+        val base = libraryFor(set.assetDir) ?: return null
+        val climax = libraryFor(set.climaxAssetDir) ?: return null
+        return BlossomVoiceClipPerformer(base, seed, climax)
     }
 
     private fun openStreamingTrack(): AudioTrack? {
@@ -761,7 +768,7 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         val thread = Thread(
             {
                 val rng = Random(seed)
-                val clips = libraryFor(set)?.let { BlossomVoiceClipPerformer(it, rng.nextLong()) }
+                val clips = performerFor(set, rng.nextLong())
                 if (!isSessionCurrent(myGen)) return@Thread
                 val track = openStreamingTrack() ?: return@Thread
                 if (!isSessionCurrent(myGen)) {

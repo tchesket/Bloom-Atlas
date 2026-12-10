@@ -5,12 +5,20 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-/** Selectable recorded voice sets (asset folder + short UI label). */
-internal enum class BlossomVoiceClipSet(val assetDir: String, val label: String) {
+/**
+ * Selectable recorded voice sets: [assetDir] supplies hums, build-up moans and post-climax sighs,
+ * [climaxAssetDir] supplies the climax phase (leg-slam through come-down).
+ */
+internal enum class BlossomVoiceClipSet(val assetDir: String, val climaxAssetDir: String, val label: String) {
     /** Default: voice actress Jackie Calistahhh (CC BY 4.0, see assets/blossom_voice/CREDITS.txt). */
-    STUDIO("blossom_voice", "Voice by Jackie Calistahhh"),
+    STUDIO("blossom_voice", "blossom_voice", "Voice by Jackie Calistahhh"),
     /** Optional alternative: CC0 recordings (see assets/blossom_voice_alt/CREDITS.txt). */
-    ALT("blossom_voice_alt", "Voice: Alt (CC0)");
+    ALT("blossom_voice_alt", "blossom_voice_alt", "Voice: Alt (CC0)"),
+    /** Mix: the Alt (CC0) voice outside the climax, the Studio voice for the climax. */
+    MIX("blossom_voice_alt", "blossom_voice", "Voice: Mix (Alt + Jackie Calistahhh)");
+
+    /** Next set for the settings chip: Studio -> Alt -> Mix -> Studio. */
+    fun next(): BlossomVoiceClipSet = entries[(ordinal + 1) % entries.size]
 
     companion object {
         fun fromOrdinal(ordinal: Int): BlossomVoiceClipSet = entries.getOrElse(ordinal) { STUDIO }
@@ -114,17 +122,24 @@ internal class BlossomVoiceClipLibrary private constructor(
  * 16 s peak, then a come-down and sighs. Each pool is drawn from a shuffle bag so clips don't repeat
  * back to back, with a tiny playback-rate variation (±1.5%) so repeats are less recognizable.
  */
-internal class BlossomVoiceClipPerformer(private val library: BlossomVoiceClipLibrary, seed: Long) {
+internal class BlossomVoiceClipPerformer(
+    private val library: BlossomVoiceClipLibrary,
+    seed: Long,
+    /** Library for the climax phase; defaults to [library] (see [BlossomVoiceClipSet.MIX]). */
+    private val climaxLibrary: BlossomVoiceClipLibrary = library
+) {
     private val rng = Random(seed)
     private val sr = BlossomVoiceClipLibrary.SAMPLE_RATE_HZ
-    private val bags = HashMap<BlossomVoiceClipLibrary.Category, ArrayDeque<BlossomVoiceClipLibrary.Clip>>()
+    private val bags = HashMap<Pair<BlossomVoiceClipLibrary, BlossomVoiceClipLibrary.Category>, ArrayDeque<BlossomVoiceClipLibrary.Clip>>()
     private var lastClip: BlossomVoiceClipLibrary.Clip? = null
     private var cameDown = false
+    /** Library the current phase draws from (switched to [climaxLibrary] inside [climaxCycle]). */
+    private var active: BlossomVoiceClipLibrary = library
 
     private fun pick(category: BlossomVoiceClipLibrary.Category): BlossomVoiceClipLibrary.Clip? {
-        val pool = library.pool(category)
+        val pool = active.pool(category)
         if (pool.isEmpty()) return null
-        val bag = bags.getOrPut(category) { ArrayDeque() }
+        val bag = bags.getOrPut(active to category) { ArrayDeque() }
         if (bag.isEmpty()) {
             val shuffled = pool.shuffled(rng).toMutableList()
             if (shuffled.size > 1 && shuffled.first() === lastClip) shuffled.add(shuffled.removeAt(0))
@@ -164,6 +179,7 @@ internal class BlossomVoiceClipPerformer(private val library: BlossomVoiceClipLi
 
     /** Soft hum or quiet moan, then a resting pause (shorter as HR rises). */
     fun humCycle(hrFractionOver100: Float): FloatArray {
+        active = library
         val u = hrFractionOver100.coerceIn(0f, 1f)
         val clip = if (rng.nextFloat() < 0.65f - 0.35f * u) {
             pickAny(BlossomVoiceClipLibrary.Category.HUM, BlossomVoiceClipLibrary.Category.SOFT)
@@ -176,6 +192,7 @@ internal class BlossomVoiceClipPerformer(private val library: BlossomVoiceClipLi
 
     /** Build-up moans: soft -> medium -> intense as progress goes 0 -> 1, with shrinking pauses. */
     fun buildupCycle(progress: Float): FloatArray {
+        active = library
         val p = progress.coerceIn(0f, 1f)
         val roll = rng.nextFloat()
         val clip = when {
@@ -195,6 +212,7 @@ internal class BlossomVoiceClipPerformer(private val library: BlossomVoiceClipLi
      * coming with short breaths in the first half, eases into single moans, then comes down.
      */
     fun climaxCycle(elapsedFrac: Float, waveIndex: Int): FloatArray {
+        active = climaxLibrary
         val f = elapsedFrac.coerceIn(0f, 1f)
         return when {
             waveIndex == 0 -> {
@@ -235,6 +253,7 @@ internal class BlossomVoiceClipPerformer(private val library: BlossomVoiceClipLi
 
     /** Post-climax sigh, quieter with each repetition. */
     fun sigh(sighIndex: Int): FloatArray {
+        active = library
         val gain = (0.72f - 0.08f * sighIndex).coerceAtLeast(0.45f)
         return render(pickAny(BlossomVoiceClipLibrary.Category.AFTER, BlossomVoiceClipLibrary.Category.SOFT), gain, 0f)
     }
