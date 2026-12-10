@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.bloomatlas.vrmqtx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 109
-    versionName = "109.0"
+    versionCode = 111
+    versionName = "111.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

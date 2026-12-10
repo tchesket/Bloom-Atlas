@@ -1389,6 +1389,7 @@ class VulvaGlTextureView(
                 val allowBreathMode = when {
                     legsMode && materialType < 0.5f && glMesh === mesh.blossomBodyMesh -> 1.25f
                     legsMode && materialType < 0.5f && glMesh === mesh.blossomBreastsMesh -> 1.0f
+                    legsMode && materialType > 8.5f && glMesh === mesh.blossomBraMesh -> 1.0f
                     isHandBreathMesh && (handBreathL > 0.0001f || handBreathR > 0.0001f) -> 2.0f
                     else -> 0.0f
                 }
@@ -1661,6 +1662,12 @@ class VulvaGlTextureView(
                 GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
                 GLES20.glPolygonOffset(-1.5f, -1.5f)
                 drawMeshList(mesh.blossomButtPlugMeshes, materialType = 8.0f)
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            }
+            if (mesh.blossomBraMeshes.isNotEmpty()) {
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(-1.0f, -1.0f)
+                drawMeshList(mesh.blossomBraMeshes, materialType = 9.0f)
                 GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
             }
             if ((currentDeform.betaV4MouthAndJaw || currentDeform.betaV5PortraitFace || currentDeform.betaV81NoseAndLipMouth || currentDeform.betaV82OpenMouthAndSkin || currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf) && currentDeform.mouthOpen > 0.01f) {
@@ -2967,6 +2974,102 @@ class VulvaGlTextureView(
                 vec3 Lrim = normalize(vec3(0.42, 0.28, -0.84));
 
                 // -----------------------------------------------------------------
+                // PASS J: FITTED 3D LINGERIE BRA (ROSE-BURGUNDY SATIN & LACE TRIM)
+                // -----------------------------------------------------------------
+                if (uMaterialType > 8.5) {
+                    float bU = clamp(vMat.x, 0.0, 1.0);
+                    float bV = clamp(vMat.y, 0.0, 1.0);
+                    float bAo = clamp(vMat.z, 0.45, 1.0);
+                    float bPart = vMat.w; // 0=cup, 1=center gore + bow, 2=band/wings, 3=straps
+
+                    // Fine woven microfiber twill micro-grain
+                    float weaveA = sin(bU * 185.0 + bV * 140.0) * 0.5 + 0.5;
+                    float weaveB = sin(bU * 140.0 - bV * 195.0) * 0.5 + 0.5;
+                    float twill = (weaveA * 0.55 + weaveB * 0.45 - 0.5) * 0.045;
+
+                    // Rich dusty-wine / deep rose-burgundy lingerie satin palette
+                    vec3 satinDeep = vec3(0.32, 0.085, 0.135);
+                    vec3 satinMid = vec3(0.46, 0.135, 0.205);
+                    vec3 satinGlow = vec3(0.66, 0.26, 0.34);
+                    vec3 braAlbedo = mix(satinDeep, satinMid, 0.55 + 0.30 * bV) + vec3(twill);
+                    float sheenGain = 0.40;
+                    float specExp = 34.0;
+                    vec3 Nbra = N;
+
+                    vec3 tanBra = normalize(cross(N, abs(N.y) < 0.90 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                    vec3 bitanBra = normalize(cross(N, tanBra));
+
+                    if (bPart < 0.5) {
+                        // Molded cup: subtle underwire piping along bV < 0.085 + scalloped floral lace neckline at bV > 0.84
+                        float underPiping = 1.0 - smoothstep(0.03, 0.095, bV);
+                        braAlbedo = mix(braAlbedo, satinDeep * 0.78, underPiping * 0.52);
+
+                        // Delicate curved dart seam through lower cup for authentic tailored tailoring
+                        float seamDist = abs(bU - 0.46);
+                        float seamLine = (1.0 - smoothstep(0.008, 0.022, seamDist)) * (1.0 - smoothstep(0.42, 0.64, bV));
+                        braAlbedo *= (1.0 - seamLine * 0.14);
+
+                        float laceBand = smoothstep(0.82, 0.87, bV);
+                        if (laceBand > 0.001) {
+                            float scallop = 0.5 + 0.5 * sin(bU * 56.54867); // 9 scallops per cup neckline
+                            float laceMesh = (sin(bU * 150.0) * sin(bV * 130.0)) * 0.5 + 0.5;
+                            float floral = smoothstep(0.32, 0.82, scallop * 0.65 + laceMesh * 0.35);
+                            vec3 laceCol = mix(satinDeep * 0.72, satinGlow * 0.92, floral);
+                            braAlbedo = mix(braAlbedo, laceCol, laceBand * 0.78);
+                            sheenGain = mix(sheenGain, 0.22, laceBand);
+                            specExp = mix(specExp, 20.0, laceBand);
+                            Nbra = normalize(N + tanBra * ((floral - 0.5) * 0.16 * laceBand));
+                        }
+                    } else if (bPart < 1.5) {
+                        // Center gore & subtle satin bow highlight at top-center
+                        float bowDist = length(vec2((bU - 0.5) / 0.24, (bV - 0.78) / 0.18));
+                        float bowMask = 1.0 - smoothstep(0.45, 1.0, bowDist);
+                        braAlbedo = mix(satinDeep * 0.90, satinGlow * 0.96, bowMask * 0.62);
+                        sheenGain = mix(0.36, 0.62, bowMask);
+                        specExp = mix(30.0, 52.0, bowMask);
+                    } else if (bPart < 2.5) {
+                        // Underbust elastic band & wings: fine horizontal micro-ribbed elastic + picot edge trim
+                        float rib = sin(bV * 44.0) * 0.5 + 0.5;
+                        float edgeTrim = (1.0 - smoothstep(0.02, 0.12, bV)) + smoothstep(0.88, 0.98, bV);
+                        braAlbedo = mix(satinDeep * 0.92, satinMid * 0.94, 0.45 + 0.25 * rib);
+                        braAlbedo = mix(braAlbedo, satinDeep * 0.74, clamp(edgeTrim, 0.0, 1.0) * 0.38);
+                        sheenGain = 0.26;
+                        specExp = 24.0;
+                        Nbra = normalize(N + bitanBra * ((rib - 0.5) * 0.10));
+                    } else {
+                        // Shoulder straps: smooth ribbed satin-elastic + warm brushed-gold ring at front join
+                        float edgeRail = smoothstep(0.72, 0.96, abs(bU * 2.0 - 1.0));
+                        braAlbedo = mix(satinMid * 0.92, satinDeep * 0.76, edgeRail * 0.45);
+                        sheenGain = 0.34;
+                        specExp = 32.0;
+                        // Subtle brushed rose-gold hardware ring right above cup attachment (bV ~ 0.055)
+                        float ringBand = 1.0 - smoothstep(0.010, 0.026, abs(bV - 0.055));
+                        float ringCut = 1.0 - smoothstep(0.20, 0.38, abs(bU - 0.5));
+                        float ringMask = ringBand * (1.0 - ringCut * 0.55);
+                        if (ringMask > 0.01) {
+                            vec3 roseGold = vec3(0.86, 0.68, 0.54);
+                            braAlbedo = mix(braAlbedo, roseGold, ringMask * 0.92);
+                            sheenGain = mix(sheenGain, 0.95, ringMask);
+                            specExp = mix(specExp, 96.0, ringMask);
+                        }
+                    }
+
+                    float dKeyB = clamp((dot(Nbra, Lkey) + 0.28) / 1.28, 0.0, 1.0);
+                    float dFillB = clamp((dot(Nbra, Lfill) + 0.30) / 1.30, 0.0, 1.0);
+                    float dRimB = clamp((dot(Nbra, Lrim) + 0.20) / 1.20, 0.0, 1.0);
+                    vec3 HkeyB = normalize(Lkey + V);
+                    vec3 HfillB = normalize(Lfill + V);
+                    float satSpec = pow(max(dot(Nbra, HkeyB), 0.0), specExp) * sheenGain +
+                                    pow(max(dot(Nbra, HfillB), 0.0), specExp * 0.7) * (sheenGain * 0.35);
+                    float velvetGrazing = pow(clamp(1.0 - max(dot(Nbra, V), 0.0), 0.0, 1.0), 2.3) * 0.26;
+
+                    vec3 braLit = braAlbedo * (0.28 + dKeyB * 0.68 + dFillB * 0.26 + dRimB * 0.10) * bAo +
+                                  mix(satinGlow, vec3(0.98, 0.86, 0.88), 0.38) * (satSpec + velvetGrazing) * bAo;
+                    vec3 braMapped = pow(clamp((braLit / (braLit + vec3(0.76))) * 1.26, 0.0, 1.0), vec3(1.01));
+                    gl_FragColor = vec4(braMapped, 1.0);
+                    return;
+                }
+
                 // -----------------------------------------------------------------
                 // PASS I: 3D CONTOURED BUTT PLUG (SILICONE & FACETED CRYSTAL GEM)
                 // -----------------------------------------------------------------

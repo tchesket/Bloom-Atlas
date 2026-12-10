@@ -269,6 +269,8 @@ data class VulvaDeformationState(
     val rightLegExtend: Float = 0f,
     // 3D butt plug accessory toggle (default false so baseline scene & tests stay bit-identical)
     val showButtPlug: Boolean = false,
+    // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
+    val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
     val clitoralRubAngleRad: Float = 0f,
     val clitoralRubRadiusScale: Float = 0f
@@ -857,6 +859,12 @@ class VulvaAnatomySceneMesh {
         private set
     private var lastAppliedButtPlugShow = false
     private var lastVulvaButtPlugShow = false
+    var blossomBraMesh: DynamicGlMesh? = null
+        private set
+    var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
+        private set
+    private var lastAppliedBraShow = false
+    private var lastAppliedBraSelfSpread = Float.NaN
 
     init {
         pelvisMesh.setIndices(buildGridIndices(pelvisCols, pelvisRows))
@@ -2324,7 +2332,35 @@ class VulvaAnatomySceneMesh {
                 }
                 lastAppliedButtPlugShow = state.showButtPlug
             }
+            val braNeedsUpdate = state.showBra && (
+                state.showBra != lastAppliedBraShow ||
+                    breastsChanged ||
+                    state.selfSpreadPose != lastAppliedBraSelfSpread ||
+                    blossomBraMesh == null
+                )
+            if (braNeedsUpdate) {
+                val braMesh = blossomBraMesh ?: BlossomBraBuilder.createEmptyBraMesh().also {
+                    blossomBraMesh = it
+                }
+                BlossomBraBuilder.updateBraMesh(
+                    braMesh = braMesh,
+                    breastsMesh = blossomBreastsMesh
+                )
+                lastAppliedBraSelfSpread = state.selfSpreadPose
+            }
+            if (state.showBra != lastAppliedBraShow || (state.showBra && blossomBraMeshes.isEmpty())) {
+                blossomBraMeshes = if (state.showBra) {
+                    listOfNotNull(blossomBraMesh)
+                } else {
+                    emptyList()
+                }
+                lastAppliedBraShow = state.showBra
+            }
         } else {
+            if (blossomBraMeshes.isNotEmpty()) {
+                blossomBraMeshes = emptyList()
+            }
+            lastAppliedBraShow = false
             val pelvisVulvaNeedsUpdate = lastVulvaLithotomy != false ||
                 state.leftOuter != lastVulvaLeftOuter ||
                 state.rightOuter != lastVulvaRightOuter ||

@@ -107,4 +107,10 @@
     <string name="cd_talk_send">Send message to Blossom</string>
     <string name="cd_talk_dismiss_bubble">Dismiss Blossom speech bubble</string>
     <string name="cd_talk_history_toggle">Toggle recent conversation history</string>
+
+    <!-- Blossom Clothing & Accessory Controls -->
+    <string name="toggle_bra_add">Add Bra</string>
+    <string name="toggle_bra_remove">Remove Bra</string>
+    <string name="cd_toggle_bra_add">Put bra on Blossom</string>
+    <string name="cd_toggle_bra_remove">Remove bra from Blossom</string>
 </resources>
