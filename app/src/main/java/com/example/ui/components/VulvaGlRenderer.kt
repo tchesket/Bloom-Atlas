@@ -4974,7 +4974,7 @@ class VulvaGlTextureView(
                         float hlzC = (-hdyC * 0.0898785 + hdzC * 0.9959527) / hScaleC;
                         // v85: map back into the sculpt space (mirrors lowerFaceForwardShift / orbitRecessShift)
                         hlzC += v84Face * (0.024 * (0.40 + 0.60 * mix(smoothstep(0.010, 0.150, abs(hlxC)), 1.0, smoothstep(0.10, 0.22, hlyC))) * smoothstep(-0.34, -0.14, hlyC) * (1.0 - smoothstep(0.24, 0.38, hlyC)) * smoothstep(0.15, 0.40, hlzC) -
-                                           0.050 * (0.35 * (1.0 - smoothstep(-0.20, 0.00, hlyC)) + 0.65 * (1.0 - smoothstep(-0.40, -0.22, hlyC))) * smoothstep(0.00, 0.45, hlzC));
+                                           0.050 * (1.0 - smoothstep(-0.26, -0.02, hlyC)) * smoothstep(0.00, 0.45, hlzC));
                         float axC = abs(hlxC);
                         float antMaskC = smoothstep(0.24, 0.54, hlzC);
                         float v82MouthOn = max(uBetaV82Flags.z, v83Face);

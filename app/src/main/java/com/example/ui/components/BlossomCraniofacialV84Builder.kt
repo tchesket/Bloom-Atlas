@@ -222,7 +222,8 @@ internal object BlossomCraniofacialV84Builder {
     internal const val LOWER_FACE_FORWARD = 0.050f
 
     internal fun lowerFaceForwardShift(ly: Float, lz: Float): Float {
-        val vertical = 0.35f * smoothStep(0.00f, -0.20f, ly) + 0.65f * smoothStep(-0.22f, -0.40f, ly)
+        // ramp through the nose only: nose base, philtrum, lips and chin all move together (no subnasal hollow)
+        val vertical = smoothStep(-0.02f, -0.26f, ly)
         return LOWER_FACE_FORWARD * vertical * smoothStep(0.00f, 0.45f, lz)
     }
 
@@ -514,7 +515,7 @@ internal object BlossomCraniofacialV84Builder {
             val dDorsum = sdCapsule(
                 px = ax, py = ly, pz = lz - gentleBridgeSway,
                 ax0 = 0.0f, ay0 = 0.090f, az0 = 0.690f,
-                ax1 = 0.0f, ay1 = -0.194f, az1 = 0.854f,
+                ax1 = 0.0f, ay1 = -0.194f, az1 = 0.834f,
                 r0 = 0.0360f, r1 = 0.0340f
             )
 
@@ -530,7 +531,7 @@ internal object BlossomCraniofacialV84Builder {
             val dNoseTip = sdEllipsoid(
                 px = ax,
                 py = ly + 0.208f,
-                pz = lz - 0.864f,
+                pz = lz - 0.842f,
                 rx = 0.0440f,
                 ry = 0.0360f,
                 rz = 0.0400f
@@ -539,7 +540,7 @@ internal object BlossomCraniofacialV84Builder {
             // Soft, gently curved columella meeting subnasale smoothly (~100 deg nasolabial curve)
             val dColumella = sdCapsule(
                 px = ax, py = ly, pz = lz,
-                ax0 = 0.0f, ay0 = -0.226f, az0 = 0.862f,
+                ax0 = 0.0f, ay0 = -0.226f, az0 = 0.840f,
                 ax1 = 0.0f, ay1 = -0.272f, az1 = 0.750f,
                 r0 = 0.0185f, r1 = 0.0160f
             )
@@ -580,6 +581,16 @@ internal object BlossomCraniofacialV84Builder {
                 r0 = 0.0122f, r1 = 0.0090f
             )
             dHead = smax(dHead, -dNostril, 0.0070f)
+        }
+
+        // v85 philtrum / premaxilla fill: the skin between nose base and lip slopes forward into the upper lip
+        // (reference profile) instead of the lip jutting out from a hollow under the nose
+        if (ly in -0.42f..-0.24f && ax < 0.16f && lz > 0.56f) {
+            val dPhiltrum = sdEllipsoid(
+                px = ax, py = ly + 0.336f, pz = lz - 0.734f,
+                rx = 0.088f, ry = 0.046f, rz = 0.040f
+            )
+            dHead = smin(dHead, dPhiltrum, 0.030f)
         }
 
         // ---------------------------------------------------------------------
