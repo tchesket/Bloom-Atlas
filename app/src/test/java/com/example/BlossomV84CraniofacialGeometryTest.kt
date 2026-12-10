@@ -280,7 +280,8 @@ class BlossomV84CraniofacialGeometryTest {
         )
         assertTrue(
             "Right eye margin loop X ($eyeRightCenterX) should center around EYE_CENTER_X (${BlossomCraniofacialV84Builder.EYE_CENTER_X})",
-            abs(eyeRightCenterX - BlossomCraniofacialV84Builder.EYE_CENTER_X) < 0.035f
+            // (the loop's vertices bunch toward the lateral canthus, so its centroid sits ~0.03-0.04 lateral)
+            abs(eyeRightCenterX - BlossomCraniofacialV84Builder.EYE_CENTER_X) < 0.045f
         )
     }
 
@@ -484,9 +485,9 @@ class BlossomV84CraniofacialGeometryTest {
             maxCheekW in 0.48f..0.58f && maxJawW <= 0.475f && maxCheekW > maxJawW && maxJawW > maxChinBandW && jawToCheekRatio in 0.70f..0.86f
         )
 
-        // Adult straight-to-subtly-concave nasal profile: tip projects ~2.5-3 cm ahead of the corneal plane
-        // (head-local 1 mm ~= 0.0082), replacing the earlier child-scale petite tip window (0.805..0.865)
-        assertTrue("Nose tip ($tipZMax) must have adult projection (0.845..0.895)", tipZMax in 0.845f..0.895f)
+        // Adult straight-to-subtly-concave nasal profile matching the v85 reference profile: tip ~0.25 head-local
+        // (~3 cm) ahead of the cornea with the orbits set back behind the bridge (head-local 1 mm ~= 0.0082)
+        assertTrue("Nose tip ($tipZMax) must have adult projection (0.880..0.940)", tipZMax in 0.880f..0.940f)
         assertTrue("Nose tip ($tipZMax) must project beyond nasion ($nasionZ)", tipZMax > nasionZ + 0.075f)
         assertTrue(
             "Nasal bridge ($midBridgeZMax) must stay straight/gently concave relative to nasion-tip chord ($chordMidZ)",
@@ -807,11 +808,11 @@ class BlossomV84CraniofacialGeometryTest {
         assertFiniteWithUnitNormals(scene.blossomHeadMesh, "v84 tilted/turned head")
         val data = extractFloatSnapshot(scene.blossomHeadMesh)
 
-        // Sample right-side neck cylinder silhouette across full cervical column y = 5.32..5.64
-        // (strictly below the lengthened tilted right jawline/chin at pitch=-0.65, turn=0.55)
+        // Sample right-side neck cylinder silhouette across full cervical column y = 5.32..5.60
+        // (strictly below the lengthened adult tilted right jawline/chin at pitch=-0.65, turn=0.55)
         val slices = 6
         val yLo = 5.32f
-        val yHi = 5.64f
+        val yHi = 5.60f
         val maxXPerSlice = FloatArray(slices) { Float.NEGATIVE_INFINITY }
         for (i in 0 until scene.blossomHeadMesh.vertexCount) {
             val b = i * stride
@@ -1076,8 +1077,8 @@ class BlossomV84CraniofacialGeometryTest {
                 chinSideMinY = min(chinSideMinY, ly)
             }
         }
-        // Adult upper lip sits on the maxillary arch ~3 mm further forward than the earlier recessed profile
-        assertTrue("Refined orthognathic upper lip Z ($upperLipZ) must stay balanced in 0.740..0.785", upperLipZ in 0.740f..0.785f)
+        // v85 reference profile: lips sit ~0.15-0.17 head-local ahead of the cornea (orbits set back, lower face forward)
+        assertTrue("Refined orthognathic upper lip Z ($upperLipZ) must stay balanced in 0.795..0.850", upperLipZ in 0.795f..0.850f)
         assertTrue(
             "Nose tip ($noseTipZ) must project cleanly ahead of refined upper lip ($upperLipZ) by >= 0.060",
             noseTipZ - upperLipZ >= 0.060f

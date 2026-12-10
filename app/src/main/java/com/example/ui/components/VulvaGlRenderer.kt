@@ -3221,6 +3221,25 @@ class VulvaGlTextureView(
                     float strandMask = smoothstep(taperWidth - 0.13, taperWidth + 0.13, hairStrength) *
                                        (1.0 - smoothstep(hairReach - 0.26, hairReach, lashT));
 
+                    if (uBetaV81Flags.w > 0.5) {
+                        // v85 natural lashes: irregular spacing, per-strand length & curl, longer toward the outer corner
+                        float lashDens85 = mix(26.0, 64.0, isUpper);
+                        float strand85 = 0.0;
+                        for (int k = 0; k < 3; k++) {
+                            float fk = float(k);
+                            float coord85 = lashU * lashDens85 + fk * 0.33 + (lashU - 0.3) * lashT * lashT * mix(1.2, 3.4, isUpper);
+                            float cell85 = floor(coord85);
+                            float hA85 = hash31(vec3(cell85, fk * 7.0 + 1.0, isUpper));
+                            float hB85 = hash31(vec3(cell85 * 1.37, fk + 4.0, isUpper + 2.0));
+                            float dx85 = abs(fract(coord85) - 0.5 - (hA85 - 0.5) * 0.55);
+                            float w85 = mix(0.46, 0.13, lashT) * mix(0.8, 1.15, hB85);
+                            float len85 = mix(0.60, 1.0, hB85) * mix(0.74, 1.0, smoothstep(0.12, 0.85, lashU)) * (1.0 - 0.08 * fk);
+                            float s85 = (1.0 - smoothstep(w85 * 0.55, w85, dx85)) * (1.0 - smoothstep(len85 - 0.18, len85, lashT));
+                            strand85 = max(strand85, s85 * (1.0 - 0.12 * fk));
+                        }
+                        strandMask = strand85 * mix(0.42, 1.0, isUpper);
+                    }
+
                     // Crisp dark lash-line root bed anchoring seamlessly onto eyelid margin
                     float rootBand = (1.0 - smoothstep(0.0, mix(0.16, mix(0.32, mix(0.34, mix(0.28, 0.30, v83Lash), v82Lash), lashRefine), isUpper), lashT)) *
                                      mix(mix(0.10, 0.14, v82Lash), mix(0.88, mix(0.92, 0.90, v83Lash), lashRefine), isUpper);
@@ -3974,9 +3993,9 @@ class VulvaGlTextureView(
                     irisCol = mix(irisCol, uEyeLimbal, limbalRing * mix(0.86, mix(0.95, 0.88, eyeV83), v45Eye));
 
                     float inIris = 1.0 - smoothstep(mix(mix(mix(0.344, 0.352, max(uBetaClassicFacePolish, eyeV81Or82)), mix(0.360, 0.340, eyeV84), eyeV83), 0.366, uBetaV5Flags.y), mix(mix(mix(0.372, 0.380, max(uBetaClassicFacePolish, eyeV81Or82)), mix(0.386, 0.366, eyeV84), eyeV83), 0.394, uBetaV5Flags.y), irisR);
-                    float inPupil = 1.0 - smoothstep(0.118, 0.142, irisR);
+                    float inPupil = 1.0 - smoothstep(mix(0.118, 0.098, eyeV84), mix(0.142, 0.120, eyeV84), irisR);
                     // Crisp dark pupil border for unmistakable clarity at medium & far distance
-                    float pupilEdgeShade = exp(-sq((irisR - 0.144) / 0.016)) * mix(0.26, 0.34, max(uBetaClassicFacePolish, eyeV81Or82));
+                    float pupilEdgeShade = exp(-sq((irisR - mix(0.144, 0.122, eyeV84)) / 0.016)) * mix(0.26, 0.34, max(uBetaClassicFacePolish, eyeV81Or82));
                     irisCol *= (1.0 - pupilEdgeShade);
 
                     // Realistic curved upper-eyelid cast shadow (balanced awake portrait overhang in v83/v84!)
@@ -3996,6 +4015,27 @@ class VulvaGlTextureView(
                     float midStroma = smoothstep(0.142, 0.202, irisR) * (1.0 - smoothstep(0.295, 0.362, irisR));
                     float causticBoost = inIris * (1.0 - inPupil) * oppCrescent * midStroma * (0.48 + 0.28 * fiberA) * (1.0 - upperLidBand * 0.34) * mix(1.0, mix(0.68, mix(0.62, mix(0.86, 0.42, eyeV84), eyeV83), eyeV82), eyeV81Or82);
 
+                    // v85 portrait eye: muted blue-grey iris with darker outer stroma, softer off-white sclera,
+                    // and a crisp contact shadow cast by the upper lid + lash line (removes the "sticker in a cutout" look)
+                    float lidContact85 = 1.0;
+                    if (eyeV84 > 0.5) {
+                        float irisLuma85 = dot(irisCol, vec3(0.299, 0.587, 0.114));
+                        irisCol = mix(vec3(irisLuma85) * vec3(0.93, 0.98, 1.04), irisCol, 0.66);
+                        irisCol *= mix(1.04, 0.80, smoothstep(0.24, 0.35, irisR));
+                        scleraCol *= vec3(0.94, 0.925, 0.915);
+                        float lnx85 = rawIrisR * cos(rawAngle);
+                        float lny85 = rawIrisR * sin(rawAngle);
+                        float uN85 = clamp(sign(vRestPos.x) * lnx85 * (0.138 / 0.128) / 0.94, -1.0, 1.0);
+                        float tap85 = pow(max(1.0 - uN85 * uN85, 0.0), mix(0.72, 0.78, step(0.0, uN85)));
+                        float upLidLny85 = (0.0420 + 0.0085 * uN85 + (0.0352 + 0.0030 * uN85) * tap85 - 0.048) / 0.138;
+                        float loLidLny85 = (0.0420 + 0.0085 * uN85 - (0.0262 - 0.0040 * uN85) * tap85 - 0.048) / 0.138;
+                        // visible lid edges sit inside the cut curves by the rolled lid thickness (measured: -0.065 / +0.037)
+                        float belowUp85 = max(upLidLny85 - 0.065 - lny85, 0.0);
+                        float aboveLo85 = max(lny85 - loLidLny85 - 0.037, 0.0);
+                        lidContact85 = (1.0 - 0.56 * exp(-belowUp85 / 0.055) - 0.22 * exp(-belowUp85 / 0.22)) *
+                                       (1.0 - 0.24 * exp(-aboveLo85 / 0.045)) *
+                                       (1.0 - 0.20 * smoothstep(0.55, 0.92, abs(uN85)));
+                    }
                     vec3 eyeAlbedo = mix(scleraCol, irisCol, inIris);
                     eyeAlbedo = mix(eyeAlbedo, vec3(0.006, 0.006, 0.008), inPupil);
 
@@ -4047,7 +4087,7 @@ class VulvaGlTextureView(
                         0.18 * pow(max(dot(N, HfillE), 0.0), 64.0)
                     );
 
-                    float eyeOcc = lidAo * upperLidShadow * lowerLidRimAo * scleraCornerAo;
+                    float eyeOcc = lidAo * upperLidShadow * lowerLidRimAo * scleraCornerAo * lidContact85;
                     vec3 causticTint = mix(brightIris * mix(1.34, mix(1.08, 1.24, crispEye), v45Eye), uEyeInner * 1.18, 0.34) * causticBoost;
                     vec3 cleanWarmAmbient = vec3(0.36, 0.345, 0.33) * (1.0 - inPupil * 0.94);
                     vec3 eyeLit = eyeAlbedo * (cleanWarmAmbient + vec3(dKeyE * 0.68 + dFillE * 0.22 + irisGlow)) * eyeOcc +
@@ -4932,6 +4972,9 @@ class VulvaGlTextureView(
                         float hlxC = vRestPos.x / hScaleC;
                         float hlyC = (hdyC * 0.9959527 + hdzC * 0.0898785) / hScaleC;
                         float hlzC = (-hdyC * 0.0898785 + hdzC * 0.9959527) / hScaleC;
+                        // v85: map back into the sculpt space (mirrors lowerFaceForwardShift / orbitRecessShift)
+                        hlzC += v84Face * (0.024 * (0.40 + 0.60 * mix(smoothstep(0.010, 0.150, abs(hlxC)), 1.0, smoothstep(0.10, 0.22, hlyC))) * smoothstep(-0.34, -0.14, hlyC) * (1.0 - smoothstep(0.24, 0.38, hlyC)) * smoothstep(0.15, 0.40, hlzC) -
+                                           0.050 * (0.35 * (1.0 - smoothstep(-0.20, 0.00, hlyC)) + 0.65 * (1.0 - smoothstep(-0.40, -0.22, hlyC))) * smoothstep(0.00, 0.45, hlzC));
                         float axC = abs(hlxC);
                         float antMaskC = smoothstep(0.24, 0.54, hlzC);
                         float v82MouthOn = max(uBetaV82Flags.z, v83Face);
@@ -4962,8 +5005,8 @@ class VulvaGlTextureView(
                             float openAmt83 = v83Face * smoothstep(0.04, 0.20, mouthOpenC);
                             float uInnerC = lipPartYC + openShiftU;
                             float lInnerC = lipPartYC - openShiftL;
-                            float uTopC = uInnerC + (mix(0.046, mix(0.048, 0.044, v84Face), v83Face) + cupidC) * (mix(0.22, mix(0.24, 0.18, v84Face), v83Face) + mix(0.78, mix(0.76, 0.82, v84Face), v83Face) * archSpanC);
-                            float lBotC = lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.054, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC);
+                            float uTopC = uInnerC + (mix(0.046, mix(0.048, 0.048, v84Face), v83Face) + cupidC) * (mix(0.22, mix(0.24, 0.18, v84Face), v83Face) + mix(0.78, mix(0.76, 0.82, v84Face), v83Face) * archSpanC);
+                            float lBotC = lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.066, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC);
                             float spanEdgeC = 1.0 - smoothstep(mix(0.86, 0.82, v84Face), 1.01, lipUC);
                             float uLipPixC = smoothstep(uInnerC - 0.0045 - 0.008 * openAmt83, uInnerC + 0.0045, hlyC) *
                                              (1.0 - smoothstep(uTopC - 0.0065, uTopC + 0.0065, hlyC)) * spanEdgeC;
@@ -4993,13 +5036,15 @@ class VulvaGlTextureView(
                                 exp(-sq((hlyC - (uInnerC + 0.008)) / 0.012)) * uLipPixC +
                                 exp(-sq((hlyC - (lInnerC - 0.006)) / 0.014)) * lLipPixC
                             );
-                            vec3 lipBaseRoseC = mix(mix(vec3(0.65, 0.35, 0.37), vec3(0.69, 0.38, 0.40), v82MouthOn), mix(vec3(0.67, 0.36, 0.38), vec3(0.70, 0.375, 0.375), v84Face), v83Face);
-                            vec3 dustyRoseC = mix(albedo * vec3(1.03, 0.76, 0.76), lipBaseRoseC, mix(0.45, mix(0.58, 0.54, v84Face), v83Face) + innerLipRimC * 0.16) *
+                            vec3 lipBaseRoseC = mix(mix(vec3(0.65, 0.35, 0.37), vec3(0.69, 0.38, 0.40), v82MouthOn), mix(vec3(0.67, 0.36, 0.38), vec3(0.64, 0.315, 0.325), v84Face), v83Face);
+                            vec3 dustyRoseC = mix(albedo * vec3(1.03, 0.76, 0.76), lipBaseRoseC, mix(0.45, mix(0.58, 0.70, v84Face), v83Face) + innerLipRimC * 0.16) *
                                               upperShadeC * mix(0.95, 1.05, lipMicroC);
                             // Smooth wet rose-to-burgundy darkening along the inner turning roll of open lips
                             float innerLipRollDark = openAmt83 * lLipPixC * (1.0 - smoothstep(mix(0.57, 0.62, v84Face), mix(0.64, 0.70, v84Face), mix(hlzC, curvedLipZ84, v84Face)));
                             dustyRoseC = mix(dustyRoseC, vec3(0.28, 0.095, 0.108), innerLipRollDark * 0.78);
-                            albedo = mix(albedo, dustyRoseC, lipPixMaskC * mix(mix(0.78, 0.85, v81Or82Mouth), mix(0.88, 0.82, v84Face), v83Face));
+                            albedo = mix(albedo, dustyRoseC, lipPixMaskC * mix(mix(0.78, 0.85, v81Or82Mouth), mix(0.88, 0.90, v84Face), v83Face));
+                            // v85: pale vermilion-border roll just above the upper lip line (reference cupid's bow definition)
+                            albedo *= 1.0 + v84Face * 0.075 * exp(-sq((hlyC - (uTopC + 0.0075)) / 0.0042)) * spanEdgeC * antMaskC * (1.0 - mouthOpenC * 0.5);
 
                             // Deepen recessed oral cavity: v84 uses true 3D mucosal sleeve depth + vertex mucosa (zero rectangular cutout!),
                             // while v81/v82/v83 preserve their exact legacy cavityGapC mask.
@@ -5031,10 +5076,11 @@ class VulvaGlTextureView(
                                                 mix(0.044, 0.040, uBetaV82Flags.y) * smoothstep(0.338, 0.478, axC);
                             float bArchV83 = mix(0.158, 0.180, v84Face) + mix(0.030, 0.022, v84Face) * exp(-sq((axC - mix(0.305, 0.300, v84Face)) / mix(0.108, 0.140, v84Face))) - mix(0.034, 0.036, v84Face) * smoothstep(mix(0.335, 0.338, v84Face), mix(0.468, 0.456, v84Face), axC);
                             float bArchYC = mix(bArchLegacy, bArchV83, v83Face);
-                            float bThickC = mix(mix(0.0185, 0.0205, v82BrowOn), mix(0.0148, 0.0180, v84Face), v83Face) *
+                            float bThickC = mix(mix(0.0185, 0.0205, v82BrowOn), mix(0.0148, 0.0250, v84Face), v83Face) *
                                             (1.0 - mix(0.54, 0.58, v83Face) * smoothstep(mix(0.285, 0.295, v83Face), mix(0.468, 0.458, v83Face), axC)) *
                                             (mix(0.76, 0.78, v83Face) + mix(0.24, 0.22, v83Face) * smoothstep(mix(0.090, 0.076, v83Face), mix(0.150, 0.132, v83Face), axC));
-                            float bVertC = exp(-sq((hlyC - bArchYC) / max(bThickC, 0.0052)));
+                            float bTC = sq((hlyC - bArchYC) / max(bThickC, 0.0052));
+                            float bVertC = exp(-bTC * mix(1.0, 0.45 + 0.55 * bTC, v84Face));
                             float bHorizC = smoothstep(mix(0.092, mix(0.076, 0.088, v84Face), v83Face), mix(0.144, mix(0.122, 0.134, v84Face), v83Face), axC) *
                                             (1.0 - smoothstep(mix(0.405, mix(0.402, 0.392, v84Face), v83Face), mix(0.476, mix(0.470, 0.456, v84Face), v83Face), axC));
                             float bMaskC = clamp(bVertC * bHorizC * antMaskC, 0.0, 1.0);
@@ -5045,8 +5091,8 @@ class VulvaGlTextureView(
                                 float bh2C = vnoise3(bCoordC * vec3(2.2, 1.9, 1.5) + vec3(2.7, -1.9, 1.3));
                                 float bHairsC = clamp(bh1C * 0.58 + bh2C * 0.42, 0.0, 1.0);
                                 float medFeatherC = 0.50 + 0.50 * smoothstep(mix(0.090, 0.086, v83Face), mix(0.168, 0.148, v83Face), axC);
-                                vec3 bColC = mix(uHairBase * vec3(0.64, 0.60, 0.56), vec3(0.18, 0.12, 0.09), mix(0.32, 0.36, v83Face));
-                                vec3 bUnderC = mix(albedo * 0.86, bColC, mix(mix(0.60, 0.66, v82BrowOn), 0.70, v83Face));
+                                vec3 bColC = mix(uHairBase * vec3(0.64, 0.60, 0.56), vec3(0.18, 0.12, 0.09), mix(0.32, mix(0.36, 0.46, v84Face), v83Face));
+                                vec3 bUnderC = mix(albedo * 0.86, bColC, mix(mix(0.60, 0.66, v82BrowOn), mix(0.70, 0.80, v84Face), v83Face));
                                 vec3 bTopC = bColC * mix(0.76, 1.12, bHairsC);
                                 albedo = mix(albedo, bUnderC, bMaskC * mix(mix(0.64, 0.70, v82BrowOn), 0.72, v83Face) * medFeatherC);
                                 albedo = mix(albedo, bTopC, bMaskC * mix(0.40, mix(0.86, 0.88, v83Face), smoothstep(0.20, 0.72, bHairsC)) * medFeatherC);
@@ -5058,22 +5104,22 @@ class VulvaGlTextureView(
                             float eyeUC84 = (axC - 0.252) / 0.128;
                             float uNorm84 = clamp(eyeUC84 / 0.94, -1.0, 1.0);
                             float taper84 = pow(max(1.0 - uNorm84 * uNorm84, 0.0), mix(0.72, 0.78, step(0.0, uNorm84)));
-                            float uLidY84 = 0.0420 + 0.0085 * uNorm84 + (0.0428 + 0.0030 * uNorm84) * taper84;
+                            float uLidY84 = 0.0420 + 0.0085 * uNorm84 + (0.0352 + 0.0030 * uNorm84) * taper84;
                             float creaseY84 = uLidY84 + 0.0225;
                             float creaseMask84 = exp(-sq((hlyC - creaseY84) / 0.0074)) *
                                                  (1.0 - smoothstep(0.76, 0.96, abs(uNorm84))) *
                                                  smoothstep(0.46, 0.60, hlzC);
-                            float lashFrame84 = exp(-sq((hlyC - (uLidY84 + 0.0035)) / 0.0046)) *
+                            float lashFrame84 = exp(-sq((hlyC - (uLidY84 + 0.0042)) / 0.0062)) *
                                                 (1.0 - smoothstep(0.78, 0.95, abs(uNorm84))) *
                                                 smoothstep(0.50, 0.62, hlzC);
                             float lidFold84 = smoothstep(uLidY84 + 0.004, uLidY84 + 0.020, hlyC) * (1.0 - smoothstep(creaseY84 - 0.002, creaseY84 + 0.010, hlyC)) *
                                               (1.0 - smoothstep(0.70, 0.96, abs(uNorm84))) * smoothstep(0.48, 0.60, hlzC);
-                            float lowerLash84 = exp(-sq((hlyC - (0.0420 + 0.0085 * uNorm84 - (0.0355 - 0.0040 * uNorm84) * taper84 - 0.0030)) / 0.0042)) *
+                            float lowerLash84 = exp(-sq((hlyC - (0.0420 + 0.0085 * uNorm84 - (0.0262 - 0.0040 * uNorm84) * taper84 - 0.0030)) / 0.0042)) *
                                                 (1.0 - smoothstep(0.62, 0.92, abs(uNorm84))) * smoothstep(0.50, 0.62, hlzC);
                             albedo = mix(albedo, albedo * vec3(0.90, 0.84, 0.83), lidFold84 * 0.34);
-                            albedo = mix(albedo, albedo * vec3(0.74, 0.64, 0.62), creaseMask84 * 0.62);
-                            albedo = mix(albedo, albedo * vec3(0.30, 0.25, 0.25), lashFrame84 * 0.62);
-                            albedo = mix(albedo, albedo * vec3(0.70, 0.62, 0.62), lowerLash84 * 0.30);
+                            albedo = mix(albedo, albedo * vec3(0.74, 0.64, 0.62), creaseMask84 * 0.70);
+                            albedo = mix(albedo, albedo * vec3(0.22, 0.17, 0.16), lashFrame84 * 0.84);
+                            albedo = mix(albedo, albedo * vec3(0.66, 0.56, 0.55), lowerLash84 * 0.42);
                         } else if (v83Face > 0.5 && hlyC > 0.055 && hlyC < 0.165 && axC > 0.12 && axC < 0.39 && hlzC > 0.44) {
                             float eyeUC83 = clamp((axC - 0.256) / 0.126, -1.0, 1.0);
                             float span83 = pow(max(1.0 - eyeUC83 * eyeUC83, 0.0), 0.72);
@@ -5122,11 +5168,11 @@ class VulvaGlTextureView(
                     float freckleZone = (exp(-sq(axF / 0.30) - sq((yF - 6.22) / 0.135)) +
                                          exp(-sq((axF - 0.25) / 0.145) - sq((yF - 6.24) / 0.115)) * 0.74) *
                                         smoothstep(0.22, 0.68, N.z) * (1.0 - mucosa) * (0.55 + 0.45 * freckleCluster);
-                    float fDot1 = smoothstep(mix(0.74, mix(0.79, 0.77, v84Freckle), v83Freckle), mix(0.88, 0.91, v83Freckle), vnoise3(vRestPos * mix(88.0, 165.0, v83Freckle) + vec3(2.3, -1.7, 0.9)));
-                    float fDot2 = smoothstep(mix(0.77, mix(0.81, 0.79, v84Freckle), v83Freckle), mix(0.90, 0.93, v83Freckle), vnoise3(vRestPos * mix(138.0, 245.0, v83Freckle) + vec3(-4.1, 3.2, -1.4)));
+                    float fDot1 = smoothstep(mix(0.74, mix(0.79, 0.73, v84Freckle), v83Freckle), mix(0.88, 0.91, v83Freckle), vnoise3(vRestPos * mix(88.0, mix(165.0, 112.0, v84Freckle), v83Freckle) + vec3(2.3, -1.7, 0.9)));
+                    float fDot2 = smoothstep(mix(0.77, mix(0.81, 0.76, v84Freckle), v83Freckle), mix(0.90, 0.93, v83Freckle), vnoise3(vRestPos * mix(138.0, mix(245.0, 176.0, v84Freckle), v83Freckle) + vec3(-4.1, 3.2, -1.4)));
                     float freckleMask = clamp((fDot1 * 0.74 + fDot2 * 0.56) * freckleZone, 0.0, 1.0);
-                    vec3 freckleColor = mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), 0.32);
-                    float freckleOpacity = mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.20, v84Freckle), v83Freckle);
+                    vec3 freckleColor = mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), mix(0.32, 0.62, v84Freckle));
+                    float freckleOpacity = mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.34, v84Freckle), v83Freckle);
                     albedo = mix(albedo, freckleColor, freckleMask * freckleOpacity);
 
                     // Soft balanced rose-peach warmth on cheek apples & nose bridge (smoothed evenly in v82/v83/v84)

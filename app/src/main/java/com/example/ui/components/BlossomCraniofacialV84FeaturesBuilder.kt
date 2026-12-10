@@ -96,7 +96,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
         val caruncleBoost = if (!closedPose && u < -0.66f) {
             0.0034f * exp(-((u + 0.84f) / 0.10f).let { it * it }) * sin(v * PI.toFloat())
         } else 0f
-        val minWrapR = if (closedPose) EYE_R - 0.0024f else EYE_R + 0.0008f
+        val minWrapR = if (closedPose) EYE_R - 0.0024f else EYE_R + 0.0008f - 0.0006f * smoothStep(0.70f, 0.84f, u)
         val wrapR = (EYE_R + 0.0026f + crestBoost + outerRetract + caruncleBoost).coerceAtLeast(minWrapR)
         val safeRad2 = rad2.coerceAtMost(wrapR * wrapR - 0.0003f)
         val lz = EYE_CZ + sqrt((wrapR * wrapR - safeRad2).coerceAtLeast(0.0003f))
@@ -378,7 +378,9 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                     }
 
                     val pt = grid[r][c]
-                    val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(pt[0], pt[1], pt[2])
+                    // Follow the v85 forward-projected lips so teeth/tongue keep their depth behind them
+                    val ptZ = pt[2] + BlossomCraniofacialV84Builder.lowerFaceForwardShift(pt[1], pt[2])
+                    val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(pt[0], pt[1], ptZ)
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
                     val vIdx = baseVert + r * cols + c
                     val dst = vIdx * stride

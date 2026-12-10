@@ -24,6 +24,13 @@
   - Lock roots are now seated on the scalp via the same skull raycast as the crown cap (they were at a fixed crown height and floated above the lowered cranium, sticking up as a dark fin/wedge).
   - Every layer shares the same crown brightness near the roots (inner under-layers no longer show through as dark patches); inner-layer depth darkening is gentler.
   - Removed the airy overlay bang wisps whose noise-cut edges read as torn patches; strand texture and highlight are calmed near the roots.
+- **Reference-Matched Face, Round 2 (`BlossomCraniofacialV84Builder.kt`, `BlossomCraniofacialV84FeaturesBuilder.kt`, `BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - Profile depth matched to the reference renders: the orbits (eyeballs, lids and under-eye cheek together) sit further back and the lower face sits further forward, so the nose tip, lips and chin project ahead of the eyes (tip ~0.24, upper lip ~0.15, chin ~0.10 head-local ahead of the cornea). Implemented as smooth domain shifts of the head SDF; the projection cage, mouth interior and shader masks follow the same shifts.
+  - Eyes: narrower adult aperture (upper lid over the top of the iris, lower lid touching it), lid-contact shadow, smaller pupil, muted iris, darker lash line and irregular natural lashes; the closed blink pose keeps the lower-lid margin outside the eyeball.
+  - Nose: broader, softer bridge flowing out of the glabella; larger, rounder, more projected tip with blended alae.
+  - Jaw and chin: soft oval jaw with a higher, tucked gonial angle (no square/flared angle); the mandible runs as one arc into a rounded chin with a mentolabial fold and a rounded underside, with fills so no groove isolates the chin.
+  - Fuller, darker brows; rosier lips with a vermilion-border highlight; warmer, larger freckles.
+  - Tests updated for the reference profile: nose tip window 0.880..0.940, upper lip 0.795..0.850, closed-lid cover sampled above the closing seam, neck-tilt slices kept below the longer chin, eye-loop centroid tolerance 0.045.
 - **Recorded Voice Clips (`BlossomVoiceClips.kt`, `BlossomPeakAudioEngine.kt`, `assets/blossom_voice*/`)**
   - Blossom's hums, moans, climax and sighs now play real recorded clips instead of the synthesizer, sequenced on the same timeline (hums over 100 BPM, building moans through the 8 s pre-event, a full climax sequence at the leg-slam followed by cries and moans, then a come-down and sighs).
   - Default "Studio" set: 76 wordless clips by voice actress Jackie Calistahhh (CC BY 4.0, credited on the voice chip and in `assets/blossom_voice/CREDITS.txt`). Optional "Alt" set: 33 clips from CC0 recordings (`assets/blossom_voice_alt/`).

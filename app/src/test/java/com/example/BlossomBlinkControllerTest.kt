@@ -262,7 +262,10 @@ class BlossomBlinkControllerTest {
             val dx = ax - eyeCx
             val dy = lp[1] - eyeCy
             val dz = lp[2] - eyeCz
-            if (abs(dx) < 0.045f && abs(dy) < 0.030f && dz > 0.06f) {
+            // Closed upper-lid skin only: above the closing seam (the lower-lid margin below the seam stays put)
+            val seamU = (dx / BlossomCraniofacialV84Builder.EYE_HALF_W).coerceIn(-1f, 1f)
+            val aboveSeam = lp[1] > BlossomCraniofacialV84Builder.evaluateV84LowerCutY(seamU) + 0.004f
+            if (abs(dx) < 0.045f && abs(dy) < 0.030f && dz > 0.06f && aboveSeam) {
                 coverSamples++
                 val r = sqrt(dx * dx + dy * dy + dz * dz)
                 if (r < minClosedCorneaCoverR) minClosedCorneaCoverR = r

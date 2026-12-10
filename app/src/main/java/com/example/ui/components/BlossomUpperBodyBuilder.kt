@@ -4009,7 +4009,19 @@ internal object BlossomUpperBodyBuilder {
                     ly * (1f - horizW) + closedLy * horizW
                 }
 
-                if (!useV84Face) {
+                if (useV84Face) {
+                    // Lower-lid margin skin just below the closing seam is rolled slightly into the eye socket at
+                    // rest (hidden behind the cornea). When the lid closes it must sit outside the eyeball so no
+                    // sclera sliver shows along the closed lash line.
+                    val dxEye = lx - side * eyeCenterXAbs
+                    val dyEye = targetLy - eyeCenterY
+                    val rad2 = dxEye * dxEye + dyEye * dyEye
+                    val clearR = eyeRadius + 0.0036f
+                    if (rad2 < clearR * clearR && lz > eyeCenterZ) {
+                        val minZ = eyeCenterZ + sqrt(clearR * clearR - rad2)
+                        if (lz < minZ) targetLz = lz + (minZ - lz) * horizW
+                    }
+                } else {
                     val dxEye = lx - side * eyeCenterXAbs
                     val dyEye = targetLy - eyeCenterY
                     val rad2 = dxEye * dxEye + dyEye * dyEye
