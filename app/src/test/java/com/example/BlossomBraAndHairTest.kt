@@ -1,0 +1,178 @@
+package com.example
+
+import com.example.ui.components.BlossomBodyBuilder
+import com.example.ui.components.BlossomBraBuilder
+import com.example.ui.components.BlossomCraniofacialV84HairBuilder
+import com.example.ui.components.BlossomSdfBodyBuilder
+import com.example.ui.components.DynamicGlMesh
+import com.example.ui.components.VulvaAnatomySceneMesh
+import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.BlossomViewportSessionState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sqrt
+
+class BlossomBraAndHairTest {
+
+    private fun extractFloatSnapshot(mesh: DynamicGlMesh): FloatArray {
+        val out = FloatArray(mesh.vertexCount * DynamicGlMesh.FLOATS_PER_VERTEX)
+        val buf = mesh.vertexBuffer.duplicate()
+        buf.position(0)
+        buf.get(out)
+        return out
+    }
+
+    private fun assertFiniteWithUnitNormals(mesh: DynamicGlMesh, label: String) {
+        val data = extractFloatSnapshot(mesh)
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        assertTrue("$label should have vertices", mesh.vertexCount > 0)
+        for (i in 0 until mesh.vertexCount) {
+            val b = i * stride
+            for (k in 0 until stride) {
+                assertTrue("$label vert $i field $k must be finite", data[b + k].isFinite())
+            }
+            val nx = data[b + 3]; val ny = data[b + 4]; val nz = data[b + 5]
+            val len = sqrt(nx * nx + ny * ny + nz * nz)
+            assertTrue("$label vert $i normal length $len should be ~1", len in 0.92f..1.08f)
+        }
+    }
+
+    @Test
+    fun v84LengthenedHairReachesShouldersWithoutClippingTorsoOrMattress() {
+        val hairLocks = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
+        assertFalse("Lengthened v84 hair must fit in 16-bit indices", hairLocks.usesIntIndices)
+        assertFiniteWithUnitNormals(hairLocks, "lengthened v84 hair locks")
+
+        val data = extractFloatSnapshot(hairLocks)
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        var minY = Float.POSITIVE_INFINITY
+        var minTorsoSdf = Float.POSITIVE_INFINITY
+        var minMatClearance = Float.POSITIVE_INFINITY
+        var shoulderZoneVerts = 0
+
+        for (i in 0 until hairLocks.vertexCount) {
+            val b = i * stride
+            val wx = data[b]; val wy = data[b + 1]; val wz = data[b + 2]
+            minY = min(minY, wy)
+            val matClear = wz - BlossomBodyBuilder.mattressSurfaceZ(wy)
+            minMatClearance = min(minMatClearance, matClear)
+            if (wy < 5.36f) {
+                shoulderZoneVerts++
+                val dBody = BlossomSdfBodyBuilder.evaluateBodySdf(wx, wy, wz)
+                minTorsoSdf = min(minTorsoSdf, dBody)
+            }
+        }
+
+        assertTrue(
+            "Lengthened v84 hair minY ($minY) must reach past neck onto collarbone/upper shoulders (< 4.82f)",
+            minY < 4.82f && minY > 4.20f
+        )
+        assertTrue(
+            "Substantial shoulder-draping hair vertices must exist below y=5.36 (got $shoulderZoneVerts)",
+            shoulderZoneVerts >= 1500
+        )
+        assertTrue(
+            "Lengthened hair must stay cleanly above the mattress (min clearance=$minMatClearance >= 0.025f)",
+            minMatClearance >= 0.025f
+        )
+        assertTrue(
+            "Lengthened hair must clear shoulders and upper torso cleanly (min SDF=$minTorsoSdf >= -0.008f)",
+            minTorsoSdf >= -0.008f
+        )
+    }
+
+    @Test
+    fun fittedBraDefaultsOffTogglesCleanlyAndClearsBreastsTorsoAndMattressAcrossSizes() {
+        assertFalse("Session showBra must default to false", BlossomViewportSessionState().showBra)
+        assertFalse("Deformation state showBra must default to false", VulvaDeformationState().showBra)
+
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(VulvaDeformationState(betaV84CraniofacialSdf = true, showBra = false), includeLithotomyBody = true)
+        assertTrue("blossomBraMeshes must be empty when showBra is false", scene.blossomBraMeshes.isEmpty())
+
+        val sizeConfigs = listOf(
+            0.12f to 0.0f,  // Petite
+            0.50f to 0.0f,  // Medium default
+            1.00f to 0.45f  // Full + boosted
+        )
+
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        for ((size, boost) in sizeConfigs) {
+            scene.update(
+                VulvaDeformationState(
+                    betaV84CraniofacialSdf = true,
+                    breastSize = size,
+                    betaBreastSizeBoost = boost,
+                    showBra = true
+                ),
+                includeLithotomyBody = true
+            )
+            assertEquals("Exactly 1 fitted bra mesh should be active", 1, scene.blossomBraMeshes.size)
+            val braMesh = scene.blossomBraMeshes.first()
+            assertFalse("Bra mesh must fit in 16-bit indices", braMesh.usesIntIndices)
+            assertFiniteWithUnitNormals(braMesh, "blossomBraMesh(size=$size, boost=$boost)")
+
+            val braData = extractFloatSnapshot(braMesh)
+            val breastsData = extractFloatSnapshot(scene.blossomBreastsMesh)
+
+            // Verify cups sit strictly ahead of both live breast domes (zero nipple/areola poke-through)
+            var maxBreastZ = Float.NEGATIVE_INFINITY
+            for (i in 0 until scene.blossomBreastsMesh.vertexCount) {
+                val bz = breastsData[i * stride + 2]
+                if (bz > maxBreastZ) maxBreastZ = bz
+            }
+            var maxCupZ = Float.NEGATIVE_INFINITY
+            var minBandMatClear = Float.POSITIVE_INFINITY
+            var minVisibleBandSdf = Float.POSITIVE_INFINITY
+            var visibleBandVerts = 0
+            var minStrapMatClear = Float.POSITIVE_INFINITY
+
+            for (i in 0 until braMesh.vertexCount) {
+                val b = i * stride
+                val px = braData[b]; val py = braData[b + 1]; val pz = braData[b + 2]
+                val part = braData[b + 9]
+                val matClear = pz - BlossomBodyBuilder.mattressSurfaceZ(py)
+                if (part < 0.5f) {
+                    if (pz > maxCupZ) maxCupZ = pz
+                } else if (abs(part - BlossomBraBuilder.PART_BAND) < 0.1f) {
+                    minBandMatClear = min(minBandMatClear, matClear)
+                    if (matClear > 0.08f) {
+                        visibleBandVerts++
+                        minVisibleBandSdf = min(minVisibleBandSdf, BlossomSdfBodyBuilder.evaluateTorsoChestSdf(px, py, pz))
+                    }
+                } else if (abs(part - BlossomBraBuilder.PART_STRAP) < 0.1f) {
+                    minStrapMatClear = min(minStrapMatClear, matClear)
+                }
+            }
+
+            assertTrue(
+                "Bra cup peak Z ($maxCupZ) must clear live breast/nipple apex Z ($maxBreastZ) at size=$size, boost=$boost",
+                maxCupZ >= maxBreastZ + 0.015f
+            )
+            assertTrue("Must check visible anterior/lateral band vertices (got $visibleBandVerts)", visibleBandVerts >= 300)
+            assertTrue(
+                "Visible bra band must stay cleanly outside ribcage SDF (minSdf=$minVisibleBandSdf >= 0.015f) at size=$size",
+                minVisibleBandSdf >= 0.015f
+            )
+            assertTrue(
+                "Bra band must stay above mattress (minClear=$minBandMatClear >= 0.002f) at size=$size",
+                minBandMatClear >= 0.002f
+            )
+            assertTrue(
+                "Bra shoulder straps must stay above mattress (minClear=$minStrapMatClear >= 0.014f) at size=$size",
+                minStrapMatClear >= 0.014f
+            )
+        }
+
+        // Switching to vulva-only mode or toggling showBra OFF clears the bra mesh cleanly
+        scene.update(VulvaDeformationState(showBra = true), includeLithotomyBody = false)
+        assertTrue("blossomBraMeshes must be empty in vulva-only mode", scene.blossomBraMeshes.isEmpty())
+
+        scene.update(VulvaDeformationState(betaV84CraniofacialSdf = true, showBra = false), includeLithotomyBody = true)
+        assertTrue("blossomBraMeshes must clear when showBra is toggled back OFF", scene.blossomBraMeshes.isEmpty())
+    }
+}

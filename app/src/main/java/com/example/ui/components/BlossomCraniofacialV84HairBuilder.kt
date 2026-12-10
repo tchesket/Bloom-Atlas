@@ -113,6 +113,41 @@ internal object BlossomCraniofacialV84HairBuilder {
         pt[2] = z
     }
 
+    /**
+     * Pushes lengthened lower-hair points smoothly outside Blossom's shoulders, clavicles, and
+     * upper torso SDF (`wy < 5.38f`). For posterior nape strands lying against the pillow/mattress,
+     * biases deflection gently outward laterally rather than downward into the mattress.
+     */
+    private fun pushHairOutsideUpperTorso(wPt: FloatArray, clearance: Float, iterations: Int = 2) {
+        if (wPt[1] >= 5.38f) return
+        val eps = 0.022f
+        for (it in 0 until iterations) {
+            val wx = wPt[0]; val wy = wPt[1]; val wz = wPt[2]
+            val d = BlossomSdfBodyBuilder.evaluateBodySdf(wx, wy, wz)
+            if (d >= clearance) break
+            var gx = BlossomSdfBodyBuilder.evaluateBodySdf(wx + eps, wy, wz) -
+                BlossomSdfBodyBuilder.evaluateBodySdf(wx - eps, wy, wz)
+            var gy = BlossomSdfBodyBuilder.evaluateBodySdf(wx, wy + eps, wz) -
+                BlossomSdfBodyBuilder.evaluateBodySdf(wx, wy - eps, wz)
+            var gz = BlossomSdfBodyBuilder.evaluateBodySdf(wx, wy, wz + eps) -
+                BlossomSdfBodyBuilder.evaluateBodySdf(wx, wy, wz - eps)
+            val matZ = BlossomBodyBuilder.mattressSurfaceZ(wy)
+            // Prevent back-of-shoulder strands from getting pushed down into the mattress:
+            // glide them naturally outward along the pillow/shoulder contour instead.
+            if (gz < -0.15f && wz < matZ + 0.42f) {
+                val sgnX = if (wx >= 0f) 1f else -1f
+                gx += sgnX * 0.040f
+                gy += 0.018f
+                gz = max(gz * 0.15f, 0.008f)
+            }
+            val gLen = sqrt(gx * gx + gy * gy + gz * gz).coerceAtLeast(1e-5f)
+            val push = (clearance - d) * 1.06f
+            wPt[0] = wx + (gx / gLen) * push
+            wPt[1] = wy + (gy / gLen) * push
+            wPt[2] = wz + (gz / gLen) * push
+        }
+    }
+
     private fun raycastV84SkullRadius(dx: Float, dy: Float, dz: Float): Float {
         val ox = 0f
         val oy = 0.12f
@@ -388,14 +423,14 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val z1 = 0.65f - 0.68f * f + jA * 0.014f
 
                 // Hug outer temple/cheekbone sleekly, draping continuously down across cheek & pre-ear
-                val x2 = side * (0.525f + 0.095f * f + jB * 0.014f)
-                val y2 = 0.08f - 0.26f * f + jA * 0.016f
-                val z2 = 0.54f - 0.66f * f + jB * 0.015f
+                val x2 = side * (0.530f + 0.115f * f + jB * 0.014f)
+                val y2 = 0.02f - 0.34f * f + jA * 0.016f
+                val z2 = 0.54f - 0.64f * f + jB * 0.015f
 
-                // Layered shaggy face-framing tips sweeping seamlessly into the side bob
-                val x3 = side * (0.520f + 0.095f * f + jA * 0.018f)
-                val y3 = -0.22f - 0.80f * f + jB * 0.036f
-                val z3 = 0.44f - 0.56f * f + jA * 0.018f
+                // Longer layered face-framing tips sweeping past the jawline onto the front collarbone/shoulders
+                val x3 = side * (0.545f + 0.165f * f + jA * 0.020f)
+                val y3 = -0.34f - 1.06f * f + jB * 0.040f
+                val z3 = 0.45f - 0.48f * f + jA * 0.020f
 
                 addLock(
                     p0 = floatArrayOf(x0, y0, z0),
@@ -445,18 +480,18 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val y1 = 0.65f - 0.11f * f + jB * 0.018f
                 val z1 = earBehindZ + 0.14f * (1f - f) + jA * 0.018f
 
-                // Sleek cheek/neck-hugging mid-shaft with soft natural fullness
-                val latWidthMid = (0.655f + 0.045f * (1f - f) + layerPad) * (1f - 0.24f * f * f)
+                // Sleek cheek/neck-hugging mid-shaft transitioning smoothly into longer shoulder drape
+                val latWidthMid = (0.675f + 0.052f * (1f - f) + layerPad) * (1f - 0.20f * f * f)
                 val x2 = side * (latWidthMid + jB * 0.018f)
-                val y2 = -0.18f - 0.08f * f + jA * 0.020f
-                val z2 = earBehindZ + 0.04f * (1f - f) + jB * 0.020f
+                val y2 = -0.34f - 0.10f * f + jA * 0.022f
+                val z2 = earBehindZ + 0.06f * (1f - f) + jB * 0.020f
 
-                // Cohesive softly inward-curved collarbone/shoulder-length bob hem!
-                val latWidthTip = (0.620f + 0.048f * smoothStep(0.0f, 0.55f, 1f - f) + layerPad * 0.65f) * (1f - 0.26f * f * f)
-                val x3 = side * (latWidthTip + jA * 0.020f)
-                val layerShorten = if (isOuter) 0.095f * (0.35f + 0.65f * hash01(id, 3.3f)) else 0.0f
-                val y3 = -0.97f - 0.09f * (1f - f * 0.5f) + layerShorten + jLen * 0.056f
-                val z3 = earBehindZ + 0.16f * (1f - f) * (1f - f) + jB * 0.022f
+                // Longer salon-layered past-shoulder drape resting softly over the collarbone & shoulders!
+                val latWidthTip = (0.745f + 0.065f * smoothStep(0.0f, 0.60f, 1f - f) + layerPad * 0.72f) * (1f - 0.16f * f * f)
+                val x3 = side * (latWidthTip + jA * 0.024f)
+                val layerShorten = if (isOuter) 0.145f * (0.35f + 0.65f * hash01(id, 3.3f)) else 0.0f
+                val y3 = -1.42f - 0.12f * (1f - f * 0.45f) + layerShorten + jLen * 0.068f
+                val z3 = earBehindZ + 0.24f * (1f - f) * (1f - f) + 0.05f + jB * 0.024f
 
                 addLock(
                     p0 = floatArrayOf(x0, y0, z0),
@@ -507,16 +542,17 @@ internal object BlossomCraniofacialV84HairBuilder {
             val y1 = 0.56f - 0.04f * cosA + jB * 0.018f
             val z1 = -0.06f - cosA * (r1 + 0.05f) + jA * 0.018f
 
-            val r2 = 0.70f + 0.06f * cosA + layerPad
-            val x2 = sinA * r2 * 0.87f + jB * 0.020f
-            val y2 = -0.22f - 0.05f * cosA + jA * 0.020f
+            val r2 = 0.72f + 0.06f * cosA + layerPad
+            val x2 = sinA * r2 * 0.89f + jB * 0.020f
+            val y2 = -0.36f - 0.06f * cosA + jA * 0.022f
             val z2 = -0.06f - cosA * (r2 + 0.03f) + jB * 0.020f
 
-            val r3 = 0.60f + 0.03f * cosA + layerPad * 0.65f
-            val x3 = sinA * r3 * 0.88f + jA * 0.022f
-            val layerShorten = if (isOuter) 0.10f * (0.35f + 0.65f * hash01(id, 3.7f)) else 0.0f
-            val y3 = -0.97f - 0.07f * cosA + layerShorten + jLen * 0.060f
-            val z3 = -0.07f - cosA * r3 + jB * 0.022f
+            // Longer layered occipital drape fanning gently outward around the trapezius onto the pillow
+            val r3 = 0.71f + 0.04f * cosA + layerPad * 0.72f
+            val x3 = sinA * r3 * 0.98f + jA * 0.026f
+            val layerShorten = if (isOuter) 0.145f * (0.35f + 0.65f * hash01(id, 3.7f)) else 0.0f
+            val y3 = -1.38f - 0.10f * cosA + layerShorten + jLen * 0.068f
+            val z3 = -0.05f - cosA * (r3 * 0.88f) + jB * 0.024f
 
             addLock(
                 p0 = floatArrayOf(x0, y0, z0),
@@ -556,23 +592,23 @@ internal object BlossomCraniofacialV84HairBuilder {
             val y1 = 0.66f - 0.16f * f + jB * 0.020f
             val z1 = z0 - 0.04f - 0.10f * f
 
-            val x2 = side * (0.69f + 0.045f * sin(f * PI.toFloat()) + jB * 0.022f)
-            val y2 = -0.18f - 0.16f * f + jA * 0.026f
-            val z2 = z1 - 0.04f
+            val x2 = side * (0.71f + 0.050f * sin(f * PI.toFloat()) + jB * 0.022f)
+            val y2 = -0.34f - 0.18f * f + jA * 0.028f
+            val z2 = z1 - 0.02f
 
-            val x3 = side * (0.64f + 0.055f * (1f - f * 0.4f) + jA * 0.028f)
-            val y3 = -0.78f - 0.22f * f + jB * 0.040f
-            val z3 = z2 + 0.04f * (1f - f)
+            val x3 = side * (0.74f + 0.075f * (1f - f * 0.35f) + jA * 0.030f)
+            val y3 = -1.14f - 0.34f * f + jB * 0.048f
+            val z3 = z2 + 0.08f * (1f - f)
 
             addLock(
                 p0 = floatArrayOf(x0, y0, z0),
                 p1 = floatArrayOf(x1, y1, z1),
                 p2 = floatArrayOf(x2, y2, z2),
                 p3 = floatArrayOf(x3, y3, z3),
-                halfW = 0.038f + 0.008f * seed,
-                depthThick = 0.011f,
+                halfW = 0.040f + 0.008f * seed,
+                depthThick = 0.012f,
                 skullClearance = 0.052f,
-                waveAmp = 0.020f + 0.009f * seed,
+                waveAmp = 0.022f + 0.010f * seed,
                 wavePhase = f * 4.2f + seed * 2.5f,
                 isVolumetric = false,
                 layerAo = 0.88f + 0.10f * seed,
@@ -582,9 +618,9 @@ internal object BlossomCraniofacialV84HairBuilder {
             )
         }
 
-        // 184 locks * 7 * 16 = 20,608 vertices (safely under GL_UNSIGNED_SHORT 65,535!)
+        // 184 locks * 7 * 20 = 25,760 vertices (safely under GL_UNSIGNED_SHORT 65,535 with smooth shoulder drape!)
         val wispCols = 7
-        val wispRows = 16
+        val wispRows = 20
         val vertsPerLock = wispCols * wispRows
         val trisPerLock = (wispCols - 1) * (wispRows - 1) * 6
 
@@ -633,6 +669,12 @@ internal object BlossomCraniofacialV84HairBuilder {
                 centers[r][2] = b0 * p0[2] + b1 * p1[2] + b2 * p2[2] + b3 * p3[2]
                 val rootEase = 0.72f + 0.28f * smoothStep(0.0f, 0.18f, t)
                 enforceV84HeadClearance(centers[r], lock.skullClearance * rootEase, lock.clearEar)
+                if (!lock.isBang && centers[r][1] < -0.78f) {
+                    val cWorld = BlossomUpperBodyBuilder.v84HeadLocalToWorld(centers[r][0], centers[r][1], centers[r][2])
+                    pushHairOutsideUpperTorso(cWorld, clearance = lock.skullClearance * 1.15f + 0.018f, iterations = 3)
+                    val cLocal = BlossomUpperBodyBuilder.v84HeadWorldToLocal(cWorld[0], cWorld[1], cWorld[2])
+                    centers[r][0] = cLocal[0]; centers[r][1] = cLocal[1]; centers[r][2] = cLocal[2]
+                }
             }
 
             val wavePhase = lock.wavePhase
@@ -698,6 +740,9 @@ internal object BlossomCraniofacialV84HairBuilder {
                     nx /= nLen; ny /= nLen; nz /= nLen
 
                     val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(vx, vy, vz)
+                    if (!lock.isBang && wPt[1] < 5.38f) {
+                        pushHairOutsideUpperTorso(wPt, clearance = 0.028f, iterations = 2)
+                    }
                     val matZ = BlossomBodyBuilder.mattressSurfaceZ(wPt[1])
                     if (wPt[2] < matZ + 0.030f) {
                         wPt[2] = matZ + 0.030f

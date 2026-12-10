@@ -215,6 +215,9 @@ class BlossomViewportSessionState {
     internal val showButtPlugState = mutableStateOf(false)
     var showButtPlug: Boolean by showButtPlugState
 
+    internal val showBraState = mutableStateOf(false)
+    var showBra: Boolean by showBraState
+
     internal val peakAudioEnabledState = mutableStateOf(true)
     var peakAudioEnabled: Boolean by peakAudioEnabledState
 

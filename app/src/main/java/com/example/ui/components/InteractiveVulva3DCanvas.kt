@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -98,6 +99,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -1204,6 +1207,7 @@ fun InteractiveVulva3DCanvas(
     val clitoralRubActive = showExperimentalLegs &&
         (leftArmPose == BlossomArmPose.RUB_CLITORIS || rightArmPose == BlossomArmPose.RUB_CLITORIS)
     var showButtPlug by sessionState.showButtPlugState
+    var showBra by sessionState.showBraState
     var peakAudioEnabled by sessionState.peakAudioEnabledState
     // Buried compatibility toggle: restores exact pre-Beta v1 vulva, seam, neck, and hair appearance
     var showAdvancedRendering by sessionState.showAdvancedRenderingState
@@ -6888,7 +6892,8 @@ fun InteractiveVulva3DCanvas(
                                             leftGluteY = leftGluteY.value,
                                             rightGluteX = rightGluteX.value,
                                             rightGluteY = rightGluteY.value,
-                                            showButtPlug = showButtPlug
+                                            showButtPlug = showButtPlug,
+                                            showBra = showBra
                                         )
 
                                         pressed.forEach { change ->
@@ -8265,6 +8270,39 @@ fun InteractiveVulva3DCanvas(
                     label = {
                         Text(
                             text = if (showButtPlug) "Remove Butt Plug" else "Add Butt Plug",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
+            item {
+                FilterChip(
+                    selected = showBra,
+                    onClick = {
+                        showBra = !showBra
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_bra"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Checkroom,
+                            contentDescription = stringResource(
+                                if (showBra) R.string.cd_toggle_bra_remove else R.string.cd_toggle_bra_add
+                            ),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(
+                                if (showBra) R.string.toggle_bra_remove else R.string.toggle_bra_add
+                            ),
                             fontWeight = FontWeight.SemiBold
                         )
                     },
@@ -9676,7 +9714,8 @@ private fun BlossomGlViewportSync(
         rightFootPlanted = sessionState.rightFootPlanted,
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
-        showButtPlug = sessionState.showButtPlug
+        showButtPlug = sessionState.showButtPlug,
+        showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,
