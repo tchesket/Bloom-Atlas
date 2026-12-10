@@ -5,8 +5,21 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
+/** Selectable recorded voice sets (asset folder + short UI label). */
+internal enum class BlossomVoiceClipSet(val assetDir: String, val label: String) {
+    /** Default: voice actress Jackie Calistahhh (CC BY 4.0, see assets/blossom_voice/CREDITS.txt). */
+    STUDIO("blossom_voice", "Voice by Jackie Calistahhh"),
+    /** Optional alternative: CC0 recordings (see assets/blossom_voice_alt/CREDITS.txt). */
+    ALT("blossom_voice_alt", "Voice: Alt (CC0)");
+
+    companion object {
+        fun fromOrdinal(ordinal: Int): BlossomVoiceClipSet = entries.getOrElse(ordinal) { STUDIO }
+    }
+}
+
 /**
- * Recorded voice clips for Blossom's vocalizations, loaded from `assets/blossom_voice/`.
+ * Recorded voice clips for Blossom's vocalizations, loaded from an asset folder such as
+ * `assets/blossom_voice/` (see [BlossomVoiceClipSet]).
  *
  * `manifest.tsv` lists one clip per line: `file<TAB>category<TAB>intensity` where category is one of
  * [BlossomVoiceClipLibrary.Category] and intensity is 0..1 within that category. Clips are 16-bit PCM
@@ -38,11 +51,10 @@ internal class BlossomVoiceClipLibrary private constructor(
 
     companion object {
         const val SAMPLE_RATE_HZ = 24_000
-        const val ASSET_DIR = "blossom_voice"
 
-        /** Loads the library through [open] (asset-relative path -> stream, or null if missing). */
-        fun load(open: (String) -> InputStream?): BlossomVoiceClipLibrary? {
-            val manifest = runCatching { open("$ASSET_DIR/manifest.tsv")?.use { it.readBytes().decodeToString() } }
+        /** Loads the clips in [assetDir] through [open] (asset-relative path -> stream, or null if missing). */
+        fun load(assetDir: String, open: (String) -> InputStream?): BlossomVoiceClipLibrary? {
+            val manifest = runCatching { open("$assetDir/manifest.tsv")?.use { it.readBytes().decodeToString() } }
                 .getOrNull() ?: return null
             val byCategory = HashMap<Category, MutableList<Clip>>()
             for (raw in manifest.lineSequence()) {
@@ -52,7 +64,7 @@ internal class BlossomVoiceClipLibrary private constructor(
                 if (cols.size < 3) continue
                 val category = runCatching { Category.valueOf(cols[1].trim()) }.getOrNull() ?: continue
                 val intensity = cols[2].trim().toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.5f
-                val samples = runCatching { open("$ASSET_DIR/${cols[0].trim()}")?.use { decodeWavMono16(it.readBytes()) } }
+                val samples = runCatching { open("$assetDir/${cols[0].trim()}")?.use { decodeWavMono16(it.readBytes()) } }
                     .getOrNull() ?: continue
                 if (samples.isEmpty()) continue
                 byCategory.getOrPut(category) { ArrayList() }.add(Clip(cols[0].trim(), category, intensity, samples))

@@ -1205,6 +1205,8 @@ fun InteractiveVulva3DCanvas(
         (leftArmPose == BlossomArmPose.RUB_CLITORIS || rightArmPose == BlossomArmPose.RUB_CLITORIS)
     var showButtPlug by sessionState.showButtPlugState
     var peakAudioEnabled by sessionState.peakAudioEnabledState
+    var voiceClipSetOrdinal by sessionState.voiceClipSetOrdinalState
+    val voiceClipSet = BlossomVoiceClipSet.fromOrdinal(voiceClipSetOrdinal)
     // Buried compatibility toggle: restores exact pre-Beta v1 vulva, seam, neck, and hair appearance
     var showAdvancedRendering by sessionState.showAdvancedRenderingState
     var legacyVulvaMode by sessionState.legacyVulvaModeState
@@ -2791,7 +2793,8 @@ fun InteractiveVulva3DCanvas(
     //  - HR > 100 BPM: soft "mmm" hums
     //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched buildup moans (+ rare HR-scaled word)
     //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams/moans + occasional random HR-scaled words
-    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, over100AudioArmed, peakPreEventActive, peakEpisodeActive) {
+    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive) {
+        peakAudioEngine.voiceClipSet = voiceClipSet
         if (!showExperimentalLegs || !peakAudioEnabled) {
             peakAudioEngine.stop()
             return@LaunchedEffect
@@ -8313,6 +8316,33 @@ fun InteractiveVulva3DCanvas(
                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
+            item {
+                // Recorded voice set: Studio (default, credited voice actress) or the CC0 alternative.
+                FilterChip(
+                    selected = voiceClipSet == BlossomVoiceClipSet.ALT,
+                    onClick = {
+                        voiceClipSetOrdinal = if (voiceClipSet == BlossomVoiceClipSet.STUDIO) {
+                            BlossomVoiceClipSet.ALT.ordinal
+                        } else {
+                            BlossomVoiceClipSet.STUDIO.ordinal
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    enabled = peakAudioEnabled,
+                    modifier = Modifier.testTag("toggle_blossom_voice_set"),
+                    label = {
+                        Text(
+                            text = voiceClipSet.label,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 )
             }

@@ -1,0 +1,9 @@
+Blossom voice clips - "Alt" set (optional)
+
+Source: Freesound user Idkyimhere91
+License: Creative Commons 0 (public domain dedication, no attribution required)
+Changes: split into single moans and short excerpts, trimmed, loudness matched, converted to 24 kHz mono WAV.
+
+Recordings used:
+  https://freesound.org/s/795910/  "Fakemoan"
+  https://freesound.org/s/796629/  "Moaning"

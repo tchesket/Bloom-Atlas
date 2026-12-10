@@ -218,6 +218,14 @@ class BlossomViewportSessionState {
     internal val peakAudioEnabledState = mutableStateOf(true)
     var peakAudioEnabled: Boolean by peakAudioEnabledState
 
+    /** Recorded voice set for Blossom's vocalizations ([BlossomVoiceClipSet] ordinal; 0 = Studio default). */
+    internal val voiceClipSetOrdinalState = mutableIntStateOf(BlossomVoiceClipSet.STUDIO.ordinal)
+    internal var voiceClipSet: BlossomVoiceClipSet
+        get() = BlossomVoiceClipSet.fromOrdinal(voiceClipSetOrdinalState.intValue)
+        set(value) {
+            voiceClipSetOrdinalState.intValue = value.ordinal
+        }
+
     internal val showAdvancedRenderingState = mutableStateOf(false)
     var showAdvancedRendering: Boolean by showAdvancedRenderingState
 

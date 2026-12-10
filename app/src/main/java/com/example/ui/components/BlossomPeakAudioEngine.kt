@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
@@ -532,10 +533,14 @@ internal object BlossomVocalSynth {
 
 /**
  * Race-free, persistent-stream Android [AudioTrack] engine driving Blossom's vocalizations:
- *  - Aroused `"mmm"` hums when HR > 100 BPM
- *  - Higher-pitched buildup moans during 136 -> 152 BPM pre-event
- *  - Immediate pleasurable screams + moans synchronized with the 152 BPM leg-slam climax
- *  - Exhausted sighs during post-climax cooldown
+ *  - Aroused hums when HR > 100 BPM
+ *  - Building moans during the 136 -> 152 BPM pre-event
+ *  - Climax moans/cries synchronized with the 152 BPM leg-slam climax
+ *  - Coming-down sighs during post-climax cooldown
+ *
+ * Plays recorded clips from the selected [voiceClipSet] (see [BlossomVoiceClipPerformer]); if that
+ * set's assets are missing it falls back to the built-in [BlossomVocalSynth]. Stopping or switching
+ * phase fades the current sound out over ~60 ms instead of cutting it.
  */
 @Suppress("UNUSED_PARAMETER")
 internal class BlossomPeakAudioEngine(context: Context? = null) {
@@ -548,14 +553,47 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         POST_SIGH
     }
 
+    /** Which recorded voice set to use for the next session (read on the audio thread). */
+    @Volatile
+    var voiceClipSet: BlossomVoiceClipSet = BlossomVoiceClipSet.STUDIO
+
+    private val assets = context?.applicationContext?.assets
+    private class LoadedLibrary(val library: BlossomVoiceClipLibrary?)
+    private val libraries = ConcurrentHashMap<BlossomVoiceClipSet, LoadedLibrary>()
+
     private val sessionGen = AtomicInteger(0)
     private val activeMode = AtomicReference(AudioMode.NONE)
-    private val currentTrackRef = AtomicReference<AudioTrack?>(null)
     @Volatile
     private var workerThread: Thread? = null
 
     val currentMode: AudioMode
         get() = activeMode.get()
+
+    /** One worker's output: the track plus a frame counter so a natural end can drain before release. */
+    private inner class Sink(val gen: Int, val track: AudioTrack) {
+        var framesWritten = 0L
+
+        fun write(samples: FloatArray, gain: Float = 1f) {
+            if (!isSessionCurrent(gen) || samples.isEmpty()) return
+            val pcm16 = ShortArray(samples.size) { idx ->
+                val v = (samples[idx] * gain).coerceIn(-1f, 1f)
+                (v * 32767f).toInt().toShort()
+            }
+            var offset = 0
+            while (offset < pcm16.size && isSessionCurrent(gen)) {
+                val count = min(WRITE_CHUNK, pcm16.size - offset)
+                val written = track.write(pcm16, offset, count)
+                if (written <= 0) break
+                offset += written
+                framesWritten += written
+            }
+        }
+
+        fun silenceMs(durationMs: Long) {
+            if (durationMs <= 0L) return
+            write(FloatArray(((durationMs.coerceIn(0L, 2500L) * SAMPLE_RATE) / 1000L).toInt()))
+        }
+    }
 
     fun playArousedHumsOver100(
         enabled: Boolean,
@@ -566,15 +604,17 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
             stopIfMode(AudioMode.AROUSED_HUM_100)
             return
         }
-        startSession("blossom_hum_100_audio", AudioMode.AROUSED_HUM_100, System.nanoTime()) { myGen, track, rng ->
-            while (isSessionCurrent(myGen) && shouldKeepPlaying()) {
-                val bpm = getHeartRateBpm()
-                val frac = ((bpm - 100f) / 36f).coerceIn(0f, 1f)
+        startSession("blossom_hum_100_audio", AudioMode.AROUSED_HUM_100, System.nanoTime()) { sink, rng, clips ->
+            while (isSessionCurrent(sink.gen) && shouldKeepPlaying()) {
+                val frac = ((getHeartRateBpm() - 100f) / 36f).coerceIn(0f, 1f)
+                if (clips != null) {
+                    sink.write(clips.humCycle(frac))
+                    continue
+                }
                 val humSpec = BlossomVocalSynth.buildArousedHumPhrase(frac, rng.nextLong())
-                writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(humSpec), gain = 0.64f)
-                if (!isSessionCurrent(myGen) || !shouldKeepPlaying()) break
-                val restMs = ((1f - frac * 0.52f) * (950L + rng.nextInt(800))).toLong().coerceIn(360L, 1750L)
-                writeSilenceMs(myGen, track, restMs)
+                sink.write(BlossomVocalSynth.synthesizePhrase(humSpec), gain = 0.64f)
+                if (!isSessionCurrent(sink.gen) || !shouldKeepPlaying()) break
+                sink.silenceMs(((1f - frac * 0.52f) * (950L + rng.nextInt(800))).toLong().coerceIn(360L, 1750L))
             }
         }
     }
@@ -590,16 +630,18 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
             stop()
             return
         }
-        startSession("blossom_pre_peak_audio", AudioMode.PRE_EVENT_136, startMs) { myGen, track, rng ->
-            while (isSessionCurrent(myGen) && isStillPreEvent()) {
+        startSession("blossom_pre_peak_audio", AudioMode.PRE_EVENT_136, startMs) { sink, rng, clips ->
+            while (isSessionCurrent(sink.gen) && isStillPreEvent()) {
                 val now = System.currentTimeMillis()
                 val progress = ((now - startMs).toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                if (clips != null) {
+                    sink.write(clips.buildupCycle(progress))
+                    continue
+                }
                 val spec = BlossomVocalSynth.buildPreEventPhrase(progress, rng.nextLong())
-                writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(spec), gain = 0.74f + 0.14f * progress)
-                if (!isSessionCurrent(myGen) || !isStillPreEvent()) break
-
-                val gapMs = ((1f - progress * 0.65f) * (420L + rng.nextInt(320))).toLong().coerceIn(120L, 760L)
-                writeSilenceMs(myGen, track, gapMs)
+                sink.write(BlossomVocalSynth.synthesizePhrase(spec), gain = 0.74f + 0.14f * progress)
+                if (!isSessionCurrent(sink.gen) || !isStillPreEvent()) break
+                sink.silenceMs(((1f - progress * 0.65f) * (420L + rng.nextInt(320))).toLong().coerceIn(120L, 760L))
             }
         }
     }
@@ -616,21 +658,25 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
             return
         }
         val totalDur = (endMs - startMs).coerceAtLeast(1_000L).toFloat()
-        startSession("blossom_peak_climax_audio", AudioMode.PEAK_CLIMAX_152, startMs xor 0x6A09E667L) { myGen, track, rng ->
+        startSession("blossom_peak_climax_audio", AudioMode.PEAK_CLIMAX_152, startMs xor 0x6A09E667L) { sink, rng, clips ->
             var waveIdx = 0
-            while (isSessionCurrent(myGen) && isStillPeak() && System.currentTimeMillis() < endMs) {
+            while (isSessionCurrent(sink.gen) && isStillPeak() && System.currentTimeMillis() < endMs) {
                 val now = System.currentTimeMillis()
                 val elapsedFrac = ((now - startMs).toFloat() / totalDur).coerceIn(0f, 1f)
-                // waveIdx == 0 erupts IMMEDIATELY at 0ms when HR hits 152 & legs slam shut!
+                // waveIdx == 0 starts immediately when HR hits 152 and the legs slam shut.
+                if (clips != null) {
+                    sink.write(clips.climaxCycle(elapsedFrac, waveIdx))
+                    waveIdx++
+                    continue
+                }
                 val spec = BlossomVocalSynth.buildPeakClimaxPhrase(elapsedFrac, waveIdx, rng.nextLong())
-                val samples = BlossomVocalSynth.synthesizePhrase(spec)
                 val gain = if (elapsedFrac < 0.42f) 0.96f else if (elapsedFrac < 0.76f) 0.88f else 0.72f
-                writeSamplesBlocking(myGen, track, samples, gain = gain)
-                if (!isSessionCurrent(myGen) || !isStillPeak() || System.currentTimeMillis() >= endMs) break
+                sink.write(BlossomVocalSynth.synthesizePhrase(spec), gain = gain)
+                if (!isSessionCurrent(sink.gen) || !isStillPeak() || System.currentTimeMillis() >= endMs) break
 
                 val pause = ((if (elapsedFrac < 0.42f) 110L else 170L) + rng.nextInt(170))
                     .coerceAtMost((endMs - System.currentTimeMillis()).coerceAtLeast(0L))
-                writeSilenceMs(myGen, track, pause)
+                sink.silenceMs(pause)
                 waveIdx++
             }
         }
@@ -638,9 +684,13 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
 
     fun playSingleSigh(enabled: Boolean, sighIndex: Int, seed: Long) {
         if (!enabled) return
-        startSession("blossom_sigh_audio", AudioMode.POST_SIGH, seed) { myGen, track, _ ->
-            val spec = BlossomVocalSynth.buildPostPeakSighPhrase(sighIndex, seed)
-            writeSamplesBlocking(myGen, track, BlossomVocalSynth.synthesizePhrase(spec), gain = 0.58f)
+        startSession("blossom_sigh_audio", AudioMode.POST_SIGH, seed) { sink, _, clips ->
+            if (clips != null) {
+                sink.write(clips.sigh(sighIndex))
+            } else {
+                val spec = BlossomVocalSynth.buildPostPeakSighPhrase(sighIndex, seed)
+                sink.write(BlossomVocalSynth.synthesizePhrase(spec), gain = 0.58f)
+            }
         }
     }
 
@@ -650,11 +700,10 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         }
     }
 
+    /** Ends the current session; its worker fades the track out and releases it. */
     fun stop() {
         sessionGen.incrementAndGet()
         activeMode.set(AudioMode.NONE)
-        releaseCurrentTrack()
-        workerThread?.let { t -> runCatching { t.interrupt() } }
         workerThread = null
     }
 
@@ -664,21 +713,19 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
 
     private fun isSessionCurrent(gen: Int): Boolean = sessionGen.get() == gen
 
-    private fun releaseCurrentTrack() {
-        currentTrackRef.getAndSet(null)?.let { track ->
-            runCatching {
-                track.pause()
-                track.flush()
-            }
-        }
+    private fun libraryFor(set: BlossomVoiceClipSet): BlossomVoiceClipLibrary? {
+        val am = assets ?: return null
+        return libraries.getOrPut(set) {
+            LoadedLibrary(runCatching { BlossomVoiceClipLibrary.load(set.assetDir) { path -> runCatching { am.open(path) }.getOrNull() } }.getOrNull())
+        }.library
     }
 
     private fun openStreamingTrack(): AudioTrack? {
-        val minBufBytes = AudioTrack.getMinBufferSize(
-            BlossomVocalSynth.SAMPLE_RATE_HZ,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(4096)
+        // ~250 ms of buffer so building the next block never underruns.
+        val minBufBytes = max(
+            AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT),
+            SAMPLE_RATE / 2
+        )
         return runCatching {
             AudioTrack.Builder()
                 .setAudioAttributes(
@@ -690,7 +737,7 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(BlossomVocalSynth.SAMPLE_RATE_HZ)
+                        .setSampleRate(SAMPLE_RATE)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
@@ -705,36 +752,33 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         threadName: String,
         mode: AudioMode,
         seed: Long,
-        block: (myGen: Int, track: AudioTrack, rng: Random) -> Unit
+        block: (sink: Sink, rng: Random, clips: BlossomVoiceClipPerformer?) -> Unit
     ) {
         val myGen = sessionGen.incrementAndGet()
         activeMode.set(mode)
-        releaseCurrentTrack()
-        workerThread?.let { t -> runCatching { t.interrupt() } }
+        val set = voiceClipSet
 
         val thread = Thread(
             {
                 val rng = Random(seed)
+                val clips = libraryFor(set)?.let { BlossomVoiceClipPerformer(it, rng.nextLong()) }
+                if (!isSessionCurrent(myGen)) return@Thread
                 val track = openStreamingTrack() ?: return@Thread
                 if (!isSessionCurrent(myGen)) {
                     runCatching { track.release() }
                     return@Thread
                 }
-                currentTrackRef.set(track)
+                val sink = Sink(myGen, track)
                 try {
-                    block(myGen, track, rng)
+                    block(sink, rng, clips)
+                    // Natural end: let what is already queued finish playing.
+                    drain(sink)
                 } catch (_: InterruptedException) {
                     // Expected cancellation when transitioning to next vocal phase or mute
                 } catch (_: Exception) {
                     // Safe fallback on hardware without AudioTrack output (e.g. headless/Robolectric)
                 } finally {
-                    // Owning worker thread releases its own AudioTrack after exiting any blocking write()
-                    currentTrackRef.compareAndSet(track, null)
-                    runCatching {
-                        track.pause()
-                        track.flush()
-                        track.release()
-                    }
+                    fadeOutAndRelease(track)
                     if (isSessionCurrent(myGen)) {
                         activeMode.compareAndSet(mode, AudioMode.NONE)
                     }
@@ -749,33 +793,34 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         thread.start()
     }
 
-    private fun writeSamplesBlocking(gen: Int, track: AudioTrack, samples: FloatArray, gain: Float) {
-        if (!isSessionCurrent(gen) || samples.isEmpty()) return
-        val pcm16 = ShortArray(samples.size) { idx ->
-            val v = (samples[idx] * gain).coerceIn(-1f, 1f)
-            (v * 32767f).toInt().toShort()
-        }
-        val chunkSize = 768
-        var offset = 0
-        while (offset < pcm16.size && isSessionCurrent(gen)) {
-            val count = min(chunkSize, pcm16.size - offset)
-            val written = track.write(pcm16, offset, count)
-            if (written <= 0) break
-            offset += written
+    private fun drain(sink: Sink) {
+        val deadline = System.currentTimeMillis() + 1_500L
+        while (isSessionCurrent(sink.gen) && System.currentTimeMillis() < deadline) {
+            val head = sink.track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+            if (head >= sink.framesWritten) break
+            Thread.sleep(15L)
         }
     }
 
-    private fun writeSilenceMs(gen: Int, track: AudioTrack, durationMs: Long) {
-        if (!isSessionCurrent(gen) || durationMs <= 0L) return
-        val totalShorts = ((durationMs.coerceIn(0L, 2500L) * BlossomVocalSynth.SAMPLE_RATE_HZ) / 1000L).toInt()
-        if (totalShorts <= 0) return
-        val zeroBuf = ShortArray(min(768, totalShorts))
-        var remaining = totalShorts
-        while (remaining > 0 && isSessionCurrent(gen)) {
-            val n = min(zeroBuf.size, remaining)
-            val written = track.write(zeroBuf, 0, n)
-            if (written <= 0) break
-            remaining -= written
+    private fun fadeOutAndRelease(track: AudioTrack) {
+        Thread.interrupted()
+        runCatching {
+            for (step in FADE_STEPS - 1 downTo 0) {
+                track.setVolume(step / FADE_STEPS.toFloat())
+                Thread.sleep(FADE_STEP_MS)
+            }
         }
+        runCatching {
+            track.pause()
+            track.flush()
+            track.release()
+        }
+    }
+
+    private companion object {
+        const val SAMPLE_RATE = BlossomVocalSynth.SAMPLE_RATE_HZ
+        const val WRITE_CHUNK = 768
+        const val FADE_STEPS = 6
+        const val FADE_STEP_MS = 10L
     }
 }
