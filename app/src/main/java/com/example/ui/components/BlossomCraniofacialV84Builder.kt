@@ -59,7 +59,7 @@ internal object BlossomCraniofacialV84Builder {
     internal const val EYE_CENTER_Z = 0.542f
     internal const val EYE_RADIUS = 0.138f
     internal const val EYE_HALF_W = 0.128f
-    internal const val LIP_HALF_W = 0.150f
+    internal const val LIP_HALF_W = 0.178f
     internal const val LIP_PART_CENTER_Y = -0.415f
     internal const val V84_JAW_OPEN_MAX_RAD = 0.194f
 
@@ -75,7 +75,7 @@ internal object BlossomCraniofacialV84Builder {
         val s = (1f - uNorm * uNorm).coerceAtLeast(0f)
         val taperH = Math.pow(s.toDouble(), if (uNorm >= 0f) 0.78 else 0.72).toFloat()
         val canthalTilt = 0.0085f * uNorm
-        return 0.0420f + canthalTilt + (0.0495f + 0.0035f * uNorm) * taperH
+        return 0.0420f + canthalTilt + (0.0428f + 0.0030f * uNorm) * taperH
     }
 
     internal fun evaluateV84LowerCutY(eyeU: Float): Float {
@@ -212,42 +212,42 @@ internal object BlossomCraniofacialV84Builder {
         // 1A. Sleek oval neurocranium fitting Blossom's existing hair cap & occiput cleanly
         val dCranium = sdEllipsoid(
             px = ax,
-            py = ly - 0.165f,
-            pz = lz + 0.055f,
-            rx = 0.585f,
-            ry = 0.742f,
-            rz = 0.718f
+            py = ly - 0.140f,
+            pz = lz + 0.060f,
+            rx = 0.572f,
+            ry = 0.706f,
+            rz = 0.712f
         )
 
         // 1B. Smooth fuller youthful forehead dome matching reference profile while staying cleanly behind fringe
         val dFrontal = sdEllipsoid(
             px = ax,
-            py = ly - 0.285f,
-            pz = lz - 0.144f,
-            rx = 0.496f,
-            ry = 0.452f,
-            rz = 0.556f
+            py = ly - 0.270f,
+            pz = lz - 0.118f,
+            rx = 0.488f,
+            ry = 0.430f,
+            rz = 0.552f
         )
         var dSkull = smin(dCranium, dFrontal, 0.155f)
 
         // 1C. Single continuous height-tapered 3D feminine facial ovoid:
         //     Restores v101's sleek feminine lower-face taper & smooth cervicomental curve while keeping
         //     gentle malar fullness beneath the outer eyes (zero heavy lower-jaw shelf / skin-chinstrap!).
-        val midLowerT = smoothStep(0.06f, -0.66f, ly)
+        val midLowerT = smoothStep(0.06f, -0.70f, ly)
         val ovalCurve = midLowerT * midLowerT
         val upperT = smoothStep(0.18f, 0.58f, ly)
-        val rxOvoid = 0.500f * (1f - 0.258f * ovalCurve - 0.055f * upperT)
-        val rzOvoid = 0.586f * (1f - 0.048f * smoothStep(-0.20f, -0.66f, ly))
+        val rxOvoid = 0.492f * (1f - 0.232f * ovalCurve - 0.060f * upperT)
+        val rzOvoid = 0.586f * (1f - 0.048f * smoothStep(-0.20f, -0.70f, ly))
         // Smooth orthognathic forward Z-progression down the facial midline (maxilla -> softly rounded petite chin)
         val zCenterOvoid = 0.106f +
             0.114f * smoothStep(0.06f, -0.54f, ly) +
-            0.044f * smoothStep(-0.36f, -0.66f, ly)
+            0.052f * smoothStep(-0.36f, -0.70f, ly)
         val dFacialOvoid = sdEllipsoid(
             px = ax,
-            py = ly + 0.036f,
+            py = ly + 0.050f,
             pz = lz - zCenterOvoid,
             rx = rxOvoid,
-            ry = 0.630f,
+            ry = 0.660f,
             rz = rzOvoid
         )
 
@@ -257,45 +257,83 @@ internal object BlossomCraniofacialV84Builder {
         // 1D. Gentle infraorbital malar fullness right beneath the outer eyes (matching top-right reference)
         //     flowing seamlessly into a sleek, gently tapered lower cheek (eliminating puffiness beside jaw).
         val dMalarUpper = sdEllipsoid(
-            px = ax - 0.222f,
-            py = ly + 0.128f,
-            pz = lz - 0.424f,
-            rx = 0.206f,
-            ry = 0.190f,
-            rz = 0.220f
+            px = ax - 0.252f,
+            py = ly + 0.098f,
+            pz = lz - 0.392f,
+            rx = 0.196f,
+            ry = 0.150f,
+            rz = 0.212f
         )
-        dHead = smin(dHead, dMalarUpper, 0.190f)
+        dHead = smin(dHead, dMalarUpper, 0.150f)
+
+        // Adult zygomatic arch / cheekbone prominence sweeping back toward the ear
+        val dZygoma = sdCapsule(
+            px = ax, py = ly, pz = lz,
+            ax0 = 0.318f, ay0 = -0.070f, az0 = 0.330f,
+            ax1 = 0.448f, ay1 = -0.040f, az1 = 0.040f,
+            r0 = 0.072f, r1 = 0.058f
+        )
+        dHead = smin(dHead, dZygoma, 0.110f)
 
         val dLowerCheek = sdEllipsoid(
-            px = ax - 0.190f,
-            py = ly + 0.285f,
-            pz = lz - 0.358f,
-            rx = 0.172f,
-            ry = 0.184f,
-            rz = 0.198f
+            px = ax - 0.186f,
+            py = ly + 0.300f,
+            pz = lz - 0.352f,
+            rx = 0.160f,
+            ry = 0.176f,
+            rz = 0.188f
         )
-        dHead = smin(dHead, dLowerCheek, 0.176f)
+        dHead = smin(dHead, dLowerCheek, 0.150f)
 
         // Softly recessed, sleek feminine mandibular curve melted seamlessly inside the lower cheek
         // (kept strictly along the jaw rim with moderate smin so ZERO puffy submandibular ledge forms!)
         val dSoftJawBase = sdCapsule(
             px = ax, py = ly, pz = lz,
-            ax0 = 0.224f, ay0 = -0.342f, az0 = 0.138f,
-            ax1 = 0.106f, ay1 = -0.544f, az1 = 0.422f,
-            r0 = 0.074f, r1 = 0.072f
+            ax0 = 0.224f, ay0 = -0.360f, az0 = 0.138f,
+            ax1 = 0.112f, ay1 = -0.584f, az1 = 0.432f,
+            r0 = 0.074f, r1 = 0.070f
         )
-        dHead = smin(dHead, dSoftJawBase, 0.138f)
+        dHead = smin(dHead, dSoftJawBase, 0.120f)
+
+        // Adult mandibular ramus + gonial angle: gives a clean, readable jawline under the ear
+        val dRamus = sdCapsule(
+            px = ax, py = ly, pz = lz,
+            ax0 = 0.392f, ay0 = -0.150f, az0 = -0.060f,
+            ax1 = 0.360f, ay1 = -0.400f, az1 = 0.000f,
+            r0 = 0.064f, r1 = 0.066f
+        )
+        val dMandibleBody = sdCapsule(
+            px = ax, py = ly, pz = lz,
+            ax0 = 0.360f, ay0 = -0.400f, az0 = 0.000f,
+            ax1 = 0.175f, ay1 = -0.575f, az1 = 0.360f,
+            r0 = 0.066f, r1 = 0.050f
+        )
+        dHead = smin(dHead, smin(dRamus, dMandibleBody, 0.060f), 0.090f)
 
         // Petite softly rounded feminine chin dome recessed cleanly behind lower lip (matching Reference Panels 1 & 3!)
         val dChinDome = sdEllipsoid(
             px = ax,
-            py = ly + 0.598f,
-            pz = lz - 0.606f,
-            rx = 0.122f,
-            ry = 0.086f,
-            rz = 0.092f
+            py = ly + 0.606f,
+            pz = lz - 0.596f,
+            rx = 0.150f,
+            ry = 0.092f,
+            rz = 0.094f
         )
-        dHead = smin(dHead, dChinDome, 0.140f)
+        dHead = smin(dHead, dChinDome, 0.110f)
+
+        // Mentalis soft-tissue fill: smooth S-curve from lower lip into the chin (no separate chin lump)
+        val dMentalis = sdEllipsoid(
+            px = ax, py = ly + 0.512f, pz = lz - 0.628f,
+            rx = 0.120f, ry = 0.080f, rz = 0.056f
+        )
+        dHead = smin(dHead, dMentalis, 0.070f)
+
+        // Subtle buccal hollow beneath the cheekbone (adult soft-tissue contour)
+        if (ax > 0.20f && ly in -0.55f..-0.05f && lz > 0.0f) {
+            val buccal = exp(-(((ax - 0.345f) / 0.090f).let { it * it } + ((ly + 0.285f) / 0.110f).let { it * it } +
+                ((lz - 0.250f) / 0.170f).let { it * it }))
+            dHead += 0.0115f * buccal
+        }
 
         // Subtle temple plane narrowing just lateral to upper brow (soft feminine upper-face taper)
         if (ly in -0.45f..0.85f && ax > 0.36f && lz > -0.60f) {
@@ -308,14 +346,14 @@ internal object BlossomCraniofacialV84Builder {
         // (ZERO flat horizontal chin tabletop in front view, ZERO skin chin-strap ridge under jaw!)
         if (ly < -0.18f && lz > -0.38f) {
             val chinU = (ax / 0.44f).coerceIn(0f, 1f)
-            val chinCurveY = -0.680f +
+            val chinCurveY = -0.722f +
                 0.170f * (chinU * chinU * (1.30f - 0.30f * chinU)) +
                 0.108f * smoothStep(0.56f, -0.04f, lz) +
                 0.025f * smoothStep(0.10f, -0.22f, lz)
             val subTrimZone = smoothStep(-0.34f, -0.06f, lz)
             if (subTrimZone > 0.0001f) {
                 val subTrimPlane = chinCurveY - ly - 0.26f * (1f - subTrimZone)
-                dHead = smax(dHead, subTrimPlane, 0.084f)
+                dHead = smax(dHead, subTrimPlane, 0.058f)
             }
         }
 
@@ -329,7 +367,7 @@ internal object BlossomCraniofacialV84Builder {
             val browRidge = exp(-((ly - browArchY) / 0.048f).let { it * it }) *
                 smoothStep(0.06f, 0.15f, ax) * (1f - smoothStep(0.39f, 0.49f, ax)) *
                 smoothStep(0.42f, 0.62f, lz)
-            dHead -= 0.0105f * browRidge
+            dHead -= 0.0190f * browRidge
 
             // 2B. Soft anatomical upper orbital recess strictly beneath the brow arch (ly > 0.04)
             //     giving genuine 3/4 eye-socket depth without creating any under-eye shadow bag!
@@ -340,7 +378,7 @@ internal object BlossomCraniofacialV84Builder {
 
             val orbitSoftRecess = exp(-(((ax - 0.248f) / 0.152f).let { it * it } + ((ly - 0.110f) / 0.046f).let { it * it })) *
                 smoothStep(0.040f, 0.080f, ly) * smoothStep(0.48f, 0.66f, lz)
-            dHead += 0.0110f * orbitSoftRecess
+            dHead += 0.0150f * orbitSoftRecess
 
             val eyeU = ((ax - EYE_CENTER_X) / EYE_HALF_W).coerceIn(-1.45f, 1.45f)
             val upperCutY = evaluateV84UpperCutY(eyeU)
@@ -357,7 +395,7 @@ internal object BlossomCraniofacialV84Builder {
             //     blending smoothly into the lateral orbital rim so ZERO horizontal outer-corner crease or wing forms!
             val belowLower = smoothStep(lowerCutY - 0.004f, lowerCutY - 0.048f, ly)
             val lateralRimTaper = smoothStep(0.92f, 0.36f, eyeU)
-            val lidShellR = EYE_RADIUS + (0.0028f + 0.0108f * lateralRimTaper) - 0.0018f * belowLower
+            val lidShellR = EYE_RADIUS + (0.0040f + 0.0108f * lateralRimTaper) - 0.0018f * belowLower
             val dLidDome = distEye - lidShellR
             val kLidBlend = 0.058f + 0.038f * smoothStep(0.035f, -0.045f, ly) + 0.036f * (1f - lateralRimTaper)
             dHead = smin(dHead, dLidDome, kLidBlend)
@@ -366,19 +404,19 @@ internal object BlossomCraniofacialV84Builder {
             val creaseY = upperCutY + 0.0220f
             val creaseEnv = exp(-((ly - creaseY) / 0.0108f).let { it * it }) *
                 smoothStep(0.86f, 0.32f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
-            dHead += 0.0048f * creaseEnv
+            dHead += 0.0056f * creaseEnv
 
             // Soft preseptal lid cushion right above the supratarsal fold (gives real 3D double-lid depth!)
             val hoodY = upperCutY + 0.0415f
             val hoodEnv = exp(-((ly - hoodY) / 0.021f).let { it * it }) *
                 smoothStep(0.84f, 0.30f, abs(eyeU)) * smoothStep(0.48f, 0.62f, lz)
-            dHead -= 0.0030f * hoodEnv
+            dHead -= 0.0046f * hoodEnv
 
             // True 3D rolled upper & lower tarsal eyelid margins hugging the eyeball cleanly into both corners!
             val lidSpanRoll = smoothStep(0.82f, 0.34f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
             val upperTarsalRoll = exp(-((ly - (upperCutY + 0.0060f)) / 0.0096f).let { it * it }) * lidSpanRoll
             val lowerTarsalRoll = exp(-((ly - (lowerCutY - 0.0050f)) / 0.0094f).let { it * it }) * lidSpanRoll
-            dHead -= 0.0024f * upperTarsalRoll + 0.0013f * lowerTarsalRoll
+            dHead -= 0.0032f * upperTarsalRoll + 0.0018f * lowerTarsalRoll
 
             // 2D. C2-smooth curved almond palpebral fissure aperture:
             //     - Keeps socketRadiusOffset STRICTLY NEGATIVE right up to the tapered almond corners
@@ -408,52 +446,52 @@ internal object BlossomCraniofacialV84Builder {
             // Soft, gentle feminine nasion curve between the eyes (no harsh recessed flat bridge!)
             val nasionDip = exp(-((ax / 0.072f).let { it * it } + ((ly - 0.072f) / 0.042f).let { it * it })) *
                 smoothStep(0.54f, 0.68f, lz)
-            dHead += 0.0055f * nasionDip
+            dHead += 0.0030f * nasionDip
 
             // Slender straight-to-subtly-soft nasal dorsum flowing smoothly into a petite rounded tip
             val bridgeT = ((0.052f - ly) / 0.240f).coerceIn(0f, 1f)
             val gentleBridgeSway = -0.0040f * sin(bridgeT * PI.toFloat())
             val dDorsum = sdCapsule(
                 px = ax, py = ly, pz = lz - gentleBridgeSway,
-                ax0 = 0.0f, ay0 = 0.052f, az0 = 0.672f,
-                ax1 = 0.0f, ay1 = -0.188f, az1 = 0.790f,
-                r0 = 0.0245f, r1 = 0.0265f
+                ax0 = 0.0f, ay0 = 0.064f, az0 = 0.700f,
+                ax1 = 0.0f, ay1 = -0.186f, az1 = 0.832f,
+                r0 = 0.0250f, r1 = 0.0270f
             )
 
             // Softly sloped deep nasal root blending smoothly into the medial orbital corner (zero inner-canthus cliff!)
             val dNoseRoot = sdCapsule(
                 px = ax * 0.70f, py = ly, pz = lz,
-                ax0 = 0.0f, ay0 = 0.030f, az0 = 0.634f,
-                ax1 = 0.0f, ay1 = -0.204f, az1 = 0.722f,
-                r0 = 0.066f, r1 = 0.058f
+                ax0 = 0.0f, ay0 = 0.040f, az0 = 0.656f,
+                ax1 = 0.0f, ay1 = -0.206f, az1 = 0.752f,
+                r0 = 0.066f, r1 = 0.060f
             )
 
             // Petite, softly rounded feminine nasal tip lobule (lz apex ~ 0.824: zero pointy beak, zero bulbous front lump!)
             val dNoseTip = sdEllipsoid(
                 px = ax,
-                py = ly + 0.194f,
-                pz = lz - 0.790f,
-                rx = 0.036f,
-                ry = 0.029f,
-                rz = 0.033f
+                py = ly + 0.198f,
+                pz = lz - 0.830f,
+                rx = 0.039f,
+                ry = 0.032f,
+                rz = 0.035f
             )
 
             // Soft, gently curved columella meeting subnasale smoothly (~100 deg nasolabial curve)
             val dColumella = sdCapsule(
                 px = ax, py = ly, pz = lz,
-                ax0 = 0.0f, ay0 = -0.204f, az0 = 0.784f,
-                ax1 = 0.0f, ay1 = -0.244f, az1 = 0.726f,
+                ax0 = 0.0f, ay0 = -0.210f, az0 = 0.822f,
+                ax1 = 0.0f, ay1 = -0.250f, az1 = 0.742f,
                 r0 = 0.0185f, r1 = 0.0160f
             )
 
             // Delicate, compact bilateral alar wings matching Reference Panel 1 & 2 proportions
             val dAla = sdEllipsoid(
-                px = ax - 0.059f,
-                py = ly + 0.214f,
-                pz = lz - 0.742f,
-                rx = 0.032f,
-                ry = 0.0235f,
-                rz = 0.032f
+                px = ax - 0.064f,
+                py = ly + 0.220f,
+                pz = lz - 0.766f,
+                rx = 0.035f,
+                ry = 0.0255f,
+                rz = 0.034f
             )
 
             var dNose = smin(dDorsum, dNoseRoot, 0.048f)
@@ -465,23 +503,23 @@ internal object BlossomCraniofacialV84Builder {
             dHead = smin(dHead, dNose, 0.078f)
 
             // Subtle anatomical alar-facial sulcus wrapping cleanly around each compact nostril wing
-            val alarCrease = exp(-(((ax - 0.092f) / 0.0145f).let { it * it } + ((ly + 0.214f) / 0.022f).let { it * it })) *
-                smoothStep(0.65f, 0.74f, lz)
+            val alarCrease = exp(-(((ax - 0.100f) / 0.0150f).let { it * it } + ((ly + 0.218f) / 0.024f).let { it * it })) *
+                smoothStep(0.67f, 0.76f, lz)
             dHead += 0.0032f * alarCrease
 
             // Subtle anatomical nostril sill along the base of the nostril opening
-            val nostrilSill = exp(-(((ax - 0.038f) / 0.020f).let { it * it } + ((ly + 0.244f) / 0.010f).let { it * it })) *
-                smoothStep(0.67f, 0.75f, lz)
+            val nostrilSill = exp(-(((ax - 0.040f) / 0.020f).let { it * it } + ((ly + 0.250f) / 0.010f).let { it * it })) *
+                smoothStep(0.69f, 0.78f, lz)
             dHead -= 0.0020f * nostrilSill
 
             // Delicate oblique teardrop 3D nostril cavities tucked cleanly under the alar rims
             val dNostril = sdCapsule(
                 px = ax, py = ly, pz = lz,
-                ax0 = 0.041f, ay0 = -0.226f, az0 = 0.736f,
-                ax1 = 0.024f, ay1 = -0.212f, az1 = 0.766f,
-                r0 = 0.0132f, r1 = 0.0098f
+                ax0 = 0.048f, ay0 = -0.234f, az0 = 0.762f,
+                ax1 = 0.032f, ay1 = -0.228f, az1 = 0.800f,
+                r0 = 0.0112f, r1 = 0.0092f
             )
-            dHead = smax(dHead, -dNostril, 0.0038f)
+            dHead = smax(dHead, -dNostril, 0.0060f)
         }
 
         // ---------------------------------------------------------------------
@@ -492,32 +530,32 @@ internal object BlossomCraniofacialV84Builder {
             val philT = smoothStep(-0.246f, -0.372f, ly)
             val philColX = 0.023f + 0.011f * philT
             val philtrumDimple = exp(-((ax / 0.022f).let { it * it } + ((ly + 0.312f) / 0.046f).let { it * it })) *
-                smoothStep(0.64f, 0.73f, lz)
+                smoothStep(0.67f, 0.76f, lz)
             val philtrumRidge = exp(-(((ax - philColX) / 0.014f).let { it * it } + ((ly + 0.316f) / 0.044f).let { it * it })) *
-                smoothStep(0.64f, 0.73f, lz)
+                smoothStep(0.67f, 0.76f, lz)
             dHead += 0.0030f * philtrumDimple - 0.0018f * philtrumRidge
 
             val lipU = (ax / LIP_HALF_W).coerceIn(0f, 1.45f)
             val lipSpan = Math.pow((1f - (lipU * lipU).coerceAtMost(1f)).toDouble(), 0.78).toFloat()
             val lipPartY = LIP_PART_CENTER_Y + 0.0135f * lipU * lipU
             // Orthognathic dental-arch Z curve (recessed cleanly inside Reference Panel 3's E-line — zero duck-lip shelf!)
-            val lipArchZ = 0.692f - 0.090f * lipU * lipU
+            val lipArchZ = 0.722f - 0.098f * lipU * lipU
 
             // Delicate Cupid's-bow upper lip tapering smoothly into soft petite corners
             val cupidPeak = 0.0120f * exp(-(((ax - 0.036f) / 0.026f).let { it * it })) -
                 0.0072f * exp(-((ax / 0.020f).let { it * it }))
             val uLipCenterY = lipPartY + (0.0145f + 0.0110f * lipSpan) + cupidPeak * 0.62f
-            val uLipRadY = 0.0140f + 0.0135f * lipSpan
+            val uLipRadY = 0.0148f + 0.0150f * lipSpan
             val uLipRadZ = 0.0115f + 0.0115f * lipSpan
-            val uLipZCenter = lipArchZ + 0.0095f * lipSpan + 0.0030f * exp(-((ax / 0.032f).let { it * it }))
+            val uLipZCenter = lipArchZ + 0.0120f * lipSpan + 0.0040f * exp(-((ax / 0.032f).let { it * it }))
             val dxUL = max(0f, ax - (LIP_HALF_W - 0.072f)) / 0.072f
             val dyUL = (ly - uLipCenterY) / uLipRadY
             val dzUL = (lz - uLipZCenter) / uLipRadZ
             val dUpperLip = (sqrt(dxUL * dxUL + dyUL * dyUL + dzUL * dzUL) - 1f) * min(uLipRadY, uLipRadZ)
 
             // Soft balanced lower lip pillow (gently behind upper lip in profile & smoothly tapering at corners!)
-            val lLipCenterY = lipPartY - (0.0170f + 0.0140f * lipSpan)
-            val lLipRadY = 0.0145f + 0.0165f * lipSpan
+            val lLipCenterY = lipPartY - (0.0176f + 0.0156f * lipSpan)
+            val lLipRadY = 0.0152f + 0.0182f * lipSpan
             val lLipRadZ = 0.0110f + 0.0120f * lipSpan
             val lLipZCenter = lipArchZ - 0.0055f + 0.0065f * lipSpan
             val dxLL = max(0f, ax - (LIP_HALF_W - 0.076f)) / 0.074f
@@ -525,13 +563,19 @@ internal object BlossomCraniofacialV84Builder {
             val dzLL = (lz - lLipZCenter) / lLipRadZ
             val dLowerLip = (sqrt(dxLL * dxLL + dyLL * dyLL + dzLL * dzLL) - 1f) * min(lLipRadY, lLipRadZ)
 
+            val dMaxilla = sdEllipsoid(
+                px = ax, py = ly + 0.330f, pz = lz - 0.648f,
+                rx = 0.150f, ry = 0.085f, rz = 0.060f
+            )
+            dHead = smin(dHead, dMaxilla, 0.060f)
+
             val dLips = smin(dUpperLip, dLowerLip, 0.025f)
             dHead = smin(dHead, dLips, 0.038f)
 
             // Subtle smooth vermilion border hugging Cupid's bow (zero boxy ridge!)
             val uBorderY = lipPartY + (0.036f + cupidPeak) * (0.20f + 0.80f * lipSpan)
             val whiteRoll = exp(-((ly - uBorderY) / 0.010f).let { it * it }) *
-                smoothStep(0.84f, 0.25f, lipU) * smoothStep(0.62f, 0.72f, lz)
+                smoothStep(0.84f, 0.25f, lipU) * smoothStep(0.65f, 0.75f, lz)
             dHead -= 0.0005f * whiteRoll
 
             // Delicate horizontal oral parting crease + soft modiolus corner dimples
@@ -544,7 +588,7 @@ internal object BlossomCraniofacialV84Builder {
             // Soft, gentle mentolabial curve easing organically into the petite softly rounded chin
             val mentolabial = exp(-((ax / 0.120f).let { it * it } + ((ly + 0.514f) / 0.044f).let { it * it })) *
                 smoothStep(0.56f, 0.70f, lz)
-            dHead += 0.0022f * mentolabial
+            dHead += 0.0014f * mentolabial
         }
 
         // Subtle preauricular ear seat recess so the sculpted 3D bilateral ears hug cleanly

@@ -484,8 +484,9 @@ class BlossomV84CraniofacialGeometryTest {
             maxCheekW in 0.48f..0.58f && maxJawW <= 0.475f && maxCheekW > maxJawW && maxJawW > maxChinBandW && jawToCheekRatio in 0.70f..0.86f
         )
 
-        // Delicate petite straight-to-subtly-concave nasal profile
-        assertTrue("Nose tip ($tipZMax) must be petite and refined (0.805..0.865)", tipZMax in 0.805f..0.865f)
+        // Adult straight-to-subtly-concave nasal profile: tip projects ~2.5-3 cm ahead of the corneal plane
+        // (head-local 1 mm ~= 0.0082), replacing the earlier child-scale petite tip window (0.805..0.865)
+        assertTrue("Nose tip ($tipZMax) must have adult projection (0.845..0.895)", tipZMax in 0.845f..0.895f)
         assertTrue("Nose tip ($tipZMax) must project beyond nasion ($nasionZ)", tipZMax > nasionZ + 0.075f)
         assertTrue(
             "Nasal bridge ($midBridgeZMax) must stay straight/gently concave relative to nasion-tip chord ($chordMidZ)",
@@ -1075,7 +1076,8 @@ class BlossomV84CraniofacialGeometryTest {
                 chinSideMinY = min(chinSideMinY, ly)
             }
         }
-        assertTrue("Refined orthognathic upper lip Z ($upperLipZ) must stay balanced in 0.715..0.758", upperLipZ in 0.715f..0.758f)
+        // Adult upper lip sits on the maxillary arch ~3 mm further forward than the earlier recessed profile
+        assertTrue("Refined orthognathic upper lip Z ($upperLipZ) must stay balanced in 0.740..0.785", upperLipZ in 0.740f..0.785f)
         assertTrue(
             "Nose tip ($noseTipZ) must project cleanly ahead of refined upper lip ($upperLipZ) by >= 0.060",
             noseTipZ - upperLipZ >= 0.060f

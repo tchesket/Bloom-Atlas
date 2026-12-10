@@ -3365,7 +3365,8 @@ internal object BlossomUpperBodyBuilder {
             if (betaV5PortraitFace) {
                 0.0145f + 0.044f * edgeEnv * outerFlare
             } else if (v84Lash) {
-                0.0095f + 0.0225f * edgeEnv * outerFlare
+                // Adult upper lashes: ~5 mm medially rising to ~9-10 mm at the outer third
+                0.0180f + 0.0440f * edgeEnv * outerFlare
             } else if (v83Lash) {
                 0.0135f + 0.032f * edgeEnv * outerFlare
             } else {
@@ -3375,7 +3376,7 @@ internal object BlossomUpperBodyBuilder {
             if (betaV5PortraitFace) {
                 0.0038f + 0.0072f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else if (v84Lash) {
-                0.0018f + 0.0032f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
+                0.0040f + 0.0110f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else if (v83Lash) {
                 0.0022f + 0.0038f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else {
@@ -3389,8 +3390,8 @@ internal object BlossomUpperBodyBuilder {
         val projZ: Float
         if (isUpper) {
             if (!closedPose) {
-                projZ = lashLen * (if (v84Lash) (0.92f * t - 0.10f * t * t) else if (v83Lash) (0.90f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
-                curlY = lashLen * (if (v84Lash) (0.04f * t + 0.22f * t * t) else if (v83Lash) (0.10f * t + 0.28f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
+                projZ = lashLen * (if (v84Lash) (0.86f * t - 0.16f * t * t) else if (v83Lash) (0.90f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
+                curlY = lashLen * (if (v84Lash) (0.08f * t + 0.46f * t * t) else if (v83Lash) (0.10f * t + 0.28f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
             } else {
                 projZ = lashLen * (0.90f * t - 0.10f * t * t)
                 curlY = -lashLen * (0.26f * t + 0.30f * t * t)
@@ -4366,7 +4367,7 @@ internal object BlossomUpperBodyBuilder {
                 if ((ly in -0.92f..-0.28f && ax < 0.48f && lz > 0.02f) || od > 0.001f) {
                     val lipHalfW = BlossomCraniofacialV84Builder.LIP_HALF_W
                     val lipU = (ax / lipHalfW).coerceIn(0f, 1.50f)
-                    val uOval = (ax / 0.152f).coerceIn(0f, 1f)
+                    val uOval = (ax / (lipHalfW + 0.002f)).coerceIn(0f, 1f)
                     val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 1.06).toFloat()
                     val lipPartY = BlossomCraniofacialV84Builder.LIP_PART_CENTER_Y + 0.0115f * lipU * lipU
                     val dyFromSlit = ly - lipPartY

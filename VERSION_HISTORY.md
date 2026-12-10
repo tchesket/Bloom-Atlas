@@ -1,5 +1,18 @@
 # Bloom Atlas — Version History
 
+## Unreleased (branch `claude`)
+**Date:** 2026-12-10
+
+- **v84 Face Realism & Adult Proportions (`BlossomCraniofacialV84Builder.kt`, `BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - Reshaped the v84 craniofacial SDF to clearly adult proportions: smaller cranium relative to the face, longer midface and lower face, defined zygomatic arches, a mandible (ramus + body) and mentalis, subtle buccal hollows, and a cleaner submental line.
+  - Adult nasal profile (longer dorsum, more tip projection, reshaped alae, repositioned nostril cavities), wider mouth (`LIP_HALF_W` 0.150 → 0.178) set forward on a maxillary arch, fuller vermilion, and a slightly lower upper lid with deeper crease and hooding.
+  - Longer, more curled v84 lashes, with the open-mouth oval following the new lip width.
+  - Shader: warmer, less bright sclera with stronger lid shadow and corner AO, a deeper supratarsal crease and lash-line shading, a more natural lip tone, and a head-only satin/specular sheen layer on v84 skin.
+- **Tests (`BlossomV84CraniofacialGeometryTest.kt`)**
+  - Widened the nose-tip projection window (0.845..0.895) and the upper-lip Z window (0.740..0.785) for the adult profile. All other v84 geometry, blink, sclera and topology checks pass unchanged.
+
+---
+
 ## Version 38.0 (`versionCode = 38`)
 **Date:** 2026-11-28
 
