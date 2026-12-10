@@ -75,7 +75,7 @@ internal object BlossomCraniofacialV84Builder {
         val s = (1f - uNorm * uNorm).coerceAtLeast(0f)
         val taperH = Math.pow(s.toDouble(), if (uNorm >= 0f) 0.78 else 0.72).toFloat()
         val canthalTilt = 0.0085f * uNorm
-        return 0.0420f + canthalTilt + (0.0495f + 0.0035f * uNorm) * taperH
+        return 0.0420f + canthalTilt + (0.0450f + 0.0035f * uNorm) * taperH
     }
 
     internal fun evaluateV84LowerCutY(eyeU: Float): Float {
@@ -236,7 +236,7 @@ internal object BlossomCraniofacialV84Builder {
         val midLowerT = smoothStep(0.06f, -0.66f, ly)
         val ovalCurve = midLowerT * midLowerT
         val upperT = smoothStep(0.18f, 0.58f, ly)
-        val rxOvoid = 0.500f * (1f - 0.258f * ovalCurve - 0.055f * upperT)
+        val rxOvoid = 0.500f * (1f - 0.222f * ovalCurve - 0.055f * upperT)
         val rzOvoid = 0.586f * (1f - 0.048f * smoothStep(-0.20f, -0.66f, ly))
         // Smooth orthognathic forward Z-progression down the facial midline (maxilla -> softly rounded petite chin)
         val zCenterOvoid = 0.106f +
@@ -267,11 +267,11 @@ internal object BlossomCraniofacialV84Builder {
         dHead = smin(dHead, dMalarUpper, 0.190f)
 
         val dLowerCheek = sdEllipsoid(
-            px = ax - 0.190f,
+            px = ax - 0.196f,
             py = ly + 0.285f,
             pz = lz - 0.358f,
-            rx = 0.172f,
-            ry = 0.184f,
+            rx = 0.185f,
+            ry = 0.194f,
             rz = 0.198f
         )
         dHead = smin(dHead, dLowerCheek, 0.176f)
@@ -290,8 +290,8 @@ internal object BlossomCraniofacialV84Builder {
         val dChinDome = sdEllipsoid(
             px = ax,
             py = ly + 0.598f,
-            pz = lz - 0.606f,
-            rx = 0.122f,
+            pz = lz - 0.596f,
+            rx = 0.144f,
             ry = 0.086f,
             rz = 0.092f
         )
@@ -324,8 +324,8 @@ internal object BlossomCraniofacialV84Builder {
         // ---------------------------------------------------------------------
         if (lz > 0.22f && ly in -0.24f..0.36f && ax < 0.58f) {
             // 2A. Delicate, soft supraorbital brow ridge (follows Blossom's brow arch softly)
-            val browArchY = 0.170f + 0.030f * exp(-((ax - 0.305f) / 0.104f).let { it * it }) -
-                0.034f * smoothStep(0.335f, 0.465f, ax)
+            val browArchY = 0.157f + 0.032f * exp(-((ax - 0.305f) / 0.114f).let { it * it }) -
+                0.030f * smoothStep(0.335f, 0.465f, ax)
             val browRidge = exp(-((ly - browArchY) / 0.048f).let { it * it }) *
                 smoothStep(0.06f, 0.15f, ax) * (1f - smoothStep(0.39f, 0.49f, ax)) *
                 smoothStep(0.42f, 0.62f, lz)
@@ -416,7 +416,7 @@ internal object BlossomCraniofacialV84Builder {
             val dDorsum = sdCapsule(
                 px = ax, py = ly, pz = lz - gentleBridgeSway,
                 ax0 = 0.0f, ay0 = 0.052f, az0 = 0.672f,
-                ax1 = 0.0f, ay1 = -0.188f, az1 = 0.790f,
+                ax1 = 0.0f, ay1 = -0.188f, az1 = 0.780f,
                 r0 = 0.0245f, r1 = 0.0265f
             )
 
@@ -432,27 +432,27 @@ internal object BlossomCraniofacialV84Builder {
             val dNoseTip = sdEllipsoid(
                 px = ax,
                 py = ly + 0.194f,
-                pz = lz - 0.790f,
-                rx = 0.036f,
-                ry = 0.029f,
-                rz = 0.033f
+                pz = lz - 0.781f,
+                rx = 0.045f,
+                ry = 0.035f,
+                rz = 0.036f
             )
 
             // Soft, gently curved columella meeting subnasale smoothly (~100 deg nasolabial curve)
             val dColumella = sdCapsule(
                 px = ax, py = ly, pz = lz,
-                ax0 = 0.0f, ay0 = -0.204f, az0 = 0.784f,
+                ax0 = 0.0f, ay0 = -0.204f, az0 = 0.776f,
                 ax1 = 0.0f, ay1 = -0.244f, az1 = 0.726f,
                 r0 = 0.0185f, r1 = 0.0160f
             )
 
             // Delicate, compact bilateral alar wings matching Reference Panel 1 & 2 proportions
             val dAla = sdEllipsoid(
-                px = ax - 0.059f,
+                px = ax - 0.064f,
                 py = ly + 0.214f,
                 pz = lz - 0.742f,
-                rx = 0.032f,
-                ry = 0.0235f,
+                rx = 0.038f,
+                ry = 0.026f,
                 rz = 0.032f
             )
 

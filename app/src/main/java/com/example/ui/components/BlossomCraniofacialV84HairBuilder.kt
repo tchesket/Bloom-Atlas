@@ -22,7 +22,7 @@ import kotlin.math.sqrt
  *  2. 198 continuous root-to-tip layered locks (22,176 vertices, 100% high crown/parietal roots —
  *     ZERO mid-head stair-step card roots):
  *     - 28 dense silky + 14 delicate piecey choppy feathered bangs hugging the v84 frontal SDF with
- *       organic scalloped brow-grazing lengths and seamless wrap around the outer temples.
+ *       organic scalloped above-brow lengths and seamless wrap around the outer temples.
  *     - 18 overlapping temple-to-cheek framing locks (9 per side) bridging the outer bangs smoothly
  *       across the temples and draping sleekly in front of the ears toward the jawline (ZERO bald
  *       temple wedge from front, 3/4, or side profile!).
@@ -303,7 +303,7 @@ internal object BlossomCraniofacialV84HairBuilder {
         // LAYER 1A (28 locks): Plush Silky Choppy Brow-Grazing Bangs
         // Fans continuously from temple to temple (x up to ±0.565) with natural rounded crown loft,
         // hugging the forehead SDF cleanly and ending in soft organic brow-grazing feathered locks
-        // (y3 ~ 0.165..0.235 at center, sweeping smoothly down to 0.08..0.14 at outer temples!).
+        // with a raised, off-center break and longer ends at the temples.
         // ---------------------------------------------------------------------
         for (i in 0 until 28) {
             val f = i.toFloat() / 27f
@@ -319,7 +319,7 @@ internal object BlossomCraniofacialV84HairBuilder {
             val y0 = 0.935f - 0.045f * (x0 * x0 + z0 * z0) + jB * 0.008f
 
             // Soft natural rounded crown-to-forehead curve matching side-profile reference
-            val x1 = s * 0.43f + jB * 0.016f
+            val x1 = s * 0.43f + 0.065f + jB * 0.016f
             val y1 = 0.72f - 0.048f * (s * s) + jA * 0.012f
             val z1 = 0.655f - 0.24f * (x1 * x1) + 0.028f
 
@@ -329,12 +329,12 @@ internal object BlossomCraniofacialV84HairBuilder {
 
             // Organic scalloped choppy brow-grazing hem: softly shorter airy center wave
             // letting the brow arches peek subtly, curving seamlessly into outer temple locks!
-            val centerArch = 0.036f * exp(-((s / 0.44f).let { it * it }))
+            val centerArch = 0.056f * exp(-(((s - 0.12f) / 0.32f).let { it * it }))
             val choppyRipple = 0.022f * sin(i * 1.85f + 0.5f) + jLen * 0.030f
             val templeDrop = -0.095f * smoothStep(0.52f, 1.0f, absS)
             val sweepBias = if (absS < 0.34f) (if (s >= 0f) 0.014f else -0.010f) else 0f
             val x3 = s * 0.575f + sweepBias + jB * 0.016f
-            val y3 = (0.168f + centerArch + choppyRipple + templeDrop).coerceIn(0.060f, 0.245f)
+            val y3 = 0.321f + centerArch + choppyRipple + templeDrop
             val z3 = 0.715f - 0.56f * (x3 * x3) + 0.018f
 
             addLock(
@@ -371,7 +371,7 @@ internal object BlossomCraniofacialV84HairBuilder {
             val z0 = 0.14f + 0.12f * (1f - s * s)
             val y0 = 0.938f - 0.045f * (x0 * x0 + z0 * z0)
 
-            val x1 = s * 0.39f + jB * 0.016f
+            val x1 = s * 0.39f + 0.065f + jB * 0.016f
             val y1 = 0.72f - 0.045f * (s * s)
             val z1 = 0.675f - 0.24f * (x1 * x1) + 0.028f
 
@@ -379,9 +379,9 @@ internal object BlossomCraniofacialV84HairBuilder {
             val y2 = 0.44f - 0.050f * absS + jB * 0.016f
             val z2 = 0.742f - 0.46f * (x2 * x2) + 0.024f
 
-            val pieceLen = 0.034f * exp(-((s / 0.42f).let { it * it })) + jA * 0.040f - 0.068f * smoothStep(0.55f, 0.92f, absS)
+            val pieceLen = 0.056f * exp(-(((s - 0.12f) / 0.32f).let { it * it })) + jA * 0.040f - 0.068f * smoothStep(0.55f, 0.92f, absS)
             val x3 = s * 0.535f + (if (i % 2 == 0) 0.016f else -0.016f) + jB * 0.014f
-            val y3 = (0.158f + pieceLen).coerceIn(0.080f, 0.245f)
+            val y3 = 0.304f + pieceLen
             val z3 = 0.735f - 0.52f * (x3 * x3) + 0.022f
 
             addLock(
