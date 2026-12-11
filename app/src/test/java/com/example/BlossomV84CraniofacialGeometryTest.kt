@@ -1140,7 +1140,8 @@ class BlossomV84CraniofacialGeometryTest {
         val (pogZ, pogY) = extreme(-0.66f, -0.55f, forward = true)
 
         // Soft nasion at eye-crease height: the bridge starts behind the brow (head-local 1 mm ~= 0.0082)
-        assertTrue("Nasion ($nasZ at y=$nasY) must sit >= 2 mm behind the glabella ($glabZ at y=$glabY)", glabZ - nasZ >= 0.016f)
+        // (deeper than ~2 mm reads as a dent between the eyebrows on this brow; adult women ~1.5-2.5 mm)
+        assertTrue("Nasion ($nasZ at y=$nasY) must sit >= 1.5 mm behind the glabella ($glabZ at y=$glabY)", glabZ - nasZ >= 0.012f)
         assertTrue("Nasion height ($nasY) must be near the eyelid crease (0.06..0.16)", nasY in 0.06f..0.16f)
 
         // Nose leaves the facial plane: nasofacial angle (dorsum vs glabella-pogonion line) of an adult woman

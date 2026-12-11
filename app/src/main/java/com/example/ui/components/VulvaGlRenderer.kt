@@ -5852,10 +5852,12 @@ class VulvaGlTextureView(
                 // Neutral high-IOR dielectric fluid clear-coat reflection color (un-tinted glossy liquid surface)
                 vec3 fluidCoatColor = vec3(1.0, 0.985, 0.975);
 
+                // Refined head facial skin (not lips): matte down the broad skin highlight (owner: too shiny / waxy)
+                float refinedFaceMatte = v84HeadSkin * (1.0 - uHeadOriginal) * (1.0 - smoothstep(0.08, 0.30, mucosa));
                 vec3 lit = ambient * coloredAo +
                            albedo * (diffKeyRGB * (0.78 + neckSkinBlend * 0.05) * keyColor + diffFillRGB * (0.22 + neckSkinBlend * 0.03) * fillColor + vec3(0.105, 0.100, 0.096) * submentalJawClean) * (vec3(0.26) + 0.74 * coloredAo) +
                            sssTint * (terminator * 0.36 * faceSssTrim + grazingTrans * 0.19 + thinTransmit * (0.22 + 0.20 * uLightMode)) * coloredAo +
-                           specColor * (broadSpec + wetSharpSpec + moistGrazingSheen) * (0.30 + 0.70 * fullAo) +
+                           specColor * (broadSpec * (1.0 - 0.45 * refinedFaceMatte) + wetSharpSpec + moistGrazingSheen) * (0.30 + 0.70 * fullAo) +
                            fluidCoatColor * (viscousClearCoat + viscousFresnel + trickleBeadGlint) * (0.36 + 0.64 * fullAo) +
                            mix(uSkinBase, vec3(1.0, 0.96, 0.93), 0.28) * velvetWrap * (0.45 + 0.55 * fullAo) +
                            mix(uSkinBase, sssTint, 0.46) * rimLight;
@@ -5864,9 +5866,10 @@ class VulvaGlTextureView(
                 if (v84HeadSkin > 0.01 && uHeadOriginal < 0.5) {
                     float sheenZone = clamp(0.40 + faceSatinZone * 0.85, 0.0, 1.0) * (1.0 - hairCoverage);
                     float lipGloss = smoothstep(0.08, 0.30, mucosa) * (1.0 - smoothstep(0.55, 0.80, mucosa));
-                    float faceBroad = pow(NdotH1, 22.0) * 0.050 * sheenZone;
-                    float faceTight = pow(NdotH1, 96.0) * (0.060 * faceSatinZone + 0.090 * lipGloss);
-                    float faceFillSheen = pow(NdotH2, 30.0) * 0.016 * sheenZone;
+                    // Owner: skin too shiny -> skin sheen cut to about a third, lips keep their gloss
+                    float faceBroad = pow(NdotH1, 22.0) * 0.016 * sheenZone * (1.0 - lipGloss);
+                    float faceTight = pow(NdotH1, 96.0) * (0.018 * faceSatinZone * (1.0 - lipGloss) + 0.090 * lipGloss);
+                    float faceFillSheen = pow(NdotH2, 30.0) * 0.005 * sheenZone;
                     lit += vec3(1.0, 0.97, 0.95) * (faceBroad + faceTight + faceFillSheen) * (0.35 + 0.65 * fullAo) * v84HeadSkin;
                 }
 
