@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.components.BlossomArmPose
 import com.example.ui.components.BlossomCraniofacialV84Builder
 import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.DynamicGlMesh
@@ -297,5 +298,33 @@ class BlossomMakeHumanHeadTest {
         assertEquals(0f, makeHumanTexMode(true, false, on.copy(betaV5PortraitFace = true), true))
         assertEquals(0f, makeHumanTexMode(true, false, on.copy(betaV84CraniofacialSdf = false), true))
         assertEquals(0f, makeHumanTexMode(false, true, state(false), true))
+    }
+
+    @Test
+    fun switchingHeadsMidArmMovementLeavesTheArmAsAFreshSceneWould() {
+        // A head's body-neck stitch is built the first time that head is shown. On the device that can happen
+        // while a hand is raised to the face, so start at rest, raise the hand, then switch.
+        val classic = state(false).copy(betaV84CraniofacialSdf = false)
+        val refined = state(false)
+        val legacy = state(false).copy(betaV84Original = true)
+        val mh = state(true)
+        for (progress in floatArrayOf(0.6f, 1f)) for ((label, from, to) in listOf(
+            Triple("classic->refined", classic, refined), Triple("classic->mh", classic, mh), Triple("refined->legacy", refined, legacy))) {
+            val posed = { s: VulvaDeformationState -> s.copy(rightArmPose = BlossomArmPose.HAND_OVER_MOUTH, rightArmProgress = progress) }
+            val switched = scene(from).also {
+                it.update(posed(from), includeLithotomyBody = true)
+                it.update(posed(to), includeLithotomyBody = true)
+            }
+            val fresh = scene(posed(to))
+            for ((part, pick) in listOf<Pair<String, (VulvaAnatomySceneMesh) -> DynamicGlMesh>>(
+                "body" to { it.blossomBodyMesh }, "hands" to { it.blossomHandsMesh }, "palms" to { it.blossomPalmsMesh })) {
+                val a = snap(pick(switched)); val b = snap(pick(fresh))
+                assertEquals("$label $part vertex count", b.size, a.size)
+                var worst = 0f
+                for (v in 0 until a.size / stride) for (c in 0..2) worst = maxOf(worst, kotlin.math.abs(a[v * stride + c] - b[v * stride + c]))
+                assertTrue("$label@$progress $part: max vertex gap $worst", worst < 1e-3f)
+                assertArrayEquals("$label $part indices", idx(pick(fresh)), idx(pick(switched)))
+            }
+        }
     }
 }

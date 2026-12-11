@@ -1215,7 +1215,9 @@ class VulvaAnatomySceneMesh {
                 if (v4HeadMeshChanged) {
                     val rebuiltHead = if (useV84Original) {
                         if (v84OrigBodyNeckStitchCache == null) {
-                            v84OrigBodyNeckStitchCache = BlossomCraniofacialV84OriginalBuilder.buildBodyNeckStitchCache(blossomBodyMesh)
+                            v84OrigBodyNeckStitchCache = BlossomCraniofacialV84OriginalBuilder.buildBodyNeckStitchCache(
+                                blossomBodyMesh, blossomArmSkinCache.restBodyVertexData(blossomBodyMesh.vertexData)
+                            )
                         }
                         if (v84OrigHeadResult == null) {
                             val o = BlossomCraniofacialV84OriginalBuilder.buildV84HeadMesh(v84OrigBodyNeckStitchCache)
@@ -1240,7 +1242,9 @@ class VulvaAnatomySceneMesh {
                         v84OrigHeadResult!!.mesh
                     } else if (useV84Head) {
                         if (v84BodyNeckStitchCache == null) {
-                            v84BodyNeckStitchCache = BlossomCraniofacialV84Builder.buildBodyNeckStitchCache(blossomBodyMesh)
+                            v84BodyNeckStitchCache = BlossomCraniofacialV84Builder.buildBodyNeckStitchCache(
+                                blossomBodyMesh, blossomArmSkinCache.restBodyVertexData(blossomBodyMesh.vertexData)
+                            )
                         }
                         val shown = if (useMakeHuman) {
                             if (mhHeadResult == null) {

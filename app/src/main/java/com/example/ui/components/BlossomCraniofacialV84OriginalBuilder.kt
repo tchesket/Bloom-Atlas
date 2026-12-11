@@ -1933,9 +1933,17 @@ internal object BlossomCraniofacialV84OriginalBuilder {
      *  - Extracts the sorted cyclic boundary polygon so `v84`'s 192-vertex bottom ring snaps directly
      *    onto its exact piecewise-linear edges (0.000000 geometric gap!).
      */
-    fun buildBodyNeckStitchCache(bodyMesh: DynamicGlMesh): BodyNeckStitchCache {
+    /**
+     * [restVertexData] is the body's vertex data with the arms at rest (see
+     * [BlossomArmIkRig.ArmSkinCache.restBodyVertexData]): the neck is classified by position, so a hand
+     * raised to the face must not be mistaken for neck.
+     */
+    fun buildBodyNeckStitchCache(
+        bodyMesh: DynamicGlMesh,
+        restVertexData: FloatArray = bodyMesh.vertexData
+    ): BodyNeckStitchCache {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val bData = bodyMesh.vertexData
+        val bData = restVertexData
         val vCount = bodyMesh.vertexCount
         val iCount = bodyMesh.indexCount
 

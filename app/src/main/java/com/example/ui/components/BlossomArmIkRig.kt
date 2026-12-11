@@ -213,6 +213,16 @@ internal object BlossomArmIkRig {
         @Volatile var lastRightWristPos: Vec3 = Vec3(WRIST_AX, WRIST_Y, WRIST_Z)
         @Volatile var lastLeftPalmPos: Vec3 = Vec3(-PALM_TIP_AX, (WRIST_Y + PALM_TIP_Y) * 0.5f, PALM_TIP_Z)
         @Volatile var lastRightPalmPos: Vec3 = Vec3(PALM_TIP_AX, (WRIST_Y + PALM_TIP_Y) * 0.5f, PALM_TIP_Z)
+
+        /** A copy of [liveBodyData] with every arm vertex back at its rest position and normal. */
+        fun restBodyVertexData(liveBodyData: FloatArray): FloatArray {
+            val out = liveBodyData.copyOf()
+            val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+            for (k in bodyVertIndices.indices) {
+                System.arraycopy(bodyBasePosNorm, k * 6, out, bodyVertIndices[k] * stride, 6)
+            }
+            return out
+        }
     }
 
     /**
