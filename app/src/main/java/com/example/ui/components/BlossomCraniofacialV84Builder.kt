@@ -223,11 +223,13 @@ internal object BlossomCraniofacialV84Builder {
 
     /** Profile pass: soft nasion at the eyelid-crease height (depth of the dip, head-local units). */
     private const val NASION_Y = 0.085f
-    private const val NASION_DIP = 0.0150f
+    private const val NASION_DIP = 0.0200f
     /** Profile pass: alar wing centre (wider, fuller base ~ the intercanthal distance). */
     private const val ALA_X = 0.083f
     /** Profile pass: glabella fill between the brow ridges (head-local units). */
     private const val GLABELLA_FILL = 0.0120f
+private const val WEDGE_SLOPE_TOP = 1.55f
+private const val WEDGE_SLOPE_BASE = 1.30f
     /** Profile pass: lips, philtrum and premaxilla set back behind the nose tip (no muzzle). */
     internal const val MOUTH_SET_BACK = 0.018f
 
@@ -543,12 +545,20 @@ internal object BlossomCraniofacialV84Builder {
             // Profile pass: the dorsum is laid out in the final face (undoing [lowerFaceForwardShift], whose ramp
             // down the nose would bend a straight line into an upturned scoop), so it reads as one straight line
             val dorsumFinalZ = lz + LOWER_FACE_FORWARD * smoothStep(-0.02f, -0.26f, ly)
-            val dDorsum = sdCapsule(
-                px = ax, py = ly, pz = dorsumFinalZ,
-                ax0 = 0.0f, ay0 = 0.060f, az0 = 0.712f,
-                ax1 = 0.0f, ay1 = -0.194f, az1 = 0.888f,
-                r0 = 0.0280f, r1 = 0.0350f
-            )
+            // Nasal pyramid as a rounded wedge, not a tube: the ridge stays soft and the sidewalls slope out at a
+            // steady angle until they sink into the cheeks, so the bridge, tip and alae read as one form
+            val dorsumT = ((0.060f - ly) / 0.254f).coerceIn(0f, 1f)
+            val wedgeK = WEDGE_SLOPE_TOP + (WEDGE_SLOPE_BASE - WEDGE_SLOPE_TOP) * dorsumT
+            val wedgeE = 0.030f + 0.012f * dorsumT
+            val ridgeZ = 0.732f + (0.060f - ly) * 0.708f
+            val dWedge = (dorsumFinalZ - ridgeZ + wedgeK * (sqrt(ax * ax + wedgeE * wedgeE) - wedgeE)) /
+                sqrt(1f + wedgeK * wedgeK)
+            // Nasal base: the wedge stops along the columella line (tip underside back to subnasale)
+            val dBase = (ly + 0.240f) * -0.888f + (dorsumFinalZ - 0.890f) * 0.459f
+            // Bounded: the wedge stops above the nostrils and at the nasofacial line, so the tip and alae form the
+            // base and the sidewalls never spread into a shelf across the upper lip
+            val wedgeHalfW = 0.130f - 0.030f * dorsumT
+            val dDorsum = smax(smax(smax(dWedge, dBase, 0.025f), -(ly + 0.235f), 0.030f), ax - wedgeHalfW, 0.040f)
 
             // Softly sloped deep nasal root blending smoothly into the medial orbital corner (zero inner-canthus cliff!)
             val dNoseRoot = sdCapsule(
@@ -562,7 +572,7 @@ internal object BlossomCraniofacialV84Builder {
             val dNoseTip = sdEllipsoid(
                 px = ax,
                 py = ly + 0.208f,
-                pz = lz - 0.854f,
+                pz = lz - 0.849f,
                 rx = 0.0440f,
                 ry = 0.0350f,
                 rz = 0.0380f
@@ -608,9 +618,9 @@ internal object BlossomCraniofacialV84Builder {
             // Delicate oblique teardrop 3D nostril cavities tucked cleanly under the alar rims
             val dNostril = sdCapsule(
                 px = ax, py = ly, pz = lz,
-                ax0 = ALA_X - 0.026f, ay0 = -0.252f, az0 = 0.778f,
-                ax1 = ALA_X - 0.038f, ay1 = -0.228f, az1 = 0.794f,
-                r0 = 0.0122f, r1 = 0.0090f
+                ax0 = ALA_X - 0.026f, ay0 = -0.243f, az0 = 0.778f,
+                ax1 = ALA_X - 0.038f, ay1 = -0.222f, az1 = 0.794f,
+                r0 = 0.0105f, r1 = 0.0085f
             )
             dHead = smax(dHead, -dNostril, 0.0070f)
         }
