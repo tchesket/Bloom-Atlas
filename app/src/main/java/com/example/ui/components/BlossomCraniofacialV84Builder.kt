@@ -226,11 +226,12 @@ internal object BlossomCraniofacialV84Builder {
      */
     internal const val LOWER_FACE_FORWARD = 0.050f
 
-    /** Profile pass: soft nasion at the eyelid-crease height (depth of the dip, head-local units). */
     /** Profile pass: alar wing centre (wider, fuller base ~ the intercanthal distance). */
     private const val ALA_X = 0.083f
     /** Profile pass: glabella fill between the brow ridges (head-local units). */
     private const val GLABELLA_FILL = 0.0120f
+    /** Soft cheek-apple fullness below the pupil (head-local units): a youthful midface, not a hollow under the eye. */
+    private const val CHEEK_APPLE = 0.0170f
     // Profile: the tip sits ~10 mm ahead of the upper lip, enough to leave the facial plane without reading long
     private const val NOSE_SET_BACK = 0.024f
     private const val NOSE_RIDGE_SLOPE = 0.630f
@@ -537,6 +538,16 @@ internal object BlossomCraniofacialV84Builder {
             val glabella = exp(-((ax / 0.100f).let { it * it } + ((ly - 0.185f) / 0.085f).let { it * it })) *
                 smoothStep(0.56f, 0.68f, lz)
             dHead -= GLABELLA_FILL * glabella
+        }
+
+        // Cheek apples: a soft forward fullness below the pupil, tilted up toward the cheekbone, so the cheek reads
+        // convex from the lower lid down (the youthful curve in 3/4 view) instead of a flat plane with a hollow on top
+        if (lz > 0.40f && ax > 0.06f && ax < 0.48f && ly > -0.36f && ly < 0.06f) {
+            val appleU = (ax - 0.255f) * 0.940f + (ly + 0.125f) * 0.342f
+            val appleV = -(ax - 0.255f) * 0.342f + (ly + 0.125f) * 0.940f
+            val apple = exp(-((appleU / 0.088f).let { it * it } + (appleV / 0.066f).let { it * it })) *
+                smoothStep(0.46f, 0.60f, lz) * smoothStep(0.13f, 0.20f, ax)
+            dHead -= CHEEK_APPLE * apple
         }
 
         // ---------------------------------------------------------------------

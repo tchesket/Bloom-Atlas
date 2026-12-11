@@ -1129,6 +1129,16 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedCheekHasAFullAppleBelowTheEye() {
+        // Youthful midface: the cheek below the pupil bulges forward (an apple), not a hollow under the eye
+        for (x in listOf(0.22f, 0.24f, 0.26f)) {
+            val y = -0.13f
+            val convexity = refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x, y + 0.09f) + refinedFrontZ(x, y - 0.09f))
+            assertTrue("Cheek at x=$x y=$y must be convex top to bottom (was $convexity): a hollow under the eye", convexity >= 0.0f)
+        }
+    }
+
+    @Test
     fun refinedBrowHasNoDentBetweenTheEyebrows() {
         // From brow to nose root the midline stays rounded side to side: no pit for the light to catch
         var y = 0.06f
