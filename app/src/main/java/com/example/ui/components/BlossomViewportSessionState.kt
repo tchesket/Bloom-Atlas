@@ -10,6 +10,9 @@ import androidx.compose.runtime.setValue
 import com.example.data.ai.BlossomBodyContextSnapshot
 import kotlin.math.max
 
+/** Beta panel tab index of the Heads tab (shown in both the compact and the extended panel). */
+internal const val BETA_TAB_HEADS = 3
+
 /**
  * Scroll- and navigation-persistent session state for Blossom's 3D viewport (`InteractiveVulva3DCanvas`).
  *
@@ -263,7 +266,7 @@ class BlossomViewportSessionState {
     internal val showBetaMenuState = mutableStateOf(false)
     var showBetaMenu: Boolean by showBetaMenuState
 
-    internal val betaMenuTabState = mutableIntStateOf(0) // 0 = Vulva, 1 = Life, 2 = Life+
+    internal val betaMenuTabState = mutableIntStateOf(0) // 0 = Vulva, 1 = Life, 2 = Life+, 3 = Heads (BETA_TAB_HEADS)
     var betaMenuTab: Int by betaMenuTabState
 
     // --- Tab 0 (Vulva): v33.0 promotes all current toggles ON by default; new independent sliders start at 0% ---
@@ -567,8 +570,8 @@ class BlossomViewportSessionState {
     internal val betaV84OriginalState = mutableStateOf(false)
     var betaV84Original: Boolean by betaV84OriginalState
 
-    /** Head currently selected in the Beta "Heads" picker; null when no head beta is on (legacy head). */
-    val headVariant: HeadVariant?
+    /** Head currently selected in the Beta "Heads" picker; LEGACY when no head beta is on. */
+    val headVariant: HeadVariant
         get() = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original)
 
     fun selectHeadVariant(v: HeadVariant) {

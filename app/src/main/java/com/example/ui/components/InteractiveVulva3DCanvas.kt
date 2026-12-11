@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -104,6 +105,7 @@ import com.example.R
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -4603,14 +4605,14 @@ fun InteractiveVulva3DCanvas(
                             }
                         }
 
-                        // 3-Tab Selector: Vulva | Life | Life+ (shown only when Extra Beta Options is enabled in Settings)
-                        if (showExtraBetaOptions) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                        // Tab selector: Vulva | Life | Life+ (Extra Beta Options in Settings) plus Heads (always)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (showExtraBetaOptions) {
                                 BetaMenuTabPill(
                                     label = if (displayedVulvaBetaCount > 0) "Vulva $displayedVulvaBetaCount" else "Vulva",
                                     selected = betaMenuTab == 0,
@@ -4632,7 +4634,22 @@ fun InteractiveVulva3DCanvas(
                                     onClick = { betaMenuTab = 2 },
                                     modifier = Modifier.weight(1f)
                                 )
+                            } else {
+                                BetaMenuTabPill(
+                                    label = "Toggles",
+                                    selected = betaMenuTab != BETA_TAB_HEADS,
+                                    tag = "beta_tab_toggles",
+                                    onClick = { betaMenuTab = 0 },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
+                            BetaMenuTabPill(
+                                label = "Heads",
+                                selected = betaMenuTab == BETA_TAB_HEADS,
+                                tag = "beta_tab_heads",
+                                onClick = { betaMenuTab = BETA_TAB_HEADS },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 
@@ -4645,7 +4662,16 @@ fun InteractiveVulva3DCanvas(
                             .fillMaxWidth()
                             .verticalScroll(panelScroll)
                     ) {
-                        if (!showExtraBetaOptions) {
+                        if (betaMenuTab == BETA_TAB_HEADS) {
+                            HeadVariantPicker(
+                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original),
+                                onSelect = { v ->
+                                    sessionState.selectHeadVariant(v)
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        } else if (!showExtraBetaOptions) {
                             Text(
                                 text = "Appearance & Facial Realism",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -4774,20 +4800,6 @@ fun InteractiveVulva3DCanvas(
                                 compact = true,
                                 onToggle = {
                                     betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            HeadVariantPicker(
-                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original),
-                                onSelect = { v ->
-                                    val f = v.toFlags()
-                                    betaV84CraniofacialSdf = f.v84
-                                    betaV83AnatomicalFaceSculpt = f.v83
-                                    betaV84Original = f.v84Original
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 }
                             )
@@ -6402,20 +6414,6 @@ fun InteractiveVulva3DCanvas(
                                 compact = true,
                                 onToggle = {
                                     betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            HeadVariantPicker(
-                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original),
-                                onSelect = { v ->
-                                    val f = v.toFlags()
-                                    betaV84CraniofacialSdf = f.v84
-                                    betaV83AnatomicalFaceSculpt = f.v83
-                                    betaV84Original = f.v84Original
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 }
                             )
@@ -8189,6 +8187,40 @@ fun InteractiveVulva3DCanvas(
                     }
                 }
 
+                // Orbit 3D toggle: icon-only button in the viewport's bottom-right corner
+                // (raised above the Talk input pill when Talk is on)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = if (talkAlphaEnabled) 84.dp else 8.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isOrbitMode) {
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.92f)
+                            } else {
+                                Color(0xFF1D1416).copy(alpha = 0.78f)
+                            }
+                        )
+                        .border(width = 1.dp, color = Color.White.copy(alpha = 0.22f), shape = CircleShape)
+                        .toggleable(value = isOrbitMode, role = Role.Switch) { on ->
+                            isOrbitMode = on
+                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                        }
+                        .testTag("toggle_3d_orbit_mode")
+                        .semantics {
+                            contentDescription = "Orbit 3D camera: drag to rotate the view instead of touching tissue"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ViewInAr,
+                        contentDescription = null,
+                        tint = if (isOrbitMode) MaterialTheme.colorScheme.onSecondary else Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
                 // Opt-in Alpha overlay: minimal floating speech bubble + compact input pill
                 if (talkAlphaEnabled) {
                     BlossomTalkOverlay(
@@ -8359,32 +8391,6 @@ fun InteractiveVulva3DCanvas(
                 .testTag("controls_action_row")
         ) {
             item {
-                FilterChip(
-                    selected = isOrbitMode,
-                    onClick = { isOrbitMode = !isOrbitMode },
-                    modifier = Modifier.testTag("toggle_3d_orbit_mode"),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (isOrbitMode) Icons.Filled.ViewInAr else Icons.Filled.TouchApp,
-                            contentDescription = "Switch between touching tissue and orbiting the 3D camera",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (isOrbitMode) "Orbit 3D: On" else "Orbit 3D",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondary
-                    )
-                )
-            }
-
-            item {
                 val cameraCustomized = abs(cameraFovDeg - VulvaGlTextureView.DEFAULT_FOV_DEG) > 0.5f ||
                     hasManualCameraAdjustment
                 FilterChip(
@@ -8425,41 +8431,6 @@ fun InteractiveVulva3DCanvas(
             }
 
             if (showExperimentalLegs) {
-                item {
-                    FilterChip(
-                        selected = blossomSpreadPoseActive,
-                        onClick = {
-                            setTwoHandSpreadActive(!blossomSpreadPoseActive)
-                            if (hapticsEnabled) {
-                                hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                            }
-                        },
-                        modifier = Modifier.testTag("toggle_blossom_self_spread"),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.PanTool,
-                                contentDescription = if (blossomSpreadPoseActive) {
-                                    "Release Blossom's hands back to resting position"
-                                } else {
-                                    "Ask Blossom to gently spread her labia open with her hands"
-                                },
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (blossomSpreadPoseActive) "Release Pose" else "Ask Blossom to Spread",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-
                 item {
                     val activeMoves =
                         (if (leftArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
@@ -8593,7 +8564,7 @@ fun InteractiveVulva3DCanvas(
             text = if (isOrbitMode) {
                 "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Orbit 3D: drag to rotate, or pinch & slide two fingers to zoom/pan head-to-toe."
             } else {
-                "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Touch labia, hood, or breasts; drag legs or face to turn/nod (they stay put), or ask Blossom to spread."
+                "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Touch labia, hood, or breasts; drag legs or face to turn/nod (they stay put), or open Movements to pose her."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

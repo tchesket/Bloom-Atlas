@@ -6,7 +6,6 @@ import com.example.ui.components.HeadVariant
 import com.example.ui.components.toFlags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,8 +42,18 @@ class BlossomHeadVariantTest {
         assertEquals(HeadVariant.V84_REFINED, s.headVariant)
     }
 
-    @Test fun resetAllBetasLeavesNoHeadSelectedAndClearsOriginal() {
+    @Test fun legacyMapsToNoHeadBetas() = assertEquals(HeadFlags(false, false, false), HeadVariant.LEGACY.toFlags())
+
+    @Test fun resetAllBetasSelectsLegacyAndClearsOriginal() {
         val s = BlossomViewportSessionState(); s.selectHeadVariant(HeadVariant.V84_ORIGINAL); s.disableAllBetaToggles()
-        assertNull(s.headVariant); assertFalse(s.betaV84Original); assertFalse(s.betaV84CraniofacialSdf)
+        assertEquals(HeadVariant.LEGACY, s.headVariant); assertFalse(s.betaV84Original); assertFalse(s.betaV84CraniofacialSdf)
+    }
+
+    @Test fun selectingLegacyClearsAllHeadBetasAndBackToRefinedRestores() {
+        val s = BlossomViewportSessionState(); s.selectHeadVariant(HeadVariant.LEGACY)
+        assertFalse(s.betaV84CraniofacialSdf); assertFalse(s.betaV83AnatomicalFaceSculpt); assertFalse(s.betaV84Original)
+        assertEquals(HeadVariant.LEGACY, s.headVariant)
+        s.selectHeadVariant(HeadVariant.V84_REFINED)
+        assertEquals(HeadVariant.V84_REFINED.toFlags(), HeadFlags(s.betaV84CraniofacialSdf, s.betaV83AnatomicalFaceSculpt, s.betaV84Original))
     }
 }
