@@ -477,13 +477,13 @@ internal object BlossomCraniofacialV84Builder {
             val creaseY = upperCutY + 0.0220f
             val creaseEnv = exp(-((ly - creaseY) / 0.0108f).let { it * it }) *
                 smoothStep(0.86f, 0.32f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
-            dHead += 0.0056f * creaseEnv
+            dHead += 0.0092f * creaseEnv
 
             // Soft preseptal lid cushion right above the supratarsal fold (gives real 3D double-lid depth!)
             val hoodY = upperCutY + 0.0415f
             val hoodEnv = exp(-((ly - hoodY) / 0.021f).let { it * it }) *
                 smoothStep(0.84f, 0.30f, abs(eyeU)) * smoothStep(0.48f, 0.62f, lz)
-            dHead -= 0.0046f * hoodEnv
+            dHead -= 0.0058f * hoodEnv
 
             // True 3D rolled upper & lower tarsal eyelid margins hugging the eyeball cleanly into both corners!
             val lidSpanRoll = smoothStep(0.82f, 0.34f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
@@ -544,8 +544,8 @@ internal object BlossomCraniofacialV84Builder {
                 px = ax,
                 py = ly + 0.208f,
                 pz = lz - 0.842f,
-                rx = 0.0440f,
-                ry = 0.0360f,
+                rx = 0.0500f,
+                ry = 0.0390f,
                 rz = 0.0400f
             )
 
@@ -559,16 +559,16 @@ internal object BlossomCraniofacialV84Builder {
 
             // Adult alar wings: nostril base ~0.43 x interpupillary distance wide (reference front view)
             val dAla = sdEllipsoid(
-                px = ax - 0.072f,
+                px = ax - 0.079f,
                 py = ly + 0.228f,
                 pz = lz - 0.762f,
-                rx = 0.035f,
+                rx = 0.038f,
                 ry = 0.0270f,
                 rz = 0.034f
             )
 
             var dNose = smin(dDorsum, dNoseRoot, 0.070f)
-            dNose = smin(dNose, dNoseTip, 0.036f)
+            dNose = smin(dNose, dNoseTip, 0.042f)
             dNose = smin(dNose, dColumella, 0.022f)
             dNose = smin(dNose, dAla, 0.044f)
 
@@ -576,9 +576,9 @@ internal object BlossomCraniofacialV84Builder {
             dHead = smin(dHead, dNose, 0.096f)
 
             // Subtle anatomical alar-facial sulcus wrapping cleanly around each compact nostril wing
-            val alarCrease = exp(-(((ax - 0.105f) / 0.0150f).let { it * it } + ((ly + 0.230f) / 0.024f).let { it * it })) *
+            val alarCrease = exp(-(((ax - 0.115f) / 0.0160f).let { it * it } + ((ly + 0.230f) / 0.024f).let { it * it })) *
                 smoothStep(0.67f, 0.76f, lz)
-            dHead += 0.0024f * alarCrease
+            dHead += 0.0015f * alarCrease
 
             // Subtle anatomical nostril sill along the base of the nostril opening
             val nostrilSill = exp(-(((ax - 0.047f) / 0.022f).let { it * it } + ((ly + 0.262f) / 0.010f).let { it * it })) *
@@ -592,7 +592,7 @@ internal object BlossomCraniofacialV84Builder {
                 ax1 = 0.040f, ay1 = -0.228f, az1 = 0.790f,
                 r0 = 0.0122f, r1 = 0.0090f
             )
-            dHead = smax(dHead, -dNostril, 0.0070f)
+            dHead = smax(dHead, -dNostril, 0.0140f)
         }
 
         // v85 philtrum / premaxilla fill: the skin between nose base and lip slopes forward into the upper lip

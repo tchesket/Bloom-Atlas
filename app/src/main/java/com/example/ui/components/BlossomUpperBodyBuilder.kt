@@ -61,21 +61,31 @@ internal object BlossomUpperBodyBuilder {
         return floatArrayOf(wx / HEAD_SCALE, sy / HEAD_SCALE, sz / HEAD_SCALE)
     }
 
+    /**
+     * v84 head-local (sculpt) -> world. v87: the [BlossomFaceFeatureWarp] feature-proportion warp is
+     * applied first, so everything authored in sculpt space lands on the warped head.
+     */
     internal fun v84HeadLocalToWorld(lx: Float, ly: Float, lz: Float): FloatArray {
-        val sx = lx * V84_HEAD_SCALE
-        val sy = ly * V84_HEAD_SCALE
-        val sz = lz * V84_HEAD_SCALE
-        val wy = V84_HEAD_CENTER_Y + sy * COS_PITCH - sz * SIN_PITCH
-        val wz = V84_HEAD_CENTER_Z + sy * SIN_PITCH + sz * COS_PITCH
-        return floatArrayOf(sx, wy, wz)
+        val out = FloatArray(3)
+        BlossomFaceFeatureWarp.forward(lx, ly, lz, out)
+        val sx = out[0] * V84_HEAD_SCALE
+        val sy = out[1] * V84_HEAD_SCALE
+        val sz = out[2] * V84_HEAD_SCALE
+        out[0] = sx
+        out[1] = V84_HEAD_CENTER_Y + sy * COS_PITCH - sz * SIN_PITCH
+        out[2] = V84_HEAD_CENTER_Z + sy * SIN_PITCH + sz * COS_PITCH
+        return out
     }
 
+    /** World -> v84 head-local (sculpt) coordinates; exact inverse of [v84HeadLocalToWorld]. */
     internal fun v84HeadWorldToLocal(wx: Float, wy: Float, wz: Float): FloatArray {
         val dy = wy - V84_HEAD_CENTER_Y
         val dz = wz - V84_HEAD_CENTER_Z
         val sy = dy * COS_PITCH + dz * SIN_PITCH
         val sz = -dy * SIN_PITCH + dz * COS_PITCH
-        return floatArrayOf(wx / V84_HEAD_SCALE, sy / V84_HEAD_SCALE, sz / V84_HEAD_SCALE)
+        val out = FloatArray(3)
+        BlossomFaceFeatureWarp.inverse(wx / V84_HEAD_SCALE, sy / V84_HEAD_SCALE, sz / V84_HEAD_SCALE, out)
+        return out
     }
 
     internal fun headNormalToWorld(nx: Float, ny: Float, nz: Float): FloatArray {
@@ -5315,7 +5325,7 @@ internal object BlossomUpperBodyBuilder {
                 val bHorizW = cache.blinkHorizWeights
                 val v84EyeCxAbs = BlossomCraniofacialV84Builder.EYE_CENTER_X
                 val v84EyeCy = BlossomCraniofacialV84Builder.EYE_CENTER_Y
-                val v84EyeCz = BlossomCraniofacialV84Builder.EYE_CENTER_Z
+                val v84EyeCz = BlossomFaceFeatureWarp.EYE_CENTER_Z_WARPED
                 val v84EyeR = BlossomCraniofacialV84Builder.EYE_RADIUS
                 // v74.0 Smooth spherical-arc chord lift during partial blink/wink (0 at open=0 & closed=1; prevents inward lid collapse over cornea!)
                 val arcScaleZ = 0.0062f * activeHeadScale
@@ -5350,7 +5360,7 @@ internal object BlossomUpperBodyBuilder {
                             val dxE = lx - side * v84EyeCxAbs
                             val dyE = ly - v84EyeCy
                             val rad2 = dxE * dxE + dyE * dyE
-                            val clearR = v84EyeR + 0.0080f + 0.0068f * hw * vBlink
+                            val clearR = (v84EyeR + 0.0080f + 0.0068f * hw * vBlink) * BlossomFaceFeatureWarp.EYE_SCALE
                             if (rad2 < clearR * clearR && lz > v84EyeCz) {
                                 val minLz = v84EyeCz + sqrt(clearR * clearR - rad2)
                                 if (lz < minLz) {
@@ -5437,7 +5447,7 @@ internal object BlossomUpperBodyBuilder {
             val eyeCenterZ = if (cache.useV5PortraitFace) {
                 BlossomPortraitHeadV5Builder.V5_EYE_CENTER_Z
             } else if (cache.useV84CraniofacialSdf) {
-                BlossomCraniofacialV84Builder.EYE_CENTER_Z
+                BlossomFaceFeatureWarp.EYE_CENTER_Z_WARPED
             } else if (cache.useV4EyesAndEyelids) {
                 BlossomFaceHairV4Builder.V4_EYE_CENTER_Z
             } else 0.528f
@@ -5522,9 +5532,9 @@ internal object BlossomUpperBodyBuilder {
                         val dxE = lx - side * BlossomCraniofacialV84Builder.EYE_CENTER_X
                         val dyE = ly - BlossomCraniofacialV84Builder.EYE_CENTER_Y
                         val rad2 = dxE * dxE + dyE * dyE
-                        val lashClearR = BlossomCraniofacialV84Builder.EYE_RADIUS + 0.0156f
-                        if (rad2 < lashClearR * lashClearR && lz > BlossomCraniofacialV84Builder.EYE_CENTER_Z) {
-                            val minLz = BlossomCraniofacialV84Builder.EYE_CENTER_Z + sqrt(lashClearR * lashClearR - rad2)
+                        val lashClearR = (BlossomCraniofacialV84Builder.EYE_RADIUS + 0.0156f) * BlossomFaceFeatureWarp.EYE_SCALE
+                        if (rad2 < lashClearR * lashClearR && lz > BlossomFaceFeatureWarp.EYE_CENTER_Z_WARPED) {
+                            val minLz = BlossomFaceFeatureWarp.EYE_CENTER_Z_WARPED + sqrt(lashClearR * lashClearR - rad2)
                             if (lz < minLz) {
                                 lz = minLz
                                 val syW = ly * activeHeadScale
@@ -5589,9 +5599,9 @@ internal object BlossomUpperBodyBuilder {
                         val dxE = lx - side * BlossomCraniofacialV84Builder.EYE_CENTER_X
                         val dyE = ly - BlossomCraniofacialV84Builder.EYE_CENTER_Y
                         val rad2 = dxE * dxE + dyE * dyE
-                        val rimClearR = BlossomCraniofacialV84Builder.EYE_RADIUS + 0.0038f
-                        if (rad2 < rimClearR * rimClearR && lz > BlossomCraniofacialV84Builder.EYE_CENTER_Z) {
-                            val minLz = BlossomCraniofacialV84Builder.EYE_CENTER_Z + sqrt(rimClearR * rimClearR - rad2)
+                        val rimClearR = (BlossomCraniofacialV84Builder.EYE_RADIUS + 0.0038f) * BlossomFaceFeatureWarp.EYE_SCALE
+                        if (rad2 < rimClearR * rimClearR && lz > BlossomFaceFeatureWarp.EYE_CENTER_Z_WARPED) {
+                            val minLz = BlossomFaceFeatureWarp.EYE_CENTER_Z_WARPED + sqrt(rimClearR * rimClearR - rad2)
                             if (lz < minLz) {
                                 lz = minLz
                                 val syW = ly * activeHeadScale

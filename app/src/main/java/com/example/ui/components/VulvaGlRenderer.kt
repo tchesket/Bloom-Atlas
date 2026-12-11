@@ -2880,6 +2880,30 @@ class VulvaGlTextureView(
                 return x * x;
             }
 
+            // v87 feature warp of the v84 head frame (mirrors BlossomFaceFeatureWarp.displacement exactly)
+            vec3 faceWarpDisp(vec3 p) {
+                float ax = abs(p.x);
+                vec3 e = vec3(ax - 0.252, p.y - 0.048, p.z - 0.542);
+                float phi = 1.0 - smoothstep(0.150, 0.248, length(e * vec3(1.0, e.y > 0.0 ? 1.35 : 1.15, e.z < 0.0 ? 0.5 : 1.0)));
+                vec2 r = vec2(e.x * 0.99756 - e.y * 0.0698, e.x * 0.0698 + e.y * 0.99756) * 1.12 - e.xy;
+                vec3 d = vec3((p.x < 0.0 ? -r.x : r.x), r.y, 0.12 * e.z - 0.030) * phi;
+                d.z += 0.050 * smoothstep(0.06, 0.24, p.y) * (1.0 - smoothstep(0.40, 0.78, p.y)) * exp(-sq(ax / 0.34)) * (1.0 - smoothstep(0.46, 0.62, ax)) * smoothstep(0.40, 0.62, p.z) +
+                       0.030 * exp(-sq((ax - 0.28) / 0.10) - sq((p.y + 0.09) / 0.075)) * smoothstep(0.50, 0.64, p.z);
+                float f = (1.0 - smoothstep(0.30, 0.58, ax)) * smoothstep(-0.02, 0.28, p.z) * step(-1.0, p.y) * step(p.y, -0.13);
+                d.y += f * (0.069 * (1.0 - smoothstep(-1.00, -0.74, p.y)) - 0.024 * (1.0 - smoothstep(-0.36, -0.15, p.y)) - 0.020 * (1.0 - smoothstep(-0.44, -0.34, p.y)) - 0.025 * (1.0 - smoothstep(-0.72, -0.56, p.y)));
+                d.x += f * p.x * (0.09 * exp(-sq((p.y + 0.43) / 0.075)) * (1.0 - smoothstep(0.17, 0.36, ax)) * smoothstep(0.25, 0.45, p.z) + 0.10 * exp(-sq((p.y + 0.66) / 0.08)) * (1.0 - smoothstep(0.18, 0.40, ax)));
+                d.z += f * (0.010 * exp(-sq(ax / 0.10) - sq((p.y + 0.53) / 0.035)) * smoothstep(0.60, 0.74, p.z) - 0.012 * exp(-sq((p.y + 0.425) / 0.065)) * (1.0 - smoothstep(0.12, 0.30, ax)) * smoothstep(0.55, 0.72, p.z));
+                return d;
+            }
+
+            vec3 faceWarpInv(vec3 p) {
+                vec3 q = p - faceWarpDisp(p);
+                q = p - faceWarpDisp(q);
+                q = p - faceWarpDisp(q);
+                q = p - faceWarpDisp(q);
+                return p - faceWarpDisp(q);
+            }
+
             float mattressZFrag(float y) {
                 if (y <= 0.72) return -1.14;
                 float yRec = y - 0.72;
@@ -4972,6 +4996,8 @@ class VulvaGlTextureView(
                         float hlxC = vRestPos.x / hScaleC;
                         float hlyC = (hdyC * 0.9959527 + hdzC * 0.0898785) / hScaleC;
                         float hlzC = (-hdyC * 0.0898785 + hdzC * 0.9959527) / hScaleC;
+                        // v87: undo the feature warp (larger eyes, lower mouth, fuller lips) back into sculpt space
+                        if (v84Face > 0.5) { vec3 hqC = faceWarpInv(vec3(hlxC, hlyC, hlzC)); hlxC = hqC.x; hlyC = hqC.y; hlzC = hqC.z; }
                         // v85: map back into the sculpt space (mirrors lowerFaceForwardShift / orbitRecessShift)
                         hlzC += v84Face * (0.024 * (0.40 + 0.60 * mix(smoothstep(0.010, 0.150, abs(hlxC)), 1.0, smoothstep(0.10, 0.22, hlyC))) * smoothstep(-0.34, -0.14, hlyC) * (1.0 - smoothstep(0.24, 0.38, hlyC)) * smoothstep(0.15, 0.40, hlzC) -
                                            0.050 * (1.0 - smoothstep(-0.26, -0.02, hlyC)) * smoothstep(0.00, 0.45, hlzC));
@@ -5119,7 +5145,7 @@ class VulvaGlTextureView(
                             float lowerLash84 = exp(-sq((hlyC - (0.0420 + 0.0085 * uNorm84 - (0.0262 - 0.0040 * uNorm84) * taper84 - 0.0030)) / 0.0042)) *
                                                 (1.0 - smoothstep(0.62, 0.92, abs(uNorm84))) * smoothstep(0.50, 0.62, hlzC);
                             albedo = mix(albedo, albedo * vec3(0.90, 0.84, 0.83), lidFold84 * 0.34);
-                            albedo = mix(albedo, albedo * vec3(0.74, 0.64, 0.62), creaseMask84 * 0.70);
+                            albedo = mix(albedo, albedo * vec3(0.72, 0.62, 0.60), creaseMask84 * 0.80);
                             albedo = mix(albedo, albedo * vec3(0.22, 0.17, 0.16), lashFrame84 * 0.84);
                             albedo = mix(albedo, albedo * vec3(0.66, 0.56, 0.55), lowerLash84 * 0.42);
                         } else if (v83Face > 0.5 && hlyC > 0.055 && hlyC < 0.165 && axC > 0.12 && axC < 0.39 && hlzC > 0.44) {
@@ -5142,7 +5168,7 @@ class VulvaGlTextureView(
                                 float nRotU = ndx * 0.883 - ndy * 0.469;
                                 float nRotV = ndx * 0.469 + ndy * 0.883;
                                 float nosDark83 = exp(-sq(nRotU / mix(0.0145, 0.0128, v84Face)) - sq(nRotV / mix(0.0090, 0.0080, v84Face))) * antMaskC;
-                                float alarShade83 = exp(-sq((axC - mix(0.088, 0.088, v84Face)) / mix(0.013, 0.0115, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.11, v84Face);
+                                float alarShade83 = exp(-sq((axC - mix(0.088, 0.097, v84Face)) / mix(0.013, 0.0130, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.075, v84Face);
                                 // Subtle curved underside shadow beneath the petite nose tip & delicate philtrum dimple in v84
                                 float tipUnder84 = v84Face * exp(-sq(axC / 0.048) - sq((hlyC + 0.236) / 0.012)) * antMaskC * 0.055;
                                 float philtrum84 = v84Face * exp(-sq(axC / 0.016) - sq((hlyC + 0.312) / 0.040)) * antMaskC * 0.034;
