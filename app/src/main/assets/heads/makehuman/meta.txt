@@ -1,4 +1,4 @@
 # makehumancommunity/makehuman@a8bc2d54ff0ac92e78ff71431b1023eda42bf482 design=d4 subdiv=1 cut=5.75
 eyeCentreL 0.288343 6.796061 1.114707
 eyeCentreR -0.288343 6.796061 1.114707
-skinMeanRgb 0.505432 0.242796 0.157281
+skinMeanRgb 0.464741 0.223310 0.141980
