@@ -1317,6 +1317,7 @@ fun InteractiveVulva3DCanvas(
     var betaV82OpenMouthAndSkin by sessionState.betaV82OpenMouthAndSkinState
     var betaV83AnatomicalFaceSculpt by sessionState.betaV83AnatomicalFaceSculptState
     var betaV84CraniofacialSdf by sessionState.betaV84CraniofacialSdfState
+    var betaV84Original by sessionState.betaV84OriginalState
 
     var activePresetOrdinal by sessionState.activePresetOrdinalState
     val activePreset: CameraAnglePreset? = activePresetOrdinal?.let { CameraAnglePreset.entries.getOrNull(it) }
@@ -4780,29 +4781,13 @@ fun InteractiveVulva3DCanvas(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                             )
-                            VulvaBetaToggleRow(
-                                title = "Unified 3D SDF craniofacial head (v84 M1)",
-                                subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
-                                checked = betaV84CraniofacialSdf,
-                                tag = "beta_v84_craniofacial_sdf_switch",
-                                compact = true,
-                                onToggle = {
-                                    betaV84CraniofacialSdf = !betaV84CraniofacialSdf
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Anatomical portrait face sculpt (v83)",
-                                subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
-                                checked = betaV83AnatomicalFaceSculpt,
-                                tag = "beta_v83_anatomical_face_sculpt_switch",
-                                compact = true,
-                                onToggle = {
-                                    betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
+                            HeadVariantPicker(
+                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original),
+                                onSelect = { v ->
+                                    val f = v.toFlags()
+                                    betaV84CraniofacialSdf = f.v84
+                                    betaV83AnatomicalFaceSculpt = f.v83
+                                    betaV84Original = f.v84Original
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 }
                             )
@@ -6424,29 +6409,13 @@ fun InteractiveVulva3DCanvas(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
                             )
-                            VulvaBetaToggleRow(
-                                title = "Unified 3D SDF craniofacial head (v84 M1)",
-                                subtitle = "Feature-conforming quad-loop face + continuous neck-to-body SDF mesh (off = exact v83 fallback)",
-                                checked = betaV84CraniofacialSdf,
-                                tag = "toggle_beta_v84_craniofacial_sdf",
-                                compact = true,
-                                onToggle = {
-                                    betaV84CraniofacialSdf = !betaV84CraniofacialSdf
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Anatomical portrait face sculpt (v83)",
-                                subtitle = "High-density face mesh, crisp jawline/under-chin, straight narrow nose, balanced lips & seamless almond eyelids",
-                                checked = betaV83AnatomicalFaceSculpt,
-                                tag = "toggle_beta_v83_anatomical_face_sculpt",
-                                compact = true,
-                                onToggle = {
-                                    betaV83AnatomicalFaceSculpt = !betaV83AnatomicalFaceSculpt
+                            HeadVariantPicker(
+                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original),
+                                onSelect = { v ->
+                                    val f = v.toFlags()
+                                    betaV84CraniofacialSdf = f.v84
+                                    betaV83AnatomicalFaceSculpt = f.v83
+                                    betaV84Original = f.v84Original
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 }
                             )
@@ -9722,6 +9691,7 @@ private fun BlossomGlViewportSync(
         betaV82OpenMouthAndSkin = sessionState.betaV82OpenMouthAndSkin,
         betaV83AnatomicalFaceSculpt = sessionState.betaV83AnatomicalFaceSculpt,
         betaV84CraniofacialSdf = sessionState.betaV84CraniofacialSdf,
+        betaV84Original = sessionState.betaV84Original,
         arousalWetness = sessionState.arousalWetness,
         clitoralEngorgement = sessionState.clitoralEngorgement,
         leftArmPose = if (animatables.leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,
