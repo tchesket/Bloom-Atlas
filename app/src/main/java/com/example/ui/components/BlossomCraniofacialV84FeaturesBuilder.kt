@@ -326,6 +326,7 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
             desiredOutDir: FloatArray,
             wrapCols: Boolean = false
         ) {
+            val shapeTmp = FloatArray(2)
             val midR = rows / 2
             val midC = if (wrapCols) 0 else cols / 2
             val p00 = grid[midR][midC]
@@ -380,7 +381,9 @@ internal object BlossomCraniofacialV84FeaturesBuilder {
                     val pt = grid[r][c]
                     // Follow the v85 forward-projected lips so teeth/tongue keep their depth behind them
                     val ptZ = pt[2] + BlossomCraniofacialV84Builder.lowerFaceForwardShift(pt[1], pt[2])
-                    val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(pt[0], pt[1], ptZ)
+                    // ...and the v86 reference-head shape field around the mouth
+                    BlossomFaceShapeField.forward(pt[0], pt[1], ptZ, shapeTmp)
+                    val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(shapeTmp[0], pt[1], shapeTmp[1])
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
                     val vIdx = baseVert + r * cols + c
                     val dst = vIdx * stride

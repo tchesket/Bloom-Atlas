@@ -31,6 +31,11 @@
   - Jaw and chin: soft oval jaw with a higher, tucked gonial angle (no square/flared angle); the mandible runs as one arc into a rounded chin with a mentolabial fold and a rounded underside, with fills so no groove isolates the chin.
   - Fuller, darker brows; rosier lips with a vermilion-border highlight; warmer, larger freckles.
   - Tests updated for the reference profile: nose tip window 0.880..0.940, upper lip 0.795..0.850, closed-lid cover sampled above the closing seam, neck-tilt slices kept below the longer chin, eye-loop centroid tolerance 0.045.
+- **Face Shape From a 3D Reconstruction of the References (`BlossomFaceShapeField.kt`, `BlossomCraniofacialV84Builder.kt`, `BlossomCraniofacialV84FeaturesBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - A 3D head was reconstructed from the front and profile reference renders (Hunyuan3D-2mv), aligned to the v84 head by the reference landmarks (eyes, nose tip, nose base, lips, chin) and compared with the sculpt along horizontal rays from a vertical axis.
+  - The smoothed difference is stored as a compact field (`BlossomFaceShapeField`) and applied as a horizontal domain warp of the head SDF, with the projection cage and mouth interior following it. Heights never change, so lid curves, the lip part and brow lines stay put.
+  - Effect: broader, flatter-topped nose bridge and a wider, rounder tip; fuller cheeks beside the nose; a flatter, broader mouth front; a slightly narrower chin front. The midline profile, eyes, hairline, ears and neck join are kept as sculpted (the field fades to zero there).
+  - Shader: the lip depth remap follows the lips' small forward move.
 - **Recorded Voice Clips (`BlossomVoiceClips.kt`, `BlossomPeakAudioEngine.kt`, `assets/blossom_voice*/`)**
   - Blossom's hums, moans, climax and sighs now play real recorded clips instead of the synthesizer, sequenced on the same timeline (hums over 100 BPM, building moans through the 8 s pre-event, a full climax sequence at the leg-slam followed by cries and moans, then a come-down and sighs).
   - Default "Studio" set: 76 wordless clips by voice actress Jackie Calistahhh (CC BY 4.0, credited on the voice chip and in `assets/blossom_voice/CREDITS.txt`). Optional "Alt" set: 33 clips from CC0 recordings (`assets/blossom_voice_alt/`).

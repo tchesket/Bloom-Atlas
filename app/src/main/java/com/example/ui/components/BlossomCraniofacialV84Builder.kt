@@ -233,8 +233,20 @@ internal object BlossomCraniofacialV84Builder {
             smoothStep(-0.34f, -0.14f, ly) *
             (1f - smoothStep(0.24f, 0.38f, ly)) * smoothStep(0.15f, 0.40f, lz)
 
-    internal fun evalHeadLocalSdf(lx: Float, ly: Float, lz: Float): Float =
-        evalHeadLocalSdfUnshifted(lx, ly, lz - lowerFaceForwardShift(ly, lz) + orbitRecessShift(abs(lx), ly, lz))
+    internal fun evalHeadLocalSdf(lx: Float, ly: Float, lz: Float): Float {
+        // v86: first undo the reference-head shape field ([BlossomFaceShapeField]: horizontal moves along rays
+        // from the vertical axis, heights unchanged), then the v85 lower-face / orbit depth shifts.
+        var sx = lx
+        var sz = lz
+        val d = BlossomFaceShapeField.deltaAt(lx, ly, lz)
+        if (d != 0f) {
+            val dzA = lz - BlossomFaceShapeField.AXIS_Z
+            val rho = sqrt(lx * lx + dzA * dzA)
+            sx = lx - d * lx / rho
+            sz = lz - d * dzA / rho
+        }
+        return evalHeadLocalSdfUnshifted(sx, ly, sz - lowerFaceForwardShift(ly, sz) + orbitRecessShift(abs(sx), ly, sz))
+    }
 
     private fun evalHeadLocalSdfUnshifted(lx: Float, ly: Float, lz: Float): Float {
         val ax = abs(lx)
@@ -1790,13 +1802,16 @@ internal object BlossomCraniofacialV84Builder {
         }
 
         // v85: carry the subdivided cage along the same lower-face / orbit shifts as the SDF so every vertex
-        // projects onto the matching sculpt feature (no ring reordering in the mouth sleeve or around the eyes)
+        // projects onto the matching sculpt feature (no ring reordering in the mouth sleeve or around the eyes);
+        // v86 adds the reference-head shape field on top.
+        val shapeTmp = FloatArray(2)
         for (i in 0 until qMesh.vertCount) {
             if (qMesh.neckT[i] < 0.58f || qMesh.tags[i] == TAG_NECK_STITCH) continue
             val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(qMesh.vx[i], qMesh.vy[i], qMesh.vz[i])
             val dz = lowerFaceForwardShift(lp[1], lp[2]) - orbitRecessShift(abs(lp[0]), lp[1], lp[2])
-            if (abs(dz) < 1e-6f) continue
-            val wp = BlossomUpperBodyBuilder.v84HeadLocalToWorld(lp[0], lp[1], lp[2] + dz)
+            BlossomFaceShapeField.forward(lp[0], lp[1], lp[2] + dz, shapeTmp)
+            if (abs(dz) < 1e-6f && shapeTmp[0] == lp[0] && shapeTmp[1] == lp[2] + dz) continue
+            val wp = BlossomUpperBodyBuilder.v84HeadLocalToWorld(shapeTmp[0], lp[1], shapeTmp[1])
             qMesh.vx[i] = wp[0]; qMesh.vy[i] = wp[1]; qMesh.vz[i] = wp[2]
         }
 
