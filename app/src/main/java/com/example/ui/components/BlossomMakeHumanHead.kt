@@ -120,6 +120,62 @@ internal fun fitMakeHumanToEyes(meta: MakeHumanMeta, worldEyeL: FloatArray, worl
     return SimilarityFit(s, t(0), t(1), t(2))
 }
 
+/** Head size relative to the eye-spacing fit, so the MakeHuman head comes out about the Refined head's size. */
+internal const val MAKEHUMAN_SIZE_FACTOR = 0.92f
+
+/** Sphere-fit radius of MakeHuman's own eyeball, in model units (measured in the tools/makehuman spike). */
+internal const val MAKEHUMAN_EYE_RADIUS = 0.1548f
+
+/** Sphere-fit radius of the v84 eyes mesh (world units). */
+internal const val V84_EYE_FIT_RADIUS = 0.1731f
+
+/**
+ * MakeHuman model space to world: a uniform [fit] about the eye midpoint, then each eye region is shifted (rigidly
+ * within 0.20, fading out by 0.45) so the sockets centre on the v84 eyes; [eyeScale] resizes the v84 eyeballs to
+ * the sockets.
+ */
+internal class MakeHumanPlacement(
+    val fit: SimilarityFit,
+    val worldEyeL: FloatArray,
+    val worldEyeR: FloatArray,
+    private val socketL: FloatArray,
+    private val socketR: FloatArray,
+    val eyeScale: Float
+) {
+    fun apply(x: Float, y: Float, z: Float): FloatArray {
+        val q = floatArrayOf(x * fit.scale + fit.tx, y * fit.scale + fit.ty, z * fit.scale + fit.tz)
+        val out = q.copyOf()
+        for ((c, w) in arrayOf(socketL to worldEyeL, socketR to worldEyeR)) {
+            val dx = q[0] - c[0]; val dy = q[1] - c[1]; val dz = q[2] - c[2]
+            val k = 1f - smooth01(0.20f, 0.45f, sqrt(dx * dx + dy * dy + dz * dz))
+            if (k > 0f) for (i in 0..2) out[i] += k * (w[i] - c[i])
+        }
+        return out
+    }
+}
+
+internal fun placeMakeHuman(meta: MakeHumanMeta, worldEyeL: FloatArray, worldEyeR: FloatArray): MakeHumanPlacement {
+    val eyeFit = fitMakeHumanToEyes(meta, worldEyeL, worldEyeR)
+    val s = eyeFit.scale * MAKEHUMAN_SIZE_FACTOR
+    fun t(k: Int) = 0.5f * (worldEyeL[k] + worldEyeR[k]) - s * 0.5f * (meta.eyeCentreL[k] + meta.eyeCentreR[k])
+    val fit = SimilarityFit(s, t(0), t(1), t(2))
+    fun socket(c: FloatArray) = floatArrayOf(c[0] * s + fit.tx, c[1] * s + fit.ty, c[2] * s + fit.tz)
+    return MakeHumanPlacement(fit, worldEyeL, worldEyeR, socket(meta.eyeCentreL), socket(meta.eyeCentreR),
+        MAKEHUMAN_EYE_RADIUS * s / V84_EYE_FIT_RADIUS)
+}
+
+/** Scales each eyeball of [eyes] about its v84 centre (gaze pivots are unchanged). */
+internal fun scaleEyesToSockets(eyes: DynamicGlMesh, placement: MakeHumanPlacement) {
+    val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+    val d = eyes.vertexData
+    for (i in 0 until eyes.vertexCount) {
+        val b = i * stride
+        val c = if (d[b] > 0f) placement.worldEyeL else placement.worldEyeR
+        for (k in 0..2) d[b + k] = c[k] + (d[b + k] - c[k]) * placement.eyeScale
+    }
+    eyes.commitVertices()
+}
+
 /** Sphere-fit centres of the +x and -x halves of an eyes mesh (left = +x). */
 internal fun eyeSphereCentres(eyes: DynamicGlMesh): Pair<FloatArray, FloatArray> {
     val stride = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -199,10 +255,10 @@ private fun boundaryLoops(indices: IntArray, canon: IntArray): List<IntArray> {
 }
 
 /**
- * Moves the head's bottom boundary loop onto the body neck ring ([ring]: 10 floats per ring vertex) and blends
- * the band above it. Returns the bottom loop's vertex indices. [pos]/[nrm] are 3 floats per vertex, edited in place.
+ * Moves the head's bottom boundary loop onto the body neck ring ([ring]: 10 floats per ring vertex) and tapers
+ * the band above it radially (and in height) toward the ring. Returns the bottom loop's vertex indices. [pos]/[nrm] are 3 floats per vertex, edited in place.
  */
-internal fun snapNeckToBodyRing(pos: FloatArray, nrm: FloatArray, indices: IntArray, ring: FloatArray, band: Float = 0.20f): IntArray {
+internal fun snapNeckToBodyRing(pos: FloatArray, nrm: FloatArray, indices: IntArray, ring: FloatArray, band: Float = 0.40f): IntArray {
     val stride = DynamicGlMesh.FLOATS_PER_VERTEX
     val rn = ring.size / stride
     var ax = 0f; var az = 0f; var ringMeanY = 0f
@@ -216,7 +272,7 @@ internal fun snapNeckToBodyRing(pos: FloatArray, nrm: FloatArray, indices: IntAr
         val dx = pos[v * 3] - ax; val dz = pos[v * 3 + 2] - az; sqrt(dx * dx + dz * dz).toDouble()
     } / l.size
     val lowest = loops.minOf { meanY(it) }
-    val neckIds = loops.filter { meanY(it) < lowest + band }.maxByOrNull { meanRadius(it) }!!.toHashSet()
+    val neckIds = loops.filter { meanY(it) < lowest + 0.20f }.maxByOrNull { meanRadius(it) }!!.toHashSet()
     // Every copy of a welded loop vertex is on the loop.
     val loop = (0 until pos.size / 3).filter { canon[it] in neckIds }.toIntArray()
     val ringAngles = FloatArray(rn) { atan2(ring[it * stride] - ax, ring[it * stride + 2] - az) }
@@ -224,19 +280,22 @@ internal fun snapNeckToBodyRing(pos: FloatArray, nrm: FloatArray, indices: IntAr
     val ringAt = AngleRing(ringAngles, ringVals, 6)
     fun angle(v: Int) = atan2(pos[v * 3] - ax, pos[v * 3 + 2] - az)
 
+    fun radius(x: Float, z: Float): Float { val dx = x - ax; val dz = z - az; return sqrt(dx * dx + dz * dz) }
     val tmp = FloatArray(6)
     val loopAngles = FloatArray(loop.size)
-    val loopDelta = FloatArray(loop.size * 3)
+    val loopTaper = FloatArray(loop.size * 2) // radial factor ring/loop, and y shift
     for ((j, v) in loop.withIndex()) {
         val th = angle(v); loopAngles[j] = th
         ringAt.sample(th, tmp)
-        for (k in 0..2) { loopDelta[j * 3 + k] = tmp[k] - pos[v * 3 + k]; pos[v * 3 + k] = tmp[k] }
+        loopTaper[j * 2] = radius(tmp[0], tmp[2]) / radius(pos[v * 3], pos[v * 3 + 2]).coerceAtLeast(1e-6f)
+        loopTaper[j * 2 + 1] = tmp[1] - pos[v * 3 + 1]
+        for (k in 0..2) pos[v * 3 + k] = tmp[k]
         val l = sqrt(tmp[3] * tmp[3] + tmp[4] * tmp[4] + tmp[5] * tmp[5]).coerceAtLeast(1e-9f)
         for (k in 0..2) nrm[v * 3 + k] = tmp[3 + k] / l
     }
-    val deltaAt = AngleRing(loopAngles, loopDelta, 3)
+    val deltaAt = AngleRing(loopAngles, loopTaper, 2)
     val onLoop = HashSet<Int>(loop.toList())
-    val d = FloatArray(3)
+    val d = FloatArray(2)
     for (v in 0 until pos.size / 3) {
         if (v in onLoop) continue
         val y = pos[v * 3 + 1]
@@ -244,7 +303,10 @@ internal fun snapNeckToBodyRing(pos: FloatArray, nrm: FloatArray, indices: IntAr
         val w = 1f - smooth01(ringMeanY, ringMeanY + band, y)
         val th = angle(v)
         deltaAt.sample(th, d); ringAt.sample(th, tmp)
-        for (k in 0..2) pos[v * 3 + k] += w * d[k]
+        val f = 1f + (d[0] - 1f) * w
+        pos[v * 3] = ax + (pos[v * 3] - ax) * f
+        pos[v * 3 + 2] = az + (pos[v * 3 + 2] - az) * f
+        pos[v * 3 + 1] += w * d[1]
         var nx = nrm[v * 3] + (tmp[3] - nrm[v * 3]) * w
         var ny = nrm[v * 3 + 1] + (tmp[4] - nrm[v * 3 + 1]) * w
         var nz = nrm[v * 3 + 2] + (tmp[5] - nrm[v * 3 + 2]) * w
@@ -266,12 +328,12 @@ internal fun makeHumanCervicalWeight(wy: Float, wz: Float): Float {
     return (1.15f * (t3 - 2f * t2 + t) + (-2f * t3 + 3f * t2)).coerceIn(0f, 1f)
 }
 
-private fun fittedCopy(asset: MakeHumanMesh, fit: SimilarityFit): FloatArray {
-    val p = asset.positions.copyOf()
+private fun fittedCopy(asset: MakeHumanMesh, placement: MakeHumanPlacement): FloatArray {
+    val p = FloatArray(asset.positions.size)
+    val src = asset.positions
     for (i in 0 until asset.vertexCount) {
-        p[i * 3] = p[i * 3] * fit.scale + fit.tx
-        p[i * 3 + 1] = p[i * 3 + 1] * fit.scale + fit.ty
-        p[i * 3 + 2] = p[i * 3 + 2] * fit.scale + fit.tz
+        val q = placement.apply(src[i * 3], src[i * 3 + 1], src[i * 3 + 2])
+        p[i * 3] = q[0]; p[i * 3 + 1] = q[1]; p[i * 3 + 2] = q[2]
     }
     return p
 }
@@ -282,12 +344,11 @@ private fun glUvs(asset: MakeHumanMesh) = FloatArray(asset.uvs.size) { if (it % 
 /** The fitted, neck-stitched MakeHuman head as a static v84-style head result. */
 internal fun buildMakeHumanHead(
     asset: MakeHumanMesh,
-    @Suppress("UNUSED_PARAMETER") meta: MakeHumanMeta,
-    fit: SimilarityFit,
+    placement: MakeHumanPlacement,
     stitch: BlossomCraniofacialV84Builder.BodyNeckStitchCache
 ): BlossomCraniofacialV84Builder.HeadV84Result {
     val n = asset.vertexCount
-    val pos = fittedCopy(asset, fit)
+    val pos = fittedCopy(asset, placement)
     val nrm = asset.normals.copyOf()
     val loop = snapNeckToBodyRing(pos, nrm, asset.indices, stitch.orderedLoopPosNormMat)
     val onLoop = BooleanArray(n).also { f -> loop.forEach { f[it] = true } }
@@ -325,9 +386,9 @@ internal fun buildMakeHumanHead(
 }
 
 /** Fitted MakeHuman lash cards; attributes follow the v84 lash mesh (t root→tip, across, ao, isUpper). */
-internal fun buildMakeHumanLashes(asset: MakeHumanMesh, fit: SimilarityFit): DynamicGlMesh {
+internal fun buildMakeHumanLashes(asset: MakeHumanMesh, placement: MakeHumanPlacement): DynamicGlMesh {
     val n = asset.vertexCount
-    val pos = fittedCopy(asset, fit)
+    val pos = fittedCopy(asset, placement)
     val mesh = DynamicGlMesh(n, asset.indices.size)
     val stride = DynamicGlMesh.FLOATS_PER_VERTEX
     val d = mesh.vertexData

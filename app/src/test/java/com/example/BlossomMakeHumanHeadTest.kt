@@ -7,6 +7,7 @@ import com.example.ui.components.MakeHumanHeadAssets
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.fitMakeHumanToEyes
+import com.example.ui.components.placeMakeHuman
 import com.example.ui.components.sphereFitCentre
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -138,6 +139,54 @@ class BlossomMakeHumanHeadTest {
         }
     }
 
+    private fun widthAt(m: DynamicGlMesh, y0: Float, y1: Float): Float {
+        var w = 0f
+        for (i in 0 until m.vertexCount) {
+            val y = m.vertexData[i * stride + 1]
+            if (y > y0 && y < y1) w = maxOf(w, 2f * abs(m.vertexData[i * stride]))
+        }
+        return w
+    }
+
+    @Test fun placedHeadIsRefinedSizedWithSocketsOnV84Eyes() {
+        val eyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(betaV84CraniofacialSdf = true)
+        val l = sideCentre(eyes, true); val r = sideCentre(eyes, false)
+        val m = MakeHumanHeadAssets.meta()!!
+        val pl = placeMakeHuman(m, l, r)
+        for ((mc, wc) in listOf(m.eyeCentreL to l, m.eyeCentreR to r)) {
+            val q = pl.apply(mc[0], mc[1], mc[2])
+            for (k in 0..2) assertEquals("socket centre on v84 eye", wc[k], q[k], 1e-3f)
+        }
+        val mh = scene(state(true)); val refined = scene(state(false))
+        val wMh = widthAt(mh.blossomHeadMesh, 6.30f, 6.45f); val wRef = widthAt(refined.blossomHeadMesh, 6.30f, 6.45f)
+        assertTrue("head width at the eyes $wMh within 5% of Refined $wRef", abs(wMh / wRef - 1f) < 0.05f)
+        // Neck behind the jaw (z < -1.05) stays close to the body's neck ring: no flare into a thick neck.
+        val ringMat = mh.v84BodyNeckStitchCache!!.orderedLoopPosNormMat
+        var ringW = 0f
+        for (i in 0 until ringMat.size / stride) ringW = maxOf(ringW, 2f * abs(ringMat[i * stride]))
+        var neckW = 0f
+        val hd = mh.blossomHeadMesh.vertexData
+        for (i in 0 until mh.blossomHeadMesh.vertexCount) {
+            val b = i * stride
+            if (hd[b + 1] > 5.45f && hd[b + 1] < 5.55f && hd[b + 2] < -1.05f) neckW = maxOf(neckW, 2f * abs(hd[b]))
+        }
+        assertTrue("neck width $neckW at most 1.3x the body ring $ringW", neckW < ringW * 1.3f)
+        val eyeR = sideCentre(mh.blossomEyesMesh, true)
+        assertEquals("eyes stay on their pivots", l[0], eyeR[0], 1e-3f)
+        assertEquals("eyeball scaled to the socket", pl.eyeScale, eyeRadius(mh.blossomEyesMesh, eyeR) / eyeRadius(eyes, l), 0.01f)
+    }
+
+    private fun eyeRadius(m: DynamicGlMesh, c: FloatArray): Float {
+        var sum = 0.0; var n = 0
+        for (i in 0 until m.vertexCount) {
+            val b = i * stride
+            if ((m.vertexData[b] > 0f) != (c[0] > 0f)) continue
+            val dx = m.vertexData[b] - c[0]; val dy = m.vertexData[b + 1] - c[1]; val dz = m.vertexData[b + 2] - c[2]
+            sum += sqrt(dx * dx + dy * dy + dz * dz); n++
+        }
+        return (sum / n).toFloat()
+    }
+
     @Test fun neckRingLiesOnBodyRing() {
         val sc = scene(state(true))
         val res = sc.mhHeadResult!!
@@ -172,8 +221,9 @@ class BlossomMakeHumanHeadTest {
 
     @Test fun makeHumanIgnoresBlinkAndMouthOpen() {
         val a = scene(state(true))
-        val b = scene(state(true, mouthOpen = 1f, eyeBlink = 1f))
+        val b = scene(state(true, mouthOpen = 1f, eyeBlink = 1f).copy(betaRealismSoftRestingEyes = true))
         assertArrayEquals(snap(a.blossomHeadMesh), snap(b.blossomHeadMesh), 0f)
+        assertArrayEquals("lashes stay rigid (no v84 lid pose)", snap(a.blossomEyelashesMesh), snap(b.blossomEyelashesMesh), 0f)
     }
 
     @Test fun switchingRefinedMakeHumanRefinedRestoresRefinedExactly() {

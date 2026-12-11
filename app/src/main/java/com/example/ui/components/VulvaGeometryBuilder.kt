@@ -573,6 +573,7 @@ class VulvaAnatomySceneMesh {
         private set
     private var mhHeadRestVertexData: FloatArray? = null
     private var mhLashesMesh: DynamicGlMesh? = null
+    private var mhPlacement: MakeHumanPlacement? = null
     private var mhLashesRestVertexData: FloatArray? = null
     private val mhEmptyMesh = DynamicGlMesh(0, 0)
     private var lastUsedMakeHuman = false
@@ -1242,11 +1243,12 @@ class VulvaAnatomySceneMesh {
                             if (mhHeadResult == null) {
                                 val meta = MakeHumanHeadAssets.meta()!!
                                 val (eyeL, eyeR) = eyeSphereCentres(BlossomUpperBodyBuilder.buildBlossomEyesMesh(betaV84CraniofacialSdf = true))
-                                val fit = fitMakeHumanToEyes(meta, eyeL, eyeR)
-                                val built = buildMakeHumanHead(MakeHumanHeadAssets.head()!!, meta, fit, v84BodyNeckStitchCache!!)
+                                val placement = placeMakeHuman(meta, eyeL, eyeR)
+                                mhPlacement = placement
+                                val built = buildMakeHumanHead(MakeHumanHeadAssets.head()!!, placement, v84BodyNeckStitchCache!!)
                                 mhHeadResult = built
                                 mhHeadRestVertexData = built.mesh.vertexData.copyOf()
-                                val lashes = buildMakeHumanLashes(MakeHumanHeadAssets.lashes()!!, fit)
+                                val lashes = buildMakeHumanLashes(MakeHumanHeadAssets.lashes()!!, placement)
                                 mhLashesMesh = lashes
                                 mhLashesRestVertexData = lashes.vertexData.copyOf()
                             } else {
@@ -1318,6 +1320,7 @@ class VulvaAnatomySceneMesh {
                     )
                     System.arraycopy(rebuiltEyes.vertexData, 0, blossomEyesMesh.vertexData, 0, blossomEyesMesh.vertexData.size)
                     blossomEyesMesh.commitVertices()
+                    if (useMakeHuman) scaleEyesToSockets(blossomEyesMesh, mhPlacement!!)
 
                     if (useMakeHuman) {
                         blossomEyelashesMesh = mhLashesMesh!!
@@ -2265,7 +2268,7 @@ class VulvaAnatomySceneMesh {
                     eyelashesMesh = blossomEyelashesMesh,
                     eyelidRimsMesh = if (lastUsedMakeHuman) null else if (state.betaV4EyesAndEyelids || state.betaV5PortraitFace || state.betaV81EyelidAndEyeRealism || state.betaV82EyelidEyeIntegration || state.betaV83AnatomicalFaceSculpt || state.betaV84CraniofacialSdf) blossomEyelidRimsMesh else null,
                     mouthInteriorMesh = if (lastUsedMakeHuman) null else if (state.betaV4MouthAndJaw || state.betaV5PortraitFace || state.betaV81NoseAndLipMouth || state.betaV82OpenMouthAndSkin || state.betaV83AnatomicalFaceSculpt || state.betaV84CraniofacialSdf) blossomMouthInteriorMesh else null,
-                    softRestingEyes = state.betaRealismSoftRestingEyes,
+                    softRestingEyes = state.betaRealismSoftRestingEyes && !lastUsedMakeHuman,
                     commitBody = false
                 )
                 if (blossomHeadRigCache.lastCallModifiedBody) {
