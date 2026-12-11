@@ -1,6 +1,6 @@
 # Beta "Heads" picker and MakeHuman head — design
 
-Date: 2026-12-11 · Status: draft for approval
+Date: 2026-12-11 · Status: approved by owner 2026-12-11
 
 ## Intent
 
@@ -178,7 +178,8 @@ behind Beta.
 2. The rejected warp round is **not** in the picker.
 3. In stage 2 the MakeHuman head is **static**. Blink and gaze come in stage 3,
    and mouth-open comes after that. Mouth-open is disabled while it's selected.
-4. The MakeHuman head **reuses the current hair**, refitted, rather than
-   getting new hair.
+4. The MakeHuman head **reuses the current hair**, refitted, for now. The owner
+   expects the hair will need reworking for this head. That is a separate piece
+   of work, to be designed when stage 2 is reached.
 5. Stage 1 ships on its own first, so you can compare the three existing heads
    right away.
