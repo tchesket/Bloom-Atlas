@@ -487,3 +487,17 @@ internal fun fitHairToHead(
     out.commitVertices()
     return out
 }
+
+/**
+ * Shader texture mode for a mesh: 1 for the shown MakeHuman head (skin texture), 2 for its lash cards (alpha
+ * texture), 0 otherwise.
+ */
+internal fun makeHumanTexMode(isHeadMesh: Boolean, isLashMesh: Boolean, deform: VulvaDeformationState, legsMode: Boolean): Float {
+    val shown = legsMode && deform.betaMakeHumanHead && deform.betaV84CraniofacialSdf && !deform.betaV5PortraitFace
+    return when {
+        !shown -> 0f
+        isHeadMesh -> 1f
+        isLashMesh -> 2f
+        else -> 0f
+    }
+}

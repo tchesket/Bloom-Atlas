@@ -238,6 +238,10 @@ class VulvaGlTextureView(
         var vulvaPatchSeamIboId: Int = 0
         var bodyBindHoleVboId: Int = 0
         var bodyBindHoleVersion: Int = -1
+        val makeHumanUvVbos: IdentityHashMap<DynamicGlMesh, Int> = IdentityHashMap()
+        var makeHumanSkinTexId: Int = 0
+        var makeHumanLashTexId: Int = 0
+        var makeHumanTexFailed: Boolean = false
     }
 
     private val sessionLock = Any()
@@ -248,6 +252,10 @@ class VulvaGlTextureView(
     private var aMatLoc = -1
     private var aArchAlphaLoc = -1
     private var aBodyBindHoleLoc = -1
+    private var aUvLoc = -1
+    private var uHeadTexLoc = -1
+    private var uTexModeLoc = -1
+    private var uTexSkinMeanLoc = -1
 
     private var uMvpLoc = -1
     private var uModelLoc = -1
@@ -654,6 +662,10 @@ class VulvaGlTextureView(
         aMatLoc = GLES20.glGetAttribLocation(program, "aMat")
         aArchAlphaLoc = GLES20.glGetAttribLocation(program, "aArchAlpha")
         aBodyBindHoleLoc = GLES20.glGetAttribLocation(program, "aBodyBindHole")
+        aUvLoc = GLES20.glGetAttribLocation(program, "aUv")
+        uHeadTexLoc = GLES20.glGetUniformLocation(program, "uHeadTex")
+        uTexModeLoc = GLES20.glGetUniformLocation(program, "uTexMode")
+        uTexSkinMeanLoc = GLES20.glGetUniformLocation(program, "uTexSkinMean")
 
         uMvpLoc = GLES20.glGetUniformLocation(program, "uMvp")
         uModelLoc = GLES20.glGetUniformLocation(program, "uModel")
@@ -1381,6 +1393,79 @@ class VulvaGlTextureView(
             }
         }
 
+        fun ensureMakeHumanUvVbo(glMesh: DynamicGlMesh, uv: FloatArray): Int {
+            session.makeHumanUvVbos[glMesh]?.let { return it }
+            val ids = IntArray(1)
+            GLES20.glGenBuffers(1, ids, 0)
+            val fb = java.nio.ByteBuffer.allocateDirect(uv.size * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+            fb.put(uv); fb.position(0)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+            GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, uv.size * 4, fb, GLES20.GL_STATIC_DRAW)
+            session.makeHumanUvVbos[glMesh] = ids[0]
+            return ids[0]
+        }
+
+        /** Loads one MakeHuman texture (mipmapped, clamped) on this GL thread; 0 if it cannot be read. */
+        fun loadMakeHumanTexture(name: String): Int {
+            val open = MakeHumanHeadAssets.opener ?: return 0
+            val bitmap = try {
+                open(name).use { android.graphics.BitmapFactory.decodeStream(it) }
+            } catch (e: Exception) {
+                null
+            } ?: return 0
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+            android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            bitmap.recycle()
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            return ids[0]
+        }
+
+        /** Binds the MakeHuman UVs and texture for [glMesh]; returns the shader texture mode (0 when off). */
+        fun bindMakeHumanTexture(glMesh: DynamicGlMesh): Float {
+            val uv = glMesh.uvData
+            var mode = if (uv == null) 0f else makeHumanTexMode(
+                isHeadMesh = glMesh === mesh.blossomHeadMesh,
+                isLashMesh = glMesh === mesh.blossomEyelashesMesh,
+                deform = currentDeform,
+                legsMode = legsMode
+            )
+            if (mode > 0.5f && !session.makeHumanTexFailed) {
+                if (session.makeHumanSkinTexId == 0) session.makeHumanSkinTexId = loadMakeHumanTexture("skin.jpg")
+                if (session.makeHumanLashTexId == 0) session.makeHumanLashTexId = loadMakeHumanTexture("lash_alpha.png")
+                if (session.makeHumanSkinTexId == 0 || session.makeHumanLashTexId == 0) session.makeHumanTexFailed = true
+            }
+            if (session.makeHumanTexFailed) mode = 0f
+            if (mode > 0.5f && uv != null) {
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ensureMakeHumanUvVbo(glMesh, uv))
+                GLES20.glEnableVertexAttribArray(aUvLoc)
+                GLES20.glVertexAttribPointer(aUvLoc, 2, GLES20.GL_FLOAT, false, 8, 0)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (mode < 1.5f) session.makeHumanSkinTexId else session.makeHumanLashTexId)
+                GLES20.glUniform1i(uHeadTexLoc, 0)
+                MakeHumanHeadAssets.meta()?.let { m ->
+                    // The shader's albedo is display-referred (no output gamma), so compare against the sRGB mean.
+                    val g = 1.0 / 2.2
+                    GLES20.glUniform3f(
+                        uTexSkinMeanLoc,
+                        Math.pow(m.skinMeanRgb[0].toDouble(), g).toFloat(),
+                        Math.pow(m.skinMeanRgb[1].toDouble(), g).toFloat(),
+                        Math.pow(m.skinMeanRgb[2].toDouble(), g).toFloat()
+                    )
+                }
+            } else {
+                GLES20.glDisableVertexAttribArray(aUvLoc)
+                GLES20.glVertexAttrib2f(aUvLoc, 0f, 0f)
+            }
+            GLES20.glUniform1f(uTexModeLoc, mode)
+            return mode
+        }
+
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             GLES20.glUniform1f(uMaterialTypeLoc, materialType)
             for (i in meshes.indices) {
@@ -1469,7 +1554,8 @@ class VulvaGlTextureView(
                 if (uMeshSurfaceFlagsLoc >= 0) {
                     val surfFlags = resolveMeshSurfaceFlags(
                         isSkinPass = materialType < 0.5f,
-                        isHeadMesh = legsMode && glMesh === mesh.blossomHeadMesh,
+                        // The textured MakeHuman head gets no procedural face paint.
+                        isHeadMesh = legsMode && glMesh === mesh.blossomHeadMesh && glMesh.uvData == null,
                         isEyelidRimMesh = legsMode && glMesh === mesh.blossomEyelidRimsMesh,
                         isBodyMesh = legsMode && glMesh === mesh.blossomBodyMesh,
                         isBreastsMesh = legsMode && glMesh === mesh.blossomBreastsMesh,
@@ -1522,6 +1608,7 @@ class VulvaGlTextureView(
                         GLES20.glVertexAttrib4f(aBodyBindHoleLoc, 2.0f, 2.0f, -2.0f, 0.0f)
                     }
                 }
+                if (aUvLoc >= 0 && uTexModeLoc >= 0) bindMakeHumanTexture(glMesh)
 
                 val useSeamAPolyOffset = legsMode && currentDeform.betaSmoothVulvaSeam &&
                     glMesh === mesh.blossomVulvaPatchMesh
@@ -1814,6 +1901,15 @@ class VulvaGlTextureView(
                 session.bodyBindHoleVboId = 0
                 session.bodyBindHoleVersion = -1
             }
+            if (session.makeHumanUvVbos.isNotEmpty()) {
+                val uvIds = session.makeHumanUvVbos.values.toIntArray()
+                GLES20.glDeleteBuffers(uvIds.size, uvIds, 0)
+                session.makeHumanUvVbos.clear()
+            }
+            val mhTexIds = intArrayOf(session.makeHumanSkinTexId, session.makeHumanLashTexId).filter { it != 0 }.toIntArray()
+            if (mhTexIds.isNotEmpty()) GLES20.glDeleteTextures(mhTexIds.size, mhTexIds, 0)
+            session.makeHumanSkinTexId = 0
+            session.makeHumanLashTexId = 0
             if (session.programId != 0) {
                 GLES20.glDeleteProgram(session.programId)
                 session.programId = 0
@@ -2665,6 +2761,7 @@ class VulvaGlTextureView(
             attribute vec4 aMat;
             attribute float aArchAlpha;
             attribute vec4 aBodyBindHole;
+            attribute vec2 aUv;
 
             uniform mat4 uMvp;
             uniform mat4 uModel;
@@ -2686,6 +2783,7 @@ class VulvaGlTextureView(
             varying vec4 vMat;
             varying float vArchAlpha;
             varying vec4 vBodyBindHole;
+            varying vec2 vUv;
 
             float mattressZ(float y) {
                 if (y <= 0.72) return -1.14;
@@ -2795,6 +2893,7 @@ class VulvaGlTextureView(
                 vMat = aMat;
                 vArchAlpha = aArchAlpha;
                 vBodyBindHole = aBodyBindHole;
+                vUv = aUv;
                 gl_Position = uMvp * vec4(pos, 1.0);
             }
         """
@@ -2833,6 +2932,10 @@ class VulvaGlTextureView(
             varying vec4 vMat;
             varying float vArchAlpha;
             varying vec4 vBodyBindHole;
+            varying vec2 vUv;
+            uniform sampler2D uHeadTex;
+            uniform float uTexMode;
+            uniform vec3 uTexSkinMean;
 
             uniform vec3 uCamPos;
             uniform vec3 uSkinBase;
@@ -3259,6 +3362,10 @@ class VulvaGlTextureView(
                     float endFade = smoothstep(0.0, mix(0.20, 0.11, isUpper), lashU) * (1.0 - smoothstep(mix(0.80, 0.93, isUpper), 1.0, lashU));
                     float densityGain = mix(mix(0.13, mix(0.24, mix(0.28, 0.26, v83Lash), v82Lash), lashRefine), mix(0.92, mix(0.96, 0.94, v83Lash), lashRefine), isUpper);
                     float lashAlpha = clamp(max(strandMask * mix(0.72, 1.0, isUpper), rootBand) * endFade * densityGain, 0.0, mix(0.96, 0.94, v83Lash));
+                    if (uTexMode > 1.5) {
+                        lashAlpha = texture2D(uHeadTex, vUv).a;
+                        if (lashAlpha < 0.35) discard;
+                    }
                     if (lashAlpha < 0.026) {
                         discard;
                     }
@@ -4670,6 +4777,11 @@ class VulvaGlTextureView(
                 // Beta 5: gently warm-feather the downward-facing submental band under the chin into upper-neck tone (zero change on face y >= 5.92)
                 faceHarmonizedSkin = mix(faceHarmonizedSkin, faceHarmonizedSkin * vec3(0.955, 0.918, 0.902), submentalFeatherZone * (1.0 - faceLipActive) * 0.48);
                 vec3 albedo = mix(faceHarmonizedSkin, mucosaRimmed, mucosaColor);
+                if (uTexMode > 0.5 && uTexMode < 1.5) {
+                    // MakeHuman head: texture as relative detail over the procedural skin, faded out at the neck join.
+                    vec3 texRel = texture2D(uHeadTex, vUv).rgb / max(uTexSkinMean, vec3(0.02));
+                    albedo *= mix(vec3(1.0), texRel, smoothstep(5.29, 5.47, vRestPos.y));
+                }
                 // Beta v3 Option 5 (Smooth Labial-Vestibule Base Color Blend):
                 // Attenuate labia-arch-only darkening/browning strictly where the medial base meets the vestibule,
                 // and harmonize both sides of the junction into the exact same warm mucosal rose tone.

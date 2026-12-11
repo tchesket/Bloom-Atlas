@@ -64,6 +64,8 @@ import com.example.ui.viewmodel.AtlasViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val appAssets = applicationContext.assets
+        com.example.ui.components.MakeHumanHeadAssets.opener = { name -> appAssets.open("heads/makehuman/$name") }
         configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
