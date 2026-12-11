@@ -1385,6 +1385,7 @@ class VulvaGlTextureView(
             GLES20.glUniform1f(uMaterialTypeLoc, materialType)
             for (i in meshes.indices) {
                 val glMesh = meshes[i]
+                if (glMesh.indexCount == 0) continue
                 // Exact conservative clip-space AABB frustum culling (skips off-screen head/hair/breasts/toes in close-ups)
                 if (!isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
                     continue
