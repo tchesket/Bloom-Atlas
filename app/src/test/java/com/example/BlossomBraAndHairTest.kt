@@ -2,6 +2,7 @@ package com.example
 
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomBraBuilder
+import com.example.ui.components.BlossomCraniofacialV84Builder
 import com.example.ui.components.BlossomCraniofacialV84HairBuilder
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
@@ -14,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -40,6 +42,39 @@ class BlossomBraAndHairTest {
             val len = sqrt(nx * nx + ny * ny + nz * nz)
             assertTrue("$label vert $i normal length $len should be ~1", len in 0.92f..1.08f)
         }
+    }
+
+    @Test
+    fun v84BobHairPassesOutsideTheEarsWithoutPenetration() {
+        // The bob covers the ears; no hair card may pass inside the ear (the rim showed through the hair)
+        val head = BlossomCraniofacialV84Builder.buildV84HeadMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val headData = extractFloatSnapshot(head.mesh)
+        val step = 0.025f
+        fun bin(v: Float, lo: Float) = ((v - lo) / step).toInt()
+        val earMax = Array(20) { FloatArray(12) { -1f } }
+        for (i in head.headNeckVertCount until head.mesh.vertexCount) {
+            val b = i * stride
+            val l = BlossomUpperBodyBuilder.v84HeadWorldToLocal(headData[b], headData[b + 1], headData[b + 2])
+            if (abs(l[0]) < 0.30f) continue
+            val yb = bin(l[1], -0.25f); val zb = bin(l[2], -0.22f)
+            if (yb in 0 until 20 && zb in 0 until 12) earMax[yb][zb] = max(earMax[yb][zb], abs(l[0]))
+        }
+        val hair = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
+        val data = extractFloatSnapshot(hair)
+        var worst = Float.POSITIVE_INFINITY
+        var worstAt = ""
+        for (i in 0 until hair.vertexCount) {
+            val b = i * stride
+            val l = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[b], data[b + 1], data[b + 2])
+            val ax = abs(l[0])
+            if (ax < 0.45f || ax > 0.85f) continue
+            val yb = bin(l[1], -0.25f); val zb = bin(l[2], -0.22f)
+            if (yb !in 0 until 20 || zb !in 0 until 12 || earMax[yb][zb] < 0f) continue
+            val gap = ax - earMax[yb][zb]
+            if (gap < worst) { worst = gap; worstAt = "y=%.3f z=%.3f x=%.3f ear=%.3f".format(l[1], l[2], ax, earMax[yb][zb]) }
+        }
+        assertTrue("Hair must pass at least 0.004 outside the ear (worst gap $worst at $worstAt)", worst >= 0.004f)
     }
 
     @Test

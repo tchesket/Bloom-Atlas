@@ -3424,20 +3424,27 @@ class VulvaGlTextureView(
                         // Refined bob: sleek hair — calmer lock-to-lock and strand contrast, shallower clump valleys
                         float sleek5 = isV84HairF * (1.0 - uHeadOriginal);
                         clumpValley5 = mix(clumpValley5, 0.92 + 0.08 * clumpValley5, sleek5);
+                        float bangF5 = step(1.99, vMat.w) * sleek5; // fringe locks carry 2 + seed
 
                         // Cohesive dense salon-cut body with delicate soft feathered wispy tips
                         float tipReach5 = mix(mix(mix(0.84, 0.70, isV84HairF), 0.998,
                             mix(subClump5 * 0.28 + strandM5 * 0.44 + strandF5 * 0.28, clumpV84 * 0.52 + strandM5 * 0.30 + strandF5 * 0.18, isV84HairF)), mix(mix(0.84, 0.82, isV84HairF), 0.996, subClump5 * 0.28 + strandM5 * 0.44 + strandF5 * 0.28), uHeadOriginal);
                         // Refined bob: ends reach close to the cut line, softly uneven rather than needle points
-                        tipReach5 = mix(tipReach5, mix(0.950, 0.998, subClump5 * 0.6 + clumpV84 * 0.4), sleek5);
-                        float tipTaper5 = mix(1.0 - smoothstep(tipReach5 - mix(0.15, mix(0.20, 0.12, sleek5), isV84HairF), tipReach5, tLen), 1.0 - smoothstep(tipReach5 - mix(0.15, 0.16, isV84HairF), tipReach5, tLen), uHeadOriginal);
+                        // each lock's end splits into a few soft-pointed pieces of their own length; the fringe's are
+                        // narrower and longer-pointed so its brow-line ends read wispy, not cut
+                        float pcs5 = uFib5 * mix(2.4, 3.0, bangF5) + seed * 7.3 + 0.35 * sin(uFib5 * 7.0 + seed * 5.0);
+                        float pH5 = fract(sin(floor(pcs5) * 78.233 + seed * 41.7) * 43758.5453);
+                        float pV5 = abs(fract(pcs5) - 0.5) * 2.0;
+                        tipReach5 = mix(tipReach5, mix(mix(0.968, 0.915, bangF5), 1.0, pH5) - mix(0.022, 0.060, bangF5) * pow(pV5, 1.5) + (strandF5 - 0.5) * mix(0.010, 0.022, bangF5), sleek5);
+                        float tipTaper5 = mix(1.0 - smoothstep(tipReach5 - mix(0.15, mix(0.20, mix(0.10, 0.05, bangF5), sleek5), isV84HairF), tipReach5, tLen), 1.0 - smoothstep(tipReach5 - mix(0.15, 0.16, isV84HairF), tipReach5, tLen), uHeadOriginal);
                         float rootEase5 = mix(smoothstep(0.0, mix(mix(0.045, 0.012, isVolLock), mix(0.12, 0.07, isVolLock), isV84HairF), tLen), smoothstep(0.0, mix(0.045, 0.012, isVolLock), tLen), uHeadOriginal);
+                        rootEase5 = mix(rootEase5, smoothstep(0.0, 0.018, tLen), sleek5);
                         float edgeFade5 = 1.0 - smoothstep(mix(0.46, mix(0.72, 0.72, isV84HairF), isVolLock), 0.99, uCentered);
                         float tipThresh5 = mix(mix(0.14, 0.04, isVolLock), mix(0.56, mix(0.40, 0.42, isV84HairF), isVolLock), smoothstep(0.62, 0.98, tLen));
-                        tipThresh5 *= 1.0 - 0.45 * sleek5;
+                        tipThresh5 *= 1.0 - 0.45 * sleek5 * (1.0 - bangF5);
                         float strandMask5 = smoothstep(tipThresh5 - 0.14, tipThresh5 + 0.14, strandComp5);
                         float coreSolid5 = mix(0.32, 0.92, isVolLock) * (1.0 - smoothstep(0.76, 0.96, tLen)) * (1.0 - smoothstep(0.58, 0.92, uCentered));
-                        coreSolid5 = mix(coreSolid5, mix(0.32, 0.92, isVolLock) * (1.0 - smoothstep(0.93, 1.0, tLen)) * (1.0 - smoothstep(0.70, 0.96, uCentered)), sleek5);
+                        coreSolid5 = mix(coreSolid5, mix(0.32, 0.92, isVolLock) * (1.0 - smoothstep(mix(0.93, 0.84, bangF5), mix(1.0, 0.96, bangF5), tLen)) * (1.0 - smoothstep(0.70, 0.96, uCentered)), sleek5);
                         float wispAlpha5 = clamp(edgeFade5 * rootEase5 * tipTaper5 * max(strandMask5, coreSolid5) * mix(0.84, 0.99, isVolLock), 0.0, 0.99);
 
                         if (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) {
@@ -3459,10 +3466,13 @@ class VulvaGlTextureView(
                         vec3 flowRef5 = abs(dot(N, baseFlow5)) < 0.94 ? baseFlow5 : vec3(1.0, 0.0, 0.0);
                         vec3 Tw5 = normalize(flowRef5 - N * dot(flowRef5, N));
                         vec3 Bw5 = normalize(cross(N, Tw5));
+                        // bob: strand direction drifts lock to lock and clump to clump (breaks the uniform helmet sheen)
+                        Tw5 = normalize(Tw5 + Bw5 * ((seed - 0.5) * 0.30 + (clumpV84 - 0.5) * 0.22) * sleek5 * smoothstep(0.18, 0.45, tLen));
+                        Bw5 = normalize(cross(N, Tw5));
                         float groove5 = (subClump5 - 0.5) * 0.06 + (strandM5 - 0.5) * 0.09 + (strandF5 - 0.5) * 0.06;
                         vec3 Nw5 = normalize(N + Bw5 * groove5);
 
-                        float jit5 = (fineSilk5 - 0.5) * 0.09 + (seed - 0.5) * 0.04;
+                        float jit5 = (fineSilk5 - 0.5) * 0.09 + (seed - 0.5) * 0.04 + (clumpV84 - 0.5) * 0.10 * sleek5;
                         vec3 T1w5 = normalize(Tw5 + Nw5 * (-0.075 + jit5));
                         vec3 T2w5 = normalize(Tw5 + Nw5 * (0.135 + (subClump5 - 0.5) * 0.05));
                         vec3 Hkey5 = normalize(Lkey + V);
@@ -3481,7 +3491,7 @@ class VulvaGlTextureView(
                         vec3 alb5 = mix(rootDeep5, midChestnut5, smoothstep(0.08, 0.56, mel5));
                         alb5 = mix(alb5, softSun5, smoothstep(0.48, 0.92, mel5) * (0.28 + 0.24 * tLen));
                         float rootGrad5 = mix(mix(0.68, mix(0.86, 0.74, uHeadOriginal), isV84HairF), 1.04, smoothstep(0.0, 0.36, tLen));
-                        alb5 *= mix(vec3(1.0), mix(vec3(0.97, 0.975, 0.985), vec3(1.03, 1.01, 0.985), seed), sleek5);
+                        alb5 *= mix(vec3(1.0), mix(vec3(0.97, 0.975, 0.985), vec3(1.03, 1.01, 0.985), seed), sleek5 * smoothstep(0.12, 0.40, tLen));
                         alb5 = mix(alb5, alb5 * vec3(1.10, 1.06, 1.00), isV84HairF * (1.0 - uHeadOriginal) * smoothstep(0.55, 1.0, tLen) * 0.6);
 
                         float edgeAo5 = mix(1.0, 0.86, smoothstep(0.52, 0.96, uCentered));
@@ -3671,6 +3681,9 @@ class VulvaGlTextureView(
                     return;
                 }
 
+        """
+
+        private const val FRAGMENT_SHADER_PART_1B = """
                 // -----------------------------------------------------------------
                 // PASS E (v71.0): NATURAL WARM TRANSLUCENT KERATIN 3D FINGERNAILS & TOENAILS
                 // -----------------------------------------------------------------
@@ -3744,9 +3757,6 @@ class VulvaGlTextureView(
                     gl_FragColor = vec4(nailMapped, 1.0);
                     return;
                 }
-        """
-
-        private const val FRAGMENT_SHADER_PART_1B = """
                 // -----------------------------------------------------------------
                 // PASS D: CUSTOMIZABLE SILKY LAYERED BOB HAIR (ANISOTROPIC SILK)
                 // -----------------------------------------------------------------
