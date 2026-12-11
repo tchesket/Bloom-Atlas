@@ -1108,4 +1108,56 @@ class BlossomV84CraniofacialGeometryTest {
             (openLowerLipMaxZ - openChinMaxZ) <= 0.095f
         )
     }
+
+    /** Midline/front surface z of the Refined head SDF at head-local (x, y), marching in from the front. */
+    private fun refinedFrontZ(x: Float, y: Float): Float {
+        var z = 1.05f
+        while (z > 0.30f) {
+            if (BlossomCraniofacialV84Builder.evalHeadLocalSdf(x, y, z) < 0f) return z
+            z -= 0.0005f
+        }
+        return -1f
+    }
+
+    @Test
+    fun refinedProfileHasNasionProjectingNoseAndSetBackMouth() {
+        // (z, y) of the most forward / most recessed midline point in [y0, y1]
+        fun extreme(y0: Float, y1: Float, forward: Boolean): Pair<Float, Float> {
+            var bestZ = if (forward) -9f else 9f
+            var bestY = y0
+            var y = y0
+            while (y <= y1 + 1e-6f) {
+                val z = refinedFrontZ(0.002f, y)
+                if ((forward && z > bestZ) || (!forward && z < bestZ)) { bestZ = z; bestY = y }
+                y += 0.005f
+            }
+            return bestZ to bestY
+        }
+        val (glabZ, glabY) = extreme(0.16f, 0.26f, forward = true)
+        val (nasZ, nasY) = extreme(0.04f, glabY, forward = false)
+        val (tipZ, tipY) = extreme(-0.26f, -0.14f, forward = true)
+        val (upZ, upY) = extreme(-0.41f, -0.34f, forward = true)
+        val (pogZ, pogY) = extreme(-0.66f, -0.55f, forward = true)
+
+        // Soft nasion at eye-crease height: the bridge starts behind the brow (head-local 1 mm ~= 0.0082)
+        assertTrue("Nasion ($nasZ at y=$nasY) must sit >= 2 mm behind the glabella ($glabZ at y=$glabY)", glabZ - nasZ >= 0.016f)
+        assertTrue("Nasion height ($nasY) must be near the eyelid crease (0.06..0.16)", nasY in 0.06f..0.16f)
+
+        // Nose leaves the facial plane: nasofacial angle (dorsum vs glabella-pogonion line) of an adult woman
+        val dorsumDeg = Math.toDegrees(kotlin.math.atan2((tipZ - nasZ).toDouble(), (nasY - tipY).toDouble()))
+        val faceDeg = Math.toDegrees(kotlin.math.atan2((pogZ - glabZ).toDouble(), (glabY - pogY).toDouble()))
+        assertTrue("Nasofacial angle (${dorsumDeg - faceDeg} deg) must be >= 30", dorsumDeg - faceDeg >= 30.0)
+
+        // No muzzle: the tip projects well ahead of the upper lip, and the lip sits behind the nose-chin E-line
+        assertTrue("Nose tip ($tipZ) must project >= 12 mm ahead of the upper lip ($upZ)", tipZ - upZ >= 0.10f)
+        val eLineAtLip = tipZ + (pogZ - tipZ) * (tipY - upY) / (tipY - pogY)
+        assertTrue("Upper lip ($upZ) must sit >= 3 mm behind the E-line ($eLineAtLip)", eLineAtLip - upZ >= 0.024f)
+
+        // Alar base about as wide as the intercanthal distance (not pinched)
+        val y = -0.23f
+        val mid = (refinedFrontZ(0.07f, y) + refinedFrontZ(0.17f, y)) / 2f
+        var edge = 0.07f
+        while (edge < 0.17f && refinedFrontZ(edge, y) > mid) edge += 0.001f
+        assertTrue("Alar base half-width ($edge) must be >= 0.126 (~31 mm base)", edge >= 0.126f)
+    }
 }

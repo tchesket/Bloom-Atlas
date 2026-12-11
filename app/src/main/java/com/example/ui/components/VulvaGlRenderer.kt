@@ -5172,7 +5172,7 @@ class VulvaGlTextureView(
                             dustyRoseC = mix(dustyRoseC, vec3(0.28, 0.095, 0.108), innerLipRollDark * 0.78);
                             albedo = mix(albedo, dustyRoseC, lipPixMaskC * mix(mix(0.78, 0.85, v81Or82Mouth), mix(0.88, mix(0.90, 0.82, uHeadOriginal), v84Face), v83Face));
                             // v85: pale vermilion-border roll just above the upper lip line (reference cupid's bow definition)
-                            albedo *= 1.0 + v84Face * (1.0 - uHeadOriginal) * 0.075 * exp(-sq((hlyC - (uTopC + 0.0075)) / 0.0042)) * spanEdgeC * antMaskC * (1.0 - mouthOpenC * 0.5);
+                            albedo *= 1.0 + v84Face * (1.0 - uHeadOriginal) * 0.050 * exp(-sq((hlyC - (uTopC + 0.0075)) / 0.0042)) * spanEdgeC * antMaskC * (1.0 - mouthOpenC * 0.5);
 
                             // Deepen recessed oral cavity: v84 uses true 3D mucosal sleeve depth + vertex mucosa (zero rectangular cutout!),
                             // while v81/v82/v83 preserve their exact legacy cavityGapC mask.
@@ -5263,12 +5263,14 @@ class VulvaGlTextureView(
                         float v82NoseOn = max(uBetaV82Flags.x, v83Face);
                         if (hlyC > -0.36 && hlyC < -0.15 && axC < 0.16 && antMaskC > 0.02) {
                             if (v83Face > 0.5) {
-                                float ndx = axC - mix(0.035, 0.036, v84Face);
+                                // Refined head (profile pass): nostrils and alar wings sit wider (BlossomCraniofacialV84Builder.ALA_X)
+                                float refinedNose = v84Face * (1.0 - uHeadOriginal);
+                                float ndx = axC - mix(0.035, 0.036, v84Face) - 0.006 * refinedNose;
                                 float ndy = hlyC + mix(0.222, 0.224, v84Face);
                                 float nRotU = ndx * 0.883 - ndy * 0.469;
                                 float nRotV = ndx * 0.469 + ndy * 0.883;
                                 float nosDark83 = exp(-sq(nRotU / mix(0.0145, 0.0128, v84Face)) - sq(nRotV / mix(0.0090, 0.0080, v84Face))) * antMaskC;
-                                float alarShade83 = exp(-sq((axC - mix(0.088, 0.088, v84Face)) / mix(0.013, 0.0115, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.11, v84Face);
+                                float alarShade83 = exp(-sq((axC - 0.088 - 0.012 * refinedNose) / mix(0.013, 0.0115, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.11, v84Face);
                                 // Subtle curved underside shadow beneath the petite nose tip & delicate philtrum dimple in v84
                                 float tipUnder84 = v84Face * exp(-sq(axC / 0.048) - sq((hlyC + 0.236) / 0.012)) * antMaskC * 0.055;
                                 float philtrum84 = v84Face * exp(-sq(axC / 0.016) - sq((hlyC + 0.312) / 0.040)) * antMaskC * 0.034;
