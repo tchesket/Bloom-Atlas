@@ -1,7 +1,14 @@
 package com.example
 
+import com.example.ui.components.BlossomCraniofacialV84Builder
+import com.example.ui.components.BlossomUpperBodyBuilder
+import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.MakeHumanHeadAssets
+import com.example.ui.components.VulvaAnatomySceneMesh
+import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.fitMakeHumanToEyes
 import com.example.ui.components.sphereFitCentre
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -9,8 +16,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 class BlossomMakeHumanHeadTest {
     private val assetDir = File("src/main/assets/heads/makehuman")
@@ -53,5 +62,137 @@ class BlossomMakeHumanHeadTest {
         }
         val c = sphereFitCentre(pts)
         assertEquals(0.25f, c[0], 1e-4f); assertEquals(6.2f, c[1], 1e-4f); assertEquals(0.9f, c[2], 1e-4f)
+    }
+
+    // ---- Task 3: the MakeHuman head in the scene ----
+
+    private val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+    private fun state(mh: Boolean, headTurn: Float = 0f, headPitch: Float = 0f, mouthOpen: Float = 0f, eyeBlink: Float = 0f) =
+        VulvaDeformationState(
+            betaClassicFacePolish = true,
+            betaV81EyelidAndEyeRealism = true,
+            betaV81NoseAndLipMouth = true,
+            betaV81FacialContourAndSkin = true,
+            betaV82FacialSculptAndNose = true,
+            betaV82EyelidEyeIntegration = true,
+            betaV82OpenMouthAndSkin = true,
+            betaV83AnatomicalFaceSculpt = true,
+            betaV84CraniofacialSdf = true,
+            betaMakeHumanHead = mh,
+            betaSmoothNeckSeam = true,
+            headTurn = headTurn,
+            headPitch = headPitch,
+            mouthOpen = mouthOpen,
+            eyeBlink = eyeBlink
+        )
+
+    private fun scene(s: VulvaDeformationState) = VulvaAnatomySceneMesh().also { it.update(s, includeLithotomyBody = true) }
+
+    private fun snap(m: DynamicGlMesh): FloatArray {
+        val out = FloatArray(m.vertexCount * stride)
+        val b = m.vertexBuffer.duplicate(); b.position(0); b.get(out); return out
+    }
+
+    private fun idx(m: DynamicGlMesh): IntArray = if (m.usesIntIndices) {
+        IntArray(m.indexCount).also { val b = m.intIndexBuffer!!.duplicate(); b.position(0); b.get(it) }
+    } else {
+        ShortArray(m.indexCount).also { val b = m.indexBuffer.duplicate(); b.position(0); b.get(it) }.map { it.toInt() and 0xFFFF }.toIntArray()
+    }
+
+    private fun sideCentre(m: DynamicGlMesh, positive: Boolean): FloatArray {
+        val pts = ArrayList<Float>()
+        for (i in 0 until m.vertexCount) {
+            val x = m.vertexData[i * stride]
+            if ((x > 0f) == positive) for (k in 0..2) pts.add(m.vertexData[i * stride + k])
+        }
+        return sphereFitCentre(pts.toFloatArray())
+    }
+
+    /** Distance from (x,y,z) to the closed polyline through ring points (3 floats each, in order). */
+    private fun distToRing(ring: FloatArray, x: Float, y: Float, z: Float): Float {
+        val n = ring.size / 3
+        var best = Float.POSITIVE_INFINITY
+        for (i in 0 until n) {
+            val j = (i + 1) % n
+            val ax = ring[i * 3]; val ay = ring[i * 3 + 1]; val az = ring[i * 3 + 2]
+            val ex = ring[j * 3] - ax; val ey = ring[j * 3 + 1] - ay; val ez = ring[j * 3 + 2] - az
+            val l2 = (ex * ex + ey * ey + ez * ez).coerceAtLeast(1e-12f)
+            val t = (((x - ax) * ex + (y - ay) * ey + (z - az) * ez) / l2).coerceIn(0f, 1f)
+            val dx = x - ax - ex * t; val dy = y - ay - ey * t; val dz = z - az - ez * t
+            best = minOf(best, sqrt(dx * dx + dy * dy + dz * dz))
+        }
+        return best
+    }
+
+    @Test fun fittedEyeCentresMatchV84Eyes() {
+        val eyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(betaV84CraniofacialSdf = true)
+        val l = sideCentre(eyes, true); val r = sideCentre(eyes, false)
+        val m = MakeHumanHeadAssets.meta()!!
+        val fit = fitMakeHumanToEyes(m, l, r)
+        assertTrue("scale ${fit.scale}", fit.scale in 1.0f..1.2f)
+        for ((mc, wc) in listOf(m.eyeCentreL to l, m.eyeCentreR to r)) {
+            assertEquals(wc[0], fit.scale * mc[0] + fit.tx, 1e-3f)
+            assertEquals(wc[1], fit.scale * mc[1] + fit.ty, 1e-3f)
+            assertEquals(wc[2], fit.scale * mc[2] + fit.tz, 1e-3f)
+        }
+    }
+
+    @Test fun neckRingLiesOnBodyRing() {
+        val sc = scene(state(true))
+        val res = sc.mhHeadResult!!
+        assertTrue("MakeHuman head is the shown head", sc.blossomHeadMesh === res.mesh)
+        val mat = sc.v84BodyNeckStitchCache!!.orderedLoopPosNormMat
+        val ring = FloatArray(mat.size / stride * 3) { mat[(it / 3) * stride + it % 3] }
+        val d = res.mesh.vertexData
+        assertTrue(res.neckStitchIndices.size >= 24)
+        for (v in res.neckStitchIndices) {
+            assertEquals("loop vertex $v on body ring", 0f, distToRing(ring, d[v * stride], d[v * stride + 1], d[v * stride + 2]), 1e-4f)
+        }
+        for (i in 0 until res.mesh.vertexCount) {
+            assertTrue("vertex $i above the neck cut", d[i * stride + 1] >= BlossomCraniofacialV84Builder.NECK_STITCH_Y - 0.01f)
+            val nx = d[i * stride + 3]; val ny = d[i * stride + 4]; val nz = d[i * stride + 5]
+            assertEquals("unit normal $i", 1f, sqrt(nx * nx + ny * ny + nz * nz), 1e-3f)
+        }
+    }
+
+    @Test fun makeHumanStaysAttachedWhenTurnedAndTalking() {
+        val sc = scene(state(true))
+        sc.update(state(true, headTurn = 0.6f, headPitch = 0.5f, mouthOpen = 1f), includeLithotomyBody = true)
+        val loopVerts = sc.v84BodyNeckStitchCache!!.orderedLoopVerts
+        val b = snap(sc.blossomBodyMesh)
+        val ring = FloatArray(loopVerts.size * 3) { b[loopVerts[it / 3] * stride + it % 3] }
+        val h = snap(sc.blossomHeadMesh)
+        assertTrue(h.all { it.isFinite() })
+        for (v in sc.mhHeadResult!!.neckStitchIndices) {
+            assertEquals("posed loop vertex $v on body ring", 0f, distToRing(ring, h[v * stride], h[v * stride + 1], h[v * stride + 2]), 1e-3f)
+        }
+    }
+
+    @Test fun makeHumanIgnoresBlinkAndMouthOpen() {
+        val a = scene(state(true))
+        val b = scene(state(true, mouthOpen = 1f, eyeBlink = 1f))
+        assertArrayEquals(snap(a.blossomHeadMesh), snap(b.blossomHeadMesh), 0f)
+    }
+
+    @Test fun switchingRefinedMakeHumanRefinedRestoresRefinedExactly() {
+        val sc = scene(state(false))
+        sc.update(state(true), includeLithotomyBody = true)
+        assertTrue(sc.blossomHeadMesh === sc.mhHeadResult!!.mesh)
+        sc.update(state(false), includeLithotomyBody = true)
+        val fresh = scene(state(false))
+        assertArrayEquals("body", snap(fresh.blossomBodyMesh), snap(sc.blossomBodyMesh), 0f)
+        assertArrayEquals("body indices", idx(fresh.blossomBodyMesh), idx(sc.blossomBodyMesh))
+        assertArrayEquals("head", snap(fresh.blossomHeadMesh), snap(sc.blossomHeadMesh), 0f)
+        assertArrayEquals("hair", snap(fresh.blossomHairMesh), snap(sc.blossomHairMesh), 0f)
+        assertArrayEquals("lashes", snap(fresh.blossomEyelashesMesh), snap(sc.blossomEyelashesMesh), 0f)
+    }
+
+    @Test fun makeHumanWithoutAssetsFallsBackToRefined() {
+        MakeHumanHeadAssets.resetForTest(); MakeHumanHeadAssets.opener = null
+        val mh = scene(state(true))
+        val refined = scene(state(false))
+        assertArrayEquals(snap(refined.blossomHeadMesh), snap(mh.blossomHeadMesh), 0f)
+        assertTrue(abs(mh.blossomHeadMesh.vertexCount - refined.blossomHeadMesh.vertexCount) == 0)
     }
 }
