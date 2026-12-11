@@ -407,3 +407,83 @@ internal fun buildMakeHumanLashes(asset: MakeHumanMesh, placement: MakeHumanPlac
     mesh.commitVertices()
     return mesh
 }
+
+/** Uniform-grid nearest-vertex lookup over [pos] (3 floats per vertex). */
+private class VertexGrid(private val pos: FloatArray, private val cell: Float) {
+    private val cells = HashMap<Long, MutableList<Int>>()
+    private fun key(ix: Int, iy: Int, iz: Int) = ((ix + 4096).toLong() shl 42) or ((iy + 4096).toLong() shl 21) or (iz + 4096).toLong()
+    private fun c(v: Float) = kotlin.math.floor(v / cell).toInt()
+    init {
+        for (v in 0 until pos.size / 3) cells.getOrPut(key(c(pos[v * 3]), c(pos[v * 3 + 1]), c(pos[v * 3 + 2]))) { ArrayList() }.add(v)
+    }
+
+    /** Nearest vertex within [maxRings] cells of (x, y, z), or -1. */
+    fun nearest(x: Float, y: Float, z: Float, maxRings: Int = 4): Int {
+        val cx = c(x); val cy = c(y); val cz = c(z)
+        var best = -1; var bestD = Float.POSITIVE_INFINITY
+        for (r in 0..maxRings) {
+            for (ix in cx - r..cx + r) for (iy in cy - r..cy + r) for (iz in cz - r..cz + r) {
+                if (maxOf(kotlin.math.abs(ix - cx), kotlin.math.abs(iy - cy), kotlin.math.abs(iz - cz)) != r) continue
+                val list = cells[key(ix, iy, iz)] ?: continue
+                for (v in list) {
+                    val dx = pos[v * 3] - x; val dy = pos[v * 3 + 1] - y; val dz = pos[v * 3 + 2] - z
+                    val d = dx * dx + dy * dy + dz * dz
+                    if (d < bestD) { bestD = d; best = v }
+                }
+            }
+            // Anything found within ring r is exact once the next ring's nearest possible distance exceeds it.
+            if (best >= 0 && sqrt(bestD) <= r * cell) return best
+        }
+        return best
+    }
+}
+
+/**
+ * A copy of [hair] fitted to the MakeHuman head: the Refined cranium box (vertices above [eyeMidY]) is mapped per
+ * axis onto the MakeHuman cranium box, then each vertex near the head is pushed out along the normal of its nearest
+ * MakeHuman vertex until it is at least [clearance] outside. The input mesh is untouched.
+ */
+internal fun fitHairToHead(
+    hair: DynamicGlMesh,
+    refinedHead: FloatArray,
+    mhPos: FloatArray,
+    mhNrm: FloatArray,
+    eyeMidY: Float,
+    clearance: Float = 0.012f
+): DynamicGlMesh {
+    val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+    fun box(p: FloatArray, step: Int): FloatArray {
+        val lo = FloatArray(3) { Float.POSITIVE_INFINITY }; val hi = FloatArray(3) { Float.NEGATIVE_INFINITY }
+        for (i in 0 until p.size / step) {
+            if (p[i * step + 1] <= eyeMidY) continue
+            for (k in 0..2) { lo[k] = minOf(lo[k], p[i * step + k]); hi[k] = maxOf(hi[k], p[i * step + k]) }
+        }
+        return floatArrayOf((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2)
+    }
+    val r = box(refinedHead, stride); val m = box(mhPos, 3)
+    val out = DynamicGlMesh(hair.vertexCount, hair.indexCount)
+    System.arraycopy(hair.vertexData, 0, out.vertexData, 0, hair.vertexData.size)
+    if (hair.usesIntIndices) {
+        val src = hair.intIndexBuffer!!.duplicate(); src.position(0)
+        out.setIntIndices(IntArray(hair.indexCount).also { src.get(it) })
+    } else {
+        val src = hair.indexBuffer.duplicate(); src.position(0)
+        out.setIndices(ShortArray(hair.indexCount).also { src.get(it) })
+    }
+    val grid = VertexGrid(mhPos, 0.05f)
+    val d = out.vertexData
+    for (i in 0 until out.vertexCount) {
+        val b = i * stride
+        for (k in 0..2) d[b + k] = m[k] + (d[b + k] - r[k]) * (m[3 + k] / r[3 + k])
+        val v = grid.nearest(d[b], d[b + 1], d[b + 2])
+        if (v < 0) continue
+        val nx = mhNrm[v * 3]; val ny = mhNrm[v * 3 + 1]; val nz = mhNrm[v * 3 + 2]
+        val sd = (d[b] - mhPos[v * 3]) * nx + (d[b + 1] - mhPos[v * 3 + 1]) * ny + (d[b + 2] - mhPos[v * 3 + 2]) * nz
+        if (sd < clearance) {
+            val push = clearance - sd
+            d[b] += nx * push; d[b + 1] += ny * push; d[b + 2] += nz * push
+        }
+    }
+    out.commitVertices()
+    return out
+}

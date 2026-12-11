@@ -249,7 +249,10 @@ class BlossomMakeHumanHeadTest {
 
     // ---- Task 4: hair fitted to the MakeHuman head ----
 
-    /** Share of [hair] vertices (every 5th) whose signed distance to the head (nearest vertex + its normal) is < 0.004. */
+    /**
+     * Share of [hair] vertices (every 5th, within 0.2 of the head) whose signed distance to the head (nearest vertex +
+     * its normal) is < 0.004. Farther vertices are hanging hair, where that sign means nothing.
+     */
     private fun clippingShare(hair: DynamicGlMesh, head: DynamicGlMesh): Float {
         val h = head.vertexData; val d = hair.vertexData
         var clipped = 0; var n = 0
@@ -263,9 +266,12 @@ class BlossomMakeHumanHeadTest {
                 if (q < best) { best = q; bj = j }
             }
             val b = bj * stride
-            val sd = (x - h[b]) * h[b + 3] + (y - h[b + 1]) * h[b + 4] + (z - h[b + 2]) * h[b + 5]
-            if (sd < 0.004f) clipped++
-            n++; i += 5
+            if (best <= 0.04f) {
+                val sd = (x - h[b]) * h[b + 3] + (y - h[b + 1]) * h[b + 4] + (z - h[b + 2]) * h[b + 5]
+                if (sd < 0.004f) clipped++
+                n++
+            }
+            i += 5
         }
         return clipped.toFloat() / n
     }

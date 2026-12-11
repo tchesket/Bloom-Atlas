@@ -574,6 +574,8 @@ class VulvaAnatomySceneMesh {
     private var mhHeadRestVertexData: FloatArray? = null
     private var mhLashesMesh: DynamicGlMesh? = null
     private var mhPlacement: MakeHumanPlacement? = null
+    private var mhHairMesh: DynamicGlMesh? = null
+    private var mhHairWispsMesh: DynamicGlMesh? = null
     private var mhLashesRestVertexData: FloatArray? = null
     private val mhEmptyMesh = DynamicGlMesh(0, 0)
     private var lastUsedMakeHuman = false
@@ -1140,6 +1142,7 @@ class VulvaAnatomySceneMesh {
                 state.betaV5NaturalHair != lastBetaV5NaturalHair ||
                 useV84Hair != lastUsedV84Hair ||
                 (useV84Hair && useV84Original != lastUsedV84Original) ||
+                (useV84Hair && useMakeHuman != lastUsedMakeHuman) ||
                 useV83HairFraming != lastUsedV83HairFraming ||
                 (useV83HairFraming && !state.betaV4SculptedHair && !state.betaV5NaturalHair && state.betaSoftHair != lastBetaSoftHair)
             if (v4HeadMeshChanged || v4HairChanged) {
@@ -1475,6 +1478,30 @@ class VulvaAnatomySceneMesh {
                         }
                         blossomHairMesh = v84OrigHairMesh!!
                         blossomHairWispsMesh = v84OrigHairWispsMesh!!
+                    } else if (useV84Hair && useMakeHuman) {
+                        if (mhHairMesh == null) {
+                            if (v84HairMesh == null) {
+                                v84HairMesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairCapMesh()
+                            }
+                            if (v84HairWispsMesh == null) {
+                                v84HairWispsMesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
+                            }
+                            if (v84HeadResult == null) {
+                                val built = BlossomCraniofacialV84Builder.buildV84HeadMesh(v84BodyNeckStitchCache)
+                                v84HeadResult = built
+                                v84HeadRestVertexData = built.mesh.vertexData.copyOf()
+                            }
+                            val rest = mhHeadRestVertexData!!
+                            val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+                            val n = rest.size / stride
+                            val pos = FloatArray(n * 3) { rest[(it / 3) * stride + it % 3] }
+                            val nrm = FloatArray(n * 3) { rest[(it / 3) * stride + 3 + it % 3] }
+                            val eyeMidY = 0.5f * (mhPlacement!!.worldEyeL[1] + mhPlacement!!.worldEyeR[1])
+                            mhHairMesh = fitHairToHead(v84HairMesh!!, v84HeadRestVertexData!!, pos, nrm, eyeMidY)
+                            mhHairWispsMesh = fitHairToHead(v84HairWispsMesh!!, v84HeadRestVertexData!!, pos, nrm, eyeMidY)
+                        }
+                        blossomHairMesh = mhHairMesh!!
+                        blossomHairWispsMesh = mhHairWispsMesh!!
                     } else if (useV84Hair) {
                         if (v84HairMesh == null) {
                             v84HairMesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairCapMesh()
