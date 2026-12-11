@@ -222,8 +222,6 @@ internal object BlossomCraniofacialV84Builder {
     internal const val LOWER_FACE_FORWARD = 0.050f
 
     /** Profile pass: soft nasion at the eyelid-crease height (depth of the dip, head-local units). */
-    private const val NASION_Y = 0.085f
-    private const val NASION_DIP = 0.0200f
     /** Profile pass: alar wing centre (wider, fuller base ~ the intercanthal distance). */
     private const val ALA_X = 0.083f
     /** Profile pass: glabella fill between the brow ridges (head-local units). */
@@ -527,7 +525,7 @@ private const val WEDGE_SLOPE_BASE = 1.30f
         // Profile pass: smooth convex glabella between the brow ridges (the ridges project more than the midline,
         // which read as a groove between the eyebrows once the nose root no longer filled it)
         if (lz > 0.50f && ax < 0.40f) {
-            val glabella = exp(-((ax / 0.100f).let { it * it } + ((ly - 0.185f) / 0.050f).let { it * it })) *
+            val glabella = exp(-((ax / 0.100f).let { it * it } + ((ly - 0.185f) / 0.085f).let { it * it })) *
                 smoothStep(0.56f, 0.68f, lz)
             dHead -= GLABELLA_FILL * glabella
         }
@@ -536,10 +534,6 @@ private const val WEDGE_SLOPE_BASE = 1.30f
         // LAYER 3: SLENDER, SOFTLY ROUNDED FEMININE NOSE MATCHING REFERENCE PANELS 1-3
         // ---------------------------------------------------------------------
         if (lz > 0.26f && ly in -0.40f..0.24f && ax < 0.32f) {
-            // Soft, gentle feminine nasion curve between the eyes (no harsh recessed flat bridge!)
-            val nasionDip = exp(-((ax / 0.045f).let { it * it } + ((ly - NASION_Y) / 0.040f).let { it * it })) *
-                smoothStep(0.54f, 0.68f, lz)
-            dHead += NASION_DIP * nasionDip
 
             // Slender straight-to-subtly-soft nasal dorsum flowing smoothly into a petite rounded tip
             // Profile pass: the dorsum is laid out in the final face (undoing [lowerFaceForwardShift], whose ramp

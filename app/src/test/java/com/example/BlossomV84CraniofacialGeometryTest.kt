@@ -1120,6 +1120,22 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedBrowHasNoDentBetweenTheEyebrows() {
+        // From brow to nose root the midline stays rounded side to side: no pit for the light to catch
+        var y = 0.06f
+        while (y <= 0.221f) {
+            val mid = refinedFrontZ(0f, y)
+            var x = 0.01f
+            while (x <= 0.061f) {
+                val z = refinedFrontZ(x, y)
+                assertTrue("Midline ($mid at y=$y) must not sit behind the surface at x=$x ($z): a dent", mid >= z - 0.0005f)
+                x += 0.01f
+            }
+            y += 0.01f
+        }
+    }
+
+    @Test
     fun refinedProfileHasNasionProjectingNoseAndSetBackMouth() {
         // (z, y) of the most forward / most recessed midline point in [y0, y1]
         fun extreme(y0: Float, y1: Float, forward: Boolean): Pair<Float, Float> {
@@ -1139,15 +1155,19 @@ class BlossomV84CraniofacialGeometryTest {
         val (upZ, upY) = extreme(-0.41f, -0.34f, forward = true)
         val (pogZ, pogY) = extreme(-0.66f, -0.55f, forward = true)
 
-        // Soft nasion at eye-crease height: the bridge starts behind the brow (head-local 1 mm ~= 0.0082)
-        // (deeper than ~2 mm reads as a dent between the eyebrows on this brow; adult women ~1.5-2.5 mm)
-        assertTrue("Nasion ($nasZ at y=$nasY) must sit >= 1.5 mm behind the glabella ($glabZ at y=$glabY)", glabZ - nasZ >= 0.012f)
+        // Soft nasion at eye-crease height: the profile still turns at the nose root, but only just. With the key
+        // light from above, any real drop from brow to root renders as a dark band, a dent between the eyebrows
+        // (head-local 1 mm ~= 0.0082); the nose's angle off the face comes from the bridge, checked below
+        assertTrue("Nasion ($nasZ at y=$nasY) must not sit ahead of the glabella ($glabZ at y=$glabY)", glabZ - nasZ >= 0.001f)
+        assertTrue("Nasion ($nasZ) must sit <= 0.6 mm behind the glabella ($glabZ): deeper reads as a dent", glabZ - nasZ <= 0.005f)
         assertTrue("Nasion height ($nasY) must be near the eyelid crease (0.06..0.16)", nasY in 0.06f..0.16f)
 
-        // Nose leaves the facial plane: nasofacial angle (dorsum vs glabella-pogonion line) of an adult woman
+        // Nose leaves the facial plane: nasofacial angle (dorsum vs glabella-pogonion line). Measured from the
+        // nasion point, so the near-flat root above costs ~2 deg against the adult 30-40 deg range without the bridge
+        // itself changing; the muzzle checks below guard the projection
         val dorsumDeg = Math.toDegrees(kotlin.math.atan2((tipZ - nasZ).toDouble(), (nasY - tipY).toDouble()))
         val faceDeg = Math.toDegrees(kotlin.math.atan2((pogZ - glabZ).toDouble(), (glabY - pogY).toDouble()))
-        assertTrue("Nasofacial angle (${dorsumDeg - faceDeg} deg) must be >= 30", dorsumDeg - faceDeg >= 30.0)
+        assertTrue("Nasofacial angle (${dorsumDeg - faceDeg} deg) must be >= 28", dorsumDeg - faceDeg >= 28.0)
 
         // No muzzle: the tip projects well ahead of the upper lip, and the lip sits behind the nose-chin E-line
         assertTrue("Nose tip ($tipZ) must project >= 12 mm ahead of the upper lip ($upZ)", tipZ - upZ >= 0.10f)
