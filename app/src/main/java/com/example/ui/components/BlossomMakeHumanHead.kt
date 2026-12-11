@@ -4,6 +4,7 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
@@ -256,14 +257,24 @@ private fun boundaryLoops(indices: IntArray, canon: IntArray): List<IntArray> {
 
 /**
  * Moves the head's bottom boundary loop onto the body neck ring ([ring]: 10 floats per ring vertex) and tapers
- * the band above it radially (and in height) toward the ring. Returns the bottom loop's vertex indices. [pos]/[nrm] are 3 floats per vertex, edited in place.
+ * the band above it radially (and in height) toward the ring. The band is measured up from the loop's own height
+ * at each angle: [frontBand] tall in front, so the throat and chin keep their shape and the join happens at the
+ * base of the neck (as on the Refined head), widening to [band] at the sides and back, where the neck narrows to
+ * the body's. Returns the bottom loop's vertex indices. [pos]/[nrm] are 3 floats per vertex, edited in place.
  */
-internal fun snapNeckToBodyRing(pos: FloatArray, nrm: FloatArray, indices: IntArray, ring: FloatArray, band: Float = 0.40f): IntArray {
+internal fun snapNeckToBodyRing(
+    pos: FloatArray,
+    nrm: FloatArray,
+    indices: IntArray,
+    ring: FloatArray,
+    band: Float = 0.40f,
+    frontBand: Float = 0.12f
+): IntArray {
     val stride = DynamicGlMesh.FLOATS_PER_VERTEX
     val rn = ring.size / stride
-    var ax = 0f; var az = 0f; var ringMeanY = 0f
-    for (i in 0 until rn) { ax += ring[i * stride]; az += ring[i * stride + 2]; ringMeanY += ring[i * stride + 1] }
-    ax /= rn; az /= rn; ringMeanY /= rn
+    var ax = 0f; var az = 0f
+    for (i in 0 until rn) { ax += ring[i * stride]; az += ring[i * stride + 2] }
+    ax /= rn; az /= rn
     // The neck edge is the outermost of the low loops: MakeHuman's throat tube is cut at the same height inside it.
     val canon = weldByPosition(pos)
     val loops = boundaryLoops(indices, canon)
@@ -283,26 +294,29 @@ internal fun snapNeckToBodyRing(pos: FloatArray, nrm: FloatArray, indices: IntAr
     fun radius(x: Float, z: Float): Float { val dx = x - ax; val dz = z - az; return sqrt(dx * dx + dz * dz) }
     val tmp = FloatArray(6)
     val loopAngles = FloatArray(loop.size)
-    val loopTaper = FloatArray(loop.size * 2) // radial factor ring/loop, and y shift
+    val loopTaper = FloatArray(loop.size * 3) // radial factor ring/loop, y shift, and the loop's own height
     for ((j, v) in loop.withIndex()) {
         val th = angle(v); loopAngles[j] = th
         ringAt.sample(th, tmp)
-        loopTaper[j * 2] = radius(tmp[0], tmp[2]) / radius(pos[v * 3], pos[v * 3 + 2]).coerceAtLeast(1e-6f)
-        loopTaper[j * 2 + 1] = tmp[1] - pos[v * 3 + 1]
+        loopTaper[j * 3] = radius(tmp[0], tmp[2]) / radius(pos[v * 3], pos[v * 3 + 2]).coerceAtLeast(1e-6f)
+        loopTaper[j * 3 + 1] = tmp[1] - pos[v * 3 + 1]
+        loopTaper[j * 3 + 2] = pos[v * 3 + 1]
         for (k in 0..2) pos[v * 3 + k] = tmp[k]
         val l = sqrt(tmp[3] * tmp[3] + tmp[4] * tmp[4] + tmp[5] * tmp[5]).coerceAtLeast(1e-9f)
         for (k in 0..2) nrm[v * 3 + k] = tmp[3 + k] / l
     }
-    val deltaAt = AngleRing(loopAngles, loopTaper, 2)
+    val deltaAt = AngleRing(loopAngles, loopTaper, 3)
     val onLoop = HashSet<Int>(loop.toList())
-    val d = FloatArray(2)
+    val d = FloatArray(3)
     for (v in 0 until pos.size / 3) {
         if (v in onLoop) continue
         val y = pos[v * 3 + 1]
-        if (y >= ringMeanY + band) continue
-        val w = 1f - smooth01(ringMeanY, ringMeanY + band, y)
         val th = angle(v)
-        deltaAt.sample(th, d); ringAt.sample(th, tmp)
+        deltaAt.sample(th, d)
+        val bandHere = frontBand + (band - frontBand) * smooth01(0.9f, 1.9f, abs(th))
+        if (y >= d[2] + bandHere) continue
+        val w = 1f - smooth01(d[2], d[2] + bandHere, y)
+        ringAt.sample(th, tmp)
         val f = 1f + (d[0] - 1f) * w
         pos[v * 3] = ax + (pos[v * 3] - ax) * f
         pos[v * 3 + 2] = az + (pos[v * 3 + 2] - az) * f

@@ -7,6 +7,7 @@ import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.MakeHumanHeadAssets
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.eyeSphereCentres
 import com.example.ui.components.fitMakeHumanToEyes
 import com.example.ui.components.makeHumanTexMode
 import com.example.ui.components.placeMakeHuman
@@ -326,5 +327,28 @@ class BlossomMakeHumanHeadTest {
                 assertArrayEquals("$label $part indices", idx(pick(fresh)), idx(pick(switched)))
             }
         }
+    }
+
+    @Test
+    fun throatAndChinKeepTheirFittedShape() {
+        // Owner device check: the neck join sheared the throat back into a straight slope from chin to neck.
+        // The join may reshape only the base of the neck: in front of the eyes, from the throat up to the lips,
+        // the head keeps the fitted MakeHuman shape.
+        val asset = MakeHumanHeadAssets.head()!!
+        val (eyeL, eyeR) = eyeSphereCentres(BlossomUpperBodyBuilder.buildBlossomEyesMesh(betaV84CraniofacialSdf = true))
+        val placement = placeMakeHuman(MakeHumanHeadAssets.meta()!!, eyeL, eyeR)
+        val head = scene(state(true)).blossomHeadMesh.vertexData
+        var worst = 0f; var worstY = 0f; var checked = 0
+        for (v in 0 until asset.vertexCount) {
+            val q = placement.apply(asset.positions[v * 3], asset.positions[v * 3 + 1], asset.positions[v * 3 + 2])
+            if (q[1] < 5.52f || q[1] > 5.95f || q[2] < -0.2f) continue
+            checked++
+            for (c in 0..2) {
+                val gap = kotlin.math.abs(head[v * stride + c] - q[c])
+                if (gap > worst) { worst = gap; worstY = q[1] }
+            }
+        }
+        assertTrue("checked $checked", checked > 50)
+        assertTrue("throat/chin moved by $worst at y $worstY", worst < 0.01f)
     }
 }
