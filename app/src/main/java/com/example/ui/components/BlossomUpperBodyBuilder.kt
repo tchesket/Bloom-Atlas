@@ -4962,6 +4962,8 @@ internal object BlossomUpperBodyBuilder {
         val (eyelidRimsClosed, eyelidRimsIsRight, eyelidRimsIsUpper) = if (eyelidRimsMesh != null && useEyelidRims) {
             if (betaV5PortraitFace) {
                 BlossomFaceHairV5Builder.buildV5EyelidRimsClosedPose(eyelidRimsMesh)
+            } else if (useV84Face && !useV4Eyes && v84Original) {
+                BlossomCraniofacialV84OriginalFeaturesBuilder.buildV84EyelidWaterlineClosedPose(eyelidRimsMesh)
             } else if (useV84Face && !useV4Eyes) {
                 BlossomCraniofacialV84FeaturesBuilder.buildV84EyelidWaterlineClosedPose(eyelidRimsMesh)
             } else if (useClassicV81Eyelids) {

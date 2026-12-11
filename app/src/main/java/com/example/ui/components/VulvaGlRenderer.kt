@@ -130,16 +130,17 @@ val BlossomEyeColors = listOf(
     )
 )
 
+/** Beta Heads picker: value of the shader's uHeadOriginal uniform (1 = shade the head as Original v84). */
+internal fun headOriginalUniform(deform: VulvaDeformationState, legsMode: Boolean): Float =
+    // Only while the v84 head is actually shown: portrait face / v83 / non-legs scenes fall back exactly as Refined
+    if (legsMode && deform.betaV84Original && deform.betaV84CraniofacialSdf && !deform.betaV5PortraitFace) 1.0f else 0.0f
+
 /**
  * TextureView-backed OpenGL ES 2.0 renderer using EGL14.
  * Features multi-octave procedural dermal pore & labial crease normal mapping,
  * dual-scatter skin Subsurface Scattering (SSS), micro-specular oil breakup,
  * wet dual-lobe mucosal BRDF, and studio gynecological exam lighting.
  */
-
-/** Beta Heads picker: value of the shader's uHeadOriginal uniform (1 = shade the head as Original v84). */
-internal fun headOriginalUniform(deform: VulvaDeformationState, legsMode: Boolean): Float =
-    if (deform.betaV84Original) 1.0f else 0.0f
 
 class VulvaGlTextureView(
     context: Context,
@@ -5181,8 +5182,8 @@ class VulvaGlTextureView(
                     float freckleZone = (exp(-sq(axF / 0.30) - sq((yF - 6.22) / 0.135)) +
                                          exp(-sq((axF - 0.25) / 0.145) - sq((yF - 6.24) / 0.115)) * 0.74) *
                                         smoothstep(0.22, 0.68, N.z) * (1.0 - mucosa) * (0.55 + 0.45 * freckleCluster);
-                    float fDot1 = mix(smoothstep(mix(0.74, mix(0.79, 0.73, v84Freckle), v83Freckle), mix(0.88, 0.91, v83Freckle), vnoise3(vRestPos * mix(88.0, mix(165.0, 112.0, v84Freckle), v83Freckle) + vec3(2.3, -1.7, 0.9))), smoothstep(mix(0.74, mix(0.79, 0.77, v84Freckle), v83Freckle), mix(0.88, 0.91, v83Freckle), vnoise3(vRestPos * mix(88.0, 165.0, v83Freckle) + vec3(2.3, -1.7, 0.9))), uHeadOriginal);
-                    float fDot2 = mix(smoothstep(mix(0.77, mix(0.81, 0.76, v84Freckle), v83Freckle), mix(0.90, 0.93, v83Freckle), vnoise3(vRestPos * mix(138.0, mix(245.0, 176.0, v84Freckle), v83Freckle) + vec3(-4.1, 3.2, -1.4))), smoothstep(mix(0.77, mix(0.81, 0.79, v84Freckle), v83Freckle), mix(0.90, 0.93, v83Freckle), vnoise3(vRestPos * mix(138.0, 245.0, v83Freckle) + vec3(-4.1, 3.2, -1.4))), uHeadOriginal);
+                    float fDot1 = smoothstep(mix(0.74, mix(0.79, mix(0.73, 0.77, uHeadOriginal), v84Freckle), v83Freckle), mix(0.88, 0.91, v83Freckle), vnoise3(vRestPos * mix(88.0, mix(165.0, 112.0, v84Freckle * (1.0 - uHeadOriginal)), v83Freckle) + vec3(2.3, -1.7, 0.9)));
+                    float fDot2 = smoothstep(mix(0.77, mix(0.81, mix(0.76, 0.79, uHeadOriginal), v84Freckle), v83Freckle), mix(0.90, 0.93, v83Freckle), vnoise3(vRestPos * mix(138.0, mix(245.0, 176.0, v84Freckle * (1.0 - uHeadOriginal)), v83Freckle) + vec3(-4.1, 3.2, -1.4)));
                     float freckleMask = clamp((fDot1 * 0.74 + fDot2 * 0.56) * freckleZone, 0.0, 1.0);
                     vec3 freckleColor = mix(mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), mix(0.32, 0.62, v84Freckle)), mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), 0.32), uHeadOriginal);
                     float freckleOpacity = mix(mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.34, v84Freckle), v83Freckle), mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.20, v84Freckle), v83Freckle), uHeadOriginal);
