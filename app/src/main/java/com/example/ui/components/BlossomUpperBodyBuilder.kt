@@ -3274,6 +3274,19 @@ internal object BlossomUpperBodyBuilder {
             0.156f + 0.032f * exp(-((ax - 0.325f) / 0.105f).let { it * it }) - 0.044f * smoothStep(0.340f, 0.478f, ax)
         }
 
+    // Beta Heads picker "Original v84": lash lengths and lid cut curves as at commit 1d9e4d2
+    internal fun v84UpperLashLength(edgeEnv: Float, outerFlare: Float, original: Boolean): Float =
+        if (original) 0.0095f + 0.0225f * edgeEnv * outerFlare else 0.0180f + 0.0440f * edgeEnv * outerFlare
+
+    internal fun v84LowerLashLength(edgeEnv: Float, uRise: Float, original: Boolean): Float =
+        if (original) 0.0018f + 0.0032f * edgeEnv * (0.76f + 0.24f * uRise) else 0.0040f + 0.0110f * edgeEnv * (0.76f + 0.24f * uRise)
+
+    private fun v84UpperCutY(u: Float, original: Boolean): Float =
+        if (original) BlossomCraniofacialV84OriginalBuilder.evaluateV84UpperCutY(u) else BlossomCraniofacialV84Builder.evaluateV84UpperCutY(u)
+
+    private fun v84LowerCutY(u: Float, original: Boolean): Float =
+        if (original) BlossomCraniofacialV84OriginalBuilder.evaluateV84LowerCutY(u) else BlossomCraniofacialV84Builder.evaluateV84LowerCutY(u)
+
     private fun evaluateLashPointLocal(
         side: Float,
         isUpper: Boolean,
@@ -3285,7 +3298,8 @@ internal object BlossomUpperBodyBuilder {
         betaV5PortraitFace: Boolean = false,
         betaV82EyelidEyeIntegration: Boolean = false,
         betaV83AnatomicalFaceSculpt: Boolean = false,
-        betaV84CraniofacialSdf: Boolean = false
+        betaV84CraniofacialSdf: Boolean = false,
+        v84Original: Boolean = false
     ): FloatArray {
         val useV4Eyes = betaV4EyesAndEyelids || betaV5PortraitFace
         val v84Lash = betaV84CraniofacialSdf && !useV4Eyes
@@ -3318,12 +3332,12 @@ internal object BlossomUpperBodyBuilder {
 
         val clampedU = if (v84Lash) eyeU.coerceIn(-0.92f, 0.92f) else eyeU.coerceIn(-0.98f, 0.98f)
         val upperLidY = if (v84Lash) {
-            BlossomCraniofacialV84Builder.evaluateV84UpperCutY(clampedU)
+            v84UpperCutY(clampedU, v84Original)
         } else {
             evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash)
         }
         val lowerLidY = if (v84Lash) {
-            BlossomCraniofacialV84Builder.evaluateV84LowerCutY(clampedU)
+            v84LowerCutY(clampedU, v84Original)
         } else {
             evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash)
         }
@@ -3366,7 +3380,7 @@ internal object BlossomUpperBodyBuilder {
                 0.0145f + 0.044f * edgeEnv * outerFlare
             } else if (v84Lash) {
                 // Adult upper lashes: ~5 mm medially rising to ~9-10 mm at the outer third
-                0.0180f + 0.0440f * edgeEnv * outerFlare
+                v84UpperLashLength(edgeEnv, outerFlare, v84Original)
             } else if (v83Lash) {
                 0.0135f + 0.032f * edgeEnv * outerFlare
             } else {
@@ -3376,7 +3390,7 @@ internal object BlossomUpperBodyBuilder {
             if (betaV5PortraitFace) {
                 0.0038f + 0.0072f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else if (v84Lash) {
-                0.0040f + 0.0110f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
+                v84LowerLashLength(edgeEnv, smoothStep(-0.15f, 0.50f, clampedU), v84Original)
             } else if (v83Lash) {
                 0.0022f + 0.0038f * edgeEnv * (0.76f + 0.24f * smoothStep(-0.15f, 0.50f, clampedU))
             } else {
@@ -3390,8 +3404,8 @@ internal object BlossomUpperBodyBuilder {
         val projZ: Float
         if (isUpper) {
             if (!closedPose) {
-                projZ = lashLen * (if (v84Lash) (0.86f * t - 0.16f * t * t) else if (v83Lash) (0.90f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
-                curlY = lashLen * (if (v84Lash) (0.08f * t + 0.46f * t * t) else if (v83Lash) (0.10f * t + 0.28f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
+                projZ = lashLen * (if (v84Lash && v84Original) (0.92f * t - 0.10f * t * t) else if (v84Lash) (0.86f * t - 0.16f * t * t) else if (v83Lash) (0.90f * t - 0.12f * t * t) else if (betaV82EyelidEyeIntegration) (0.76f * t - 0.18f * t * t) else (0.88f * t - 0.16f * t * t))
+                curlY = lashLen * (if (v84Lash && v84Original) (0.04f * t + 0.22f * t * t) else if (v84Lash) (0.08f * t + 0.46f * t * t) else if (v83Lash) (0.10f * t + 0.28f * t * t) else if (betaV82EyelidEyeIntegration) (0.30f * t + 0.66f * t * t) else (0.22f * t + 0.62f * t * t))
             } else {
                 projZ = lashLen * (0.90f * t - 0.10f * t * t)
                 curlY = -lashLen * (0.26f * t + 0.30f * t * t)
@@ -3410,7 +3424,8 @@ internal object BlossomUpperBodyBuilder {
         betaV5PortraitFace: Boolean = false,
         betaV82EyelidEyeIntegration: Boolean = false,
         betaV83AnatomicalFaceSculpt: Boolean = false,
-        betaV84CraniofacialSdf: Boolean = false
+        betaV84CraniofacialSdf: Boolean = false,
+        v84Original: Boolean = false
     ): DynamicGlMesh {
         val useV4Eyes = betaV4EyesAndEyelids || betaV5PortraitFace
         val v84Lash = betaV84CraniofacialSdf && !useV4Eyes
@@ -3534,10 +3549,10 @@ internal object BlossomUpperBodyBuilder {
                 val eyeU = uMin + (uMax - uMin) * u01
                 eyeUArr[c] = eyeU
                 val lidY = if (cfg.isUpper) {
-                    if (v84Lash) BlossomCraniofacialV84Builder.evaluateV84UpperCutY(eyeU) + 0.0012f
+                    if (v84Lash) v84UpperCutY(eyeU, v84Original) + 0.0012f
                     else evaluateUpperLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) + 0.0020f
                 } else {
-                    if (v84Lash) BlossomCraniofacialV84Builder.evaluateV84LowerCutY(eyeU) - 0.0010f
+                    if (v84Lash) v84LowerCutY(eyeU, v84Original) - 0.0010f
                     else evaluateLowerLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) - 0.0018f
                 }
                 val eyeCxAbs = if (betaV5PortraitFace) {
@@ -3578,7 +3593,8 @@ internal object BlossomUpperBodyBuilder {
                         betaV5PortraitFace = betaV5PortraitFace,
                         betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration,
                         betaV83AnatomicalFaceSculpt = v83Lash,
-                        betaV84CraniofacialSdf = v84Lash
+                        betaV84CraniofacialSdf = v84Lash,
+                        v84Original = v84Original
                     )
                     localGrid[r][c] = pt
                 }
@@ -3810,6 +3826,7 @@ internal object BlossomUpperBodyBuilder {
         betaV82OpenMouthAndSkin: Boolean = false,
         betaV83AnatomicalFaceSculpt: Boolean = false,
         betaV84CraniofacialSdf: Boolean = false,
+        v84Original: Boolean = false,
         v84HeadCervicalWeights: FloatArray = FloatArray(0),
         v84OralSleeveDepth: FloatArray = FloatArray(0),
         v84OralUpperSign: FloatArray = FloatArray(0),
@@ -3921,12 +3938,12 @@ internal object BlossomUpperBodyBuilder {
 
             val clampedU = eyeU.coerceIn(-1f, 1f)
             val upperLidY = if (useV84Face) {
-                BlossomCraniofacialV84Builder.evaluateV84UpperCutY(clampedU)
+                v84UpperCutY(clampedU, v84Original)
             } else {
                 evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids)
             }
             val lowerLidY = if (useV84Face) {
-                BlossomCraniofacialV84Builder.evaluateV84LowerCutY(clampedU)
+                v84LowerCutY(clampedU, v84Original)
             } else {
                 evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids)
             }
@@ -4009,7 +4026,9 @@ internal object BlossomUpperBodyBuilder {
                     ly * (1f - horizW) + closedLy * horizW
                 }
 
-                if (useV84Face) {
+                if (useV84Face && v84Original) {
+                    // Original v84 (1d9e4d2): no lower-lid clearance pass
+                } else if (useV84Face) {
                     // Lower-lid margin skin just below the closing seam is rolled slightly into the eye socket at
                     // rest (hidden behind the cornea). When the lid closes it must sit outside the eyeball so no
                     // sclera sliver shows along the closed lash line.
@@ -4377,7 +4396,7 @@ internal object BlossomUpperBodyBuilder {
                 val od = v84OralSleeveDepth[i]
                 val oSign = v84OralUpperSign[i]
                 if ((ly in -0.92f..-0.28f && ax < 0.48f && lz > 0.02f) || od > 0.001f) {
-                    val lipHalfW = BlossomCraniofacialV84Builder.LIP_HALF_W
+                    val lipHalfW = if (v84Original) BlossomCraniofacialV84OriginalBuilder.LIP_HALF_W else BlossomCraniofacialV84Builder.LIP_HALF_W
                     val lipU = (ax / lipHalfW).coerceIn(0f, 1.50f)
                     val uOval = (ax / (lipHalfW + 0.002f)).coerceIn(0f, 1f)
                     val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 1.06).toFloat()
@@ -4887,7 +4906,8 @@ internal object BlossomUpperBodyBuilder {
                             betaV5PortraitFace = betaV5PortraitFace,
                             betaV82EyelidEyeIntegration = useClassicV82Eyelids,
                             betaV83AnatomicalFaceSculpt = useClassicV83Eyelids,
-                            betaV84CraniofacialSdf = v84LashRig
+                            betaV84CraniofacialSdf = v84LashRig,
+                            v84Original = v84Original
                         )
                     }
                 }
