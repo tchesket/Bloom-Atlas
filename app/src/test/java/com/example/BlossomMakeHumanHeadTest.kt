@@ -246,4 +246,36 @@ class BlossomMakeHumanHeadTest {
         assertArrayEquals(snap(refined.blossomHeadMesh), snap(mh.blossomHeadMesh), 0f)
         assertTrue(abs(mh.blossomHeadMesh.vertexCount - refined.blossomHeadMesh.vertexCount) == 0)
     }
+
+    // ---- Task 4: hair fitted to the MakeHuman head ----
+
+    /** Share of [hair] vertices (every 5th) whose signed distance to the head (nearest vertex + its normal) is < 0.004. */
+    private fun clippingShare(hair: DynamicGlMesh, head: DynamicGlMesh): Float {
+        val h = head.vertexData; val d = hair.vertexData
+        var clipped = 0; var n = 0
+        var i = 0
+        while (i < hair.vertexCount) {
+            val x = d[i * stride]; val y = d[i * stride + 1]; val z = d[i * stride + 2]
+            var best = Float.POSITIVE_INFINITY; var bj = 0
+            for (j in 0 until head.vertexCount) {
+                val dx = x - h[j * stride]; val dy = y - h[j * stride + 1]; val dz = z - h[j * stride + 2]
+                val q = dx * dx + dy * dy + dz * dz
+                if (q < best) { best = q; bj = j }
+            }
+            val b = bj * stride
+            val sd = (x - h[b]) * h[b + 3] + (y - h[b + 1]) * h[b + 4] + (z - h[b + 2]) * h[b + 5]
+            if (sd < 0.004f) clipped++
+            n++; i += 5
+        }
+        return clipped.toFloat() / n
+    }
+
+    @Test fun hairDoesNotClipMakeHumanHead() {
+        val sc = scene(state(true))
+        assertTrue("MakeHuman head shown", sc.blossomHeadMesh === sc.mhHeadResult!!.mesh)
+        val share = clippingShare(sc.blossomHairMesh, sc.blossomHeadMesh)
+        assertTrue("hair vertices inside the head: ${share * 100}%", share <= 0.01f)
+        val locks = clippingShare(sc.blossomHairWispsMesh, sc.blossomHeadMesh)
+        assertTrue("hair locks inside the head: ${locks * 100}%", locks <= 0.01f)
+    }
 }
