@@ -3363,8 +3363,9 @@ class VulvaGlTextureView(
                     float densityGain = mix(mix(0.13, mix(0.24, mix(0.28, 0.26, v83Lash), v82Lash), lashRefine), mix(0.92, mix(0.96, 0.94, v83Lash), lashRefine), isUpper);
                     float lashAlpha = clamp(max(strandMask * mix(0.72, 1.0, isUpper), rootBand) * endFade * densityGain, 0.0, mix(0.96, 0.94, v83Lash));
                     if (uTexMode > 1.5) {
-                        lashAlpha = texture2D(uHeadTex, vUv).a;
-                        if (lashAlpha < 0.35) discard;
+                        // MakeHuman lash cards: texture alpha as soft (blended) coverage. A hard alpha test would
+                        // discard every strand once mipmapping averages the thin strands down at viewing distance.
+                        lashAlpha = min(texture2D(uHeadTex, vUv).a * 2.4, 0.94);
                     }
                     if (lashAlpha < 0.026) {
                         discard;
