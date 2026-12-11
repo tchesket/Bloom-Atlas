@@ -4,6 +4,7 @@ import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomBraBuilder
 import com.example.ui.components.BlossomCraniofacialV84HairBuilder
 import com.example.ui.components.BlossomSdfBodyBuilder
+import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
@@ -42,8 +43,35 @@ class BlossomBraAndHairTest {
     }
 
     @Test
-    fun v84LengthenedHairReachesShouldersWithoutClippingTorsoOrMattress() {
+    fun v84BobHairEndsJustBelowTheJawWithoutClippingTorsoOrMattress() {
+        // Refined head: sleek jaw-length bob — the hem sits just below the jaw, nowhere near the shoulders
         val hairLocks = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
+        assertFalse("Bob hair must fit in 16-bit indices", hairLocks.usesIntIndices)
+        assertFiniteWithUnitNormals(hairLocks, "bob hair locks")
+        val data = extractFloatSnapshot(hairLocks)
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val chinY = BlossomUpperBodyBuilder.v84HeadLocalToWorld(0f, -0.70f, 0f)[1]
+        val lowestY = BlossomUpperBodyBuilder.v84HeadLocalToWorld(0f, -0.88f, 0f)[1]
+        var minY = Float.POSITIVE_INFINITY
+        var minMatClearance = Float.POSITIVE_INFINITY
+        var minTorsoSdf = Float.POSITIVE_INFINITY
+        for (i in 0 until hairLocks.vertexCount) {
+            val b = i * stride
+            val wx = data[b]; val wy = data[b + 1]; val wz = data[b + 2]
+            minY = min(minY, wy)
+            minMatClearance = min(minMatClearance, wz - BlossomBodyBuilder.mattressSurfaceZ(wy))
+            if (wy < 5.36f) minTorsoSdf = min(minTorsoSdf, BlossomSdfBodyBuilder.evaluateBodySdf(wx, wy, wz))
+        }
+        assertTrue("Bob hem ($minY) must fall below the chin ($chinY)", minY < chinY)
+        assertTrue("Bob hem ($minY) must stay above head-local y -0.88 ($lowestY): a bob, not shoulder length", minY > lowestY)
+        assertTrue("Bob hair must stay above the mattress (min clearance=$minMatClearance)", minMatClearance >= 0.025f)
+        assertTrue("Bob hair must clear the shoulders and upper torso (min SDF=$minTorsoSdf)", minTorsoSdf >= -0.008f)
+    }
+
+    @Test
+    fun v84LengthenedHairReachesShouldersWithoutClippingTorsoOrMattress() {
+        // The long layered cut (still fitted onto the MakeHuman head)
+        val hairLocks = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh(bob = false)
         assertFalse("Lengthened v84 hair must fit in 16-bit indices", hairLocks.usesIntIndices)
         assertFiniteWithUnitNormals(hairLocks, "lengthened v84 hair locks")
 

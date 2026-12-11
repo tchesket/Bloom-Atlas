@@ -1487,9 +1487,6 @@ class VulvaAnatomySceneMesh {
                             if (v84HairMesh == null) {
                                 v84HairMesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairCapMesh()
                             }
-                            if (v84HairWispsMesh == null) {
-                                v84HairWispsMesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
-                            }
                             if (v84HeadResult == null) {
                                 val built = BlossomCraniofacialV84Builder.buildV84HeadMesh(v84BodyNeckStitchCache)
                                 v84HeadResult = built
@@ -1502,7 +1499,11 @@ class VulvaAnatomySceneMesh {
                             val nrm = FloatArray(n * 3) { rest[(it / 3) * stride + 3 + it % 3] }
                             val eyeMidY = 0.5f * (mhPlacement!!.worldEyeL[1] + mhPlacement!!.worldEyeR[1])
                             mhHairMesh = fitHairToHead(v84HairMesh!!, v84HeadRestVertexData!!, pos, nrm, eyeMidY)
-                            mhHairWispsMesh = fitHairToHead(v84HairWispsMesh!!, v84HeadRestVertexData!!, pos, nrm, eyeMidY)
+                            // MakeHuman keeps the long layered cut (the Refined head now wears a jaw-length bob)
+                            mhHairWispsMesh = fitHairToHead(
+                                BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh(bob = false),
+                                v84HeadRestVertexData!!, pos, nrm, eyeMidY
+                            )
                         }
                         blossomHairMesh = mhHairMesh!!
                         blossomHairWispsMesh = mhHairWispsMesh!!
