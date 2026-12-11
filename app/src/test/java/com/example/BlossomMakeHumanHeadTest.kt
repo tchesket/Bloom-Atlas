@@ -7,6 +7,7 @@ import com.example.ui.components.MakeHumanHeadAssets
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.fitMakeHumanToEyes
+import com.example.ui.components.makeHumanTexMode
 import com.example.ui.components.placeMakeHuman
 import com.example.ui.components.sphereFitCentre
 import org.junit.Assert.assertArrayEquals
@@ -283,5 +284,18 @@ class BlossomMakeHumanHeadTest {
         assertTrue("hair vertices inside the head: ${share * 100}%", share <= 0.01f)
         val locks = clippingShare(sc.blossomHairWispsMesh, sc.blossomHeadMesh)
         assertTrue("hair locks inside the head: ${locks * 100}%", locks <= 0.01f)
+    }
+
+    // ---- Task 5: texture mode ----
+
+    @Test fun texModeOnlyForShownMakeHumanMeshes() {
+        val on = state(true)
+        assertEquals(1f, makeHumanTexMode(isHeadMesh = true, isLashMesh = false, deform = on, legsMode = true))
+        assertEquals(2f, makeHumanTexMode(isHeadMesh = false, isLashMesh = true, deform = on, legsMode = true))
+        assertEquals(0f, makeHumanTexMode(isHeadMesh = false, isLashMesh = false, deform = on, legsMode = true))
+        assertEquals(0f, makeHumanTexMode(true, false, on, legsMode = false))
+        assertEquals(0f, makeHumanTexMode(true, false, on.copy(betaV5PortraitFace = true), true))
+        assertEquals(0f, makeHumanTexMode(true, false, on.copy(betaV84CraniofacialSdf = false), true))
+        assertEquals(0f, makeHumanTexMode(false, true, state(false), true))
     }
 }
