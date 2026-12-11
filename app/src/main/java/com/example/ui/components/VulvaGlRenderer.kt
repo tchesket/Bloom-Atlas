@@ -5407,6 +5407,9 @@ class VulvaGlTextureView(
                     float templeVein = isHeadRegion * uMeshSurfaceFlags.w * smoothstep(0.38, 0.52, axV) * exp(-sq((yV - 6.46) / 0.14));
                     float chestVein = smoothstep(3.40, 4.15, yV) * (1.0 - smoothstep(4.65, 5.00, yV)) *
                                       smoothstep(0.35, 0.85, axV) * (1.0 - smoothstep(1.35, 1.75, axV)) * (1.0 - dryPigmentMask) * uMeshSurfaceFlags.y;
+        """
+
+        private const val FRAGMENT_SHADER_PART_3B = """
                     float armVein = smoothstep(0.45, 2.25, yV) * smoothstep(1.55, 2.15, axV) * uMeshSurfaceFlags.y;
                     float veinRegion = clamp((templeVein * 0.75 + chestVein * 0.65 + armVein * 0.70) * bodyRealismMask, 0.0, 1.0);
                     if (veinRegion > 0.02) {
@@ -5508,9 +5511,6 @@ class VulvaGlTextureView(
                         albedo = mix(albedo, bushyHairColor, hairCoverage * (0.64 + 0.28 * hairBush));
                     }
                 }
-        """
-
-        private const val FRAGMENT_SHADER_PART_3B = """
 
                 float NdotL1 = dot(N, Lkey);
                 float NdotL2 = dot(N, Lfill);
