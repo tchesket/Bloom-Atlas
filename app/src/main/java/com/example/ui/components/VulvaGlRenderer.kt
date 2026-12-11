@@ -136,6 +136,11 @@ val BlossomEyeColors = listOf(
  * dual-scatter skin Subsurface Scattering (SSS), micro-specular oil breakup,
  * wet dual-lobe mucosal BRDF, and studio gynecological exam lighting.
  */
+
+/** Beta Heads picker: value of the shader's uHeadOriginal uniform (1 = shade the head as Original v84). */
+internal fun headOriginalUniform(deform: VulvaDeformationState, legsMode: Boolean): Float =
+    if (deform.betaV84Original) 1.0f else 0.0f
+
 class VulvaGlTextureView(
     context: Context,
     private val onGlError: () -> Unit
@@ -1115,7 +1120,7 @@ class VulvaGlTextureView(
             )
         }
         if (uHeadOriginalLoc >= 0) {
-            GLES20.glUniform1f(uHeadOriginalLoc, if (currentDeform.betaV84Original) 1.0f else 0.0f)
+            GLES20.glUniform1f(uHeadOriginalLoc, headOriginalUniform(currentDeform, legsMode))
         }
         if (uBetaV81FlagsLoc >= 0) {
             val allowV81 = legsMode && !currentDeform.betaV5PortraitFace

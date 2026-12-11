@@ -1,11 +1,15 @@
 package com.example
 
+import com.example.ui.components.BlossomCraniofacialV84FeaturesBuilder
+import com.example.ui.components.BlossomCraniofacialV84OriginalFeaturesBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
+import com.example.ui.components.headOriginalUniform
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -19,6 +23,14 @@ class BlossomHeadV84OriginalTest {
         val buf = mesh.vertexBuffer.duplicate(); buf.position(0); buf.get(out)
         return out
     }
+
+    private fun indices(mesh: DynamicGlMesh): ShortArray {
+        val out = ShortArray(mesh.indexCount)
+        val buf = mesh.indexBuffer.duplicate(); buf.position(0); buf.get(out)
+        return out
+    }
+
+    private fun v83Only() = v84(false).copy(betaV84CraniofacialSdf = false)
 
     private fun maxAbsDiff(a: FloatArray, b: FloatArray): Float {
         if (a.size != b.size) return Float.POSITIVE_INFINITY
@@ -101,5 +113,59 @@ class BlossomHeadV84OriginalTest {
     fun lowerLashLengths() {
         assertEquals(0.0050f, BlossomUpperBodyBuilder.v84LowerLashLength(1f, 1f, original = true), 1e-6f)
         assertEquals(0.0150f, BlossomUpperBodyBuilder.v84LowerLashLength(1f, 1f, original = false), 1e-6f)
+    }
+
+    @Test
+    fun originalBlinkUsesOriginalWaterlineClosedPose() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(v84(true), includeLithotomyBody = true)
+        val rims = scene.blossomEyelidRimsMesh
+        val expected = BlossomCraniofacialV84OriginalFeaturesBuilder.buildV84EyelidWaterlineClosedPose(rims).first
+        val refinedClosed = BlossomCraniofacialV84FeaturesBuilder.buildV84EyelidWaterlineClosedPose(rims).first
+        assertTrue("precondition: original and refined closed waterlines differ", maxAbsDiff(expected, refinedClosed) > 1e-4f)
+        assertArrayEquals(expected, scene.blossomHeadRigCache.eyelidRimsClosedPosNorm, 0f)
+    }
+
+    @Test
+    fun originalShadingUniformOnlyWhenV84HeadIsShown() {
+        assertEquals(1f, headOriginalUniform(v84(true), legsMode = true), 0f)
+        assertEquals(0f, headOriginalUniform(v84(false), legsMode = true), 0f)
+        assertEquals(0f, headOriginalUniform(v84(true), legsMode = false), 0f)
+        assertEquals(0f, headOriginalUniform(v84(true, portrait = true), legsMode = true), 0f)
+        assertEquals(0f, headOriginalUniform(v84(true).copy(betaV84CraniofacialSdf = false), legsMode = true), 0f)
+    }
+
+    @Test
+    fun switchingAcrossAllHeadsLeavesNoStaleBodyStitchOrMeshes() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(v84(false), includeLithotomyBody = true)
+        val head0 = snapshot(scene.blossomHeadMesh)
+        val body0 = snapshot(scene.blossomBodyMesh)
+        val bodyIdx0 = indices(scene.blossomBodyMesh)
+        val hair0 = snapshot(scene.blossomHairMesh)
+        scene.update(v84(true), includeLithotomyBody = true)
+        assertTrue("Original differs within the same scene", maxAbsDiff(head0, snapshot(scene.blossomHeadMesh)) > 1e-4f)
+        scene.update(v83Only(), includeLithotomyBody = true)
+        val v83Fresh = VulvaAnatomySceneMesh().also { it.update(v83Only(), includeLithotomyBody = true) }
+        assertArrayEquals("v83 after Original == fresh v83 head", snapshot(v83Fresh.blossomHeadMesh), snapshot(scene.blossomHeadMesh), 0f)
+        assertArrayEquals("v83 after Original == fresh v83 body", snapshot(v83Fresh.blossomBodyMesh), snapshot(scene.blossomBodyMesh), 0f)
+        assertTrue("v83 after Original == fresh v83 body indices", indices(v83Fresh.blossomBodyMesh).contentEquals(indices(scene.blossomBodyMesh)))
+        scene.update(v84(false), includeLithotomyBody = true)
+        assertArrayEquals("refined head restored", head0, snapshot(scene.blossomHeadMesh), 0f)
+        assertArrayEquals("refined body restored", body0, snapshot(scene.blossomBodyMesh), 0f)
+        assertTrue("refined body indices restored", bodyIdx0.contentEquals(indices(scene.blossomBodyMesh)))
+        assertArrayEquals("refined hair restored", hair0, snapshot(scene.blossomHairMesh), 0f)
+    }
+
+    @Test
+    fun switchingWithMouthOpenStaysFinite() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(v84(false, mouthOpen = 0.5f), includeLithotomyBody = true)
+        scene.update(v84(true, mouthOpen = 0.5f), includeLithotomyBody = true)
+        assertFinite(scene.blossomHeadMesh, "original head after switching with mouth open")
+        assertFinite(scene.blossomMouthInteriorMesh, "original mouth interior after switching")
+        scene.update(v84(false, mouthOpen = 0.5f), includeLithotomyBody = true)
+        assertFinite(scene.blossomHeadMesh, "refined head after switching back with mouth open")
+        assertFalse(scene.blossomHeadMesh.vertexCount == 0)
     }
 }
