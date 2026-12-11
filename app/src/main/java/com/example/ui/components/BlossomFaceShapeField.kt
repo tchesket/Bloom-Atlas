@@ -58,11 +58,29 @@ internal object BlossomFaceShapeField {
         val dz = lz - AXIS_Z
         val rho = sqrt(lx * lx + dz * dz)
         if (rho < 0.12f) return 0f
-        if (ly > 0.20f || ly < -0.80f || dz <= 0f) return 0f
+        if (ly > 0.20f || ly < -0.80f) return 0f
         val t = ((rho - 0.12f) / 0.20f).coerceIn(0f, 1f)
         val fade = t * t * (3f - 2f * t)
         val th = Math.toDegrees(atan2(abs(lx).toDouble(), dz.toDouble())).toFloat()
-        return delta(th, ly) * fade
+        // the jaw taper reaches just behind the axis (jaw angle); the reference field stays in front of it
+        return ((if (dz > 0f) delta(th, ly) else 0f) + jawSlim(th, ly)) * fade
+    }
+
+    /**
+     * Slimmer lower face: the sides of the jaw pulled in for a softer, tapered jaw instead of a square one. Zero at
+     * the chin and lips (front), at the ears and neck sides (back) and below the jaw line, so those joins hold.
+     */
+    const val JAW_SLIM = 0.030f
+    private fun jawSlim(thetaDeg: Float, ly: Float): Float {
+        fun ss(e0: Float, e1: Float, x: Float): Float {
+            val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+        val h = ss(-0.12f, -0.38f, ly) * (1f - ss(-0.64f, -0.76f, ly))
+        // below the ears the taper reaches round to the jaw angle, which sets the front-view width
+        val back = 94f + 18f * ss(-0.26f, -0.40f, ly)
+        val a = ss(18f, 40f, thetaDeg) * (1f - ss(back - 22f, back, thetaDeg))
+        return -JAW_SLIM * h * a
     }
 
     /** Moves a sculpt-space point (x, z) out along its horizontal ray: returns the shifted x and z. */

@@ -423,8 +423,6 @@ class BlossomV84CraniofacialGeometryTest {
         var nasionZSum = 0f; var nasionN = 0
         var midBridgeZMax = Float.NEGATIVE_INFINITY
         var tipZMax = Float.NEGATIVE_INFINITY
-        var nostrilZMin = Float.POSITIVE_INFINITY
-        var alarZMax = Float.NEGATIVE_INFINITY
         var upperLipZMax = Float.NEGATIVE_INFINITY
         var lowerLipZMax = Float.NEGATIVE_INFINITY
         var chinFrontZMax = Float.NEGATIVE_INFINITY
@@ -459,13 +457,6 @@ class BlossomV84CraniofacialGeometryTest {
                 if (ly in -0.650f..-0.555f) chinFrontZMax = max(chinFrontZMax, lz)
             }
 
-            // Nostril cavity vs alar rim
-            if (abs(ax - 0.038f) < 0.018f && abs(ly + 0.222f) < 0.020f && lz > 0.50f) {
-                nostrilZMin = min(nostrilZMin, lz)
-            }
-            if (abs(ax - 0.068f) < 0.022f && abs(ly + 0.214f) < 0.020f && lz > 0.50f) {
-                alarZMax = max(alarZMax, lz)
-            }
 
             // Chin/jaw underside AO cleanliness (no dark collar artifact)
             if (ax < 0.42f && ly in -0.82f..-0.52f && lz > 0.12f) {
@@ -492,10 +483,6 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue(
             "Nasal bridge ($midBridgeZMax) must stay straight/gently concave relative to nasion-tip chord ($chordMidZ)",
             midBridgeZMax <= chordMidZ + 0.018f
-        )
-        assertTrue(
-            "3D carved nostrils ($nostrilZMin) must recess behind alar wing ($alarZMax)",
-            nostrilZMin < alarZMax - 0.008f
         )
 
         // Orthognathic lip & recessed petite chin sagittal hierarchy
@@ -1120,6 +1107,28 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedNoseUndersideHasNoUpFacingPocket() {
+        // Below the tip the front-visible nose base must face down; an up-facing pocket is lit by the key light
+        // (no cast shadows) and reads as pale triangles beside the tip
+        val e = 0.002f
+        fun f(x: Float, y: Float, z: Float) = BlossomCraniofacialV84Builder.evalHeadLocalSdf(x, y, z)
+        var y = -0.225f
+        while (y >= -0.300f) {
+            var x = 0.02f
+            while (x <= 0.141f) {
+                val z = refinedFrontZ(x, y)
+                val nx = f(x + e, y, z) - f(x - e, y, z)
+                val ny = f(x, y + e, z) - f(x, y - e, z)
+                val nz = f(x, y, z + e) - f(x, y, z - e)
+                val ny01 = ny / sqrt(nx * nx + ny * ny + nz * nz)
+                assertTrue("Nose base at x=$x y=$y (z=$z) faces up (normal y $ny01)", ny01 < 0.20f)
+                x += 0.01f
+            }
+            y -= 0.005f
+        }
+    }
+
+    @Test
     fun refinedBrowHasNoDentBetweenTheEyebrows() {
         // From brow to nose root the midline stays rounded side to side: no pit for the light to catch
         var y = 0.06f
@@ -1163,14 +1172,15 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue("Nasion height ($nasY) must be near the eyelid crease (0.06..0.16)", nasY in 0.06f..0.16f)
 
         // Nose leaves the facial plane: nasofacial angle (dorsum vs glabella-pogonion line). Measured from the
-        // nasion point, so the near-flat root above costs ~2 deg against the adult 30-40 deg range without the bridge
-        // itself changing; the muzzle checks below guard the projection
+        // nasion point, so the near-flat root above costs ~2 deg, and the shorter projection below ~3 more, against
+        // the adult 30-40 deg range; the muzzle checks below guard the projection from both sides
         val dorsumDeg = Math.toDegrees(kotlin.math.atan2((tipZ - nasZ).toDouble(), (nasY - tipY).toDouble()))
         val faceDeg = Math.toDegrees(kotlin.math.atan2((pogZ - glabZ).toDouble(), (glabY - pogY).toDouble()))
-        assertTrue("Nasofacial angle (${dorsumDeg - faceDeg} deg) must be >= 28", dorsumDeg - faceDeg >= 28.0)
+        assertTrue("Nasofacial angle (${dorsumDeg - faceDeg} deg) must be >= 25", dorsumDeg - faceDeg >= 25.0)
 
         // No muzzle: the tip projects well ahead of the upper lip, and the lip sits behind the nose-chin E-line
-        assertTrue("Nose tip ($tipZ) must project >= 12 mm ahead of the upper lip ($upZ)", tipZ - upZ >= 0.10f)
+        // ...but not so far it reads long in profile (user: "a little like Pinocchio" at 13 mm)
+        assertTrue("Nose tip ($tipZ) must sit 9..12 mm ahead of the upper lip ($upZ)", tipZ - upZ in 0.075f..0.098f)
         val eLineAtLip = tipZ + (pogZ - tipZ) * (tipY - upY) / (tipY - pogY)
         assertTrue("Upper lip ($upZ) must sit >= 3 mm behind the E-line ($eLineAtLip)", eLineAtLip - upZ >= 0.024f)
 

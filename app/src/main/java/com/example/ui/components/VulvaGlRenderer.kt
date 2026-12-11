@@ -4148,13 +4148,13 @@ class VulvaGlTextureView(
                         float lny85 = rawIrisR * sin(rawAngle);
                         float uN85 = clamp(sign(vRestPos.x) * lnx85 * (0.138 / 0.128) / 0.94, -1.0, 1.0);
                         float tap85 = pow(max(1.0 - uN85 * uN85, 0.0), mix(0.72, 0.78, step(0.0, uN85)));
-                        float upLidLny85 = (0.0420 + 0.0085 * uN85 + (0.0352 + 0.0030 * uN85) * tap85 - 0.048) / 0.138;
-                        float loLidLny85 = (0.0420 + 0.0085 * uN85 - (0.0262 - 0.0040 * uN85) * tap85 - 0.048) / 0.138;
+                        float upLidLny85 = (0.0420 + 0.0085 * uN85 + (0.0465 + 0.0030 * uN85) * tap85 - 0.048) / 0.138;
+                        float loLidLny85 = (0.0420 + 0.0085 * uN85 - (0.0370 - 0.0040 * uN85) * tap85 - 0.048) / 0.138;
                         // visible lid edges sit inside the cut curves by the rolled lid thickness (measured: -0.065 / +0.037)
                         float belowUp85 = max(upLidLny85 - 0.065 - lny85, 0.0);
                         float aboveLo85 = max(lny85 - loLidLny85 - 0.037, 0.0);
                         lidContact85 = (1.0 - 0.56 * exp(-belowUp85 / 0.055) - 0.22 * exp(-belowUp85 / 0.22)) *
-                                       (1.0 - 0.24 * exp(-aboveLo85 / 0.045)) *
+                                       (1.0 - 0.34 * exp(-aboveLo85 / 0.050)) *
                                        (1.0 - 0.20 * smoothstep(0.55, 0.92, abs(uN85)));
                     }
                     vec3 eyeAlbedo = mix(scleraCol, irisCol, inIris);
@@ -5232,7 +5232,7 @@ class VulvaGlTextureView(
                             float eyeUC84 = (axC - 0.252) / 0.128;
                             float uNorm84 = clamp(eyeUC84 / 0.94, -1.0, 1.0);
                             float taper84 = pow(max(1.0 - uNorm84 * uNorm84, 0.0), mix(0.72, 0.78, step(0.0, uNorm84)));
-                            float uLidY84 = mix(0.0420 + 0.0085 * uNorm84 + (0.0352 + 0.0030 * uNorm84) * taper84, 0.0420 + 0.0085 * uNorm84 + (0.0495 + 0.0035 * uNorm84) * taper84, uHeadOriginal);
+                            float uLidY84 = mix(0.0420 + 0.0085 * uNorm84 + (0.0465 + 0.0030 * uNorm84) * taper84, 0.0420 + 0.0085 * uNorm84 + (0.0495 + 0.0035 * uNorm84) * taper84, uHeadOriginal);
                             float creaseY84 = uLidY84 + 0.0225;
                             float creaseMask84 = exp(-sq((hlyC - creaseY84) / 0.0074)) *
                                                  (1.0 - smoothstep(0.76, 0.96, abs(uNorm84))) *
@@ -5242,7 +5242,7 @@ class VulvaGlTextureView(
                                                 smoothstep(0.50, 0.62, hlzC);
                             float lidFold84 = smoothstep(uLidY84 + 0.004, uLidY84 + 0.020, hlyC) * (1.0 - smoothstep(creaseY84 - 0.002, creaseY84 + 0.010, hlyC)) *
                                               (1.0 - smoothstep(0.70, 0.96, abs(uNorm84))) * smoothstep(0.48, 0.60, hlzC);
-                            float lowerLash84 = exp(-sq((hlyC - (0.0420 + 0.0085 * uNorm84 - (0.0262 - 0.0040 * uNorm84) * taper84 - 0.0030)) / 0.0042)) *
+                            float lowerLash84 = exp(-sq((hlyC - (0.0420 + 0.0085 * uNorm84 - (0.0370 - 0.0040 * uNorm84) * taper84 - 0.0030)) / 0.0042)) *
                                                 (1.0 - smoothstep(0.62, 0.92, abs(uNorm84))) * smoothstep(0.50, 0.62, hlzC);
                             albedo = mix(albedo, albedo * vec3(0.90, 0.84, 0.83), lidFold84 * 0.34 * (1.0 - uHeadOriginal));
                             albedo = mix(albedo, albedo * mix(vec3(0.74, 0.64, 0.62), vec3(0.80, 0.73, 0.71), uHeadOriginal), creaseMask84 * mix(0.70, 0.46, uHeadOriginal));
