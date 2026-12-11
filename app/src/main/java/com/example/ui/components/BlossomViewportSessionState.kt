@@ -563,6 +563,21 @@ class BlossomViewportSessionState {
     internal val betaV84CraniofacialSdfState = mutableStateOf(true)
     var betaV84CraniofacialSdf: Boolean by betaV84CraniofacialSdfState
 
+    // Beta "Heads" picker: Original v84 = the v84 head as of commit 1d9e4d2 (only meaningful while v84 is on)
+    internal val betaV84OriginalState = mutableStateOf(false)
+    var betaV84Original: Boolean by betaV84OriginalState
+
+    /** Head currently selected in the Beta "Heads" picker; null when no head beta is on (legacy head). */
+    val headVariant: HeadVariant?
+        get() = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original)
+
+    fun selectHeadVariant(v: HeadVariant) {
+        val f = v.toFlags()
+        betaV84CraniofacialSdf = f.v84
+        betaV83AnatomicalFaceSculpt = f.v83
+        betaV84Original = f.v84Original
+    }
+
     /** Effective vulva elastic resistance (0f when toggled OFF while preserving last slider value). */
     val effectiveVulvaElasticity: Float
         get() = if (betaVulvaElasticityEnabled) {
@@ -667,6 +682,7 @@ class BlossomViewportSessionState {
         betaV82OpenMouthAndSkin = false
         betaV83AnatomicalFaceSculpt = false
         betaV84CraniofacialSdf = false
+        betaV84Original = false
     }
 
     // --- Live touch telemetry for Talk to Blossom (Alpha) body-state awareness ---

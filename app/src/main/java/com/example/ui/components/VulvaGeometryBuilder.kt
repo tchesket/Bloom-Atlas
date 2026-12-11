@@ -201,6 +201,8 @@ data class VulvaDeformationState(
     val betaV83AnatomicalFaceSculpt: Boolean = false,
     // v84.0 Milestone 1: Unified 3D Craniofacial-Cervical SDF & Feature-Conforming Quad-Loop Topology (hair untouched; OFF = v83 fallback)
     val betaV84CraniofacialSdf: Boolean = false,
+    /** Beta Heads picker: build the v84 head as it was at commit 1d9e4d2. */
+    val betaV84Original: Boolean = false,
     // v33.0 Dynamic physiological arousal wetness (0..1; ramps in pre-event, peaks at 1.0, decays over ~30s)
     val arousalWetness: Float = 0f,
     // v33.0 2-bone leg IK tremor & planted-heel contact signals (0f / false at rest)
