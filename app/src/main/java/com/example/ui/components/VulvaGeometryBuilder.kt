@@ -203,6 +203,7 @@ data class VulvaDeformationState(
     val betaV84CraniofacialSdf: Boolean = false,
     /** Beta Heads picker: build the v84 head as it was at commit 1d9e4d2. */
     val betaV84Original: Boolean = false,
+    val betaMakeHumanHead: Boolean = false,
     // v33.0 Dynamic physiological arousal wetness (0..1; ramps in pre-event, peaks at 1.0, decays over ~30s)
     val arousalWetness: Float = 0f,
     // v33.0 2-bone leg IK tremor & planted-heel contact signals (0f / false at rest)

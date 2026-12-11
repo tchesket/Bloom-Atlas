@@ -1320,6 +1320,7 @@ fun InteractiveVulva3DCanvas(
     var betaV83AnatomicalFaceSculpt by sessionState.betaV83AnatomicalFaceSculptState
     var betaV84CraniofacialSdf by sessionState.betaV84CraniofacialSdfState
     var betaV84Original by sessionState.betaV84OriginalState
+    var betaMakeHumanHead by sessionState.betaMakeHumanHeadState
 
     var activePresetOrdinal by sessionState.activePresetOrdinalState
     val activePreset: CameraAnglePreset? = activePresetOrdinal?.let { CameraAnglePreset.entries.getOrNull(it) }
@@ -4664,7 +4665,7 @@ fun InteractiveVulva3DCanvas(
                     ) {
                         if (betaMenuTab == BETA_TAB_HEADS) {
                             HeadVariantPicker(
-                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original),
+                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original, betaMakeHumanHead),
                                 onSelect = { v ->
                                     sessionState.selectHeadVariant(v)
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -9663,6 +9664,7 @@ private fun BlossomGlViewportSync(
         betaV83AnatomicalFaceSculpt = sessionState.betaV83AnatomicalFaceSculpt,
         betaV84CraniofacialSdf = sessionState.betaV84CraniofacialSdf,
         betaV84Original = sessionState.betaV84Original,
+        betaMakeHumanHead = sessionState.betaMakeHumanHead,
         arousalWetness = sessionState.arousalWetness,
         clitoralEngorgement = sessionState.clitoralEngorgement,
         leftArmPose = if (animatables.leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,

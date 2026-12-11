@@ -14,9 +14,9 @@ class BlossomHeadVariantTest {
     @Test fun originalMapsToV84PlusOriginal() = assertEquals(HeadFlags(true, true, true), HeadVariant.V84_ORIGINAL.toFlags())
     @Test fun v83MapsToV83Only() = assertEquals(HeadFlags(false, true, false), HeadVariant.V83.toFlags())
 
-    @Test fun unavailableMakeHumanFallsBackToRefined() {
-        assertFalse(HeadVariant.MAKEHUMAN.available)
-        assertEquals(HeadVariant.V84_REFINED.toFlags(), HeadVariant.MAKEHUMAN.toFlags())
+    @Test fun makeHumanMapsToV84PlusMakeHuman() {
+        assertTrue(HeadVariant.MAKEHUMAN.available)
+        assertEquals(HeadFlags(true, true, false, true), HeadVariant.MAKEHUMAN.toFlags())
     }
 
     @Test fun defaultIsRefinedAndMatchesTodaysFlags() {
@@ -37,9 +37,20 @@ class BlossomHeadVariantTest {
         assertEquals(HeadVariant.V83, s.headVariant)
     }
 
-    @Test fun selectingMakeHumanWhileUnavailableGivesRefined() {
+    @Test fun selectingMakeHumanSetsFlag() {
         val s = BlossomViewportSessionState(); s.selectHeadVariant(HeadVariant.V83); s.selectHeadVariant(HeadVariant.MAKEHUMAN)
-        assertEquals(HeadVariant.V84_REFINED, s.headVariant)
+        assertTrue(s.betaMakeHumanHead); assertTrue(s.betaV84CraniofacialSdf); assertFalse(s.betaV84Original)
+        assertEquals(HeadVariant.MAKEHUMAN, s.headVariant)
+    }
+
+    @Test fun selectingRefinedClearsMakeHuman() {
+        val s = BlossomViewportSessionState(); s.selectHeadVariant(HeadVariant.MAKEHUMAN); s.selectHeadVariant(HeadVariant.V84_REFINED)
+        assertFalse(s.betaMakeHumanHead); assertEquals(HeadVariant.V84_REFINED, s.headVariant)
+    }
+
+    @Test fun resetAllBetasClearsMakeHuman() {
+        val s = BlossomViewportSessionState(); s.selectHeadVariant(HeadVariant.MAKEHUMAN); s.disableAllBetaToggles()
+        assertFalse(s.betaMakeHumanHead); assertEquals(HeadVariant.LEGACY, s.headVariant)
     }
 
     @Test fun legacyMapsToNoHeadBetas() = assertEquals(HeadFlags(false, false, false), HeadVariant.LEGACY.toFlags())
