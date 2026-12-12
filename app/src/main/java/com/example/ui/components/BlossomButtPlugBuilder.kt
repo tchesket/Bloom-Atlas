@@ -21,6 +21,16 @@ internal object BlossomButtPlugBuilder {
     const val PLUG_VERTEX_COUNT = PLUG_RADIAL_COLS * PLUG_PROFILE_ROWS
     const val PLUG_INDEX_COUNT = (PLUG_RADIAL_COLS - 1) * (PLUG_PROFILE_ROWS - 1) * 6
 
+    /** How far the plug slides out along its axis at full withdraw: the widest bulb section reaches the ring. */
+    const val WITHDRAW_TRAVEL = 0.120f
+
+    /** Radius of the plug section sitting in the anal ring at [withdraw] (0 = seated at the neck, 1 = bulb). */
+    fun radiusAtSphincter(withdraw: Float): Float {
+        // Matches the bulb-to-neck profile segment: s = -0.120 + 0.120u, r = 0.130 - 0.062 smoothStep(u)
+        val u = 1f - withdraw.coerceIn(0f, 1f)
+        return 0.130f - 0.062f * smoothStep(0f, 1f, u)
+    }
+
     data class ButtPlugAnchor(
         val cx: Float,
         val cy: Float,

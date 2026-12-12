@@ -272,6 +272,8 @@ data class VulvaDeformationState(
     val rightLegExtend: Float = 0f,
     // 3D butt plug accessory toggle (default false so baseline scene & tests stay bit-identical)
     val showButtPlug: Boolean = false,
+    // How far the plug is drawn out (0 = seated at the neck, 1 = widest bulb in the ring); press-and-hold drag
+    val buttPlugWithdraw: Float = 0f,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
@@ -902,6 +904,7 @@ class VulvaAnatomySceneMesh {
         private set
     private var lastAppliedButtPlugShow = false
     private var lastVulvaButtPlugShow = false
+    private var lastVulvaButtPlugWithdraw = 0f
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -1724,6 +1727,7 @@ class VulvaAnatomySceneMesh {
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
+                (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw) ||
                 rubContactChanged(state) ||
                 (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
@@ -2589,7 +2593,8 @@ class VulvaAnatomySceneMesh {
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
-                state.showButtPlug != lastVulvaButtPlugShow
+                state.showButtPlug != lastVulvaButtPlugShow ||
+                (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw)
             val effectiveEngorgement = resolveClitoralEngorgement(state)
             if (pelvisVulvaNeedsUpdate) {
                 updateContouredPelvis(state)
@@ -2679,6 +2684,7 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3HoodMonsUpperStrength = state.betaV3HoodMonsUpperStrength
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
         lastVulvaButtPlugShow = state.showButtPlug
+        lastVulvaButtPlugWithdraw = state.buttPlugWithdraw
         lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
         val rubW = clitoralRubContactWeight(state)
         lastVulvaRubW = rubW
@@ -2831,10 +2837,11 @@ class VulvaAnatomySceneMesh {
         ny /= len
         nz /= len
         val gluteShiftY = (s.leftGluteY + s.rightGluteY) * 0.06f
+        val pull = s.buttPlugWithdraw.coerceIn(0f, 1f) * BlossomButtPlugBuilder.WITHDRAW_TRAVEL
         return BlossomButtPlugBuilder.ButtPlugAnchor(
             cx = 0f,
-            cy = anusY + gluteShiftY,
-            cz = baseZ + 0.012f,
+            cy = anusY + gluteShiftY + ny * pull,
+            cz = baseZ + 0.012f + nz * pull,
             nx = 0f,
             ny = ny,
             nz = nz
@@ -3386,19 +3393,29 @@ class VulvaAnatomySceneMesh {
 
         val aCenterY = -0.86f + anusShiftY
         if (s.showButtPlug) {
-            // Radially stretched anal orifice around the inserted butt plug neck + raised taut sphincter cuff
-            val aDx = x / 0.118f
-            val aDy = (y - aCenterY) / 0.130f
+            // Radially stretched anal orifice around the inserted butt plug neck + raised taut sphincter cuff;
+            // drawing the plug out dilates the whole ring outward by the extra bulb radius now passing through it,
+            // measured along the tilted perineal skin (y projects foreshortened), so the ring hugs the round bulb
+            // instead of growing up the perineal slope
+            val plugPull = s.buttPlugWithdraw.coerceIn(0f, 1f)
+            val ringExtra = BlossomButtPlugBuilder.radiusAtSphincter(plugPull) - BlossomButtPlugBuilder.radiusAtSphincter(0f)
+            val ringStretch = BlossomButtPlugDrag.stretchFraction(plugPull)
+            val skinDy = (y - aCenterY) * ANUS_SKIN_Y_FORESHORTEN_INV
+            val skinD = sqrt(x * x + skinDy * skinDy)
+            val ringShrink = if (ringExtra < 1e-6f) 1f else if (skinD > 1e-6f) (skinD - ringExtra).coerceAtLeast(0f) / skinD else 0f
+            val aDx = x * ringShrink / 0.118f
+            val aDy = (y - aCenterY) * ringShrink / 0.130f
             val aR2 = aDx * aDx + aDy * aDy
             if (aR2 < 16f) {
                 val aR = sqrt(aR2)
                 val aAngle = fastAtan2(aDy, aDx)
                 val cos11 = fastCos(aAngle * 11f + 0.4f)
                 val radialFoldMask = fastExpNeg(((aR - 0.98f) / 0.52f).let { it * it }) * smoothStep(0.50f, 0.78f, aR)
-                val radialFolds = (0.0045f * cos11 + 0.0028f * fastSin(aAngle * 7f - 0.8f)) * radialFoldMask
-                val sphincterCuff = 0.030f * fastExpNeg(((aR - 0.80f) / 0.25f).let { it * it })
+                val radialFolds = (0.0045f * cos11 + 0.0028f * fastSin(aAngle * 7f - 0.8f)) * radialFoldMask *
+                    (1f - 0.8f * ringStretch)
+                val sphincterCuff = (0.030f + 0.012f * plugPull) * fastExpNeg(((aR - 0.80f) / 0.25f).let { it * it })
                 val spreadCushion = 0.010f * fastExpNeg(((aR - 1.15f) / 0.62f).let { it * it })
-                dz += sphincterCuff + spreadCushion + radialFolds - 0.145f * fastExpNeg(aR2 * 3.15f)
+                dz += sphincterCuff + spreadCushion + radialFolds - 0.145f * fastExpNeg(aR * aR * 3.15f)
                 val cuffMask = fastExpNeg(((aR - 0.72f) / 0.30f).let { it * it })
                 w.anusMucosaHint = (fastExpNeg(aR2 * 2.4f) * 0.44f + cuffMask * 0.34f).coerceIn(0f, 0.72f)
                 w.anusCenterAo = (fastExpNeg(aR2 * 3.6f) * 0.76f + (0.5f - 0.5f * cos11) * radialFoldMask * 0.14f).coerceIn(0f, 0.88f)
@@ -4494,6 +4511,8 @@ class VulvaAnatomySceneMesh {
 
         // RUB_CLITORIS fingertip pad contact: two pads side by side across the hood, pressing in, with the skin
         // pushed ahead of the stroke bunching into a low ridge.
+        /** 1/|nz| of the perineal skin at the anus (anchor normal ≈ (0, -0.75, 0.66)): a skin distance along y projects to 0.66 of it. */
+        internal const val ANUS_SKIN_Y_FORESHORTEN_INV = 1.5f
         internal const val RUB_PAD_HALF_SPAN_X = 0.026f
         internal const val RUB_PRESS_DEPTH = 0.0068f
         internal const val RUB_PRESS_SIGMA_X = 0.020f
