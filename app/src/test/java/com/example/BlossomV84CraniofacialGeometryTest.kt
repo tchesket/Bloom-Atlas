@@ -1120,6 +1120,27 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedMidfaceHasLidCheekJunctionMalarPointAndMildAsymmetry() {
+        // Under the lower lid the surface must dip into a shallow lid-cheek junction (not one plane from lid to cheek)
+        fun convY(x: Float, y: Float, h: Float) = refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x, y + h) + refinedFrontZ(x, y - h))
+        // (the lid stays fuller than the trough below it: the old face ran lid to cheek as one concave sweep, step 0.0005)
+        val junction = (0..6).minOf { convY(0.22f, -0.058f - 0.005f * it, 0.022f) }
+        val lid = convY(0.22f, -0.050f, 0.022f)
+        assertTrue("lid-cheek junction must be concave (min convexity=$junction)", junction <= -0.0025f)
+        assertTrue("lower lid must stay fuller than the junction (lid=$lid junction=$junction)", lid - junction >= 0.0014f)
+        // The cheekbone has a high point and an arch running back toward the ear, not just a broad roll
+        val malar = convY(0.335f, -0.090f, 0.040f)
+        assertTrue("malar eminence must read as a convex point (convexity=$malar)", malar >= 0.0032f)
+        val arch = convY(0.46f, -0.050f, 0.035f)
+        assertTrue("zygomatic arch must read as a ridge (convexity=$arch)", arch >= 0.0130f)
+        // Mild asymmetry: the cheeks differ by a fraction of a millimetre, while the orbits stay mirror-exact
+        val cheekDiff = abs(refinedFrontZ(0.29f, -0.17f) - refinedFrontZ(-0.29f, -0.17f))
+        assertTrue("cheeks must differ slightly left/right (diff=$cheekDiff)", cheekDiff in 0.0005f..0.0040f)
+        val orbitDiff = abs(refinedFrontZ(0.25f, -0.02f) - refinedFrontZ(-0.25f, -0.02f))
+        assertTrue("orbits must stay mirror-exact (diff=$orbitDiff)", orbitDiff < 0.0001f)
+    }
+
+    @Test
     fun refinedNoseTipAndAlaeReadAsSeparateForms() {
         // Across the nose base the tip lobule, each alar wing and the cheek must read as separate forms: a soft groove
         // between tip and ala, a convex ala, and an alar-facial crease where the ala meets the cheek

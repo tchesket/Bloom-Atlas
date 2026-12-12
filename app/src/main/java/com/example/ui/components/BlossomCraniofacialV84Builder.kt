@@ -600,6 +600,39 @@ internal object BlossomCraniofacialV84Builder {
             dHead += SUBMALAR_PLANE * subm
         }
 
+        // Round 4 midface structure. Below ly -0.085 everything here may differ left/right; above it the field stays
+        // mirror-exact (the eyeball coverage test pins the orbit to 1e-5)
+        if (lz > 0.18f && ax > 0.10f && ax < 0.58f && ly > -0.40f && ly < 0.02f) {
+            val dEye = sqrt((ax - EYE_CENTER_X).let { it * it } + (ly - EYE_CENTER_Y).let { it * it } +
+                (lz - SCULPT_EYE_CENTER_Z).let { it * it })
+            val offLidShell = smoothStep(EYE_RADIUS + 0.010f, EYE_RADIUS + 0.026f, dEye)
+            // Malar eminence (the cheekbone's high point) and the zygomatic arch running back from it toward the ear,
+            // so the cheek shows bone under soft tissue in 3/4 view instead of one rounded plane
+            val mu = (ax - 0.335f) * 0.940f + (ly + 0.090f) * 0.342f
+            val mv = -(ax - 0.335f) * 0.342f + (ly + 0.090f) * 0.940f
+            val malar = exp(-((mu / 0.052f).let { it * it } + (mv / 0.032f).let { it * it })) * smoothStep(0.44f, 0.54f, lz)
+            val archY = -0.062f + 0.10f * (ax - 0.40f)
+            val arch = exp(-((ly - archY) / 0.024f).let { it * it }) * smoothStep(0.38f, 0.46f, ax) *
+                smoothStep(0.18f, 0.30f, lz) * (1f - smoothStep(0.50f, 0.58f, lz))
+            // Lid-cheek junction: a shallow trough curving from the inner corner down and out under the lower lid,
+            // with the lid's own soft fullness above it, so the lower lid hands off to the cheek
+            val juncY = -0.064f - 0.026f * ((ax - 0.170f) / 0.200f).coerceIn(0f, 1f)
+            val juncSpan = smoothStep(0.11f, 0.17f, ax) * (1f - smoothStep(0.32f, 0.40f, ax))
+            val junction = exp(-((ly - juncY) / 0.022f).let { it * it }) * juncSpan * smoothStep(0.50f, 0.58f, lz)
+            val lidFull = exp(-((ly - (juncY + 0.026f)) / 0.015f).let { it * it }) * juncSpan * smoothStep(0.52f, 0.60f, lz)
+            dHead -= 0.0036f * malar + 0.0024f * arch + 0.0012f * lidFull
+            dHead += 0.0013f * junction * offLidShell
+            // Mild natural asymmetry and soft-tissue variation: one cheek ~0.1 mm fuller and a broad, low ripple of
+            // tissue volume (~30 mm wavelength, <0.1 mm), so the two halves are not mirror copies
+            val asymGate = smoothStep(-0.085f, -0.135f, ly) * smoothStep(0.12f, 0.20f, ax) * smoothStep(0.30f, 0.44f, lz)
+            if (asymGate > 0f) {
+                val side = if (lx > 0f) 1f else -1f
+                val cheekMass = exp(-(((ax - 0.290f) / 0.090f).let { it * it } + ((ly + 0.170f) / 0.080f).let { it * it }))
+                val ripple = sin(lx * 23.0f + 1.3f) * sin(ly * 19.0f + 0.4f + 0.6f * side)
+                dHead -= asymGate * (0.0011f * side * cheekMass + 0.0007f * ripple)
+            }
+        }
+
         // ---------------------------------------------------------------------
         // LAYER 3: SLENDER, SOFTLY ROUNDED FEMININE NOSE MATCHING REFERENCE PANELS 1-3
         // ---------------------------------------------------------------------
