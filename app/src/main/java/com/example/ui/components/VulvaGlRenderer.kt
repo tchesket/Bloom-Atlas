@@ -5253,11 +5253,14 @@ class VulvaGlTextureView(
                                 dustyRoseC *= vec3(1.020, 0.950, 0.960);
                                 dustyRoseC *= 1.0 - 0.14 * lipBorderC - 0.12 * lipPartDeepC;
                                 dustyRoseC *= 1.0 + 0.11 * lowerFullC + 0.06 * upperFullC;
-                                dustyRoseC *= mix(0.975, 1.025, lipLinesC);
+                                // Round 4: lip lines vary in strength along the lip instead of one even comb
+                                dustyRoseC *= 1.0 + (lipLinesC - 0.5) * (0.035 + 0.045 * vnoise3(vec3(hlxC * 38.0, hlyC * 26.0, 1.9)));
                             }
                             albedo = mix(albedo, dustyRoseC, lipPixMaskC * mix(mix(0.78, 0.85, v81Or82Mouth), mix(0.88, mix(0.90, 0.82, uHeadOriginal), v84Face), v83Face));
                             // v85: pale vermilion-border roll just above the upper lip line (reference cupid's bow definition)
                             albedo *= 1.0 + v84Face * (1.0 - uHeadOriginal) * 0.050 * exp(-sq((hlyC - (uTopC + 0.0075)) / 0.0042)) * spanEdgeC * antMaskC * (1.0 - mouthOpenC * 0.5);
+                            // Round 4 (Refined): a faint pale rim under the lower vermilion border defines the lower lip edge
+                            albedo *= 1.0 + refinedLipC * 0.032 * exp(-sq((hlyC - (lBotC - 0.0085)) / 0.0055)) * spanEdgeC * antMaskC;
 
                             // Deepen recessed oral cavity: v84 uses true 3D mucosal sleeve depth + vertex mucosa (zero rectangular cutout!),
                             // while v81/v82/v83 preserve their exact legacy cavityGapC mask.

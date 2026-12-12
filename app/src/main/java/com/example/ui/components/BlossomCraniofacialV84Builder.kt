@@ -422,9 +422,23 @@ internal object BlossomCraniofacialV84Builder {
 
         // Mentolabial sulcus (reference profile): soft concave fold between the lower lip and the chin point
         if (ly in -0.64f..-0.46f && ax < 0.24f && lz > 0.50f) {
-            val sulcus = exp(-(((ly + 0.536f) / 0.030f).let { it * it } + (ax / 0.115f).let { it * it })) *
+            // Round 4: the fold curves up toward the mouth corners with the lower lip instead of running flat across
+            val sulcusY = -0.536f + 0.80f * ax * ax
+            val sulcus = exp(-(((ly - sulcusY) / 0.030f).let { it * it } + (ax / 0.122f).let { it * it })) *
                 smoothStep(0.56f, 0.68f, lz)
-            dHead += 0.0150f * sulcus
+            dHead += 0.0165f * sulcus
+        }
+
+        // Round 4 lower face: the chin's volume sits on two soft mental tubercles rather than one central point, and
+        // the lower jaw carries a little more soft tissue above the chin, so the outline is a soft U, not a V
+        if (ly in -0.72f..-0.46f && ax < 0.36f && lz > -0.04f) {
+            val tubercles = exp(-(((ax - 0.078f) / 0.046f).let { it * it } + ((ly + 0.615f) / 0.046f).let { it * it })) *
+                smoothStep(0.66f, 0.74f, lz)
+            val chinPoint = exp(-((ax / 0.030f).let { it * it } + ((ly + 0.612f) / 0.040f).let { it * it })) *
+                smoothStep(0.70f, 0.76f, lz)
+            val paramental = exp(-((ly + 0.585f) / 0.045f).let { it * it }) * smoothStep(0.16f, 0.24f, ax) *
+                smoothStep(-0.02f, 0.12f, lz) * (1f - smoothStep(0.62f, 0.72f, lz))
+            dHead -= 0.0040f * tubercles - 0.0012f * chinPoint + 0.0110f * paramental
         }
 
         // Subtle buccal hollow beneath the cheekbone (adult soft-tissue contour)
@@ -467,7 +481,9 @@ internal object BlossomCraniofacialV84Builder {
             val subTrimZone = smoothStep(-0.34f, -0.06f, lz)
             if (subTrimZone > 0.0001f) {
                 val subTrimPlane = chinCurveY - ly - 0.26f * (1f - subTrimZone)
-                dHead = smax(dHead, subTrimPlane, 0.070f + 0.020f * smoothStep(0.30f, 0.55f, lz))
+                // Round 4: a rounder border under the back of the jaw body, so the jaw rolls into the neck instead of a cut edge
+                // (kept below ly -0.48: higher up it would narrow the front outline at mouth level)
+                dHead = smax(dHead, subTrimPlane, 0.070f + 0.016f * smoothStep(0.24f, 0.02f, lz) * smoothStep(-0.48f, -0.58f, ly) + 0.020f * smoothStep(0.30f, 0.55f, lz))
             }
         }
 
@@ -768,7 +784,7 @@ internal object BlossomCraniofacialV84Builder {
                 smoothStep(0.67f, 0.76f, lz)
             val philtrumRidge = exp(-(((ax - philColX) / 0.014f).let { it * it } + ((ly + 0.316f) / 0.044f).let { it * it })) *
                 smoothStep(0.67f, 0.76f, lz)
-            dHead += 0.0030f * philtrumDimple - 0.0018f * philtrumRidge
+            dHead += 0.0032f * philtrumDimple - 0.0024f * philtrumRidge
 
             val lipU = (ax / LIP_HALF_W).coerceIn(0f, 1.45f)
             val lipSpan = Math.pow((1f - (lipU * lipU).coerceAtMost(1f)).toDouble(), 0.78).toFloat()
@@ -827,6 +843,13 @@ internal object BlossomCraniofacialV84Builder {
             val cornerDimple = exp(-(((ax - (LIP_HALF_W + 0.004f)) / 0.023f).let { it * it } + ((ly - lipPartY) / 0.021f).let { it * it })) *
                 smoothStep(0.52f, 0.66f, lz)
             dHead += 0.0038f * lipLineCrease + 0.0022f * cornerDimple
+            // Round 4 corners: the vermilion tucks into a small commissure fold, with the modiolus (where the cheek
+            // muscles meet) as a soft mound just outside it, instead of the lips ending in rounded caps
+            val commissure = exp(-(((ax - (LIP_HALF_W - 0.002f)) / 0.015f).let { it * it } + ((ly - lipPartY) / 0.011f).let { it * it })) *
+                smoothStep(0.56f, 0.66f, lz)
+            val modiolus = exp(-(((ax - (LIP_HALF_W + 0.030f)) / 0.022f).let { it * it } + ((ly - (lipPartY - 0.004f)) / 0.026f).let { it * it })) *
+                smoothStep(0.50f, 0.62f, lz)
+            dHead += 0.0050f * commissure - 0.0032f * modiolus
 
             // Soft, gentle mentolabial curve easing organically into the petite softly rounded chin
             val mentolabial = exp(-((ax / 0.120f).let { it * it } + ((ly + 0.514f) / 0.044f).let { it * it })) *

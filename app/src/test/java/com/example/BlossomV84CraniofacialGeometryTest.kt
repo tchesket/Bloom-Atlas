@@ -1355,6 +1355,23 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue("chin width at y -0.64 must be preserved ($chin)", chin in 0.2090f..0.2210f)
     }
 
+    @Test
+    fun refinedLowerFaceIsASoftUWithABroadChinAndTuckedLipCorners() {
+        // Front outline: convex between jaw and chin (old geometry tapered nearly straight: 0.0037)
+        val taper = refinedFrontHalfWidth(-0.575f) - 0.5f * (refinedFrontHalfWidth(-0.525f) + refinedFrontHalfWidth(-0.625f))
+        assertTrue("lower-face outline must be a soft U, not a V (convexity=$taper)", taper >= 0.0055f)
+        // Chin volume spread over two mental tubercles: the front falls off less across the chin (old 0.0238)
+        val chinFall = refinedFrontZ(0f, -0.61f) - refinedFrontZ(0.08f, -0.61f)
+        assertTrue("chin front must be broad, not point-focused (fall over 0.08=$chinFall)", chinFall <= 0.0215f)
+        // Lip corners tuck into a commissure fold (old corner was flat: d2x -0.0003, d2y -0.0007)
+        val y = BlossomCraniofacialV84Builder.LIP_PART_CENTER_Y + 0.0135f
+        val cx = 0.176f
+        val d2x = refinedFrontZ(cx, y) - 0.5f * (refinedFrontZ(cx - 0.015f, y) + refinedFrontZ(cx + 0.015f, y))
+        val d2y = refinedFrontZ(cx, y) - 0.5f * (refinedFrontZ(cx, y + 0.012f) + refinedFrontZ(cx, y - 0.012f))
+        assertTrue("lip corner must tuck in across (d2x=$d2x)", d2x <= -0.0025f)
+        assertTrue("lip corner must tuck in vertically (d2y=$d2y)", d2y <= -0.0025f)
+    }
+
     // Round 4: parallel eye axes read as a stare past the viewer; the Refined eyes toe in ~2.5 deg, Original v84 stays parallel
     @Test
     fun refinedEyesConvergeAndOriginalEyesStayParallel() {
