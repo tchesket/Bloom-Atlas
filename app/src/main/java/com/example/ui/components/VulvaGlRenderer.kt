@@ -4402,6 +4402,14 @@ class VulvaGlTextureView(
                 // Finer, velvety portrait skin micro-normal on face & chest (strictly isolated by anatomical mesh identity!)
                 float allowHeadOrNeck = max(uMeshSurfaceFlags.x, uMeshSurfaceFlags.y);
                 float isHeadRegion = smoothstep(5.40, 5.62, vRestPos.y) * uMeshSurfaceFlags.x;
+                // Round 5 (refined v84): the flat 5.40-5.62 band cut across the underside of this head's chin, so the face
+                // shading ended in a line along the jaw; fade instead from just below the jaw line (head-local submental
+                // curve) down the neck to the stitch, so chin and jaw underside are all face and the change is spread
+                if (uBetaV81Flags.w > 0.5 && uHeadOriginal < 0.5) {
+                    float hxJ = clamp(abs(vRestPos.x) / (1.254 * 0.44), 0.0, 1.0);
+                    float jawW = 6.39 + 1.254 * (-0.722 + 0.29 * hxJ * hxJ);
+                    isHeadRegion = smoothstep(5.29, jawW - 0.02, vRestPos.y) * uMeshSurfaceFlags.x;
+                }
                 float submentalDown = (1.0 - smoothstep(5.66, 5.92, vRestPos.y)) * smoothstep(0.06, -0.44, N.y) * allowHeadOrNeck;
                 float faceVelvet = mix(
                     smoothstep(5.25, 5.85, vRestPos.y),
@@ -5601,9 +5609,14 @@ class VulvaGlTextureView(
                                   vec3(0.24, 0.14, 0.08) * jointSss;
                 vec3 sssWrapFill = mix(vec3(0.46, 0.24, 0.12), vec3(0.66, 0.36, 0.18), mucosa) +
                                    vec3(0.18, 0.10, 0.06) * jointSss;
-                sssWrapKey = mix(sssWrapKey, vec3(0.54, 0.42, 0.32), headV83Mask * 0.78);
+                // Round 5 (refined v84): the neck and upper shoulders take the face's wrap, so the skin under the jaw is
+                // one material; the body's red-shifted wrap (plus the joint boost at the neck-shoulder junction) turned
+                // the terminator beside the neck into a red-purple patch under the side light
+                float neckSkinR5 = smoothstep(4.45, 4.95, vRestPos.y) * (1.0 - mucosa) * max(uMeshSurfaceFlags.x, uMeshSurfaceFlags.y) *
+                    uBetaV81Flags.w * (1.0 - uHeadOriginal);
+                sssWrapKey = mix(sssWrapKey, vec3(0.54, 0.42, 0.32), max(headV83Mask, neckSkinR5) * 0.78);
                 sssWrapKey = mix(sssWrapKey, vec3(0.58, 0.50, 0.43), submentalJawClean * 0.90);
-                sssWrapFill = mix(sssWrapFill, vec3(0.44, 0.36, 0.29), headV83Mask * 0.72);
+                sssWrapFill = mix(sssWrapFill, vec3(0.44, 0.36, 0.29), max(headV83Mask, neckSkinR5) * 0.72);
                 sssWrapFill = mix(sssWrapFill, vec3(0.48, 0.42, 0.37), submentalJawClean * 0.88);
                 vec3 diffKeyRGB = clamp((vec3(NdotL1) + sssWrapKey) / (vec3(1.0) + sssWrapKey), 0.0, 1.0);
                 // Refined face: the wrapped key fades out on a soft tail instead of a hard cut-off. With the cut-off,
@@ -5612,7 +5625,8 @@ class VulvaGlTextureView(
                 {
                     vec3 xk = (vec3(NdotL1) + sssWrapKey) / (vec3(1.0) + sssWrapKey);
                     vec3 softK = min(0.12 * log(vec3(1.0) + exp(xk / 0.12)), vec3(1.0));
-                    diffKeyRGB = mix(diffKeyRGB, softK, headV83Mask * uBetaV81Flags.w * (1.0 - uHeadOriginal));
+                    // (Round 5: and over the neck, matching the face's wrap there)
+                    diffKeyRGB = mix(diffKeyRGB, softK, max(headV83Mask * uBetaV81Flags.w * (1.0 - uHeadOriginal), neckSkinR5));
                 }
                 vec3 diffFillRGB = clamp((vec3(NdotL2) + sssWrapFill) / (vec3(1.0) + sssWrapFill), 0.0, 1.0);
                 vec3 keyPowExp = mix(vec3(0.90, 1.05, 1.22), vec3(0.96, 1.00, 1.04), max(headV83Mask * 0.75, submentalJawClean * 0.92));
