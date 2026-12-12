@@ -5391,8 +5391,10 @@ class VulvaGlTextureView(
                                 // tilted up ~20 deg; a defined edge with a soft rim rather than a blurred dot
                                 float rnDx = axC - 0.045;
                                 float rnDy = hlyC + 0.239;
-                                float rnD = length(vec2((0.940 * rnDx + 0.342 * rnDy) / 0.0205, (-0.342 * rnDx + 0.940 * rnDy) / 0.0100));
+                                float rnD = length(vec2((0.940 * rnDx + 0.342 * rnDy) / 0.0280, (-0.342 * rnDx + 0.940 * rnDy) / 0.0135));
                                 nosDark83 = mix(nosDark83, ((1.0 - smoothstep(0.30, 1.0, rnD)) * 0.85 + exp(-rnD * rnD) * 0.15) * antMaskC, refinedNose);
+                                // Round 4: a faint lighter alar rim framing each opening (articulates the nostril edge)
+                                albedo *= 1.0 + 0.045 * refinedNose * exp(-sq((rnD - 1.18) / 0.16)) * antMaskC;
                                 float alarShade83 = exp(-sq((axC - 0.088 - 0.012 * refinedNose) / mix(0.013, 0.0115, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.11, v84Face);
                                 // Subtle curved underside shadow beneath the petite nose tip & delicate philtrum dimple in v84
                                 float tipUnder84 = v84Face * exp(-sq(axC / 0.048) - sq((hlyC + 0.236) / 0.012)) * antMaskC * 0.055;

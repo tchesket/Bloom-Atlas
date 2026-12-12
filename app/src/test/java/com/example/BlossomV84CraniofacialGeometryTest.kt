@@ -1360,4 +1360,26 @@ class BlossomV84CraniofacialGeometryTest {
         assertEquals("Original v84 left eye stays parallel", 0f, ol, 0.0015f)
         assertEquals("Original v84 right eye stays parallel", 0f, or, 0.0015f)
     }
+
+    // Round 4: build-time SDF occlusion darkens the real alar crease (the hand-placed patch sat 2-3 mm inside it)
+    // while the open tip front stays lit
+    @Test
+    fun refinedCavityOcclusionFollowsTheAlarCrease() {
+        fun cavAt(x: Float, y: Float): Float {
+            val w = BlossomUpperBodyBuilder.v84HeadLocalToWorld(x, y, refinedFrontZ(x, y))
+            var n = BlossomCraniofacialV84Builder.evalUnifiedWorldNormal(w[0], w[1], w[2])
+            repeat(4) { // snap onto the surface like the projected mesh vertices
+                val sd = BlossomCraniofacialV84Builder.evalUnifiedWorldSdf(w[0], w[1], w[2])
+                for (k in 0..2) w[k] -= n[k] * sd
+                n = BlossomCraniofacialV84Builder.evalUnifiedWorldNormal(w[0], w[1], w[2])
+            }
+            return BlossomCraniofacialV84Builder.sdfCavityAo(w[0], w[1], w[2], n[0], n[1], n[2])
+        }
+        val crease = (0..4).minOf { k -> cavAt(0.125f + 0.004f * k, -0.214f) }
+        val dome = cavAt(0.019f, -0.207f)
+        val tipMid = cavAt(0.0f, -0.205f)
+        assertTrue("alar crease must read as a crease (occlusion $crease)", crease < 0.94f)
+        assertTrue("tip domes must stay open (occlusion $dome)", dome > 0.97f)
+        assertTrue("the faint interdomal notch must not read as a dark pit (occlusion $tipMid)", tipMid > 0.95f)
+    }
 }

@@ -613,7 +613,8 @@ internal object BlossomCraniofacialV84Builder {
             // steady angle until they sink into the cheeks, so the bridge, tip and alae read as one form
             val dorsumT = ((0.060f - ly) / 0.254f).coerceIn(0f, 1f)
             val wedgeK = WEDGE_SLOPE_TOP + (WEDGE_SLOPE_BASE - WEDGE_SLOPE_TOP) * dorsumT
-            val wedgeE = 0.030f + 0.012f * dorsumT
+            // Round 4: a slightly narrower rounded ridge so the dorsum reads as a bridge with sidewall planes
+            val wedgeE = 0.021f + 0.011f * dorsumT
             val ridgeZ = 0.732f + (0.060f - ly) * NOSE_RIDGE_SLOPE
             val dWedge = (dorsumFinalZ - ridgeZ + wedgeK * (sqrt(ax * ax + wedgeE * wedgeE) - wedgeE)) /
                 sqrt(1f + wedgeK * wedgeK)
@@ -668,12 +669,16 @@ internal object BlossomCraniofacialV84Builder {
 
             // Smooth organic cheek-to-sidewall integration (zero inner-canthus fold!), with a tighter blend up at
             // the root so the brow does not fill in the nasion
-            dHead = smin(dHead, dNose, 0.096f - 0.040f * smoothStep(-0.02f, 0.10f, ly))
+            // Round 4: a firmer sidewall-to-cheek junction through the middle of the nose (not at the root)
+            val sidewallBand = smoothStep(-0.25f, -0.18f, ly) * (1f - smoothStep(-0.06f, 0.02f, ly))
+            dHead = smin(dHead, dNose, 0.096f - 0.040f * smoothStep(-0.02f, 0.10f, ly) - 0.012f * sidewallBand)
 
             // Subtle anatomical alar-facial sulcus wrapping cleanly around each compact nostril wing
-            val alarCrease = exp(-(((ax - (ALA_X + 0.044f)) / 0.0150f).let { it * it } + ((ly + 0.224f) / 0.030f).let { it * it })) *
+            // soft below its centre so the crease's lower wall does not turn up toward the key light
+            val alarCreaseSy = if (ly < -0.216f) 0.052f else 0.028f
+            val alarCrease = exp(-(((ax - (ALA_X + 0.050f)) / 0.0150f).let { it * it } + ((ly + 0.216f) / alarCreaseSy).let { it * it })) *
                 smoothStep(0.67f, 0.76f, lz)
-            dHead += 0.0050f * alarCrease
+            dHead += 0.0070f * alarCrease
 
             // Supra-alar groove: a soft furrow following the top and front of each alar wing, separating it from the
             // tip lobule and sidewall (reference 3/4 and profile)
@@ -688,6 +693,17 @@ internal object BlossomCraniofacialV84Builder {
             val tipAlaGroove = exp(-(((ax - 0.060f) / 0.0085f).let { it * it } + ((ly + 0.214f) / 0.020f).let { it * it })) *
                 smoothStep(0.80f, 0.86f, lz)
             dHead += 0.0048f * tipAlaGroove
+
+            // Round 4: cartilage cues on the tip — paired domes with a faint interdomal notch, and a soft supratip
+            // break above them — so the tip reads as structure rather than one smooth ball (no added projection:
+            // the domes sit on the sides of the tip front, the notch and break take back as much as they add)
+            val domes = exp(-(((ax - 0.019f) / 0.013f).let { it * it } + ((ly + 0.207f) / 0.016f).let { it * it })) *
+                smoothStep(0.83f, 0.87f, lz)
+            val interdomal = exp(-((ax / 0.008f).let { it * it } + ((ly + 0.207f) / 0.014f).let { it * it })) *
+                smoothStep(0.85f, 0.88f, lz)
+            val supratip = exp(-((ax / 0.030f).let { it * it } + ((ly + 0.166f) / 0.016f).let { it * it })) *
+                smoothStep(0.80f, 0.85f, lz)
+            dHead += -0.0040f * domes + 0.0010f * interdomal + 0.0036f * supratip
 
             // Subtle anatomical nostril sill along the base of the nostril opening
             val nostrilSill = exp(-(((ax - (ALA_X - 0.030f)) / 0.022f).let { it * it } + ((ly + 0.262f) / 0.010f).let { it * it })) *
@@ -839,6 +855,32 @@ internal object BlossomCraniofacialV84Builder {
         val headInfluence = smoothStep(5.32f, 5.44f, wy)
         return dCervical * (1f - headInfluence) + dUnion * headInfluence
     }
+
+    /**
+     * Build-time ambient occlusion from the SDF: march a few steps along the normal and measure how much nearer
+     * the surface is than the free distance (classic SDF AO). 1 = open, down to 0.62 deep inside a crease.
+     */
+    internal fun sdfCavityAo(wx: Float, wy: Float, wz: Float, nx: Float, ny: Float, nz: Float): Float {
+        // the blended field is not a unit-gradient distance (smin / additive offsets compress it), so measure
+        // free distance in units of the local gradient length: a flat or convex surface then reads as fully open
+        val e = 0.004f
+        val gx = evalUnifiedWorldSdf(wx + e, wy, wz) - evalUnifiedWorldSdf(wx - e, wy, wz)
+        val gy = evalUnifiedWorldSdf(wx, wy + e, wz) - evalUnifiedWorldSdf(wx, wy - e, wz)
+        val gz = evalUnifiedWorldSdf(wx, wy, wz + e) - evalUnifiedWorldSdf(wx, wy, wz - e)
+        val g = (sqrt(gx * gx + gy * gy + gz * gz) / (2f * e)).coerceIn(0.4f, 2.5f)
+        val s0 = evalUnifiedWorldSdf(wx, wy, wz)
+        var occ = 0f
+        var w = 0.5f
+        for (d in CAVITY_AO_STEPS) {
+            val s = (evalUnifiedWorldSdf(wx + nx * d, wy + ny * d, wz + nz * d) - s0) / g
+            occ += w * (d - s).coerceAtLeast(0f) / d
+            w *= 0.5f
+        }
+        return (1f - CAVITY_AO_STRENGTH * occ).coerceIn(0.62f, 1f)
+    }
+    // short reach: tight creases read, broad hollows (cheek beside the nose, the orbit) stay clean
+    private val CAVITY_AO_STEPS = floatArrayOf(0.008f, 0.018f, 0.030f, 0.046f)
+    private const val CAVITY_AO_STRENGTH = 1.50f
 
     internal fun evalUnifiedWorldNormal(wx: Float, wy: Float, wz: Float, eps: Float = 0.0085f): FloatArray {
         val dx = evalUnifiedWorldSdf(wx + eps, wy, wz) - evalUnifiedWorldSdf(wx - eps, wy, wz)
@@ -2090,7 +2132,16 @@ internal object BlossomCraniofacialV84Builder {
                 val mentoAo = exp(-((ax / 0.135f).let { it * it } + ((ly + 0.520f) / 0.038f).let { it * it })) *
                     smoothStep(0.56f, 0.72f, lz) * 0.045f
                 val socketDark = if (tag == TAG_EYE_SOCKET && abs(eyeU) < 0.86f && ly in (lLidY - 0.006f)..(uLidY + 0.006f)) 0.24f else 0f
-                ao = (1f - creaseAo - upperTightAo - nostrilAo - alarAo - lipLineAo - mentoAo - socketDark).coerceIn(0.22f, 1f)
+                // Round 4: the hand-placed alar patch no longer sat on the crease; the geometric occlusion below covers it
+                ao = (1f - creaseAo - upperTightAo - nostrilAo - 0f * alarAo - lipLineAo - mentoAo - socketDark).coerceIn(0.22f, 1f)
+                // Round 4: geometric ambient occlusion from the head SDF (alar groove, nostril margins, lid crease,
+                // nasolabial and mouth corners, mentolabial fold, ear folds) — darkens each crease where it really is
+                // (faded out on down-facing skin: the chin/jaw underside meeting the neck must stay bright)
+                if (od <= 0.001f) {
+                    // ...and only a light touch below the lower lip (chin, jaw underside: the clean-collar rule)
+                    val cav = max(sdfCavityAo(wx, wy, wz, nx, ny, nz), 0.66f + 0.25f * smoothStep(-0.49f, -0.53f, ly))
+                    ao *= cav + (1f - cav) * smoothStep(-0.10f, -0.45f, ny)
+                }
             }
 
             // Smoothly blend material attributes on the cervical column (wy <= 5.62) into exact BlossomSdfBodyBuilder material!
