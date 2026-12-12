@@ -544,6 +544,16 @@ class VulvaAnatomySceneMesh {
     private var lastVulvaBetaV3HoodMonsUpperStrength = Float.NaN
     private var lastVulvaBetaV3IntroitusRoundness = Float.NaN
     private var lastVulvaSelfSpreadPose = Float.NaN
+    private var lastVulvaRubW = 0f
+    private var lastVulvaRubAngle = 0f
+    private var lastVulvaRubScale = 0f
+
+    /** True when the rub dent moved or its contact weight changed since the last vulva rebuild. */
+    private fun rubContactChanged(s: VulvaDeformationState): Boolean {
+        val w = clitoralRubContactWeight(s)
+        if (w <= 1e-5f) return lastVulvaRubW > 1e-5f
+        return w != lastVulvaRubW || s.clitoralRubAngleRad != lastVulvaRubAngle || s.clitoralRubRadiusScale != lastVulvaRubScale
+    }
     private var lastBetaShortPerineum = false
     private var lastBetaSoftButtockTable = false
     private var lastBetaSmoothVulvaSeam = false
@@ -798,6 +808,11 @@ class VulvaAnatomySceneMesh {
         var hoodMonsBase = 0f
         var hoodMonsUpperBase = 0f
         var indentW = 0f
+        var rubW = 0f
+        var rubX = 0f
+        var rubY = 0f
+        var rubTx = 0f
+        var rubTy = 1f
         var leftPadX = 0f
         var rightPadX = 0f
         var concavityActive = false
@@ -1709,6 +1724,7 @@ class VulvaAnatomySceneMesh {
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
+                rubContactChanged(state) ||
                 (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
@@ -2664,6 +2680,10 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
         lastVulvaButtPlugShow = state.showButtPlug
         lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
+        val rubW = clitoralRubContactWeight(state)
+        lastVulvaRubW = rubW
+        lastVulvaRubAngle = if (rubW > 1e-5f) state.clitoralRubAngleRad else 0f
+        lastVulvaRubScale = if (rubW > 1e-5f) state.clitoralRubRadiusScale else 0f
     }
 
     private fun updateBlossomBreasts(s: VulvaDeformationState) {
@@ -2787,7 +2807,7 @@ class VulvaAnatomySceneMesh {
         val surfZ = sampleBodySurfaceZ(circDx, ry, s, includeLithotomy)
         val glansApexZ = if (glansMesh.vertexCount > 0) glansMesh.vertexData[2] else surfZ
         val glansMix = exp(-((circDx / 0.045f).let { it * it } + ((ry - 0.258f) / 0.055f).let { it * it }))
-        val contactZ = max(surfZ, glansApexZ) + 0.008f + 0.006f * glansMix
+        val contactZ = max(surfZ, glansApexZ) + RUB_CONTACT_LIFT + 0.003f * glansMix
         return BlossomArmIkRig.Vec3(circDx, ry, contactZ)
     }
 
@@ -2861,6 +2881,19 @@ class VulvaAnatomySceneMesh {
             }
         } else {
             p.indentW = 0f
+        }
+        p.rubW = clitoralRubContactWeight(s)
+        if (p.rubW > 1e-5f) {
+            val ca = kotlin.math.cos(s.clitoralRubAngleRad)
+            val sa = kotlin.math.sin(s.clitoralRubAngleRad)
+            val amp = s.clitoralRubRadiusScale.coerceIn(0f, 1f)
+            p.rubX = ca * 0.036f * amp
+            p.rubY = 0.278f + sa * 0.044f * amp
+            val tx = -sa * 0.036f
+            val ty = ca * 0.044f
+            val tl = sqrt(tx * tx + ty * ty).coerceAtLeast(1e-6f)
+            p.rubTx = tx / tl
+            p.rubTy = ty / tl
         }
         val cVal = if (s.betaV2AdjustableVestibularConcavity) s.betaV2VestibularConcavity.coerceIn(0f, 1f) else 1f
         p.concavityC = cVal
@@ -3111,7 +3144,52 @@ class VulvaAnatomySceneMesh {
         } else {
             w.fingerPadIndentMask = 0f
         }
+        if (p.rubW > 1e-5f) {
+            val rd = rubContactDz(x, y, p) * w.v3PatchMask
+            if (rd != 0f) {
+                dz += rd
+                if (rd < 0f) w.fingerPadIndentMask = max(w.fingerPadIndentMask, -rd / RUB_PRESS_DEPTH)
+            }
+        }
         return dz
+    }
+
+    /**
+     * Contact weight of the RUB_CLITORIS fingertip pads on the hood: follows the same seating window the arm IK
+     * uses (contact from 46% to 64% of the reach) and the live circle amplitude, which winds down on release.
+     */
+    private fun clitoralRubContactWeight(s: VulvaDeformationState): Float {
+        fun sideReach(pose: BlossomArmPose, from: BlossomArmPose, progress: Float, transition: Float): Float =
+            if (pose != BlossomArmPose.RUB_CLITORIS) 0f
+            else if (from != BlossomArmPose.REST && from != pose) transition else progress
+        val reach = max(
+            sideReach(s.leftArmPose, s.leftArmFromPose, s.leftArmProgress, s.leftArmTransition),
+            sideReach(s.rightArmPose, s.rightArmFromPose, s.rightArmProgress, s.rightArmTransition)
+        )
+        if (reach <= 0.46f) return 0f
+        return smoothStep(0.46f, 0.64f, reach) * smoothStep(0f, 0.35f, s.clitoralRubRadiusScale)
+    }
+
+    /**
+     * Skin displacement under the two rubbing fingertip pads (index and middle, side by side across the hood):
+     * a soft dent under each pad, and the skin pushed ahead of the stroke bunching into a low ridge.
+     */
+    private fun rubContactDz(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
+        val dy = y - p.rubY
+        if (dy * dy > 0.0144f) return 0f
+        val dx = x - p.rubX
+        if (abs(dx) > 0.16f) return 0f
+        val sy = dy / RUB_PRESS_SIGMA_Y
+        val l = (dx - RUB_PAD_HALF_SPAN_X) / RUB_PRESS_SIGMA_X
+        val r = (dx + RUB_PAD_HALF_SPAN_X) / RUB_PRESS_SIGMA_X
+        val press = fastExpNeg(l * l + sy * sy) + fastExpNeg(r * r + sy * sy)
+        val ax = dx - p.rubTx * RUB_BUNCH_LEAD
+        val ay = dy - p.rubTy * RUB_BUNCH_LEAD
+        // The ridge runs across the stroke: narrow along the motion, as wide as both pads across it.
+        val along = (ax * p.rubTx + ay * p.rubTy) / RUB_BUNCH_SIGMA_ALONG
+        val across = (-ax * p.rubTy + ay * p.rubTx) / RUB_BUNCH_SIGMA_ACROSS
+        val bunch = fastExpNeg(along * along + across * across) * (1f - press.coerceAtMost(1f))
+        return p.rubW * (RUB_BUNCH_HEIGHT * bunch - RUB_PRESS_DEPTH * press)
     }
 
     private fun evalVestibuleAndIntroitusDz(
@@ -3624,6 +3702,9 @@ class VulvaAnatomySceneMesh {
         val rz = 0.042f * swellScale
 
         val hoodArchRimY = 0.268f + s.hoodRetract * 0.095f
+        // The floor sample above already carries the rub dent at the glans centre; the pads press the rest in.
+        val rubP = syncDetailFrameParams(s)
+        val rubCentre = if (rubP.rubW > 1e-5f) rubContactDz(0f, centerY, rubP) else 0f
         val hoodShadowStrength = 0.58f * (1f - s.hoodRetract * 0.82f)
         val glansWetness = (0.94f + 0.06f * glansSwell).coerceIn(0f, 1f)
         val glansPigment = (0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
@@ -3661,7 +3742,7 @@ class VulvaAnatomySceneMesh {
                 val idx = (r * glansCols + c) * DynamicGlMesh.FLOATS_PER_VERTEX
                 data[idx] = x
                 data[idx + 1] = y
-                data[idx + 2] = z
+                data[idx + 2] = if (rubP.rubW > 1e-5f) z + rubContactDz(x, y, rubP) - rubCentre else z
                 data[idx + 3] = nx
                 data[idx + 4] = ny
                 data[idx + 5] = nz
@@ -4031,7 +4112,7 @@ class VulvaAnatomySceneMesh {
                 val idx = (rowBaseIdx + c) * DynamicGlMesh.FLOATS_PER_VERTEX
                 data[idx] = px
                 data[idx + 1] = py
-                data[idx + 2] = pz
+                data[idx + 2] = if (detailFrameParams.rubW > 1e-5f) pz + rubContactDz(px, py, detailFrameParams) else pz
                 if (needGroundMat) {
                     val targetMucosa: Float
                     val targetWetness: Float
@@ -4410,6 +4491,19 @@ class VulvaAnatomySceneMesh {
         internal const val SELF_SPREAD_INDENT_DEPTH = 0.0085f
         internal const val SELF_SPREAD_INDENT_SIGMA_X = 0.044f
         internal const val SELF_SPREAD_INDENT_SIGMA_Y = 0.052f
+
+        // RUB_CLITORIS fingertip pad contact: two pads side by side across the hood, pressing in, with the skin
+        // pushed ahead of the stroke bunching into a low ridge.
+        internal const val RUB_PAD_HALF_SPAN_X = 0.026f
+        internal const val RUB_PRESS_DEPTH = 0.0068f
+        internal const val RUB_PRESS_SIGMA_X = 0.020f
+        internal const val RUB_PRESS_SIGMA_Y = 0.024f
+        internal const val RUB_BUNCH_HEIGHT = 0.0030f
+        internal const val RUB_BUNCH_LEAD = 0.046f
+        internal const val RUB_BUNCH_SIGMA_ALONG = 0.014f
+        internal const val RUB_BUNCH_SIGMA_ACROSS = 0.048f
+        /** Pad midpoint height above the pressed skin: the pads rest in their dents instead of hovering. */
+        internal const val RUB_CONTACT_LIFT = 0.0012f
         private val CONTACT_ALMOND_CURVE: Float = run {
             val tArch = ((BlossomArmIkRig.LABIAL_CONTACT_Y - (-0.54f)) / 1.06f).coerceIn(0f, 1f)
             val sVal = sin(tArch * PI.toFloat())

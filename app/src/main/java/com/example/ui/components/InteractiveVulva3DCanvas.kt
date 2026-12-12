@@ -2366,8 +2366,8 @@ fun InteractiveVulva3DCanvas(
     }
 
     // Gentle small-circle clitoral hood self-touch & physiological heart-rate driver for RUB_CLITORIS.
-    // Seats index+middle fingertips softly on the clitoral hood, circles gently, elevates HR via the exact
-    // user glans-rubbing sensitivity curve (1.0f), keeps rubbing through the 136->152 BPM pre-event sequence,
+    // Seats index+middle fingertip pads on the clitoral hood (pressing the skin in), circles slowly at first and
+    // quickens over BlossomClitoralRubTempo.RAMP_SEC with a matching stimulus build, keeps rubbing through the 136->152 BPM pre-event sequence,
     // and smoothly winds down when HR hits 152 BPM (Phase 1 -> Phase 2) or when pose returns to REST.
     LaunchedEffect(showExperimentalLegs, leftArmPose, rightArmPose) {
         val leftRub = leftArmPose == BlossomArmPose.RUB_CLITORIS
@@ -2392,6 +2392,8 @@ fun InteractiveVulva3DCanvas(
 
         var lastNs = System.nanoTime()
         var lastStimPushMs = 0L
+        // Seconds of continuous finger contact: the rhythm starts slow and quickens with it.
+        var rubContactSec = 0f
         while (true) {
             delay(16L)
             val nowNs = System.nanoTime()
@@ -2420,7 +2422,8 @@ fun InteractiveVulva3DCanvas(
 
             if (nextScale > 0.02f) {
                 val ang = clitoralRubAngleState.floatValue
-                val omega = (5.35f + 0.55f * sin(ang * 0.5f)) * (0.45f + 0.55f * nextScale)
+                if (engage >= 0.72f) rubContactSec += dtSec
+                val omega = BlossomClitoralRubTempo.angularSpeed(rubContactSec, ang) * (0.45f + 0.55f * nextScale)
                 val nextAng = (ang + omega * dtSec) % twoPi
                 clitoralRubAngleState.floatValue = nextAng
 
@@ -2437,7 +2440,7 @@ fun InteractiveVulva3DCanvas(
                     val nowMs = System.currentTimeMillis()
                     if (nowMs - lastStimPushMs >= 42L) {
                         lastStimPushMs = nowMs
-                        registerPhysiologicalStimulus(1.0f, isDragMotion = true)
+                        registerPhysiologicalStimulus(BlossomClitoralRubTempo.stimulusLevel(rubContactSec), isDragMotion = true)
                     }
                 }
             }
