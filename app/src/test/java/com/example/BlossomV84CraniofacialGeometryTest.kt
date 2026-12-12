@@ -1120,12 +1120,28 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedNoseTipAndAlaeReadAsSeparateForms() {
+        // Across the nose base the tip lobule, each alar wing and the cheek must read as separate forms: a soft groove
+        // between tip and ala, a convex ala, and an alar-facial crease where the ala meets the cheek
+        fun d2(x: Float, y: Float) = refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x - 0.01f, y) + refinedFrontZ(x + 0.01f, y))
+        for (y in listOf(-0.205f, -0.220f)) {
+            val groove = (0..4).minOf { d2(0.045f + it * 0.005f, y) }
+            val ala = (0..6).maxOf { d2(0.080f + it * 0.005f, y) }
+            val crease = (0..6).minOf { d2(0.120f + it * 0.005f, y) }
+            assertTrue("tip-to-ala groove at y=$y must be concave (min 2nd diff=$groove)", groove <= -0.0020f)
+            assertTrue("ala at y=$y must be convex (max 2nd diff=$ala)", ala >= 0.0020f)
+            assertTrue("alar-facial crease at y=$y must be defined (min 2nd diff=$crease)", crease <= -0.0045f)
+        }
+    }
+
+    @Test
     fun refinedNoseUndersideHasNoUpFacingPocket() {
         // Below the tip the front-visible nose base must face down; an up-facing pocket is lit by the key light
-        // (no cast shadows) and reads as pale triangles beside the tip
+        // (no cast shadows) and reads as pale triangles beside the tip. Starts just below the alar dome centre
+        // (y -0.226): above it, the convex top of each distinct alar wing faces up, as on a real nose.
         val e = 0.002f
         fun f(x: Float, y: Float, z: Float) = BlossomCraniofacialV84Builder.evalHeadLocalSdf(x, y, z)
-        var y = -0.225f
+        var y = -0.230f
         while (y >= -0.300f) {
             var x = 0.02f
             while (x <= 0.141f) {

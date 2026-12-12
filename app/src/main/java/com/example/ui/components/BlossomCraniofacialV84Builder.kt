@@ -603,7 +603,7 @@ internal object BlossomCraniofacialV84Builder {
             val dNoseTip = sdEllipsoid(
                 px = ax,
                 py = ly + 0.208f,
-                pz = lz - (0.849f - NOSE_SET_BACK),
+                pz = lz - (0.852f - NOSE_SET_BACK), // +0.003 keeps the tip's projection with the tighter tip blend
                 rx = 0.0440f,
                 ry = 0.0350f,
                 rz = 0.0380f
@@ -622,24 +622,39 @@ internal object BlossomCraniofacialV84Builder {
                 px = ax - ALA_X,
                 py = ly + 0.226f,
                 pz = lz - 0.752f,
-                rx = 0.036f,
+                rx = 0.042f, // with the tighter alar blend, keeps the ~31 mm alar base
                 ry = 0.0280f,
                 rz = 0.046f
             )
 
+            // Tighter tip and alar blends than the dorsum's, so the tip lobule and each alar wing keep their own form
             var dNose = smin(dDorsum, dNoseRoot, 0.070f)
-            dNose = smin(dNose, dNoseTip, 0.050f)
+            dNose = smin(dNose, dNoseTip, 0.040f)
             dNose = smin(dNose, dColumella, 0.022f)
-            dNose = smin(dNose, dAla, 0.060f)
+            dNose = smin(dNose, dAla, 0.034f)
 
             // Smooth organic cheek-to-sidewall integration (zero inner-canthus fold!), with a tighter blend up at
             // the root so the brow does not fill in the nasion
             dHead = smin(dHead, dNose, 0.096f - 0.040f * smoothStep(-0.02f, 0.10f, ly))
 
             // Subtle anatomical alar-facial sulcus wrapping cleanly around each compact nostril wing
-            val alarCrease = exp(-(((ax - (ALA_X + 0.040f)) / 0.0150f).let { it * it } + ((ly + 0.230f) / 0.024f).let { it * it })) *
+            val alarCrease = exp(-(((ax - (ALA_X + 0.044f)) / 0.0150f).let { it * it } + ((ly + 0.224f) / 0.030f).let { it * it })) *
                 smoothStep(0.67f, 0.76f, lz)
-            dHead += 0.0024f * alarCrease
+            dHead += 0.0050f * alarCrease
+
+            // Supra-alar groove: a soft furrow following the top and front of each alar wing, separating it from the
+            // tip lobule and sidewall (reference 3/4 and profile)
+            val dAlaRim = sdEllipsoid(
+                px = ax - ALA_X, py = ly + 0.226f, pz = lz - 0.752f,
+                rx = 0.042f + 0.007f, ry = 0.0280f + 0.007f, rz = 0.046f + 0.007f
+            )
+            val supraAlar = exp(-(dAlaRim / 0.0065f).let { it * it }) * smoothStep(-0.238f, -0.214f, ly) *
+                smoothStep(0.70f, 0.78f, lz) * smoothStep(0.030f, 0.050f, ax)
+            dHead += 0.0040f * supraAlar
+            // ...and its front arc on the visible surface where the tip lobule meets the wing (front view)
+            val tipAlaGroove = exp(-(((ax - 0.060f) / 0.0085f).let { it * it } + ((ly + 0.214f) / 0.020f).let { it * it })) *
+                smoothStep(0.80f, 0.86f, lz)
+            dHead += 0.0048f * tipAlaGroove
 
             // Subtle anatomical nostril sill along the base of the nostril opening
             val nostrilSill = exp(-(((ax - (ALA_X - 0.030f)) / 0.022f).let { it * it } + ((ly + 0.262f) / 0.010f).let { it * it })) *

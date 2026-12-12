@@ -5360,18 +5360,17 @@ class VulvaGlTextureView(
                                 float nRotU = ndx * 0.883 - ndy * 0.469;
                                 float nRotV = ndx * 0.469 + ndy * 0.883;
                                 float nosDark83 = exp(-sq(nRotU / mix(0.0145, 0.0128, v84Face)) - sq(nRotV / mix(0.0090, 0.0080, v84Face))) * antMaskC;
-                                // Refined head: dark nostril openings centred on the carved cavities (their pale insides read as
-                                // two triangles otherwise), oriented along the cavity (inward-up, BlossomCraniofacialV84Builder dNostril)
-                                float rnDx = axC - 0.051;
-                                float rnDy = hlyC + 0.234;
-                                float rnU = -0.447 * rnDx + 0.894 * rnDy;
-                                float rnV = 0.894 * rnDx + 0.447 * rnDy;
-                                nosDark83 = mix(nosDark83, exp(-sq(rnU / 0.021) - sq(rnV / 0.012)) * antMaskC, refinedNose);
+                                // Refined head: oval nostril openings under the tip, between columella and alar wing, outer end
+                                // tilted up ~20 deg; a defined edge with a soft rim rather than a blurred dot
+                                float rnDx = axC - 0.045;
+                                float rnDy = hlyC + 0.239;
+                                float rnD = length(vec2((0.940 * rnDx + 0.342 * rnDy) / 0.0205, (-0.342 * rnDx + 0.940 * rnDy) / 0.0100));
+                                nosDark83 = mix(nosDark83, ((1.0 - smoothstep(0.30, 1.0, rnD)) * 0.85 + exp(-rnD * rnD) * 0.15) * antMaskC, refinedNose);
                                 float alarShade83 = exp(-sq((axC - 0.088 - 0.012 * refinedNose) / mix(0.013, 0.0115, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.11, v84Face);
                                 // Subtle curved underside shadow beneath the petite nose tip & delicate philtrum dimple in v84
                                 float tipUnder84 = v84Face * exp(-sq(axC / 0.048) - sq((hlyC + 0.236) / 0.012)) * antMaskC * 0.055;
                                 float philtrum84 = v84Face * exp(-sq(axC / 0.016) - sq((hlyC + 0.312) / 0.040)) * antMaskC * 0.034;
-                                albedo *= (1.0 - nosDark83 * mix(mix(0.34, 0.28, v84Face), 0.62, refinedNose) - alarShade83 - tipUnder84 - philtrum84);
+                                albedo *= (1.0 - nosDark83 * mix(mix(0.34, 0.28, v84Face), 0.64, refinedNose) - alarShade83 - tipUnder84 - philtrum84);
                             } else {
                                 float nosX = mix(0.050, 0.046, v82NoseOn);
                                 float nosY = mix(0.264, 0.260, v82NoseOn);
