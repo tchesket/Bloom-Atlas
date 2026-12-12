@@ -4995,6 +4995,7 @@ class VulvaGlTextureView(
 
                 // v74.0 / v75.0 / v76.0 / v81.0 / v82.0 Soft Natural Hairline Shadow & Living 3-Zone Face Color (strictly head mesh only!)
                 float v82LowerLipAoLift = 0.0;
+                float lipMoistR5 = 0.0; // Round 5 (Refined): where the lips carry a natural wet sheen
                 if (isHeadRegion > 0.01 && uMeshSurfaceFlags.w > 0.5) {
                     float v45HairActive = max(uBetaV4FaceHair.x, uBetaV5Flags.x);
                     float cleanForehead = max(max(max(v45HairActive, uBetaClassicFacePolish), uBetaV81Flags.z), max(max(uBetaV82Flags.x, uBetaV82Flags.z), uBetaV82Flags.w));
@@ -5217,9 +5218,9 @@ class VulvaGlTextureView(
                             float refinedLipC = v84Face * (1.0 - uHeadOriginal);
                             float spanEdgeC = 1.0 - smoothstep(mix(mix(0.86, 0.82, v84Face), 0.70, refinedLipC), mix(1.01, 1.05, refinedLipC), lipUC);
                             float uLipPixC = smoothstep(uInnerC - 0.0045 - 0.008 * openAmt83, uInnerC + 0.0045, hlyC) *
-                                             (1.0 - smoothstep(uTopC - 0.0065, uTopC + 0.0065, hlyC)) * spanEdgeC;
+                                             (1.0 - smoothstep(uTopC - mix(0.0065, 0.0090, refinedLipC), uTopC + mix(0.0065, 0.0090, refinedLipC), hlyC)) * spanEdgeC;
                             float lLipPixC = smoothstep(lInnerC + 0.0055 + 0.016 * openAmt83, lInnerC - 0.0045, hlyC) *
-                                             (1.0 - smoothstep(lBotC + 0.0075 - 0.0015 * refinedLipC, lBotC - 0.0075 + 0.0015 * refinedLipC, hlyC)) * spanEdgeC;
+                                             (1.0 - smoothstep(lBotC + 0.0075 + 0.0015 * refinedLipC, lBotC - 0.0075 - 0.0015 * refinedLipC, hlyC)) * spanEdgeC;
                             float lipOpenKeepC = mix(1.0 - mouthOpenC * 0.12, 1.0, v81Or82Mouth);
                             // Seamless overlap between moist inner lip roll and dark burgundy oral sleeve
                             // Compensate for natural mouth-corner facial curvature (+0.68*axC^2) in v84 so upper & lower
@@ -5259,14 +5260,38 @@ class VulvaGlTextureView(
                                 float upperFullC = exp(-sq((hlyC - (uInnerC + 0.020)) / 0.012)) * uLipPixC * (1.0 - smoothstep(0.10, 0.55, lipUC));
                                 float lipLinesC = vnoise3(vec3(hlxC * 460.0, hlyC * 16.0, 3.7));
                                 dustyRoseC *= vec3(1.020, 0.950, 0.960);
-                                dustyRoseC *= 1.0 - 0.14 * lipBorderC - 0.12 * lipPartDeepC;
+                                // Round 5 (owner: lipstick look): only a faint deepening at the border, not a drawn liner
+                                dustyRoseC *= 1.0 - 0.05 * lipBorderC - 0.12 * lipPartDeepC;
                                 dustyRoseC *= 1.0 + 0.11 * lowerFullC + 0.06 * upperFullC;
                                 // Round 4: lip lines vary in strength along the lip instead of one even comb
                                 dustyRoseC *= 1.0 + (lipLinesC - 0.5) * (0.035 + 0.045 * vnoise3(vec3(hlxC * 38.0, hlyC * 26.0, 1.9)));
+                                // Round 5 (owner: lips one even colour): the upper lip a shade deeper and cooler than the lower,
+                                // a redder wet band along the parting, a broad soft pigment drift, and colour that thins
+                                // toward the corners so they melt into the skin instead of ending in a pink point
+                                float upperOnlyC = uLipPixC * (1.0 - lLipPixC);
+                                dustyRoseC *= mix(vec3(1.0), vec3(0.965, 0.945, 0.958), upperOnlyC);
+                                dustyRoseC *= mix(vec3(1.0), vec3(1.0, 0.935, 0.950), lipPartDeepC);
+                                dustyRoseC *= 1.0 + 0.05 * exp(-sq((hlyC - (lInnerC - 0.030)) / 0.020)) * lLipPixC * (1.0 - smoothstep(0.20, 0.80, lipUC));
+                                float lipMottleC = vnoise3(vec3(hlxC * 21.0, hlyC * 29.0, 5.3));
+                                dustyRoseC *= vec3(1.0 + (lipMottleC - 0.5) * 0.06, 1.0 + (lipMottleC - 0.5) * 0.075, 1.0 + (lipMottleC - 0.5) * 0.065);
+                                dustyRoseC = mix(dustyRoseC, albedo * vec3(0.975, 0.875, 0.870), smoothstep(0.52, 0.97, lipUC) * 0.50);
+                                // Round 5 (owner: lips look lipstick-coated): unmade-up lips — fine vertical lines a step finer than
+                                // the Round 4 comb, ~18% less saturated and a touch rosier rather than coral, still pink
+                                float lipFineC = vnoise3(vec3(hlxC * 920.0, hlyC * 22.0, 7.1));
+                                dustyRoseC *= 1.0 + (lipFineC - 0.5) * 0.045;
+                                float lipLumC = dot(dustyRoseC, vec3(0.299, 0.587, 0.114));
+                                dustyRoseC = mix(vec3(lipLumC), dustyRoseC, 0.82) * vec3(1.000, 0.985, 1.005);
+                                // moisture sits on the fullest part of the lower lip, the upper-lip tubercle and just inside the
+                                // parting, broken up by the lip lines and patchy — never one even gloss over the whole lip
+                                float moistLowerC = exp(-sq((hlyC - (lInnerC - 0.024)) / 0.013) - sq(axC / 0.070)) * lLipPixC;
+                                float moistUpperC = exp(-sq((hlyC - (uInnerC + 0.012)) / 0.008) - sq(axC / 0.035)) * uLipPixC;
+                                float moistPartC = exp(-sq((hlyC - lipPartYC) / 0.0090)) * (1.0 - smoothstep(0.30, 0.75, lipUC));
+                                float moistBreakC = smoothstep(0.25, 0.75, lipLinesC) * (0.45 + 0.55 * smoothstep(0.30, 0.70, vnoise3(vec3(hlxC * 60.0, hlyC * 48.0, 2.3))));
+                                lipMoistR5 = clamp(moistLowerC + 0.70 * moistUpperC + 0.45 * moistPartC, 0.0, 1.0) * moistBreakC * lipPixMaskC;
                             }
                             albedo = mix(albedo, dustyRoseC, lipPixMaskC * mix(mix(0.78, 0.85, v81Or82Mouth), mix(0.88, mix(0.90, 0.82, uHeadOriginal), v84Face), v83Face));
                             // v85: pale vermilion-border roll just above the upper lip line (reference cupid's bow definition)
-                            albedo *= 1.0 + v84Face * (1.0 - uHeadOriginal) * 0.050 * exp(-sq((hlyC - (uTopC + 0.0075)) / 0.0042)) * spanEdgeC * antMaskC * (1.0 - mouthOpenC * 0.5);
+                            albedo *= 1.0 + v84Face * (1.0 - uHeadOriginal) * 0.038 * exp(-sq((hlyC - (uTopC + 0.0075)) / 0.0042)) * spanEdgeC * antMaskC * (1.0 - mouthOpenC * 0.5);
                             // Round 4 (Refined): a faint pale rim under the lower vermilion border defines the lower lip edge
                             albedo *= 1.0 + refinedLipC * 0.032 * exp(-sq((hlyC - (lBotC - 0.0085)) / 0.0055)) * spanEdgeC * antMaskC;
 
@@ -5286,10 +5311,13 @@ class VulvaGlTextureView(
                             }
 
                             // Soft natural lip-parting crease & delicate mouth-corner shadow
-                            float partLineC = exp(-sq((hlyC - lipPartYC) / 0.0046)) * (1.0 - smoothstep(0.82, 0.99, lipUC)) *
+                            // Round 5 (Refined, owner: hard corners): the parting line thins out before the corner and the
+                            // corner shadow is a broader, fainter blur instead of a dark point that runs on past the lips
+                            float partLineC = exp(-sq((hlyC - lipPartYC) / 0.0046)) *
+                                              (1.0 - smoothstep(mix(0.82, 0.58, refinedLipC), mix(0.99, 0.94, refinedLipC), lipUC)) *
                                               antMaskC * (1.0 - mouthOpenC * 0.85);
-                            float cornerShC = exp(-sq((axC - (lipHalfWC - 0.003)) / 0.017) - sq((hlyC - (lipPartYC + 0.002)) / 0.014)) *
-                                              antMaskC * (1.0 - mouthOpenC * mix(0.45, 0.72, v83Face));
+                            float cornerShC = exp(-sq((axC - (lipHalfWC - 0.003)) / mix(0.017, 0.026, refinedLipC)) - sq((hlyC - (lipPartYC + 0.002)) / mix(0.014, 0.020, refinedLipC))) *
+                                              antMaskC * (1.0 - mouthOpenC * mix(0.45, 0.72, v83Face)) * mix(1.0, 0.70, refinedLipC);
                             albedo *= (1.0 - partLineC * mix(0.38, mix(0.36, 0.28, v84Face), v83Face) - cornerShC * mix(0.16, 0.12, v83Face));
                         }
 
@@ -6063,7 +6091,10 @@ class VulvaGlTextureView(
                     float lipGloss = smoothstep(0.08, 0.30, mucosa) * (1.0 - smoothstep(0.55, 0.80, mucosa));
                     // Owner: skin too shiny -> skin sheen cut to about a third, lips keep their gloss
                     float faceBroad = pow(NdotH1, 22.0) * 0.016 * sheenZone * (1.0 - lipGloss);
-                    float faceTight = pow(NdotH1, 96.0) * (0.024 * faceSatinZone * (1.0 - lipGloss) + 0.090 * lipGloss);
+                    float lipRefinedR5 = uBetaV81Flags.w * (1.0 - uHeadOriginal);
+                    float faceTight = pow(NdotH1, 96.0) * (0.024 * faceSatinZone * (1.0 - lipGloss) + mix(0.090, 0.030, lipRefinedR5) * lipGloss);
+                    // Round 5 (Refined): small, localized wet glints instead of an even cosmetic gloss
+                    faceTight += pow(NdotH1, 140.0) * 0.34 * lipMoistR5 * lipRefinedR5;
                     float faceFillSheen = pow(NdotH2, 30.0) * 0.005 * sheenZone;
                     lit += vec3(1.0, 0.97, 0.95) * (faceBroad + faceTight + faceFillSheen) * (0.35 + 0.65 * fullAo) * v84HeadSkin;
                 }
