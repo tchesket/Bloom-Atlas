@@ -815,6 +815,8 @@ class VulvaAnatomySceneMesh {
         var rubY = 0f
         var rubTx = 0f
         var rubTy = 1f
+        var rubDragX = 0f
+        var rubDragY = 0f
         var leftPadX = 0f
         var rightPadX = 0f
         var concavityActive = false
@@ -834,6 +836,8 @@ class VulvaAnatomySceneMesh {
     }
 
     private class VulvaDetailWork {
+        var rubTrueX = 0f
+        var rubTrueY = 0f
         var almondCurve = 0f
         var cleftSpan = 0f
         var v3PatchMask = 0f
@@ -2901,6 +2905,8 @@ class VulvaAnatomySceneMesh {
             val tl = sqrt(tx * tx + ty * ty).coerceAtLeast(1e-6f)
             p.rubTx = tx / tl
             p.rubTy = ty / tl
+            p.rubDragX = p.rubX * RUB_DRAG_GAIN
+            p.rubDragY = (p.rubY - 0.278f) * RUB_DRAG_GAIN
         }
         val cVal = if (s.betaV2AdjustableVestibularConcavity) s.betaV2VestibularConcavity.coerceIn(0f, 1f) else 1f
         p.concavityC = cVal
@@ -2921,14 +2927,21 @@ class VulvaAnatomySceneMesh {
     }
 
     private fun evaluateVulvaDetail(
-        x: Float,
-        y: Float,
+        xIn: Float,
+        yIn: Float,
         s: VulvaDeformationState,
         out: VulvaSurfaceSample = scratchDetailSample,
         computeMaterial: Boolean = true
     ): VulvaSurfaceSample {
         val p = syncDetailFrameParams(s)
         val w = detailWork
+        // Round 5: while rubbing, the hood and the tops of the labia travel with the fingers — the surface here shows
+        // the rest skin from where it was dragged from (the pad dent itself stays at the true position)
+        w.rubTrueX = xIn
+        w.rubTrueY = yIn
+        val dragG = if (p.rubW > 1e-5f) rubDragWeight(xIn, yIn, p) else 0f
+        val x = xIn - p.rubDragX * dragG
+        val y = yIn - p.rubDragY * dragG
 
         val tArch = ((y - (-0.54f)) / 1.06f).coerceIn(0f, 1f)
         val almondCurve = fastAlmondCurve(tArch)
@@ -3152,7 +3165,7 @@ class VulvaAnatomySceneMesh {
             w.fingerPadIndentMask = 0f
         }
         if (p.rubW > 1e-5f) {
-            val rd = rubContactDz(x, y, p) * w.v3PatchMask
+            val rd = rubContactDz(w.rubTrueX, w.rubTrueY, p) * w.v3PatchMask
             if (rd != 0f) {
                 dz += rd
                 if (rd < 0f) w.fingerPadIndentMask = max(w.fingerPadIndentMask, -rd / RUB_PRESS_DEPTH)
@@ -3181,6 +3194,14 @@ class VulvaAnatomySceneMesh {
      * Skin displacement under the two rubbing fingertip pads (index and middle, side by side across the hood):
      * a soft dent under each pad, and the skin pushed ahead of the stroke bunching into a low ridge.
      */
+    /** How much of the fingers' offset the skin at (x, y) follows: most on the hood, a little at the labia tops. */
+    private fun rubDragWeight(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
+        val gx = x / RUB_DRAG_SIGMA_X
+        val gy = (y - RUB_DRAG_CENTRE_Y) / RUB_DRAG_SIGMA_Y
+        val e = gx * gx + gy * gy
+        return if (e > 12f) 0f else p.rubW * fastExpNeg(e)
+    }
+
     private fun rubContactDz(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
         val dy = y - p.rubY
         if (dy * dy > 0.0144f) return 0f
@@ -4127,9 +4148,19 @@ class VulvaAnatomySceneMesh {
 
                 labiaHoodArchAlphaData[rowBaseIdx + c] = archAlpha
                 val idx = (rowBaseIdx + c) * DynamicGlMesh.FLOATS_PER_VERTEX
-                data[idx] = px
-                data[idx + 1] = py
-                data[idx + 2] = if (detailFrameParams.rubW > 1e-5f) pz + rubContactDz(px, py, detailFrameParams) else pz
+                if (detailFrameParams.rubW > 1e-5f) {
+                    // the hood arch's rolled edge travels with the hood skin under the fingers (Round 5)
+                    val g = rubDragWeight(px, py, detailFrameParams)
+                    val qx = px + detailFrameParams.rubDragX * g
+                    val qy = py + detailFrameParams.rubDragY * g
+                    data[idx] = qx
+                    data[idx + 1] = qy
+                    data[idx + 2] = pz + rubContactDz(qx, qy, detailFrameParams)
+                } else {
+                    data[idx] = px
+                    data[idx + 1] = py
+                    data[idx + 2] = pz
+                }
                 if (needGroundMat) {
                     val targetMucosa: Float
                     val targetWetness: Float
@@ -4521,6 +4552,11 @@ class VulvaAnatomySceneMesh {
         internal const val RUB_BUNCH_LEAD = 0.046f
         internal const val RUB_BUNCH_SIGMA_ALONG = 0.014f
         internal const val RUB_BUNCH_SIGMA_ACROSS = 0.048f
+        /** Fraction of the fingers' circling offset the hood skin follows (it is held by the pads, tethered at its root). */
+        internal const val RUB_DRAG_GAIN = 0.60f
+        internal const val RUB_DRAG_CENTRE_Y = 0.280f
+        internal const val RUB_DRAG_SIGMA_X = 0.090f
+        internal const val RUB_DRAG_SIGMA_Y = 0.100f
         /** Pad midpoint height above the pressed skin: the pads rest in their dents instead of hovering. */
         internal const val RUB_CONTACT_LIFT = 0.0012f
         private val CONTACT_ALMOND_CURVE: Float = run {
