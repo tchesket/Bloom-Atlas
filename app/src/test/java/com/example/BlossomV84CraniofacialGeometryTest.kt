@@ -1144,14 +1144,15 @@ class BlossomV84CraniofacialGeometryTest {
     fun refinedNoseTipAndAlaeReadAsSeparateForms() {
         // Across the nose base the tip lobule, each alar wing and the cheek must read as separate forms: a soft groove
         // between tip and ala, a convex ala, and an alar-facial crease where the ala meets the cheek
-        fun d2(x: Float, y: Float) = refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x - 0.01f, y) + refinedFrontZ(x + 0.01f, y))
+        // Round 5: measured over 2 mm steps (the mesh spacing; finer grooves alias) on the narrower alae
+        fun d2(x: Float, y: Float) = refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x - 0.02f, y) + refinedFrontZ(x + 0.02f, y))
         for (y in listOf(-0.205f, -0.220f)) {
-            val groove = (0..4).minOf { d2(0.045f + it * 0.005f, y) }
+            val groove = (0..5).minOf { d2(0.050f + it * 0.005f, y) }
             val ala = (0..6).maxOf { d2(0.080f + it * 0.005f, y) }
-            val crease = (0..6).minOf { d2(0.120f + it * 0.005f, y) }
-            assertTrue("tip-to-ala groove at y=$y must be concave (min 2nd diff=$groove)", groove <= -0.0020f)
-            assertTrue("ala at y=$y must be convex (max 2nd diff=$ala)", ala >= 0.0020f)
-            assertTrue("alar-facial crease at y=$y must be defined (min 2nd diff=$crease)", crease <= -0.0045f)
+            val crease = (0..6).minOf { d2(0.110f + it * 0.005f, y) }
+            assertTrue("tip-to-ala groove at y=$y must be concave (min 2nd diff=$groove)", groove <= -0.0012f)
+            assertTrue("ala at y=$y must be convex (max 2nd diff=$ala)", ala >= 0.0040f)
+            assertTrue("alar-facial crease at y=$y must be defined (min 2nd diff=$crease)", crease <= -0.0050f)
         }
     }
 
@@ -1249,7 +1250,8 @@ class BlossomV84CraniofacialGeometryTest {
         val mid = (refinedFrontZ(0.07f, y) + refinedFrontZ(0.17f, y)) / 2f
         var edge = 0.07f
         while (edge < 0.17f && refinedFrontZ(edge, y) > mid) edge += 0.001f
-        assertTrue("Alar base half-width ($edge) must be >= 0.126 (~31 mm base)", edge >= 0.126f)
+        // Round 5 (owner: nose too wide): narrower than the Round 4 31 mm, see refinedAlarBaseIsNarrowerThanRoundFour
+        assertTrue("Alar base half-width ($edge) must be >= 0.108 (~27 mm base, not pinched)", edge >= 0.108f)
     }
 
     private fun refinedEyeGap(x: Float, y: Float, z: Float): Float {
@@ -1450,5 +1452,52 @@ class BlossomV84CraniofacialGeometryTest {
             assertTrue("ear $ear concha must sit forward of the helix centre (dz=$fwd >= 0.018)", fwd >= 0.018f)
             assertTrue("ear $ear concha must sit below the helix centre (dy=$down >= 0.025)", down >= 0.025f)
         }
+    }
+
+    // Round 5: the nose base and philtrum carry no detail finer than the mesh can hold. Grooves narrower than the
+    // ~2 mm edge spacing put the SDF-sampled vertex normals and occlusion in or out of the groove at random, which
+    // rendered as blotchy dark patches round the alae and a bumpy upper lip
+    @Test
+    fun refinedNoseBaseNormalsAgreeWithTheMesh() {
+        // each vertex's SDF normal against the area-weighted normal of the faces round it: on detail the mesh can
+        // hold the two agree (curvature cancels out); on a groove finer than the mesh they part
+        val res = BlossomCraniofacialV84Builder.buildV84HeadMesh()
+        val idx = res.mesh.indexBuffer; val d = res.mesh.vertexData; val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val acc = FloatArray(d.size / st * 3)
+        for (t in 0 until res.headNeckTriCount) {
+            val v = IntArray(3) { idx.get(t * 3 + it).toInt() and 0xFFFF }
+            val a = v[0] * st; val b = v[1] * st; val c = v[2] * st
+            val e1 = floatArrayOf(d[b] - d[a], d[b + 1] - d[a + 1], d[b + 2] - d[a + 2])
+            val e2 = floatArrayOf(d[c] - d[a], d[c + 1] - d[a + 1], d[c + 2] - d[a + 2])
+            val g = floatArrayOf(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+            for (k in v) for (j in 0..2) acc[k * 3 + j] += g[j]
+        }
+        val devs = ArrayList<Float>()
+        for (k in res.vertexTags.indices) {
+            if (res.vertexTags[k] != BlossomCraniofacialV84Builder.TAG_GENERAL) continue
+            val o = k * st
+            val p = BlossomUpperBodyBuilder.v84HeadWorldToLocal(d[o], d[o + 1], d[o + 2])
+            if (abs(p[0]) > 0.16f || p[1] < -0.30f || p[1] > -0.15f || p[2] < 0.55f) continue
+            val al = sqrt(acc[k * 3] * acc[k * 3] + acc[k * 3 + 1] * acc[k * 3 + 1] + acc[k * 3 + 2] * acc[k * 3 + 2])
+            val nl = sqrt(d[o + 3] * d[o + 3] + d[o + 4] * d[o + 4] + d[o + 5] * d[o + 5])
+            if (al < 1e-12f) continue
+            val cosA = ((acc[k * 3] * d[o + 3] + acc[k * 3 + 1] * d[o + 4] + acc[k * 3 + 2] * d[o + 5]) / (al * nl)).coerceIn(-1f, 1f)
+            devs.add(Math.toDegrees(kotlin.math.acos(cosA).toDouble()).toFloat())
+        }
+        devs.sort()
+        val p90 = devs[devs.size * 9 / 10]; val worst = devs.last()
+        assertTrue("sampled ${devs.size} vertices", devs.size >= 150)
+        assertTrue("nose-base vertex normals must agree with the mesh (p90 $p90 deg <= 6)", p90 <= 6f)
+        assertTrue("no nose-base vertex normal may part from the mesh by more than 9 deg (worst $worst)", worst <= 9f)
+    }
+
+    // Round 5 (owner: the nose is too wide): alar base ~27-30 mm, narrower than the Round 4 31 mm
+    @Test
+    fun refinedAlarBaseIsNarrowerThanRoundFour() {
+        val y = -0.23f
+        val mid = (refinedFrontZ(0.07f, y) + refinedFrontZ(0.17f, y)) / 2f
+        var edge = 0.07f
+        while (edge < 0.17f && refinedFrontZ(edge, y) > mid) edge += 0.001f
+        assertTrue("Alar base half-width ($edge) must be 0.108..0.120 (~27-30 mm base)", edge in 0.108f..0.120f)
     }
 }

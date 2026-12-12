@@ -229,7 +229,7 @@ internal object BlossomCraniofacialV84Builder {
     internal const val LOWER_FACE_FORWARD = 0.050f
 
     /** Profile pass: alar wing centre (wider, fuller base ~ the intercanthal distance). */
-    private const val ALA_X = 0.083f
+    private const val ALA_X = 0.073f
     /** Profile pass: glabella fill between the brow ridges (head-local units). */
     private const val GLABELLA_FILL = 0.0120f
     /** Soft cheek-apple fullness below the pupil (head-local units): a youthful midface, not a hollow under the eye. */
@@ -705,7 +705,7 @@ internal object BlossomCraniofacialV84Builder {
                 px = ax - ALA_X,
                 py = ly + 0.226f,
                 pz = lz - 0.752f,
-                rx = 0.042f, // with the tighter alar blend, keeps the ~31 mm alar base
+                rx = 0.039f, // Round 5 (owner: nose too wide): ~28 mm alar base with the tighter alar blend
                 ry = 0.0280f,
                 rz = 0.046f
             )
@@ -724,38 +724,49 @@ internal object BlossomCraniofacialV84Builder {
 
             // Subtle anatomical alar-facial sulcus wrapping cleanly around each compact nostril wing
             // soft below its centre so the crease's lower wall does not turn up toward the key light
-            val alarCreaseSy = if (ly < -0.216f) 0.052f else 0.028f
-            val alarCrease = exp(-(((ax - (ALA_X + 0.050f)) / 0.0150f).let { it * it } + ((ly + 0.216f) / alarCreaseSy).let { it * it })) *
+            // Round 5: every groove round the nose base is at least as wide as the mesh spacing (~2 mm edges);
+            // narrower ones were sampled in or out of the groove at random by the vertex normals and occlusion and
+            // rendered as blotchy dark patches round the alae
+            // The alar-facial crease follows the back of each wing as a groove; a round pit beside the wing turned its
+            // inner wall from a raking light and read as a grey blob (side light, low camera)
+            val alarCreaseSy = if (ly < -0.216f) 0.056f else 0.034f
+            val alarCrease = exp(-(((ax - (ALA_X + 0.050f)) / 0.0300f).let { it * it } + ((ly + 0.216f) / alarCreaseSy).let { it * it })) *
                 smoothStep(0.67f, 0.76f, lz)
-            dHead += 0.0070f * alarCrease
+            val dAlaSulcus = sdEllipsoid(
+                px = ax - ALA_X, py = ly + 0.226f, pz = lz - 0.752f,
+                rx = 0.039f + 0.010f, ry = 0.0280f + 0.010f, rz = 0.046f + 0.010f
+            )
+            val alarSulcus = exp(-(dAlaSulcus / 0.0120f).let { it * it }) * smoothStep(ALA_X + 0.012f, ALA_X + 0.032f, ax) *
+                smoothStep(0.67f, 0.76f, lz)
+            dHead += 0.0018f * alarCrease + 0.0032f * alarSulcus
 
             // Supra-alar groove: a soft furrow following the top and front of each alar wing, separating it from the
             // tip lobule and sidewall (reference 3/4 and profile)
             val dAlaRim = sdEllipsoid(
                 px = ax - ALA_X, py = ly + 0.226f, pz = lz - 0.752f,
-                rx = 0.042f + 0.007f, ry = 0.0280f + 0.007f, rz = 0.046f + 0.007f
+                rx = 0.039f + 0.007f, ry = 0.0280f + 0.007f, rz = 0.046f + 0.007f
             )
-            val supraAlar = exp(-(dAlaRim / 0.0065f).let { it * it }) * smoothStep(-0.238f, -0.214f, ly) *
+            val supraAlar = exp(-(dAlaRim / 0.0130f).let { it * it }) * smoothStep(-0.238f, -0.214f, ly) *
                 smoothStep(0.70f, 0.78f, lz) * smoothStep(0.030f, 0.050f, ax)
-            dHead += 0.0040f * supraAlar
+            dHead += 0.0024f * supraAlar
             // ...and its front arc on the visible surface where the tip lobule meets the wing (front view)
-            val tipAlaGroove = exp(-(((ax - 0.060f) / 0.0085f).let { it * it } + ((ly + 0.214f) / 0.020f).let { it * it })) *
+            val tipAlaGroove = exp(-(((ax - 0.054f) / 0.0160f).let { it * it } + ((ly + 0.214f) / 0.024f).let { it * it })) *
                 smoothStep(0.80f, 0.86f, lz)
-            dHead += 0.0048f * tipAlaGroove
+            dHead += 0.0030f * tipAlaGroove
 
             // Round 4: cartilage cues on the tip — paired domes with a faint interdomal notch, and a soft supratip
             // break above them — so the tip reads as structure rather than one smooth ball (no added projection:
             // the domes sit on the sides of the tip front, the notch and break take back as much as they add)
-            val domes = exp(-(((ax - 0.019f) / 0.013f).let { it * it } + ((ly + 0.207f) / 0.016f).let { it * it })) *
+            val domes = exp(-(((ax - 0.019f) / 0.018f).let { it * it } + ((ly + 0.207f) / 0.020f).let { it * it })) *
                 smoothStep(0.83f, 0.87f, lz)
-            val interdomal = exp(-((ax / 0.008f).let { it * it } + ((ly + 0.207f) / 0.014f).let { it * it })) *
+            val interdomal = exp(-((ax / 0.014f).let { it * it } + ((ly + 0.207f) / 0.018f).let { it * it })) *
                 smoothStep(0.85f, 0.88f, lz)
             val supratip = exp(-((ax / 0.030f).let { it * it } + ((ly + 0.166f) / 0.016f).let { it * it })) *
                 smoothStep(0.80f, 0.85f, lz)
-            dHead += -0.0040f * domes + 0.0010f * interdomal + 0.0036f * supratip
+            dHead += -0.0030f * domes + 0.0006f * interdomal + 0.0036f * supratip
 
             // Subtle anatomical nostril sill along the base of the nostril opening
-            val nostrilSill = exp(-(((ax - (ALA_X - 0.030f)) / 0.022f).let { it * it } + ((ly + 0.262f) / 0.010f).let { it * it })) *
+            val nostrilSill = exp(-(((ax - (ALA_X - 0.030f)) / 0.022f).let { it * it } + ((ly + 0.262f) / 0.018f).let { it * it })) *
                 smoothStep(0.69f, 0.78f, lz)
             dHead -= 0.0012f * nostrilSill
 
@@ -782,9 +793,10 @@ internal object BlossomCraniofacialV84Builder {
             val philColX = 0.023f + 0.011f * philT
             val philtrumDimple = exp(-((ax / 0.022f).let { it * it } + ((ly + 0.312f) / 0.046f).let { it * it })) *
                 smoothStep(0.67f, 0.76f, lz)
-            val philtrumRidge = exp(-(((ax - philColX) / 0.014f).let { it * it } + ((ly + 0.316f) / 0.044f).let { it * it })) *
+            // Round 5: columns no narrower than the mesh spacing (narrower read as bumps beside the philtrum)
+            val philtrumRidge = exp(-(((ax - philColX) / 0.020f).let { it * it } + ((ly + 0.316f) / 0.044f).let { it * it })) *
                 smoothStep(0.67f, 0.76f, lz)
-            dHead += 0.0032f * philtrumDimple - 0.0024f * philtrumRidge
+            dHead += 0.0032f * philtrumDimple - 0.0016f * philtrumRidge
 
             val lipU = (ax / LIP_HALF_W).coerceIn(0f, 1.45f)
             val lipSpan = Math.pow((1f - (lipU * lipU).coerceAtMost(1f)).toDouble(), 0.78).toFloat()

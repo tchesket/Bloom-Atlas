@@ -5392,13 +5392,16 @@ class VulvaGlTextureView(
                                 float nosDark83 = exp(-sq(nRotU / mix(0.0145, 0.0128, v84Face)) - sq(nRotV / mix(0.0090, 0.0080, v84Face))) * antMaskC;
                                 // Refined head: oval nostril openings under the tip, between columella and alar wing, outer end
                                 // tilted up ~20 deg; a defined edge with a soft rim rather than a blurred dot
-                                float rnDx = axC - 0.045;
+                                float rnDx = axC - 0.041; // Round 5: follows the narrower alar base (ALA_X 0.073)
                                 float rnDy = hlyC + 0.239;
-                                float rnD = length(vec2((0.940 * rnDx + 0.342 * rnDy) / 0.0280, (-0.342 * rnDx + 0.940 * rnDy) / 0.0135));
+                                float rnD = length(vec2((0.940 * rnDx + 0.342 * rnDy) / 0.0260, (-0.342 * rnDx + 0.940 * rnDy) / 0.0135));
                                 nosDark83 = mix(nosDark83, ((1.0 - smoothstep(0.30, 1.0, rnD)) * 0.85 + exp(-rnD * rnD) * 0.15) * antMaskC, refinedNose);
                                 // Round 4: a faint lighter alar rim framing each opening (articulates the nostril edge)
                                 albedo *= 1.0 + 0.045 * refinedNose * exp(-sq((rnD - 1.18) / 0.16)) * antMaskC;
-                                float alarShade83 = exp(-sq((axC - 0.088 - 0.012 * refinedNose) / mix(0.013, 0.0115, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.11, v84Face);
+                                // Round 5: on the refined head the build-time occlusion already darkens the real crease, so the
+                                // painted shade is halved (doubled up, it read as a smudge beside each wing) and follows the
+                                // narrower alae
+                                float alarShade83 = exp(-sq((axC - 0.088 - 0.002 * refinedNose) / mix(0.013, 0.0115, v84Face)) - sq((hlyC + mix(0.208, 0.210, v84Face)) / mix(0.022, 0.022, v84Face))) * antMaskC * mix(0.12, 0.11, v84Face) * (1.0 - 0.5 * refinedNose);
                                 // Subtle curved underside shadow beneath the petite nose tip & delicate philtrum dimple in v84
                                 float tipUnder84 = v84Face * exp(-sq(axC / 0.048) - sq((hlyC + 0.236) / 0.012)) * antMaskC * 0.055;
                                 float philtrum84 = v84Face * exp(-sq(axC / 0.016) - sq((hlyC + 0.312) / 0.040)) * antMaskC * 0.034;
@@ -5603,6 +5606,14 @@ class VulvaGlTextureView(
                 sssWrapFill = mix(sssWrapFill, vec3(0.44, 0.36, 0.29), headV83Mask * 0.72);
                 sssWrapFill = mix(sssWrapFill, vec3(0.48, 0.42, 0.37), submentalJawClean * 0.88);
                 vec3 diffKeyRGB = clamp((vec3(NdotL1) + sssWrapKey) / (vec3(1.0) + sssWrapKey), 0.0, 1.0);
+                // Refined face: the wrapped key fades out on a soft tail instead of a hard cut-off. With the cut-off,
+                // red outlasted blue past the terminator and then stopped dead, so a small strongly curved form turned
+                // away from a raking light (the far alar wing) showed a fill-only grey-blue spot inside a red ring
+                {
+                    vec3 xk = (vec3(NdotL1) + sssWrapKey) / (vec3(1.0) + sssWrapKey);
+                    vec3 softK = min(0.12 * log(vec3(1.0) + exp(xk / 0.12)), vec3(1.0));
+                    diffKeyRGB = mix(diffKeyRGB, softK, headV83Mask * uBetaV81Flags.w * (1.0 - uHeadOriginal));
+                }
                 vec3 diffFillRGB = clamp((vec3(NdotL2) + sssWrapFill) / (vec3(1.0) + sssWrapFill), 0.0, 1.0);
                 vec3 keyPowExp = mix(vec3(0.90, 1.05, 1.22), vec3(0.96, 1.00, 1.04), max(headV83Mask * 0.75, submentalJawClean * 0.92));
                 vec3 fillPowExp = mix(vec3(0.94, 1.04, 1.16), vec3(0.97, 1.00, 1.03), max(headV83Mask * 0.72, submentalJawClean * 0.90));
