@@ -305,7 +305,8 @@ internal object BlossomCraniofacialV84HairBuilder {
             val layerAo: Float,
             val seed: Float,
             val isBang: Boolean = false,
-            val clearEar: Boolean = true
+            val clearEar: Boolean = true,
+            val whorl: Boolean = false
         )
 
         val locks = ArrayList<LockSpec>(190)
@@ -325,7 +326,8 @@ internal object BlossomCraniofacialV84HairBuilder {
             layerAo: Float,
             seed: Float,
             isBang: Boolean = false,
-            clearEar: Boolean = true
+            clearEar: Boolean = true,
+            whorl: Boolean = false
         ) {
             locks.add(
                 LockSpec(
@@ -333,7 +335,7 @@ internal object BlossomCraniofacialV84HairBuilder {
                     halfW = halfW, depthThick = depthThick,
                     skullClearance = skullClearance, waveAmp = waveAmp, wavePhase = wavePhase,
                     isVolumetric = isVolumetric, layerAo = layerAo, seed = seed,
-                    isBang = isBang, clearEar = clearEar
+                    isBang = isBang, clearEar = clearEar, whorl = whorl
                 )
             )
         }
@@ -639,15 +641,19 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val id = 760 + j
                 val seed = hash01(id, 3.1f)
                 val ang = j / 16f * 2f * PI.toFloat() + (seed - 0.5f) * 0.20f
-                val dx = cos(ang); val dz = sin(ang)
+                // Round 5 (owner: unnatural crown convergence): the locks turn a little as they leave the whorl, so the
+                // crown reads as a soft spiral instead of 16 straight spokes meeting at a point
+                fun dirAt(turn: Float) = floatArrayOf(cos(ang + turn), sin(ang + turn))
+                val d0 = dirAt(0f); val d1 = dirAt(0.22f); val d2 = dirAt(0.40f); val d3 = dirAt(0.52f)
                 val cx0 = partX * 0.3f; val cz0 = -0.13f
+                val r3w = 0.31f + 0.04f * seed
                 addLock(
-                    p0 = floatArrayOf(cx0 + 0.012f * dx, 0.935f, cz0 + 0.012f * dz),
+                    p0 = floatArrayOf(cx0 + 0.012f * d0[0], 0.935f, cz0 + 0.012f * d0[1]),
                     // control points sit just inside the skull: the clearance pass lifts them onto the scalp, so the
                     // whorl hugs the head instead of arching up into a knob
-                    p1 = floatArrayOf(cx0 + 0.11f * dx, 0.860f, cz0 + 0.11f * dz),
-                    p2 = floatArrayOf(cx0 + 0.22f * dx, 0.800f, cz0 + 0.22f * dz),
-                    p3 = floatArrayOf(cx0 + (0.31f + 0.04f * seed) * dx, 0.700f, cz0 + (0.31f + 0.04f * seed) * dz),
+                    p1 = floatArrayOf(cx0 + 0.11f * d1[0], 0.860f, cz0 + 0.11f * d1[1]),
+                    p2 = floatArrayOf(cx0 + 0.22f * d2[0], 0.800f, cz0 + 0.22f * d2[1]),
+                    p3 = floatArrayOf(cx0 + r3w * d3[0], 0.700f, cz0 + r3w * d3[1]),
                     halfW = 0.085f + 0.010f * seed,
                     depthThick = 0.006f,
                     skullClearance = 0.027f,
@@ -657,7 +663,8 @@ internal object BlossomCraniofacialV84HairBuilder {
                     layerAo = 1.04f + 0.03f * seed, // tips meet the crown's own brightness instead of a dark rim
                     seed = seed,
                     isBang = false,
-                    clearEar = true
+                    clearEar = true,
+                    whorl = true
                 )
             }
         }
@@ -817,7 +824,10 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val depthWave = cos(t * 4.8f + wavePhase * 1.1f) * (lock.waveAmp * 0.42f) * waveEnv
 
                 // Silky salon-feathered body holding full width down to lower mid-lengths, then softly tapering
-                val tipTaper = if (lock.isBang && bob) {
+                val tipTaper = if (lock.whorl) {
+                    // whorl locks end in soft points that lie into the hair around them, not square card ends
+                    (0.80f + 0.20f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.86f * smoothStep(0.30f, 1.0f, t))
+                } else if (lock.isBang && bob) {
                     // straight fringe: ends thin out softly instead of tapering to comb-like points
                     (0.78f + 0.28f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.52f * t.pow(3.2f))
                 } else if (lock.isBang) {
@@ -851,8 +861,14 @@ internal object BlossomCraniofacialV84HairBuilder {
                         val q = qy * qy + qz * qz
                         if (q < 1f) {
                             val ax = abs(vx)
+                            // Round 5 (owner: overlapping patches over the ear): with a smoothstep fall-off the pushed position
+                            // stopped increasing with |x| near 0.65, so inner and outer layers collapsed onto one surface and cut
+                            // through each other in jagged patches. Holding the full push a little longer and then falling off in
+                            // a straight line keeps every layer in order (a quarter of its spacing), never brings a layer nearer the
+                            // ear than before, and leaves the outermost hair, and so the bob's outline, where it was
+                            val fall = ((ax - 0.58f) / 0.16f).coerceIn(0f, 1f)
                             val push = 0.120f * smoothStep(1.0f, 0.10f, q) *
-                                smoothStep(0.30f, 0.45f, ax) * (1f - smoothStep(0.56f, 0.74f, ax))
+                                smoothStep(0.30f, 0.45f, ax) * (1f - fall)
                             vx += if (vx >= 0f) push else -push
                         }
                     }

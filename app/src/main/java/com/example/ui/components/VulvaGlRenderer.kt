@@ -3427,6 +3427,11 @@ class VulvaGlTextureView(
                         float sleek5 = isV84HairF * (1.0 - uHeadOriginal);
                         clumpValley5 = mix(clumpValley5, 0.92 + 0.08 * clumpValley5, sleek5);
                         float bangF5 = step(1.99, vMat.w) * sleek5; // fringe locks carry 2 + seed
+                        // Round 5 (owner: rectangular patches / card boundaries): on the Refined bob, lock-to-lock variation
+                        // comes from a field in space that runs continuously across neighbouring cards (long along the fall),
+                        // not from each card's own seed, so no card lights up or darkens as a block with a hard edge
+                        float seedC5 = mix(seed, vnoise3(vRestPos * vec3(9.0, 2.2, 9.0)), sleek5);
+                        wispAo = mix(wispAo, 0.86 + (wispAo - 0.86) * 0.45, sleek5);
 
                         // Cohesive dense salon-cut body with delicate soft feathered wispy tips
                         float tipReach5 = mix(mix(mix(0.84, 0.70, isV84HairF), 0.998,
@@ -3440,7 +3445,9 @@ class VulvaGlTextureView(
                         tipReach5 = mix(tipReach5, mix(mix(0.968, 0.915, bangF5), 1.0, pH5) - mix(0.022, 0.060, bangF5) * pow(pV5, 1.5) + (strandF5 - 0.5) * mix(0.010, 0.022, bangF5), sleek5);
                         float tipTaper5 = mix(1.0 - smoothstep(tipReach5 - mix(0.15, mix(0.20, mix(0.10, 0.05, bangF5), sleek5), isV84HairF), tipReach5, tLen), 1.0 - smoothstep(tipReach5 - mix(0.15, 0.16, isV84HairF), tipReach5, tLen), uHeadOriginal);
                         float rootEase5 = mix(smoothstep(0.0, mix(mix(0.045, 0.012, isVolLock), mix(0.12, 0.07, isVolLock), isV84HairF), tLen), smoothstep(0.0, mix(0.045, 0.012, isVolLock), tLen), uHeadOriginal);
-                        rootEase5 = mix(rootEase5, smoothstep(0.0, 0.018, tLen), sleek5);
+                        // Round 5: lock starts fade in over a longer stretch (fringe keeps its crisp root), so roots that lie
+                        // over other hair don't show as a hard line
+                        rootEase5 = mix(rootEase5, smoothstep(0.0, mix(0.065, 0.018, bangF5), tLen), sleek5);
                         float edgeFade5 = 1.0 - smoothstep(mix(0.46, mix(0.72, 0.72, isV84HairF), isVolLock), 0.99, uCentered);
                         float tipThresh5 = mix(mix(0.14, 0.04, isVolLock), mix(0.56, mix(0.40, 0.42, isV84HairF), isVolLock), smoothstep(0.62, 0.98, tLen));
                         tipThresh5 *= 1.0 - 0.45 * sleek5 * (1.0 - bangF5);
@@ -3469,12 +3476,12 @@ class VulvaGlTextureView(
                         vec3 Tw5 = normalize(flowRef5 - N * dot(flowRef5, N));
                         vec3 Bw5 = normalize(cross(N, Tw5));
                         // bob: strand direction drifts lock to lock and clump to clump (breaks the uniform helmet sheen)
-                        Tw5 = normalize(Tw5 + Bw5 * ((seed - 0.5) * 0.30 + (clumpV84 - 0.5) * 0.22) * sleek5 * smoothstep(0.18, 0.45, tLen));
+                        Tw5 = normalize(Tw5 + Bw5 * ((seedC5 - 0.5) * 0.26 + (clumpV84 - 0.5) * 0.22) * sleek5 * smoothstep(0.18, 0.45, tLen));
                         Bw5 = normalize(cross(N, Tw5));
                         float groove5 = (subClump5 - 0.5) * 0.06 + (strandM5 - 0.5) * 0.09 + (strandF5 - 0.5) * 0.06;
                         vec3 Nw5 = normalize(N + Bw5 * groove5);
 
-                        float jit5 = (fineSilk5 - 0.5) * 0.09 + (seed - 0.5) * 0.04 + (clumpV84 - 0.5) * 0.10 * sleek5;
+                        float jit5 = (fineSilk5 - 0.5) * 0.09 + (seedC5 - 0.5) * 0.04 + (clumpV84 - 0.5) * 0.10 * sleek5;
                         vec3 T1w5 = normalize(Tw5 + Nw5 * (-0.075 + jit5));
                         vec3 T2w5 = normalize(Tw5 + Nw5 * (0.135 + (subClump5 - 0.5) * 0.05));
                         vec3 Hkey5 = normalize(Lkey + V);
@@ -3484,8 +3491,8 @@ class VulvaGlTextureView(
                         float sinTH2f_5 = sqrt(max(1.0 - sq(dot(T2w5, Hfill5)), 0.0001));
 
                         // Rich deep silky medium-chestnut walnut (natural soft warm reference brunette in v84, restrained shimmer)
-                        float lockVar5 = mix(0.88 + seed * 0.16, 0.95 + seed * 0.05, sleek5);
-                        float mel5 = clamp(subClump5 * 0.24 + fineSilk5 * 0.58 + seed * 0.18, 0.0, 1.0);
+                        float lockVar5 = mix(0.88 + seed * 0.16, 0.95 + seedC5 * 0.05, sleek5);
+                        float mel5 = clamp(subClump5 * 0.24 + fineSilk5 * 0.58 + seedC5 * 0.18, 0.0, 1.0);
                         mel5 = mix(mel5, 0.52 + (mel5 - 0.5) * 0.50, sleek5);
                         vec3 rootDeep5 = uHairBase * mix(vec3(0.54, 0.50, 0.47), vec3(0.52, 0.52, 0.50), isV84HairF);
                         vec3 midChestnut5 = uHairBase * mix(vec3(0.86, 0.80, 0.75), vec3(0.80, 0.82, 0.80), isV84HairF) * lockVar5;
@@ -3493,10 +3500,10 @@ class VulvaGlTextureView(
                         vec3 alb5 = mix(rootDeep5, midChestnut5, smoothstep(0.08, 0.56, mel5));
                         alb5 = mix(alb5, softSun5, smoothstep(0.48, 0.92, mel5) * (0.28 + 0.24 * tLen));
                         float rootGrad5 = mix(mix(0.68, mix(0.86, 0.74, uHeadOriginal), isV84HairF), 1.04, smoothstep(0.0, 0.36, tLen));
-                        alb5 *= mix(vec3(1.0), mix(vec3(0.97, 0.975, 0.985), vec3(1.03, 1.01, 0.985), seed), sleek5 * smoothstep(0.12, 0.40, tLen));
+                        alb5 *= mix(vec3(1.0), mix(vec3(0.97, 0.975, 0.985), vec3(1.03, 1.01, 0.985), seedC5), sleek5 * smoothstep(0.12, 0.40, tLen));
                         alb5 = mix(alb5, alb5 * vec3(1.10, 1.06, 1.00), isV84HairF * (1.0 - uHeadOriginal) * smoothstep(0.55, 1.0, tLen) * 0.6);
 
-                        float edgeAo5 = mix(1.0, 0.86, smoothstep(0.52, 0.96, uCentered));
+                        float edgeAo5 = mix(1.0, mix(0.86, 0.94, sleek5), smoothstep(0.52, 0.96, uCentered));
                         float fibAo5 = mix(clamp(wispAo * edgeAo5 * mix(0.84, 1.05, fineSilk5) * clumpValley5, 0.30, 1.0), clamp(wispAo * edgeAo5 * mix(0.84, 1.05, fineSilk5), 0.36, 1.0), uHeadOriginal);
 
                         float dKey5 = clamp((dot(Nw5, Lkey) + 0.34) / 1.34, 0.0, 1.0);
