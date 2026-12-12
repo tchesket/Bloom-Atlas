@@ -1358,9 +1358,11 @@ class BlossomV84CraniofacialGeometryTest {
         fun hw(y: Float) = w.getValue(Math.round((-0.31f - y) / 0.01f))
         val worst = (0..6).minOf { i -> val y = -0.35f - i * 0.01f; hw(y) - 0.5f * (hw(y + 0.04f) + hw(y - 0.04f)) }
         assertTrue("cheek-to-jaw outline must not turn abruptly (worst concavity=$worst)", worst >= -0.0035f)
-        assertTrue("jaw width at y -0.43 must stay close to the current face (${hw(-0.43f)})", hw(-0.43f) in 0.3720f..0.3860f)
+        // Round 5: the jaw sides now draw in below the mouth (owner: jaw slightly masculine), so the mouth-level width
+        // dips 2% and the chin is ~6% narrower than in Round 4 (0.3803 / 0.2158)
+        assertTrue("jaw width at y -0.43 must stay close to the current face (${hw(-0.43f)})", hw(-0.43f) in 0.3680f..0.3860f)
         val chin = refinedFrontHalfWidth(-0.64f)
-        assertTrue("chin width at y -0.64 must be preserved ($chin)", chin in 0.2090f..0.2210f)
+        assertTrue("chin width at y -0.64 must stay a soft chin, not a point ($chin)", chin in 0.1960f..0.2100f)
     }
 
     @Test
@@ -1378,6 +1380,21 @@ class BlossomV84CraniofacialGeometryTest {
         val d2y = refinedFrontZ(cx, y) - 0.5f * (refinedFrontZ(cx, y + 0.012f) + refinedFrontZ(cx, y - 0.012f))
         assertTrue("lip corner must tuck in across (d2x=$d2x)", d2x <= -0.0025f)
         assertTrue("lip corner must tuck in vertically (d2y=$d2y)", d2y <= -0.0025f)
+    }
+
+    @Test
+    fun refinedLowerFaceTapersBelowTheMouthToASmallerChin() {
+        // Owner (Round 5): the jaw read slightly masculine — the lower face stayed broad down to a wide, flat-bottomed
+        // chin. Old geometry: half-widths 0.3398 / 0.2991 / 0.2158 at y -0.49 / -0.55 / -0.64.
+        val jaw49 = refinedFrontHalfWidth(-0.49f)
+        val jaw55 = refinedFrontHalfWidth(-0.55f)
+        val chin = refinedFrontHalfWidth(-0.64f)
+        assertTrue("jaw below the mouth must draw in (hw -0.49=$jaw49)", jaw49 <= 0.3200f)
+        assertTrue("lower jaw must draw in toward the chin (hw -0.55=$jaw55)", jaw55 <= 0.2750f)
+        assertTrue("chin must be narrower than the old broad chin (hw -0.64=$chin)", chin <= 0.2080f)
+        // the cheeks and mouth level stay as they were
+        val cheek = refinedFrontHalfWidth(-0.25f)
+        assertTrue("cheek width must be unchanged (hw -0.25=$cheek)", cheek in 0.4960f..0.5060f)
     }
 
     // Round 4: parallel eye axes read as a stare past the viewer; the Refined eyes toe in ~2.5 deg, Original v84 stays parallel

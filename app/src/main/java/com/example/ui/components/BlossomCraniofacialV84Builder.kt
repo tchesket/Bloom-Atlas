@@ -241,6 +241,8 @@ internal object BlossomCraniofacialV84Builder {
     private const val ZYGOMA_FILL = 0.0170f
     /** Soft fill along the lower jaw (front outline curves from cheek to chin). */
     private const val JAW_FILL = 0.0040f
+    /** Round 5: how far the sides of the jaw draw in below the mouth, toward a smaller chin. */
+    internal const val LOWER_FACE_TAPER = 0.050f
     private const val RAMUS_NOTCH_FILL = 0.0110f
     private const val CHEEK_WAIST_FILL = 0.0095f
     /** Gentle submalar plane under the cheekbone, so the cheek doesn't carry its volume low. */
@@ -483,6 +485,15 @@ internal object BlossomCraniofacialV84Builder {
             val cheekWaist = exp(-(((ly + 0.388f) / 0.030f).let { it * it } + ((lz + 0.100f) / 0.120f).let { it * it })) *
                 smoothStep(0.32f, 0.40f, ax)
             dHead -= JAW_FILL * jawFill + RAMUS_NOTCH_FILL * ramusNotch + CHEEK_WAIST_FILL * cheekWaist
+        }
+
+        // Round 5 (owner: jaw slightly masculine): the lower face stayed broad to a wide, flat-bottomed chin. Taper the
+        // sides of the jaw progressively from below the mouth corners to the chin (lips, chin front and cheeks untouched)
+        if (ly in -0.80f..-0.34f && lz > -0.40f) {
+            // one wide ramp across the face (a ramp that followed the mouth corner down to the chin read as a crease)
+            val taper = smoothStep(-0.37f, -0.57f, ly)
+            val side = smoothStep(0.07f, 0.33f, ax) * smoothStep(-0.38f, -0.18f, lz)
+            dHead += LOWER_FACE_TAPER * taper * side
         }
 
         // Subtle temple plane narrowing just lateral to upper brow (soft feminine upper-face taper)
