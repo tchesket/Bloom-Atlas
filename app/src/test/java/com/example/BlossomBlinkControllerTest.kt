@@ -297,4 +297,43 @@ class BlossomBlinkControllerTest {
             maxDelta(openWaterlineSnapshot, scene.blossomEyelidRimsMesh.vertexData) < 1e-5f
         )
     }
+    @Test
+    fun v84ClosedLidKeepsOuterCornerSkinOutsideTheEyeball() {
+        // In a 3/4 view the closed lid showed a dark sliver of eyeball past the outer corner: the blink pulled
+        // corner skin back inside the eyeball. Skin that sits outside the eyeball when open must stay outside.
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(makeV84State(eyeBlink = 0f), includeLithotomyBody = true)
+        val open = scene.blossomHeadMesh.vertexData.copyOf()
+        scene.update(makeV84State(eyeBlink = 1f), includeLithotomyBody = true)
+        val closed = scene.blossomHeadMesh.vertexData
+        val headResult = BlossomCraniofacialV84Builder.buildV84HeadMesh()
+        val eyeCx = BlossomCraniofacialV84Builder.EYE_CENTER_X
+        val eyeCy = BlossomCraniofacialV84Builder.EYE_CENTER_Y
+        val eyeCz = BlossomCraniofacialV84Builder.EYE_CENTER_Z
+        val eyeR = BlossomCraniofacialV84Builder.EYE_RADIUS
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        fun eyeDist(d: FloatArray, i: Int): Float {
+            val o = i * stride
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(d[o], d[o + 1], d[o + 2])
+            val dx = abs(lp[0]) - eyeCx; val dy = lp[1] - eyeCy; val dz = lp[2] - eyeCz
+            return sqrt(dx * dx + dy * dy + dz * dz)
+        }
+        var worst = Float.POSITIVE_INFINITY
+        var worstInfo = ""
+        var samples = 0
+        for (i in 0 until headResult.headNeckVertCount) {
+            // Socket-tagged vertices count too: at the outer corner they are visible tissue in front of the eyeball
+            val rOpen = eyeDist(open, i)
+            if (rOpen < eyeR + 0.0015f || rOpen > eyeR + 0.03f) continue
+            val o = i * stride
+            val lp = BlossomUpperBodyBuilder.v84HeadWorldToLocal(open[o], open[o + 1], open[o + 2])
+            val eyeU = (abs(lp[0]) - eyeCx) / BlossomCraniofacialV84Builder.EYE_HALF_W
+            if (eyeU < 0.70f || eyeU > 1.10f) continue
+            samples++
+            val margin = eyeDist(closed, i) - eyeR
+            if (margin < worst) { worst = margin; worstInfo = "u=$eyeU y=${lp[1]} z=${lp[2]} rOpen-eyeR=${rOpen - eyeR}" }
+        }
+        assertTrue("expected outer-corner lid skin samples, got $samples", samples >= 20)
+        assertTrue("closed outer-corner skin sinks into the eyeball (margin $worst at $worstInfo)", worst >= 0.0010f)
+    }
 }
