@@ -493,8 +493,10 @@ internal object BlossomCraniofacialV84HairBuilder {
                 // Bob: a near-level hem just below the jaw with the ends turning under toward the neck
                 val bobTipW = (0.585f + 0.030f * (1f - f) + layerPad * 0.6f) * (1f - 0.18f * f * f)
                 val x3 = if (bob) side * (bobTipW + jA * 0.010f) else side * (latWidthTip + jA * 0.024f)
-                val layerShorten = if (isOuter) (if (bob) 0.030f else 0.145f) * (0.35f + 0.65f * hash01(id, 3.3f)) else 0.0f
-                val y3 = if (bob) -0.760f - 0.010f * (1f - f) + layerShorten + jLen * 0.030f
+                val layerShorten = if (isOuter) (if (bob) 0.055f else 0.145f) * (0.35f + 0.65f * hash01(id, 3.3f)) else 0.0f
+                // Round 4 bob: an uneven hem — wider length scatter and the odd shorter, choppier piece
+                val chop = if (bob && hash01(id, 5.5f) < 0.22f) 0.030f + 0.030f * hash01(id, 5.9f) else 0f
+                val y3 = if (bob) -0.760f - 0.010f * (1f - f) + layerShorten + chop + jLen * 0.050f
                     else -1.42f - 0.12f * (1f - f * 0.45f) + layerShorten + jLen * 0.068f
                 val z3 = if (bob) earBehindZ * 0.90f + 0.18f * (1f - f) * (1f - f) + 0.05f + jB * 0.012f
                     else earBehindZ + 0.24f * (1f - f) * (1f - f) + 0.05f + jB * 0.024f
@@ -538,7 +540,8 @@ internal object BlossomCraniofacialV84HairBuilder {
 
             val layerPad = if (isOuter) 0.028f else 0.0f
 
-            val r0 = 0.15f + 0.04f * abs(sinA)
+            // Round 4 bob: roots converge closer to the crown whorl so the bare cap disc at the apex is covered
+            val r0 = (if (bob) 0.075f + 0.05f * hash01(id, 7.7f) else 0.15f) + 0.04f * abs(sinA)
             val x0 = partX * 0.35f + sinA * r0 + jA * 0.014f
             val z0 = -0.14f - cosA * r0 + jA * 0.014f
             val y0 = 0.935f - 0.045f * (x0 * x0 + z0 * z0) + jB * 0.008f
@@ -557,8 +560,9 @@ internal object BlossomCraniofacialV84HairBuilder {
             // Bob: the back hem sits level with the sides, ends curving under toward the nape
             val r3 = if (bob) 0.60f + 0.03f * cosA + layerPad * 0.6f else 0.71f + 0.04f * cosA + layerPad * 0.72f
             val x3 = sinA * r3 * 0.98f + jA * (if (bob) 0.010f else 0.026f)
-            val layerShorten = if (isOuter) (if (bob) 0.030f else 0.145f) * (0.35f + 0.65f * hash01(id, 3.7f)) else 0.0f
-            val y3 = if (bob) -0.750f - 0.020f * cosA + layerShorten + jLen * 0.030f
+            val layerShorten = if (isOuter) (if (bob) 0.055f else 0.145f) * (0.35f + 0.65f * hash01(id, 3.7f)) else 0.0f
+            val chop = if (bob && hash01(id, 5.5f) < 0.22f) 0.030f + 0.030f * hash01(id, 5.9f) else 0f
+            val y3 = if (bob) -0.750f - 0.020f * cosA + layerShorten + chop + jLen * 0.050f
                 else -1.38f - 0.10f * cosA + layerShorten + jLen * 0.068f
             val z3 = -0.05f - cosA * (r3 * (if (bob) 0.90f else 0.88f)) + jB * (if (bob) 0.012f else 0.024f)
 
@@ -626,6 +630,85 @@ internal object BlossomCraniofacialV84HairBuilder {
             )
         }
 
+        // ---------------------------------------------------------------------
+        // CROWN WHORL (bob only, 16 short overlapping locks): every other layer's roots fade out in a ring around the crown point,
+        // which left the bare cap showing as a flat disc; these radiate from the whorl and tuck under the outer layer
+        // ---------------------------------------------------------------------
+        if (bob) {
+            for (j in 0 until 16) {
+                val id = 760 + j
+                val seed = hash01(id, 3.1f)
+                val ang = j / 16f * 2f * PI.toFloat() + (seed - 0.5f) * 0.20f
+                val dx = cos(ang); val dz = sin(ang)
+                val cx0 = partX * 0.3f; val cz0 = -0.13f
+                addLock(
+                    p0 = floatArrayOf(cx0 + 0.012f * dx, 0.935f, cz0 + 0.012f * dz),
+                    // control points sit just inside the skull: the clearance pass lifts them onto the scalp, so the
+                    // whorl hugs the head instead of arching up into a knob
+                    p1 = floatArrayOf(cx0 + 0.11f * dx, 0.860f, cz0 + 0.11f * dz),
+                    p2 = floatArrayOf(cx0 + 0.22f * dx, 0.800f, cz0 + 0.22f * dz),
+                    p3 = floatArrayOf(cx0 + (0.31f + 0.04f * seed) * dx, 0.700f, cz0 + (0.31f + 0.04f * seed) * dz),
+                    halfW = 0.085f + 0.010f * seed,
+                    depthThick = 0.006f,
+                    skullClearance = 0.027f,
+                    waveAmp = 0.003f,
+                    wavePhase = ang * 2.0f,
+                    isVolumetric = true,
+                    layerAo = 1.04f + 0.03f * seed, // tips meet the crown's own brightness instead of a dark rim
+                    seed = seed,
+                    isBang = false,
+                    clearEar = true
+                )
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // LAYER 6 (bob only, 18 strands): fine flyaways. They follow the back/side lock paths lifted just past the
+        // outer layer: 8 short ones leave the crown and stop mid-length, 10 run the full length and drift off the hem,
+        // so the crown and the cut edge read as hair rather than a moulded shell
+        // ---------------------------------------------------------------------
+        if (bob) {
+            for (i in 0 until 18) {
+                val id = 700 + i
+                val seed = hash01(id, 4.9f)
+                val jA = hash01(id, 1.3f) - 0.5f
+                val crown = i < 8
+                val az = if (crown) (i / 7f * 2f - 1f) * 1.30f + jA * 0.18f else ((i - 8) / 9f * 2f - 1f) * 1.22f + jA * 0.14f
+                val sA = sin(az); val cA = cos(az)
+                val lift = 0.045f + 0.030f * seed
+                val r0 = 0.15f + 0.04f * abs(sA)
+                val x0 = partX * 0.35f + sA * r0
+                val z0 = -0.14f - cA * r0
+                val y0 = 0.935f - 0.045f * (x0 * x0 + z0 * z0)
+                val r1 = 0.65f + 0.07f * cA + lift
+                val p1 = floatArrayOf(sA * r1 * 0.88f, 0.56f - 0.04f * cA, -0.06f - cA * (r1 + 0.05f))
+                val p2: FloatArray
+                val p3: FloatArray
+                if (crown) {
+                    p2 = floatArrayOf(sA * (0.69f + lift) * 0.885f, 0.36f, -0.06f - cA * (0.74f + lift))
+                    p3 = floatArrayOf(sA * (0.70f + lift) * 0.89f, 0.05f + 0.10f * seed, -0.06f - cA * (0.75f + lift))
+                } else {
+                    val r2 = 0.72f + 0.06f * cA + lift
+                    val r3 = 0.60f + 0.03f * cA + lift * 0.8f
+                    p2 = floatArrayOf(sA * r2 * 0.89f, -0.32f - 0.04f * cA, -0.06f - cA * (r2 + 0.03f))
+                    p3 = floatArrayOf(sA * r3 * 0.98f, -0.72f + 0.05f * seed, -0.05f - cA * r3 * 0.90f)
+                }
+                addLock(
+                    p0 = floatArrayOf(x0, y0, z0), p1 = p1, p2 = p2, p3 = p3,
+                    halfW = 0.011f + 0.006f * seed,
+                    depthThick = 0.004f,
+                    skullClearance = 0.066f + 0.020f * seed,
+                    waveAmp = 0.010f + 0.008f * seed,
+                    wavePhase = az * 3.1f + seed * 4.0f,
+                    isVolumetric = false,
+                    layerAo = 0.86f + 0.10f * seed,
+                    seed = seed,
+                    isBang = false,
+                    clearEar = true
+                )
+            }
+        }
+
         // 184 locks * 7 * 20 = 25,760 vertices (safely under GL_UNSIGNED_SHORT 65,535 with smooth shoulder drape!)
         val wispCols = 7
         val wispRows = 20
@@ -679,8 +762,11 @@ internal object BlossomCraniofacialV84HairBuilder {
                 if (bob && !lock.isBang) {
                     // Bob: each lock's end flicks a little in or out and sideways, growing toward the tip
                     val fl = t * t
-                    val radial = (hash01(lIdx, 2.3f) - 0.5f) * 0.026f * fl
-                    val lateral = (hash01(lIdx, 6.1f) - 0.5f) * 0.020f * fl
+                    // Round 4: neighbouring locks share most of the flick, so the ends gather into small clumps
+                    // with gaps between them instead of one continuous sheet
+                    val grp = lIdx / 4
+                    val radial = ((hash01(grp, 2.3f) - 0.5f) * 0.034f + (hash01(lIdx, 2.3f) - 0.5f) * 0.014f) * fl
+                    val lateral = ((hash01(grp, 6.1f) - 0.5f) * 0.030f + (hash01(lIdx, 6.1f) - 0.5f) * 0.012f) * fl
                     val rr = sqrt(centers[r][0] * centers[r][0] + centers[r][2] * centers[r][2]).coerceAtLeast(1e-4f)
                     val ux = centers[r][0] / rr; val uz = centers[r][2] / rr
                     centers[r][0] += ux * radial - uz * lateral
@@ -742,7 +828,8 @@ internal object BlossomCraniofacialV84HairBuilder {
                     (0.76f + 0.30f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.50f * t.pow(2.20f))
                 }
                 val curHalfW = lock.halfW * tipTaper
-                val curThick = lock.depthThick * (0.48f + 0.52f * sin(t * PI.toFloat()).coerceAtLeast(0f)) * (1f - 0.45f * t)
+                val crownFlat = if (bob) 0.50f + 0.50f * smoothStep(0.06f, 0.38f, t) else 1f
+                val curThick = lock.depthThick * (0.48f + 0.52f * sin(t * PI.toFloat()).coerceAtLeast(0f)) * (1f - 0.45f * t) * crownFlat
 
                 for (c in 0 until wispCols) {
                     val u01 = c.toFloat() / (wispCols - 1)
@@ -770,7 +857,7 @@ internal object BlossomCraniofacialV84HairBuilder {
                         }
                     }
 
-                    val bSlope = s * 0.34f
+                    val bSlope = s * 0.34f * crownFlat
                     var nx = ox + bx * bSlope
                     var ny = oy + by * bSlope
                     var nz = oz + bz * bSlope
@@ -788,7 +875,9 @@ internal object BlossomCraniofacialV84HairBuilder {
                     val wN = BlossomUpperBodyBuilder.headNormalToWorld(nx, ny, nz)
 
                     val rootSoft = 0.78f + 0.22f * smoothStep(0.0f, 0.24f, t)
-                    val edgeShade = 0.86f + 0.14f * archCrown
+                    val sepW = if (bob && !lock.isBang) smoothStep(0.30f, 0.60f, t) else 0f
+                    val edgeShade = (0.86f + 0.14f * archCrown) * (1f - sepW * 0.08f * (1f - archCrown)) *
+                        (1f - sepW * 0.07f * hash01(lIdx, 9.7f))
                     // All layers converge (and interpenetrate) at the crown roots: give every layer the same crown
                     // brightness there so darker inner under-layers can't show through the bangs as a dark wedge.
                     // Per-layer depth darkening fades in further down the length where the layering is real.

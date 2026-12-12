@@ -104,6 +104,30 @@ class BlossomBraAndHairTest {
     }
 
     @Test
+    fun v84BobHemIsUnevenAndTheCrownApexIsCoveredByLocks() {
+        // Round 4: the bob's cut edge scatters in length (old hem: one near-level line, length spread 0.015) and
+        // lock roots reach the crown whorl (old roots stopped ~0.15 short of it, leaving the bare cap as a disc)
+        val mesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
+        val data = extractFloatSnapshot(mesh)
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val tipYs = ArrayList<Float>()
+        var nearestRoot = Float.POSITIVE_INFINITY
+        for (i in 0 until mesh.vertexCount) {
+            val b = i * stride
+            val l = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[b], data[b + 1], data[b + 2])
+            val t = data[b + 6]; val u = data[b + 7]; val enc = data[b + 9]
+            val volumetricNonBang = enc >= 0.99f && enc < 1.99f
+            if (volumetricNonBang && t >= 0.999f && abs(u - 0.5f) < 0.01f && l[1] < -0.55f) tipYs.add(l[1])
+            if (t <= 0.10f) nearestRoot = min(nearestRoot, sqrt((l[0] - 0.006f) * (l[0] - 0.006f) + (l[2] + 0.13f) * (l[2] + 0.13f)))
+        }
+        assertTrue("must sample bob hem tips (${tipYs.size})", tipYs.size >= 80)
+        val mean = tipYs.average()
+        val sd = sqrt(tipYs.sumOf { (it - mean) * (it - mean) } / tipYs.size)
+        assertTrue("bob hem must be uneven, not one level line (length spread=$sd)", sd >= 0.020)
+        assertTrue("lock roots must reach the crown whorl (nearest root=$nearestRoot)", nearestRoot < 0.05f)
+    }
+
+    @Test
     fun v84LengthenedHairReachesShouldersWithoutClippingTorsoOrMattress() {
         // The long layered cut (still fitted onto the MakeHuman head)
         val hairLocks = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh(bob = false)
