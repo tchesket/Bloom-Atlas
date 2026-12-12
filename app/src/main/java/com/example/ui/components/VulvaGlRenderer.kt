@@ -4159,6 +4159,7 @@ class VulvaGlTextureView(
                     // v85 portrait eye: muted blue-grey iris with darker outer stroma, softer off-white sclera,
                     // and a crisp contact shadow cast by the upper lid + lash line (removes the "sticker in a cutout" look)
                     float lidContact85 = 1.0;
+                    float meniscus85 = 0.0;
                     if (eyeV84 > 0.5 && uHeadOriginal < 0.5) {
                         float irisLuma85 = dot(irisCol, vec3(0.299, 0.587, 0.114));
                         irisCol = mix(vec3(irisLuma85) * vec3(0.93, 0.98, 1.04), irisCol, 0.66);
@@ -4176,6 +4177,10 @@ class VulvaGlTextureView(
                         lidContact85 = (1.0 - 0.56 * exp(-belowUp85 / 0.055) - 0.22 * exp(-belowUp85 / 0.22)) *
                                        (1.0 - 0.34 * exp(-aboveLo85 / 0.050)) *
                                        (1.0 - 0.20 * smoothstep(0.55, 0.92, abs(uN85)));
+                        // the globe turns away toward both canthi: whites a touch brighter beside the iris, darker at the corners
+                        scleraCol *= mix(1.03, 0.86, smoothstep(0.30, 0.92, abs(uN85)));
+                        // wet tear meniscus riding on the visible lower-lid margin
+                        meniscus85 = exp(-sq((aboveLo85 - 0.010) / 0.013)) * (1.0 - smoothstep(0.62, 0.95, abs(uN85)));
                     }
                     vec3 eyeAlbedo = mix(scleraCol, irisCol, inIris);
                     eyeAlbedo = mix(eyeAlbedo, vec3(0.006, 0.006, 0.008), inPupil);
@@ -4228,9 +4233,13 @@ class VulvaGlTextureView(
                         0.18 * pow(max(dot(N, HfillE), 0.0), 64.0)
                     );
 
-                    float eyeOcc = mix(lidAo * upperLidShadow * lowerLidRimAo * scleraCornerAo * lidContact85, lidAo * upperLidShadow * lowerLidRimAo * scleraCornerAo, uHeadOriginal);
-                    // Refined head: lift the stacked lid occlusion on the sclera so the whites read clean, not grey
-                    eyeOcc = mix(eyeOcc, pow(eyeOcc, 0.62), eyeV84 * (1.0 - uHeadOriginal) * (1.0 - inIris));
+                    float eyeOccBase = lidAo * upperLidShadow * lowerLidRimAo * scleraCornerAo;
+                    float eyeOcc = mix(eyeOccBase * lidContact85, eyeOccBase, uHeadOriginal);
+                    // Refined head: lift the stacked lid occlusion on the sclera so the whites read clean, not grey,
+                    // but keep the crisp lid contact shadow on top of the lift
+                    eyeOcc = mix(eyeOcc, pow(eyeOccBase, 0.62) * lidContact85, eyeV84 * (1.0 - uHeadOriginal) * (1.0 - inIris));
+                    wetTearLine = mix(wetTearLine, meniscus85 * (0.10 + 0.42 * pow(max(dot(N, HkeyE), 0.0), 32.0) + 0.16 * pow(max(dot(N, HfillE), 0.0), 24.0)),
+                                      eyeV84 * (1.0 - uHeadOriginal));
                     vec3 causticTint = mix(brightIris * mix(1.34, mix(1.08, 1.24, crispEye), v45Eye), uEyeInner * 1.18, 0.34) * causticBoost;
                     vec3 cleanWarmAmbient = vec3(0.36, 0.345, 0.33) * (1.0 - inPupil * 0.94);
                     vec3 eyeLit = eyeAlbedo * (cleanWarmAmbient + vec3(dKeyE * 0.68 + dFillE * 0.22 + irisGlow)) * eyeOcc +

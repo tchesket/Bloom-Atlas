@@ -1333,4 +1333,31 @@ class BlossomV84CraniofacialGeometryTest {
         val chin = refinedFrontHalfWidth(-0.64f)
         assertTrue("chin width at y -0.64 must be preserved ($chin)", chin in 0.2090f..0.2210f)
     }
+
+    // Round 4: parallel eye axes read as a stare past the viewer; the Refined eyes toe in ~2.5 deg, Original v84 stays parallel
+    @Test
+    fun refinedEyesConvergeAndOriginalEyesStayParallel() {
+        fun poleInwardShift(original: Boolean): Pair<Float, Float> {
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(v84State().copy(betaV84Original = original), includeLithotomyBody = true)
+            val eyes = scene.blossomEyeMeshes[0]
+            val d = eyes.vertexData
+            val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+            val half = eyes.vertexCount / 2
+            val cx = BlossomCraniofacialV84Builder.EYE_CENTER_X * 1.254f
+            var left = Float.NaN; var right = Float.NaN
+            for (i in 0 until eyes.vertexCount) {
+                if (d[i * stride + 6] > 1e-4f) continue // pole of each eye: irisR == 0
+                if (i < half) left = d[i * stride] - (-cx) else right = cx - d[i * stride]
+            }
+            return left to right
+        }
+        val expected = 0.138f * 1.254f * kotlin.math.sin(BlossomCraniofacialV84Builder.REFINED_EYE_CONVERGENCE_RAD)
+        val (rl, rr) = poleInwardShift(original = false)
+        assertEquals("Refined left eye pole shifts toward the midline", expected, rl, 0.0015f)
+        assertEquals("Refined right eye pole shifts toward the midline", expected, rr, 0.0015f)
+        val (ol, or) = poleInwardShift(original = true)
+        assertEquals("Original v84 left eye stays parallel", 0f, ol, 0.0015f)
+        assertEquals("Original v84 right eye stays parallel", 0f, or, 0.0015f)
+    }
 }

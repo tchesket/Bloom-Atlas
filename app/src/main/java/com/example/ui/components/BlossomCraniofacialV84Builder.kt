@@ -68,6 +68,8 @@ internal object BlossomCraniofacialV84Builder {
     internal const val ORBIT_RECESS = 0.024f
     private const val SCULPT_EYE_CENTER_Z = EYE_CENTER_Z + ORBIT_RECESS
     internal const val EYE_RADIUS = 0.138f
+    /** Refined head: each eye toes in ~2.5 deg so the gaze converges at ~70 cm instead of running parallel. */
+    internal const val REFINED_EYE_CONVERGENCE_RAD = 0.044f
     internal const val EYE_HALF_W = 0.128f
     internal const val LIP_HALF_W = 0.178f
     internal const val LIP_PART_CENTER_Y = -0.415f
@@ -493,7 +495,8 @@ internal object BlossomCraniofacialV84Builder {
 
             val orbitSoftRecess = exp(-(((ax - 0.248f) / 0.152f).let { it * it } + ((ly - 0.110f) / 0.046f).let { it * it })) *
                 smoothStep(0.040f, 0.080f, ly) * smoothStep(0.48f, 0.66f, lz)
-            dHead += 0.0150f * orbitSoftRecess
+            // Round 4: socket a little deeper under the brow so the eye sits in the orbit rather than on the face
+            dHead += (0.0150f + 0.0040f * smoothStep(EYE_RADIUS + 0.014f, EYE_RADIUS + 0.032f, distEye)) * orbitSoftRecess
 
             val eyeU = ((ax - EYE_CENTER_X) / EYE_HALF_W).coerceIn(-1.45f, 1.45f)
             val upperCutY = evaluateV84UpperCutY(eyeU)
@@ -504,7 +507,13 @@ internal object BlossomCraniofacialV84Builder {
             val medialSoftHollow = exp(-(((ax - 0.108f) / 0.042f).let { it * it } + ((ly - 0.056f) / 0.040f).let { it * it })) *
                 smoothStep(0.52f, 0.66f, lz) * smoothStep(0.000f, 0.038f, ly) *
                 smoothStep(EYE_RADIUS + 0.008f, EYE_RADIUS + 0.030f, distEye)
-            dHead += 0.0028f * medialSoftHollow
+            dHead += 0.0050f * medialSoftHollow
+            // Round 4: soft recess behind the outer canthus, where the lids turn back around the globe toward the
+            // lateral orbital rim (the outer corner sat flush with the cheek and temple)
+            val lateralCanthalRecess = exp(-(((ax - (EYE_CENTER_X + 0.97f * EYE_HALF_W)) / 0.030f).let { it * it } +
+                ((ly - 0.058f) / 0.026f).let { it * it })) * smoothStep(0.46f, 0.58f, lz) *
+                smoothStep(EYE_RADIUS + 0.010f, EYE_RADIUS + 0.024f, distEye)
+            dHead += 0.0030f * lateralCanthalRecess
 
             // 2C. UNCONDITIONAL smooth-union 3D eyelid tissue shell wrapping over the eyeball sphere,
             //     blending smoothly into the lateral orbital rim so ZERO horizontal outer-corner crease or wing forms!
@@ -528,7 +537,9 @@ internal object BlossomCraniofacialV84Builder {
             dHead -= 0.0046f * hoodEnv
 
             // True 3D rolled upper & lower tarsal eyelid margins hugging the eyeball cleanly into both corners!
-            val lidSpanRoll = smoothStep(0.82f, 0.34f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
+            // Round 4: the rolled margins carry further toward the outer canthus (the lateral lids were paper-thin)
+            val lidSpanRoll = (if (eyeU > 0f) smoothStep(0.95f, 0.45f, eyeU) else smoothStep(0.82f, 0.34f, -eyeU)) *
+                smoothStep(0.50f, 0.62f, lz)
             // Narrower, fuller rolls: each margin reads as a rounded rim of lid tissue resting on the globe
             val upperTarsalRoll = exp(-((ly - (upperCutY + 0.0055f)) / 0.0080f).let { it * it }) * lidSpanRoll
             val lowerTarsalRoll = exp(-((ly - (lowerCutY - 0.0058f)) / 0.0080f).let { it * it }) * lidSpanRoll

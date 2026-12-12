@@ -2521,7 +2521,8 @@ internal object BlossomUpperBodyBuilder {
     fun buildBlossomEyesMesh(
         betaV4EyesAndEyelids: Boolean = false,
         betaV5PortraitFace: Boolean = false,
-        betaV84CraniofacialSdf: Boolean = false
+        betaV84CraniofacialSdf: Boolean = false,
+        convergenceRad: Float = 0f
     ): DynamicGlMesh {
         if (betaV5PortraitFace) {
             return BlossomPortraitHeadV5Builder.buildPortraitEyesMesh()
@@ -2567,6 +2568,9 @@ internal object BlossomUpperBodyBuilder {
             }
 
             val cx = side * eyeCenterXAbs
+            // Inward toe-in so both eyes fixate a point at conversational distance (parallel axes read as a stare past the viewer)
+            val toeIn = -side * convergenceRad
+            val cT = cos(toeIn); val sT = sin(toeIn)
             for (r in 0 until rows) {
                 val v = r.toFloat() / (rows - 1)
                 val alpha = v * (0.66f * PI.toFloat())
@@ -2579,9 +2583,11 @@ internal object BlossomUpperBodyBuilder {
                     val cosP = cos(phi)
                     val sinP = sin(phi)
 
-                    val lnx = sinA * cosP
+                    val lnx0 = sinA * cosP
                     val lny = sinA * sinP
-                    val lnz = cosA
+                    val lnz0 = cosA
+                    val lnx = lnx0 * cT + lnz0 * sT
+                    val lnz = -lnx0 * sT + lnz0 * cT
 
                     val lx = cx + lnx * eyeRadius
                     val ly = eyeCenterY + lny * eyeRadius
@@ -2594,7 +2600,7 @@ internal object BlossomUpperBodyBuilder {
                     // v74.0 Balanced eyelid/corner AO (prevents double-darkened grey/blue sclera corners while keeping natural socket grounding)
                     val upperLidShadow = 1f - smoothStep(-0.04f, 0.48f, lny) * 0.26f
                     val lowerLidShadow = 1f - smoothStep(-0.22f, -0.62f, lny) * 0.10f
-                    val cornerCanthusShadow = 1f - smoothStep(0.46f, 0.88f, abs(lnx)) * 0.13f
+                    val cornerCanthusShadow = 1f - smoothStep(0.46f, 0.88f, abs(lnx0)) * 0.13f
                     val eyeLidAo = (upperLidShadow * lowerLidShadow * cornerCanthusShadow).coerceIn(0.58f, 1f)
 
                     val idx = (baseVert + r * cols + c) * stride
