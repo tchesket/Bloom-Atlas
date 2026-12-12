@@ -1523,4 +1523,36 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue("upper-lip skin must not carry a narrow trough (min vertical 2nd diff $trough >= -0.0040)", trough >= -0.0040f)
         assertTrue("no ridge where the fill meets the cheek (max horizontal 2nd diff $ridge <= 0.0020)", ridge <= 0.0020f)
     }
+
+    // Round 5 (owner: cheeks too flat, angular breaks along the outer silhouette): seen from the front, the outline
+    // from the cheek to the chin is one gently convex curve — no pinch where the back of the jaw hands over to the front
+    // of the cheek, not a straight V to the chin — and the jaw is no wider
+    @Test
+    fun refinedFrontOutlineDoesNotPinchBelowTheCheekbone() {
+        // front silhouette just below the cheekbone, 0.02 half-window: the Round 4 head pinched in at y -0.34
+        // (2nd diff -0.0026) between the cheekbone and the jaw
+        val w = (0..12).associate { it to refinedFrontHalfWidth(-0.30f - it * 0.01f) }
+        fun hw(y: Float) = w.getValue(Math.round((-0.30f - y) / 0.01f))
+        val pinch = (0..4).minOf { i -> val y = -0.32f - i * 0.01f; hw(y) - 0.5f * (hw(y + 0.02f) + hw(y - 0.02f)) }
+        assertTrue("front outline must not pinch below the cheekbone (min 2nd diff $pinch >= -0.0015)", pinch >= -0.0015f)
+        assertTrue("jaw angle no wider (half-width at y=-0.36 ${hw(-0.36f)} <= 0.429)", hw(-0.36f) <= 0.429f)
+    }
+
+    @Test
+    fun refinedCheekReadsConvexFromTheFrontNotFlat() {
+        fun frontZ(x: Float, y: Float): Float {
+            var z = 1.05f
+            while (z > -0.2f && BlossomCraniofacialV84Builder.evalHeadLocalSdf(x, y, z) >= 0f) z -= 0.004f
+            var zr = z + 0.004f
+            while (zr > z && BlossomCraniofacialV84Builder.evalHeadLocalSdf(x, y, zr) >= 0f) zr -= 0.0004f
+            return zr
+        }
+        // horizontal front profile across the cheek apple, 3.7 mm steps; the Round 4 head summed 0.0016 (a flat plane)
+        val z = (0..5).map { frontZ(0.15f + it * 0.03f, -0.18f) }
+        val convexity = (1..3).sumOf { (z[it] - 0.5f * (z[it - 1] + z[it + 1])).toDouble() }.toFloat()
+        assertTrue("cheek apple must read convex across the cheek (summed 2nd diff $convexity >= 0.0050; z=$z)", convexity >= 0.0050f)
+        // and the cheek must not climb steeply out of the lid-cheek junction (Round 4 head: 0.037)
+        val rise = frontZ(0.22f, -0.19f) - frontZ(0.22f, -0.07f)
+        assertTrue("lid-cheek junction must stay soft (rise $rise <= 0.052)", rise <= 0.052f)
+    }
 }

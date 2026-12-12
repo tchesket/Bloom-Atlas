@@ -445,7 +445,26 @@ internal object BlossomCraniofacialV84Builder {
         if (ax > 0.20f && ly in -0.55f..-0.05f && lz > 0.0f) {
             val buccal = exp(-(((ax - 0.345f) / 0.090f).let { it * it } + ((ly + 0.285f) / 0.110f).let { it * it } +
                 ((lz - 0.250f) / 0.170f).let { it * it }))
-            dHead += 0.0085f * buccal
+            // Round 5 (owner: cheeks too flat): a much shallower hollow; with the old depth the cheek read flat and
+            // the front outline pinched in below the cheekbone
+            dHead += 0.0030f * buccal
+        }
+
+        // Round 5 (owner: cheeks too flat): a lower, rounder mound of malar fat under the CHEEK_APPLE fill further down,
+        // centred below the outer iris, so the cheek reads convex across the front instead of one flat plane; narrow
+        // enough to leave the malar point and the lid-cheek junction as they were
+        if (ax in 0.06f..0.42f && ly in -0.42f..0.04f && lz > 0.30f) {
+            val apple = exp(-(((ax - 0.210f) / 0.060f).let { it * it } + ((ly + 0.175f) / 0.075f).let { it * it })) *
+                smoothStep(0.40f, 0.52f, lz)
+            dHead -= 0.012f * apple
+        }
+
+        // Round 5 (owner: angular breaks along the lateral cheek outline): soft tissue under the back of the cheek where
+        // the front outline pinched in between the cheekbone and the jaw (ly ~ -0.34)
+        if (ax > 0.26f && ly in -0.48f..-0.24f && lz in -0.40f..0.30f) {
+            val cheekBack = exp(-(((ly + 0.350f) / 0.025f).let { it * it } + ((lz + 0.100f) / 0.150f).let { it * it })) *
+                smoothStep(0.30f, 0.40f, ax)
+            dHead -= 0.003f * cheekBack
         }
 
         // Soft tissue along the lower jaw: the front outline bends gradually from cheek to chin instead of turning at
