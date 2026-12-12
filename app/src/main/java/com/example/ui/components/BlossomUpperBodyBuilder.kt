@@ -3999,12 +3999,17 @@ internal object BlossomUpperBodyBuilder {
                     lz
                 }
                 targetLz = min(lz, maxRecessZ)
-                if (useV84Face && !v84Original && distEyeRest > eyeRadius) {
+                val outerCornerW = smoothStep(0.67f, 0.75f, eyeU)
+                if (useV84Face && !v84Original && distEyeRest > eyeRadius && outerCornerW > 0f) {
                     // Refined v84: at the outer corner some socket vertices are visible tissue lying in front of
                     // the eyeball. Recessing them sank them through it and a dark sliver of eyeball showed past
-                    // the closed corner, so they keep their rest distance from the eye centre instead.
+                    // the closed corner, so they keep their rest distance from the eye centre instead. Only the
+                    // outer corner: the central socket keeps recessing behind the eyeball as before.
                     val shellR2 = distEyeRest * distEyeRest
-                    if (rad2 < shellR2) targetLz = max(targetLz, eyeCenterZ + sqrt(shellR2 - rad2))
+                    if (rad2 < shellR2) {
+                        val shellZ = eyeCenterZ + sqrt(shellR2 - rad2)
+                        if (shellZ > targetLz) targetLz += (shellZ - targetLz) * outerCornerW
+                    }
                 }
             } else if (ly >= upperLidY - (if (useV84Face) 0.0015f else 0f)) {
                 val tAbove = ((ly - upperLidY) / (lidTop - upperLidY).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
