@@ -1220,8 +1220,15 @@ internal object BlossomArmIkRig {
 
         val shoulder = lerpVec(solA.shoulder, solB.shoulder, u)
         val wristDist = (solB.wrist - solA.wrist).len()
-        val liftZ = (0.26f + wristDist * 0.14f).coerceIn(0.26f, 0.56f) * arcSin
-        val latX = side * (0.10f + wristDist * 0.045f).coerceIn(0.10f, 0.24f) * arcSin
+        // Between the two labia-spread holds the hand only re-grips across the vulva: a low skim, not a body-clearing arc
+        val spreadRegrip = (fromPose == BlossomArmPose.SPREAD_LABIA_1H_V || fromPose == BlossomArmPose.SPREAD_LABIA_2H) &&
+            (toPose == BlossomArmPose.SPREAD_LABIA_1H_V || toPose == BlossomArmPose.SPREAD_LABIA_2H)
+        val liftZ = if (spreadRegrip) {
+            (0.05f + wristDist * 0.10f).coerceIn(0.05f, 0.12f) * arcSin
+        } else {
+            (0.26f + wristDist * 0.14f).coerceIn(0.26f, 0.56f) * arcSin
+        }
+        val latX = side * (if (spreadRegrip) 0.02f else (0.10f + wristDist * 0.045f).coerceIn(0.10f, 0.24f)) * arcSin
         var wrist = clampWristReach(shoulder, lerpVec(solA.wrist, solB.wrist, u) + Vec3(latX, 0f, liftZ))
 
         // Blend hand orientation smoothly without axis cancellation

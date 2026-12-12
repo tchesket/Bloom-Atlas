@@ -1934,7 +1934,8 @@ fun InteractiveVulva3DCanvas(
     // Independent Left Arm Pose Choreography (V-Spread, Grab Breast, Upper Chest, Hand Over Mouth, Rest)
     // v73.0: Switching directly between two active poses glides smoothly along a body-clearing arc instead of returning to REST first.
     LaunchedEffect(leftArmPose) {
-        val target = if (leftArmPose == BlossomArmPose.SPREAD_LABIA_2H) BlossomArmPose.REST else leftArmPose
+        // 2-hand spread is a real per-side hold, so 1H V <-> 2H re-grips directly instead of dropping to REST first
+        val target = leftArmPose
         val prevPose = if (leftArmFromPose != BlossomArmPose.REST && leftArmTransition.value < 0.45f) {
             leftArmFromPose
         } else {
@@ -1998,11 +1999,13 @@ fun InteractiveVulva3DCanvas(
                     if (engageFrac > 0.0001f) {
                         when (target) {
                             BlossomArmPose.SPREAD_LABIA_1H_V -> {
-                                val baseLO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLO else 0f
-                                val baseRO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRO else 0f
-                                val baseLI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLI else 0f
-                                val baseRI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRI else 0f
-                                val baseHood = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startHood else 0f
+                                val keepsSpread = prevPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                    prevPose == BlossomArmPose.SPREAD_LABIA_2H
+                                val baseLO = if (keepsSpread) startLO else 0f
+                                val baseRO = if (keepsSpread) startRO else 0f
+                                val baseLI = if (keepsSpread) startLI else 0f
+                                val baseRI = if (keepsSpread) startRI else 0f
+                                val baseHood = if (keepsSpread) startHood else 0f
                                 val lo = baseLO + (max(baseLO.coerceAtMost(activeMaxSpread), targetOuter) - baseLO) * engageFrac
                                 val ro = baseRO + (max(baseRO.coerceAtMost(activeMaxSpread), targetOuter) - baseRO) * engageFrac
                                 val li = baseLI + (max(baseLI.coerceAtMost(activeMaxSpread), targetInner) - baseLI) * engageFrac
@@ -2050,7 +2053,12 @@ fun InteractiveVulva3DCanvas(
         if (leftArmActivePose != target && leftArmProgress.value > 0.001f) {
             val prevLowerPose = leftArmActivePose
             val startP = leftArmProgress.value
-            val durDown = (1150f * startP).roundToInt().coerceIn(220, 1250)
+            // Leaving the 2-hand spread keeps step with selfSpreadPose closing the labia (2215 ms full)
+            val durDown = if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_2H) {
+                (2215f * startP).roundToInt().coerceIn(280, 2300)
+            } else {
+                (1150f * startP).roundToInt().coerceIn(220, 1250)
+            }
             val startLO = leftOuterSpread.value
             val startRO = rightOuterSpread.value
             val startLI = leftInnerOpen.value
@@ -2100,6 +2108,8 @@ fun InteractiveVulva3DCanvas(
             val startP = leftArmProgress.value
             val remaining = (1f - startP).coerceIn(0.05f, 1f)
             val baseMs = when (target) {
+                // Matches selfSpreadPose (2500 ms) so the hands reach and spread in step with the labia
+                BlossomArmPose.SPREAD_LABIA_2H -> 2500f
                 BlossomArmPose.SPREAD_LABIA_1H_V,
                 BlossomArmPose.RUB_CLITORIS -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
@@ -2156,7 +2166,8 @@ fun InteractiveVulva3DCanvas(
     // Independent Right Arm Pose Choreography (V-Spread, Grab Breast, Upper Chest, Hand Over Mouth, Rest)
     // v73.0: Switching directly between two active poses glides smoothly along a body-clearing arc instead of returning to REST first.
     LaunchedEffect(rightArmPose) {
-        val target = if (rightArmPose == BlossomArmPose.SPREAD_LABIA_2H) BlossomArmPose.REST else rightArmPose
+        // 2-hand spread is a real per-side hold, so 1H V <-> 2H re-grips directly instead of dropping to REST first
+        val target = rightArmPose
         val prevPose = if (rightArmFromPose != BlossomArmPose.REST && rightArmTransition.value < 0.45f) {
             rightArmFromPose
         } else {
@@ -2220,11 +2231,13 @@ fun InteractiveVulva3DCanvas(
                     if (engageFrac > 0.0001f) {
                         when (target) {
                             BlossomArmPose.SPREAD_LABIA_1H_V -> {
-                                val baseLO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLO else 0f
-                                val baseRO = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRO else 0f
-                                val baseLI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startLI else 0f
-                                val baseRI = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startRI else 0f
-                                val baseHood = if (prevPose == BlossomArmPose.SPREAD_LABIA_1H_V) startHood else 0f
+                                val keepsSpread = prevPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                    prevPose == BlossomArmPose.SPREAD_LABIA_2H
+                                val baseLO = if (keepsSpread) startLO else 0f
+                                val baseRO = if (keepsSpread) startRO else 0f
+                                val baseLI = if (keepsSpread) startLI else 0f
+                                val baseRI = if (keepsSpread) startRI else 0f
+                                val baseHood = if (keepsSpread) startHood else 0f
                                 val lo = baseLO + (max(baseLO.coerceAtMost(activeMaxSpread), targetOuter) - baseLO) * engageFrac
                                 val ro = baseRO + (max(baseRO.coerceAtMost(activeMaxSpread), targetOuter) - baseRO) * engageFrac
                                 val li = baseLI + (max(baseLI.coerceAtMost(activeMaxSpread), targetInner) - baseLI) * engageFrac
@@ -2272,7 +2285,12 @@ fun InteractiveVulva3DCanvas(
         if (rightArmActivePose != target && rightArmProgress.value > 0.001f) {
             val prevLowerPose = rightArmActivePose
             val startP = rightArmProgress.value
-            val durDown = (1150f * startP).roundToInt().coerceIn(220, 1250)
+            // Leaving the 2-hand spread keeps step with selfSpreadPose closing the labia (2215 ms full)
+            val durDown = if (prevLowerPose == BlossomArmPose.SPREAD_LABIA_2H) {
+                (2215f * startP).roundToInt().coerceIn(280, 2300)
+            } else {
+                (1150f * startP).roundToInt().coerceIn(220, 1250)
+            }
             val startLO = leftOuterSpread.value
             val startRO = rightOuterSpread.value
             val startLI = leftInnerOpen.value
@@ -2322,6 +2340,8 @@ fun InteractiveVulva3DCanvas(
             val startP = rightArmProgress.value
             val remaining = (1f - startP).coerceIn(0.05f, 1f)
             val baseMs = when (target) {
+                // Matches selfSpreadPose (2500 ms) so the hands reach and spread in step with the labia
+                BlossomArmPose.SPREAD_LABIA_2H -> 2500f
                 BlossomArmPose.SPREAD_LABIA_1H_V,
                 BlossomArmPose.RUB_CLITORIS -> 1750f
                 BlossomArmPose.GRAB_BREAST -> 1320f
