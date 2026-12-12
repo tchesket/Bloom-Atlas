@@ -4418,7 +4418,11 @@ internal object BlossomUpperBodyBuilder {
                     val lipU = (ax / lipHalfW).coerceIn(0f, 1.50f)
                     val uOval = (ax / (lipHalfW + 0.002f)).coerceIn(0f, 1f)
                     val ovalArc = Math.pow(cos(uOval * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 1.06).toFloat()
-                    val lipPartY = BlossomCraniofacialV84Builder.LIP_PART_CENTER_Y + 0.0115f * lipU * lipU
+                    val lipPartY = if (v84Original) {
+                        BlossomCraniofacialV84OriginalBuilder.LIP_PART_CENTER_Y + 0.0115f * lipU * lipU
+                    } else {
+                        BlossomCraniofacialV84Builder.lipPartYAt(lipU)
+                    }
                     val dyFromSlit = ly - lipPartY
                     // Smooth submental-to-neck transition so mandible swings down gracefully without a 90-deg throat notch
                     val neckFade = smoothStep(5.30f, 5.47f, wy) * smoothStep(0.02f, 0.36f, lz)

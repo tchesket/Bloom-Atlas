@@ -1328,26 +1328,41 @@ class BlossomV84CraniofacialGeometryTest {
         // depth drop from the lower-lip lobe to just below the border (old geometry: 0.0165-0.0175)
         val b = BlossomCraniofacialV84Builder
         for (x in listOf(0.03f, 0.05f)) {
-            val part = b.LIP_PART_CENTER_Y + 0.0135f * (x / b.LIP_HALF_W).let { it * it }
+            val part = b.lipPartYAt(x / b.LIP_HALF_W)
             val drop = refinedFrontZ(x, part - 0.036f) - refinedFrontZ(x, part - 0.070f)
             assertTrue("lower lip at x=$x must turn under at its border (drop=$drop)", drop >= 0.0195f)
         }
     }
 
-    private fun refinedFrontHalfWidth(y: Float): Float {
-        // widest |x| of the head at height y over all depths (front silhouette), by bisection along x per depth
+    private fun refinedFrontHalfWidth(y: Float, yaw: Float = 0f): Float {
+        val cosYaw = kotlin.math.cos(yaw)
+        val sinYaw = kotlin.math.sin(yaw)
+        // Find the edge at each depth, then project it onto the horizontal viewing axis.
         val b = BlossomCraniofacialV84Builder
         fun xmax(z: Float): Float {
             if (b.evalHeadLocalSdf(0f, y, z) >= 0f) return 0f
             var lo = 0f; var hi = 0.80f
             repeat(16) { val m = 0.5f * (lo + hi); if (b.evalHeadLocalSdf(m, y, z) < 0f) lo = m else hi = m }
-            return lo
+            return lo * cosYaw + z * sinYaw
         }
         var best = 0f; var bz = 0f; var z = -0.40f
         while (z < 0.80f) { val x = xmax(z); if (x > best) { best = x; bz = z }; z += 0.01f }
         z = bz - 0.01f
         while (z <= bz + 0.01f) { best = maxOf(best, xmax(z)); z += 0.001f }
         return best
+    }
+
+    @Test
+    fun refinedJawFlowsIntoChinWhenViewedObliquely() {
+        // A front view hides the notch where the jaw meets the lateral chin.
+        // At a 23 degree turn the old silhouette dipped 0.0095 below the chord.
+        val yaw = Math.toRadians(23.0).toFloat()
+        val jaw = refinedFrontHalfWidth(-0.49f, yaw)
+        val join = refinedFrontHalfWidth(-0.53f, yaw)
+        val chin = refinedFrontHalfWidth(-0.57f, yaw)
+        val dip = (jaw + chin) * 0.5f - join
+        assertTrue("oblique jaw should taper continuously ($jaw, $join, $chin)", jaw > join && join > chin)
+        assertTrue("oblique chin notch too deep ($dip)", dip <= 0.007f)
     }
 
     @Test
@@ -1374,7 +1389,7 @@ class BlossomV84CraniofacialGeometryTest {
         val chinFall = refinedFrontZ(0f, -0.61f) - refinedFrontZ(0.08f, -0.61f)
         assertTrue("chin front must be broad, not point-focused (fall over 0.08=$chinFall)", chinFall <= 0.0215f)
         // Lip corners tuck into a commissure fold (old corner was flat: d2x -0.0003, d2y -0.0007)
-        val y = BlossomCraniofacialV84Builder.LIP_PART_CENTER_Y + 0.0135f
+        val y = BlossomCraniofacialV84Builder.lipPartYAt(1f)
         val cx = 0.176f
         val d2x = refinedFrontZ(cx, y) - 0.5f * (refinedFrontZ(cx - 0.015f, y) + refinedFrontZ(cx + 0.015f, y))
         val d2y = refinedFrontZ(cx, y) - 0.5f * (refinedFrontZ(cx, y + 0.012f) + refinedFrontZ(cx, y - 0.012f))
