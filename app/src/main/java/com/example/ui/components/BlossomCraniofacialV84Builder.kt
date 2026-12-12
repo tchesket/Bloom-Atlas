@@ -82,9 +82,12 @@ internal object BlossomCraniofacialV84Builder {
      * - Gracefully arched upper lid overlapping only the top ~12-15% of the iris naturally.
      * - Gently rising lower edge cradling the lower rim of the iris with subtle upward outer canthal tilt.
      */
-    // Lid opening: the visible upper edge just covers the top of the iris (~2 mm) and the lower edge sits at its
-    // bottom (~1 mm), a ~9.5 mm adult opening; the shader repeats these (VulvaGlRenderer, lidContact85 / uLidY84)
+    // Lid opening: the visible upper edge covers the top ~2 mm of the iris and the lower edge sits at its bottom, a
+    // ~9.5 mm adult opening; the shader repeats these (VulvaGlRenderer, lidContact85 / uLidY84)
     internal const val UPPER_LID_RISE = 0.0440f
+    // Round 5 (owner: eyes slightly staring): the upper lid rests ~0.6 mm lower over the middle of the iris, a flatter,
+    // more relaxed arch; the drop fades out toward the corners so the canthi keep their shape
+    internal const val UPPER_LID_HOOD = 0.0046f
     internal const val LOWER_LID_DROP = 0.0370f
 
     internal fun evaluateV84UpperCutY(eyeU: Float): Float {
@@ -92,7 +95,7 @@ internal object BlossomCraniofacialV84Builder {
         val s = (1f - uNorm * uNorm).coerceAtLeast(0f)
         val taperH = Math.pow(s.toDouble(), if (uNorm >= 0f) 0.78 else 0.72).toFloat()
         val canthalTilt = 0.0085f * uNorm
-        return 0.0420f + canthalTilt + (UPPER_LID_RISE + 0.0030f * uNorm) * taperH
+        return 0.0420f + canthalTilt + (UPPER_LID_RISE + 0.0030f * uNorm) * taperH - UPPER_LID_HOOD * s * s * s
     }
 
     internal fun evaluateV84LowerCutY(eyeU: Float): Float {

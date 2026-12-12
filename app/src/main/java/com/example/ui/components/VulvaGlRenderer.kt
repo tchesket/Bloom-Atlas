@@ -4169,7 +4169,7 @@ class VulvaGlTextureView(
                         float lny85 = rawIrisR * sin(rawAngle);
                         float uN85 = clamp(sign(vRestPos.x) * lnx85 * (0.138 / 0.128) / 0.94, -1.0, 1.0);
                         float tap85 = pow(max(1.0 - uN85 * uN85, 0.0), mix(0.72, 0.78, step(0.0, uN85)));
-                        float upLidLny85 = (0.0420 + 0.0085 * uN85 + (0.0440 + 0.0030 * uN85) * tap85 - 0.048) / 0.138;
+                        float upLidLny85 = (0.0420 + 0.0085 * uN85 + (0.0440 + 0.0030 * uN85) * tap85 - 0.0046 * pow(1.0 - uN85 * uN85, 3.0) - 0.048) / 0.138;
                         float loLidLny85 = (0.0420 + 0.0085 * uN85 - (0.0370 - 0.0040 * uN85) * tap85 - 0.048) / 0.138;
                         // visible lid edges sit inside the cut curves by the rolled lid thickness (measured: -0.065 / +0.037)
                         float belowUp85 = max(upLidLny85 - 0.065 - lny85, 0.0);
@@ -5352,7 +5352,7 @@ class VulvaGlTextureView(
                             float eyeUC84 = (axC - 0.252) / 0.128;
                             float uNorm84 = clamp(eyeUC84 / 0.94, -1.0, 1.0);
                             float taper84 = pow(max(1.0 - uNorm84 * uNorm84, 0.0), mix(0.72, 0.78, step(0.0, uNorm84)));
-                            float uLidY84 = mix(0.0420 + 0.0085 * uNorm84 + (0.0440 + 0.0030 * uNorm84) * taper84, 0.0420 + 0.0085 * uNorm84 + (0.0495 + 0.0035 * uNorm84) * taper84, uHeadOriginal);
+                            float uLidY84 = mix(0.0420 + 0.0085 * uNorm84 + (0.0440 + 0.0030 * uNorm84) * taper84 - 0.0046 * pow(1.0 - uNorm84 * uNorm84, 3.0), 0.0420 + 0.0085 * uNorm84 + (0.0495 + 0.0035 * uNorm84) * taper84, uHeadOriginal);
                             float creaseY84 = uLidY84 + 0.0225;
                             float creaseMask84 = exp(-sq((hlyC - creaseY84) / 0.0074)) *
                                                  (1.0 - smoothstep(0.76, 0.96, abs(uNorm84))) *
