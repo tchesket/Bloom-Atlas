@@ -1230,4 +1230,54 @@ class BlossomV84CraniofacialGeometryTest {
         while (edge < 0.17f && refinedFrontZ(edge, y) > mid) edge += 0.001f
         assertTrue("Alar base half-width ($edge) must be >= 0.126 (~31 mm base)", edge >= 0.126f)
     }
+
+    private fun refinedEyeGap(x: Float, y: Float, z: Float): Float {
+        val b = BlossomCraniofacialV84Builder
+        val dx = x - b.EYE_CENTER_X; val dy = y - b.EYE_CENTER_Y; val dz = z - b.EYE_CENTER_Z
+        return kotlin.math.sqrt(dx * dx + dy * dy + dz * dz) - b.EYE_RADIUS
+    }
+
+    @Test
+    fun refinedUpperLidOverlapsTheIrisTop() {
+        // Straight-ahead gaze: the upper lid margin must rest over the top ~1.2 mm of the iris (iris radius 0.0483,
+        // shader inIris edge 0.35 of the 0.138 eye radius), not sit at its rim like a cut-out
+        val b = BlossomCraniofacialV84Builder
+        val x = b.EYE_CENTER_X
+        var y = b.evaluateV84UpperCutY(0f) + 0.010f
+        while (y > b.EYE_CENTER_Y && refinedEyeGap(x, y, refinedFrontZ(x, y)) > 0.0005f) y -= 0.0005f
+        val irisTop = b.EYE_CENTER_Y + 0.0483f
+        assertTrue("upper lid edge (y=$y) must cover >= 0.0100 of the iris top (iris top y=$irisTop)", y <= irisTop - 0.0100f)
+    }
+
+    @Test
+    fun refinedLowerLidMarginReadsAsARoundedRim() {
+        // The lower lid margin must read as tissue with thickness: a rounded rim just below the cut, not a bevel
+        val b = BlossomCraniofacialV84Builder
+        for (u in listOf(0f, -0.4f)) {
+            val x = b.EYE_CENTER_X + u * b.EYE_HALF_W
+            val lo = b.evaluateV84LowerCutY(u)
+            val rim = (0..8).maxOf { k ->
+                val y = lo - 0.004f - k * 0.001f
+                refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x, y + 0.004f) + refinedFrontZ(x, y - 0.004f))
+            }
+            assertTrue("lower lid rim at eyeU=$u must be rounded (max 2nd diff=$rim)", rim >= 0.0035f)
+        }
+    }
+
+    @Test
+    fun refinedMedialCanthusHasACaruncleMound() {
+        // Inside the inner corner a small caruncle mound must sit just proud of the eyeball, so the corner reads as
+        // tissue (pink mound against the white) rather than the sclera tapering to a bare point under a skin wall
+        val b = BlossomCraniofacialV84Builder
+        for (u in listOf(-0.82f, -0.80f)) {
+            val x = b.EYE_CENTER_X + u * b.EYE_HALF_W
+            val y = 0.5f * (b.evaluateV84UpperCutY(u) + b.evaluateV84LowerCutY(u))
+            val gap = refinedEyeGap(x, y, refinedFrontZ(x, y))
+            assertTrue("caruncle at eyeU=$u must sit proud of the eyeball (gap=$gap)", gap >= 0.0015f)
+        }
+        // and the white must still show just lateral of it
+        val xs = b.EYE_CENTER_X - 0.70f * b.EYE_HALF_W
+        val ys = 0.5f * (b.evaluateV84UpperCutY(-0.70f) + b.evaluateV84LowerCutY(-0.70f))
+        assertTrue("sclera must stay visible at eyeU=-0.70", refinedEyeGap(xs, ys, refinedFrontZ(xs, ys)) < 0f)
+    }
 }

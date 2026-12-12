@@ -82,7 +82,7 @@ internal object BlossomCraniofacialV84Builder {
      */
     // Lid opening: the visible upper edge just covers the top of the iris (~2 mm) and the lower edge sits at its
     // bottom (~1 mm), a ~9.5 mm adult opening; the shader repeats these (VulvaGlRenderer, lidContact85 / uLidY84)
-    internal const val UPPER_LID_RISE = 0.0465f
+    internal const val UPPER_LID_RISE = 0.0440f
     internal const val LOWER_LID_DROP = 0.0370f
 
     internal fun evaluateV84UpperCutY(eyeU: Float): Float {
@@ -510,10 +510,10 @@ internal object BlossomCraniofacialV84Builder {
 
             // True 3D rolled upper & lower tarsal eyelid margins hugging the eyeball cleanly into both corners!
             val lidSpanRoll = smoothStep(0.82f, 0.34f, abs(eyeU)) * smoothStep(0.50f, 0.62f, lz)
-            val upperTarsalRoll = exp(-((ly - (upperCutY + 0.0060f)) / 0.0096f).let { it * it }) * lidSpanRoll
-            val lowerTarsalRoll = exp(-((ly - (lowerCutY - 0.0065f)) / 0.0105f).let { it * it }) * lidSpanRoll
-            // a fuller lower-lid roll: the lid reads as tissue with thickness, not the edge of a cut-out
-            dHead -= 0.0032f * upperTarsalRoll + 0.0036f * lowerTarsalRoll
+            // Narrower, fuller rolls: each margin reads as a rounded rim of lid tissue resting on the globe
+            val upperTarsalRoll = exp(-((ly - (upperCutY + 0.0055f)) / 0.0080f).let { it * it }) * lidSpanRoll
+            val lowerTarsalRoll = exp(-((ly - (lowerCutY - 0.0058f)) / 0.0080f).let { it * it }) * lidSpanRoll
+            dHead -= 0.0036f * upperTarsalRoll + 0.0058f * lowerTarsalRoll
 
             // 2D. C2-smooth curved almond palpebral fissure aperture:
             //     - Keeps socketRadiusOffset STRICTLY NEGATIVE right up to the tapered almond corners
@@ -529,7 +529,10 @@ internal object BlossomCraniofacialV84Builder {
                 val medialShallow = smoothStep(-0.78f, -0.94f, eyeU)
                 val lateralShallow = smoothStep(0.78f, 0.94f, eyeU)
                 val cornerShallow = max(medialShallow * 0.70f, lateralShallow * 0.65f).coerceIn(0f, 1f)
-                val socketRadiusOffset = -0.0092f * (1f - cornerShallow) - 0.0022f * cornerShallow
+                // Caruncle: a small mound in the inner corner sitting just proud of the globe (pink in the paint pass)
+                val carMidY = 0.5f * (upperCutY + lowerCutY)
+                val caruncle = exp(-(((eyeU + 0.815f) / 0.050f).let { it * it } + ((ly - carMidY) / 0.0095f).let { it * it }))
+                val socketRadiusOffset = -0.0092f * (1f - cornerShallow) - 0.0022f * cornerShallow + 0.0135f * caruncle
                 val dSocketTarget = distEye - (EYE_RADIUS + socketRadiusOffset)
                 val blendedSocket = dHead + (dSocketTarget - dHead) * insideAp
                 dHead = smax(dHead, blendedSocket, 0.0095f)
@@ -2032,12 +2035,12 @@ internal object BlossomCraniofacialV84Builder {
                         smoothStep(0.96f, 0.72f, abs(eyeU))
                 } else 0f
                 val medialCaruncle = if (eyeU < -0.70f) {
-                    exp(-(((eyeU + 0.88f) / 0.14f).let { it * it } + ((ly - 0.038f) / 0.016f).let { it * it })) *
+                    exp(-(((eyeU + 0.84f) / 0.10f).let { it * it } + ((ly - 0.036f) / 0.014f).let { it * it })) *
                         smoothStep(0.52f, 0.64f, lz)
                 } else 0f
                 if (inMarginPink > 0.01f || medialCaruncle > 0.01f) {
                     val eyeWaterline = max(inMarginPink * 0.75f, medialCaruncle)
-                    mucosa = max(mucosa, (eyeWaterline * 0.30f).coerceIn(0f, 0.34f))
+                    mucosa = max(mucosa, max(inMarginPink * 0.225f, medialCaruncle * 0.42f).coerceIn(0f, 0.42f))
                     wetness = max(wetness, (0.022f + eyeWaterline * 0.075f).coerceIn(0.02f, 0.11f))
                 }
 

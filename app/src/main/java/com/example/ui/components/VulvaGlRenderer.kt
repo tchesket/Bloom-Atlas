@@ -3343,14 +3343,16 @@ class VulvaGlTextureView(
                         float strand85 = 0.0;
                         for (int k = 0; k < 3; k++) {
                             float fk = float(k);
-                            float coord85 = lashU * lashDens85 + fk * 0.33 + (lashU - 0.3) * lashT * lashT * mix(1.2, 3.4, isUpper);
+                            // spacing warped so strands bunch and part irregularly; each strand gets its own curl and length
+                            float coord85 = (lashU + 0.010 * sin(lashU * 41.0 + fk * 2.3)) * lashDens85 + fk * 0.33 + (lashU - 0.3) * lashT * lashT * mix(1.2, 3.4, isUpper);
                             float cell85 = floor(coord85);
                             float hA85 = hash31(vec3(cell85, fk * 7.0 + 1.0, isUpper));
                             float hB85 = hash31(vec3(cell85 * 1.37, fk + 4.0, isUpper + 2.0));
-                            float dx85 = abs(fract(coord85) - 0.5 - (hA85 - 0.5) * 0.55);
-                            float w85 = mix(0.46, 0.13, lashT) * mix(0.8, 1.15, hB85);
-                            float len85 = mix(0.60, 1.0, hB85) * mix(0.74, 1.0, smoothstep(0.12, 0.85, lashU)) * (1.0 - 0.08 * fk);
-                            float s85 = (1.0 - smoothstep(w85 * 0.55, w85, dx85)) * (1.0 - smoothstep(len85 - 0.18, len85, lashT));
+                            float hC85 = hash31(vec3(cell85 * 0.73, fk + 9.0, isUpper + 5.0));
+                            float dx85 = abs(fract(coord85) - 0.5 - (hA85 - 0.5) * 0.55 - (hC85 - 0.5) * 0.62 * lashT * lashT);
+                            float w85 = mix(0.46, 0.13, lashT) * mix(0.72, 1.18, hB85);
+                            float len85 = min(mix(0.46, 1.0, hB85) + 0.12 * step(0.86, hC85), 1.0) * mix(0.70, 1.0, smoothstep(0.12, 0.85, lashU)) * (1.0 - 0.08 * fk);
+                            float s85 = (1.0 - smoothstep(w85 * 0.55, w85, dx85)) * (1.0 - smoothstep(len85 - 0.18, len85, lashT)) * step(0.10, hA85 + 0.12 * (1.0 - fk));
                             strand85 = max(strand85, s85 * (1.0 - 0.12 * fk));
                         }
                         strandMask = strand85 * mix(0.42, 1.0, isUpper);
@@ -4166,7 +4168,7 @@ class VulvaGlTextureView(
                         float lny85 = rawIrisR * sin(rawAngle);
                         float uN85 = clamp(sign(vRestPos.x) * lnx85 * (0.138 / 0.128) / 0.94, -1.0, 1.0);
                         float tap85 = pow(max(1.0 - uN85 * uN85, 0.0), mix(0.72, 0.78, step(0.0, uN85)));
-                        float upLidLny85 = (0.0420 + 0.0085 * uN85 + (0.0465 + 0.0030 * uN85) * tap85 - 0.048) / 0.138;
+                        float upLidLny85 = (0.0420 + 0.0085 * uN85 + (0.0440 + 0.0030 * uN85) * tap85 - 0.048) / 0.138;
                         float loLidLny85 = (0.0420 + 0.0085 * uN85 - (0.0370 - 0.0040 * uN85) * tap85 - 0.048) / 0.138;
                         // visible lid edges sit inside the cut curves by the rolled lid thickness (measured: -0.065 / +0.037)
                         float belowUp85 = max(upLidLny85 - 0.065 - lny85, 0.0);
@@ -5322,7 +5324,7 @@ class VulvaGlTextureView(
                             float eyeUC84 = (axC - 0.252) / 0.128;
                             float uNorm84 = clamp(eyeUC84 / 0.94, -1.0, 1.0);
                             float taper84 = pow(max(1.0 - uNorm84 * uNorm84, 0.0), mix(0.72, 0.78, step(0.0, uNorm84)));
-                            float uLidY84 = mix(0.0420 + 0.0085 * uNorm84 + (0.0465 + 0.0030 * uNorm84) * taper84, 0.0420 + 0.0085 * uNorm84 + (0.0495 + 0.0035 * uNorm84) * taper84, uHeadOriginal);
+                            float uLidY84 = mix(0.0420 + 0.0085 * uNorm84 + (0.0440 + 0.0030 * uNorm84) * taper84, 0.0420 + 0.0085 * uNorm84 + (0.0495 + 0.0035 * uNorm84) * taper84, uHeadOriginal);
                             float creaseY84 = uLidY84 + 0.0225;
                             float creaseMask84 = exp(-sq((hlyC - creaseY84) / 0.0074)) *
                                                  (1.0 - smoothstep(0.76, 0.96, abs(uNorm84))) *
