@@ -4584,7 +4584,9 @@ class VulvaGlTextureView(
                         float lC = vnoise3(lP) * 0.54 + vnoise3(lP * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
                         float lX = vnoise3(lP + vec3(lEps * 178.0, 0.0, 0.0)) * 0.54 + vnoise3((lP + vec3(lEps * 178.0, 0.0, 0.0)) * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
                         vec3 lipDir = vec3(1.0, 0.0, 0.0) - N * N.x;
-                        microGrad += lipDir * ((lC - lX) * 0.135 * lipM * closeLip * lipDetailW);
+                        // Refined head: crisper vertical lip lines (they break up the sheen below, so the lip reads as tissue)
+                        float refLip85 = uBetaV81Flags.w * (1.0 - uHeadOriginal);
+                        microGrad += lipDir * ((lC - lX) * 0.135 * lipM * closeLip * lipDetailW) * (1.0 + 0.8 * refLip85);
                         facialLipCreaseAo = 1.0 - (1.0 - lC) * 0.13 * lipM * lipDetailW;
                         // Hydrated natural satin moisture sheen across center lower-lip pillow & Cupid's bow ridge
                         float lowerLipPillow = smoothstep(5.70, 5.81, vRestPos.y) * (1.0 - smoothstep(5.84, 5.88, vRestPos.y)) *
@@ -4593,6 +4595,10 @@ class VulvaGlTextureView(
                                               (1.0 - smoothstep(0.05, 0.15, abs(vRestPos.x))) * smoothstep(0.26, 0.72, N.z);
                         float lipWetScale = 1.0 - max(max(uBetaClassicFacePolish, uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)) * 0.74;
                         wetness = clamp(wetness + lipM * (0.13 + lowerLipPillow * 0.30 + upperBowRidge * 0.16) * lipDetailW * lipWetScale, 0.02, 0.92);
+                        // Refined head: soft satin sheen on the lower-lip centre and a little on the upper lip (they were matte)
+                        float refLowerPillow = smoothstep(5.712, 5.735, vRestPos.y) * (1.0 - smoothstep(5.758, 5.776, vRestPos.y)) *
+                                               (1.0 - smoothstep(0.03, 0.13, abs(vRestPos.x))) * smoothstep(0.30, 0.80, N.z);
+                        wetness = clamp(wetness + refLip85 * lipM * (0.035 + 0.11 * refLowerPillow) * (0.75 + 0.5 * lC), 0.02, 0.92);
                     }
                 }
 
@@ -5186,7 +5192,7 @@ class VulvaGlTextureView(
                             float uLipPixC = smoothstep(uInnerC - 0.0045 - 0.008 * openAmt83, uInnerC + 0.0045, hlyC) *
                                              (1.0 - smoothstep(uTopC - 0.0065, uTopC + 0.0065, hlyC)) * spanEdgeC;
                             float lLipPixC = smoothstep(lInnerC + 0.0055 + 0.016 * openAmt83, lInnerC - 0.0045, hlyC) *
-                                             (1.0 - smoothstep(lBotC + 0.0075 + 0.0035 * refinedLipC, lBotC - 0.0075 - 0.0035 * refinedLipC, hlyC)) * spanEdgeC;
+                                             (1.0 - smoothstep(lBotC + 0.0075 - 0.0015 * refinedLipC, lBotC - 0.0075 + 0.0015 * refinedLipC, hlyC)) * spanEdgeC;
                             float lipOpenKeepC = mix(1.0 - mouthOpenC * 0.12, 1.0, v81Or82Mouth);
                             // Seamless overlap between moist inner lip roll and dark burgundy oral sleeve
                             // Compensate for natural mouth-corner facial curvature (+0.68*axC^2) in v84 so upper & lower

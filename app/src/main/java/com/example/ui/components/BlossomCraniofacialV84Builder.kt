@@ -730,9 +730,17 @@ internal object BlossomCraniofacialV84Builder {
 
             // Subtle smooth vermilion border hugging Cupid's bow (zero boxy ridge!)
             val uBorderY = lipPartY + (0.036f + cupidPeak) * (0.20f + 0.80f * lipSpan)
-            val whiteRoll = exp(-((ly - uBorderY) / 0.010f).let { it * it }) *
+            val whiteRoll = exp(-((ly - uBorderY) / 0.0065f).let { it * it }) *
                 smoothStep(0.84f, 0.25f, lipU) * smoothStep(0.65f, 0.75f, lz)
-            dHead -= 0.0005f * whiteRoll
+            dHead -= 0.0024f * whiteRoll
+
+            // Vermilion forms: a small central tubercle on the upper lip, two soft lobes on the lower lip, and the
+            // lower vermilion border turning under into the mentolabial sulcus (it sloped straight into it)
+            val lipFront = smoothStep(0.66f, 0.76f, lz)
+            val tubercle = exp(-((ax / 0.026f).let { it * it } + ((ly - (lipPartY + 0.010f)) / 0.009f).let { it * it }))
+            val lowerLobes = exp(-(((ax - 0.040f) / 0.040f).let { it * it } + ((ly - (lipPartY - 0.036f)) / 0.013f).let { it * it }))
+            val lowerUnderRoll = exp(-((ax / 0.085f).let { it * it } + ((ly - (lipPartY - 0.067f)) / 0.0085f).let { it * it }))
+            dHead -= (0.0020f * tubercle + 0.0034f * lowerLobes - 0.0026f * lowerUnderRoll) * lipFront
 
             // Delicate horizontal oral parting crease + soft modiolus corner dimples
             val lipLineCrease = exp(-((ly - lipPartY) / 0.0165f).let { it * it }) *

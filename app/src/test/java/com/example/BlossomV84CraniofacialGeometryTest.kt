@@ -1280,4 +1280,28 @@ class BlossomV84CraniofacialGeometryTest {
         val ys = 0.5f * (b.evaluateV84UpperCutY(-0.70f) + b.evaluateV84LowerCutY(-0.70f))
         assertTrue("sclera must stay visible at eyeU=-0.70", refinedEyeGap(xs, ys, refinedFrontZ(xs, ys)) < 0f)
     }
+
+    @Test
+    fun refinedUpperVermilionBorderIsARidge() {
+        // The upper vermilion border must be a real (subtle) white-roll ridge, not only a colour edge painted on a
+        // smooth surface (old geometry: 0.0010-0.0013)
+        val b = BlossomCraniofacialV84Builder
+        fun d2(x: Float, y: Float) = refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x, y + 0.006f) + refinedFrontZ(x, y - 0.006f))
+        for (x in listOf(0.03f, 0.06f)) {
+            val ridge = (0..30).maxOf { d2(x, b.LIP_PART_CENTER_Y + 0.020f + it * 0.001f) }
+            assertTrue("upper vermilion border at x=$x must read as a ridge (max 2nd diff=$ridge)", ridge >= 0.0015f)
+        }
+    }
+
+    @Test
+    fun refinedLowerLipTurnsUnderIntoTheSulcus() {
+        // The lower lip must turn under at its border into the mentolabial sulcus instead of sloping straight into it:
+        // depth drop from the lower-lip lobe to just below the border (old geometry: 0.0165-0.0175)
+        val b = BlossomCraniofacialV84Builder
+        for (x in listOf(0.03f, 0.05f)) {
+            val part = b.LIP_PART_CENTER_Y + 0.0135f * (x / b.LIP_HALF_W).let { it * it }
+            val drop = refinedFrontZ(x, part - 0.036f) - refinedFrontZ(x, part - 0.070f)
+            assertTrue("lower lip at x=$x must turn under at its border (drop=$drop)", drop >= 0.0195f)
+        }
+    }
 }
