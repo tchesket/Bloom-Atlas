@@ -2512,6 +2512,14 @@ internal object BlossomCraniofacialV84Builder {
     // -------------------------------------------------------------------------
     // 4. SCULPTED BILATERAL EARS (MATCHING EXISTING PROPORTIONS & PLACEMENT)
     // -------------------------------------------------------------------------
+    /** Head surface |x| at (ly, lz) on the ear side, by bisection on the head SDF (ears are built on it). */
+    private fun earHeadSurfaceX(ly: Float, lz: Float): Float {
+        var lo = 0.40f; var hi = 0.80f
+        if (evalHeadLocalSdf(lo, ly, lz) >= 0f) return lo
+        repeat(22) { val m = 0.5f * (lo + hi); if (evalHeadLocalSdf(m, ly, lz) < 0f) lo = m else hi = m }
+        return lo
+    }
+
     private fun appendSculptedEars(
         mesh: DynamicGlMesh,
         indices: ShortArray,
@@ -2529,7 +2537,6 @@ internal object BlossomCraniofacialV84Builder {
         val sinTilt = sin(tiltRad)
         val earCenterY = -0.035f
         val earCenterZ = -0.085f
-        val earBaseAx = 0.548f // snugly seated into v84 M1.1 slender lateral temple surface
         var idxOut = headTriIndices
 
         for ((earIdx, side) in earSides.withIndex()) {
@@ -2556,11 +2563,9 @@ internal object BlossomCraniofacialV84Builder {
                 val radBack = 0.56f + 0.44f * sin(smoothStep(0.0f, 0.48f, v) * (PI.toFloat() * 0.5f))
                 val radFront = 1.0f - 0.975f * smoothStep(0.48f, 1.0f, v)
                 val radProfile = if (v <= 0.48f) radBack else radFront
-                val backSweep = smoothStep(0.0f, 0.48f, v)
                 val helixRoll = exp(-((v - 0.50f) / 0.085f).let { it * it })
                 val scaphaDip = exp(-((v - 0.63f) / 0.068f).let { it * it })
                 val antihelixRidge = exp(-((v - 0.74f) / 0.062f).let { it * it })
-                val conchaBowl = smoothStep(0.76f, 0.96f, v)
 
                 for (c in 0 until earCols) {
                     val u = c.toFloat() / (earCols - 1)
@@ -2578,34 +2583,52 @@ internal object BlossomCraniofacialV84Builder {
                     val uAnt = cosA * aAxis * radProfile * lobeWaist
                     val uUp = sinA * bAxis * radProfile
 
-                    val pinnaFlare = 0.048f + 0.060f * postW * (0.55f + 0.45f * (1f - lowerLobeW * 0.55f)) +
-                        0.020f * lowerLobeW * (1f - antW * 0.6f)
-                    val helixMask = 1f - lowerLobeW * 0.72f - antW * 0.45f * smoothStep(0.25f, -0.65f, sinA)
-                    val antihelixMask = smoothStep(-0.62f, 0.45f, sinA) * (1f - antW * 0.75f)
-                    val scaphaMask = smoothStep(-0.45f, 0.65f, sinA) * (1f - antW * 0.80f)
-                    val tragusMask = exp(-((sinA + 0.20f) / 0.24f).let { it * it }) *
-                        smoothStep(0.35f, 0.90f, cosA) * exp(-((v - 0.74f) / 0.11f).let { it * it })
-                    val lobePlump = lowerLobeW * exp(-((v - 0.56f) / 0.18f).let { it * it }) * 0.022f
-
-                    val baseLat = if (v <= 0.48f) pinnaFlare * (0.04f + 0.96f * backSweep)
-                    else pinnaFlare * (1f - 0.68f * conchaBowl)
-                    val reliefLat = 0.021f * helixRoll * helixMask.coerceIn(0.15f, 1f) -
-                        0.024f * scaphaDip * scaphaMask.coerceIn(0f, 1f) +
-                        0.020f * antihelixRidge * antihelixMask.coerceIn(0f, 1f) +
-                        0.024f * tragusMask + lobePlump
-
-                    val skullCurveAx = -0.020f * (uAnt * uAnt + uUp * uUp) / (0.19f * 0.19f)
-                    val lxLocal = side * (earBaseAx + skullCurveAx + baseLat + reliefLat)
-                    val lyLocal = earCenterY + uUp * cosTilt - uAnt * sinTilt
-                    val lzLocal = earCenterZ + uUp * sinTilt + uAnt * cosTilt
+                    // Round 4 ear: the pinna is measured off the real head surface under it (the old fixed base plane
+                    // sat ~2 mm inside the head, burying all but the outer helix). The rim stands 8-12 mm off the head
+                    // (most at the back and top, least where the helix root meets the face), the front surface steps
+                    // down through the scapha groove and back up over the antihelix into a deep concha bowl that sits
+                    // forward and low, with the tragus in front of it, the antitragus behind and a fleshy lobule below
+                    val conchaShift = smoothStep(0.60f, 1.0f, v)
+                    val pAnt = uAnt + 0.034f * conchaShift
+                    val pUp = uUp - 0.032f * conchaShift
+                    val lyLocal = earCenterY + pUp * cosTilt - pAnt * sinTilt
+                    val lzLocal = earCenterZ + pUp * sinTilt + pAnt * cosTilt
+                    val standOff = 0.90f * (0.020f + 0.060f * upperW + 0.045f * postW - 0.030f * antW * upperW +
+                        0.030f * lowerLobeW * (1f - antW))
+                    val helixMask = (1f - lowerLobeW * 0.80f).coerceIn(0f, 1f)
+                    val antihelixMask = smoothStep(-0.55f, 0.35f, sinA) * (1f - antW * 0.85f)
+                    val scaphaMask = smoothStep(-0.40f, 0.55f, sinA) * (1f - antW * 0.85f)
+                    val tragusMask = exp(-((sinA + 0.30f) / 0.26f).let { it * it }) *
+                        smoothStep(0.40f, 0.92f, cosA) * exp(-((v - 0.80f) / 0.08f).let { it * it })
+                    val antitragusMask = exp(-((sinA + 0.62f) / 0.22f).let { it * it }) *
+                        smoothStep(-0.10f, -0.65f, cosA) * exp(-((v - 0.80f) / 0.07f).let { it * it })
+                    val lobeW = lowerLobeW * (1f - 0.5f * antW)
+                    val conchaBowl = smoothStep(0.80f, 0.94f, v)
+                    var lat = if (v <= 0.48f) {
+                        -0.004f + (standOff + 0.004f) * smoothStep(0.0f, 0.46f, v).pow(0.8f)
+                    } else {
+                        standOff * (1f - 0.12f * smoothStep(0.52f, 0.68f, v)) +
+                            0.010f * helixRoll * helixMask -
+                            0.24f * standOff * scaphaDip * scaphaMask.coerceIn(0f, 1f) +
+                            0.10f * standOff * antihelixRidge * antihelixMask.coerceIn(0f, 1f)
+                    }
+                    if (v > 0.48f) {
+                        // the lobule is one soft pad: no scapha/antihelix relief, thinning gently toward the centre
+                        val lobePad = standOff * (0.95f - 0.25f * smoothStep(0.50f, 0.90f, v))
+                        lat += (lobePad - lat) * lobeW * (1f - smoothStep(0.86f, 0.97f, v))
+                        lat += (0.004f - lat) * conchaBowl * (1f - 0.7f * lobeW)
+                        lat -= 0.022f * smoothStep(0.95f, 1.0f, v)
+                        lat += 0.030f * tragusMask + 0.016f * antitragusMask
+                    }
+                    val lxLocal = side * (earHeadSurfaceX(lyLocal, lzLocal) - 0.002f + lat)
 
                     val pBase = (r * earCols + c) * 3
                     earLocal[pBase] = lxLocal; earLocal[pBase + 1] = lyLocal; earLocal[pBase + 2] = lzLocal
 
-                    val earMucosa = (0.032f + 0.042f * helixRoll + 0.038f * lobePlump / 0.022f + 0.028f * conchaBowl).coerceIn(0f, 0.14f)
+                    val earMucosa = (0.032f + 0.042f * helixRoll + 0.038f * lobeW + 0.028f * conchaBowl).coerceIn(0f, 0.14f)
                     val backCreaseAo = 1f - 0.18f * (1f - smoothStep(0.0f, 0.28f, v))
                     val scaphaAo = 1f - 0.18f * scaphaDip * scaphaMask.coerceIn(0f, 1f)
-                    val conchaAo = 1f - 0.42f * conchaBowl - 0.18f * smoothStep(0.90f, 1.0f, v)
+                    val conchaAo = 1f - 0.34f * conchaBowl * (1f - 0.7f * lobeW) - 0.22f * smoothStep(0.92f, 1.0f, v)
                     val earAo = (backCreaseAo * scaphaAo * conchaAo).coerceIn(0.32f, 1f)
                     val earPigment = (0.010f + 0.014f * conchaBowl).coerceIn(0f, 0.08f)
 

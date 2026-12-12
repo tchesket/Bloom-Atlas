@@ -1420,4 +1420,35 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue("tip domes must stay open (occlusion $dome)", dome > 0.97f)
         assertTrue("the faint interdomal notch must not read as a dark pit (occlusion $tipMid)", tipMid > 0.95f)
     }
+
+    @Test
+    fun refinedEarHasItsConchaBowlForwardAndLowUnderTheHelixRim() {
+        // A real pinna's concha sits anterior-inferior of the helix centre, opening at the tragus; the
+        // old ear centred the bowl under the rim (offset ~0.002 forward, ~0.006 down), which read as a flat plate.
+        val res = BlossomCraniofacialV84Builder.buildV84HeadMesh(
+            BlossomCraniofacialV84Builder.buildBodyNeckStitchCache(VulvaAnatomySceneMesh().blossomBodyMesh)
+        )
+        val d = res.mesh.vertexData
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val cols = BlossomUpperBodyBuilder.EAR_COLS
+        val rows = BlossomUpperBodyBuilder.EAR_ROWS
+        for (ear in 0 until 2) {
+            val base = res.headNeckVertCount + ear * cols * rows
+            fun centroid(r: Int): FloatArray {
+                var y = 0f; var z = 0f
+                for (c in 0 until cols) {
+                    val i = (base + r * cols + c) * st
+                    val l = BlossomUpperBodyBuilder.v84HeadWorldToLocal(d[i], d[i + 1], d[i + 2])
+                    y += l[1]; z += l[2]
+                }
+                return floatArrayOf(y / cols, z / cols)
+            }
+            val rim = centroid(12)
+            val floor = centroid(rows - 2)
+            val fwd = floor[1] - rim[1]
+            val down = rim[0] - floor[0]
+            assertTrue("ear $ear concha must sit forward of the helix centre (dz=$fwd >= 0.018)", fwd >= 0.018f)
+            assertTrue("ear $ear concha must sit below the helix centre (dy=$down >= 0.025)", down >= 0.025f)
+        }
+    }
 }
