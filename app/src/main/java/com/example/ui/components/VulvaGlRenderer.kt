@@ -5675,7 +5675,9 @@ class VulvaGlTextureView(
                     float rHy = ((vRestPos.y - 6.39) * 0.99595 + (vRestPos.z - uBetaV5Flags.z) * 0.08988) / 1.254;
                     float rFront = smoothstep(0.25, 0.75, N.z);
                     float rForehead = exp(-sq(rHx / 0.22)) * smoothstep(0.17, 0.25, rHy) * (1.0 - smoothstep(0.42, 0.54, rHy));
-                    float rNose = exp(-sq(rHx / 0.075) - sq((rHy + 0.085) / 0.170));
+                    // Round 5: falls off quickly below the nose base, so the skin above the upper lip stays matte
+                    // (owner: too shiny there) while the tip keeps its sheen
+                    float rNose = exp(-sq(rHx / 0.075) - sq((rHy + 0.085) / mix(0.170, 0.095, smoothstep(-0.20, -0.27, rHy))));
                     float rChin = exp(-sq(rHx / 0.11) - sq((rHy + 0.565) / 0.055));
                     float rOil = mix(0.78, 1.12, vnoise3(vRestPos * 9.0 + vec3(0.6, 2.1, -1.3)));
                     faceTZone = clamp((rForehead * 0.85 + rNose + rChin * 0.80) * rFront * rOil, 0.0, 1.0);

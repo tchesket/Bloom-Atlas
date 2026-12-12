@@ -1500,4 +1500,27 @@ class BlossomV84CraniofacialGeometryTest {
         while (edge < 0.17f && refinedFrontZ(edge, y) > mid) edge += 0.001f
         assertTrue("Alar base half-width ($edge) must be 0.108..0.120 (~27-30 mm base)", edge in 0.108f..0.120f)
     }
+
+    // Round 5 (owner: skin above the upper lip bumpy on the sides): the premaxilla fill merges into the nose base and
+    // cheeks — no narrow horizontal trough across the upper lip and no ridge at its outer edge
+    @Test
+    fun refinedUpperLipSkinHasNoTroughOrSideRidge() {
+        fun fz(x: Float, y: Float): Float {
+            var z = 1.05f
+            while (z > 0.30f) { if (BlossomCraniofacialV84Builder.evalHeadLocalSdf(x, y, z) < 0f) return z; z -= 0.0002f }
+            return -1f
+        }
+        var trough = 0f
+        for (yi in 0..6) for (xi in 0..6) {
+            val x = 0.03f + xi * 0.01f; val y = -0.270f - yi * 0.005f
+            trough = min(trough, fz(x, y) - 0.5f * (fz(x, y - 0.01f) + fz(x, y + 0.01f)))
+        }
+        var ridge = 0f
+        for (y in listOf(-0.280f, -0.295f, -0.310f)) for (xi in 0..6) {
+            val x = 0.08f + xi * 0.01f
+            ridge = max(ridge, fz(x, y) - 0.5f * (fz(x - 0.01f, y) + fz(x + 0.01f, y)))
+        }
+        assertTrue("upper-lip skin must not carry a narrow trough (min vertical 2nd diff $trough >= -0.0040)", trough >= -0.0040f)
+        assertTrue("no ridge where the fill meets the cheek (max horizontal 2nd diff $ridge <= 0.0020)", ridge <= 0.0020f)
+    }
 }

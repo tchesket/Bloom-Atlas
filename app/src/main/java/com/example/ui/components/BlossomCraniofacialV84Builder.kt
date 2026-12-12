@@ -776,12 +776,15 @@ internal object BlossomCraniofacialV84Builder {
 
         // v85 philtrum / premaxilla fill: the skin between nose base and lip slopes forward into the upper lip
         // (reference profile) instead of the lip jutting out from a hollow under the nose
-        if (ly in -0.42f..-0.24f && ax < 0.16f && lz > 0.56f) {
+        // Round 5: taller and wider with a broader blend, so its top and sides merge into the nose base and cheeks;
+        // the old edges left a horizontal trough across the upper lip with a flat shelf below it and a bump either
+        // side of the philtrum (owner: skin above the upper lip bumpy on the sides)
+        if (ly in -0.48f..-0.17f && ax < 0.25f && lz > 0.52f) {
             val dPhiltrum = sdEllipsoid(
-                px = ax, py = ly + 0.336f, pz = lz - (0.734f - MOUTH_SET_BACK),
-                rx = 0.084f, ry = 0.044f, rz = 0.036f
+                px = ax, py = ly + 0.322f, pz = lz - (0.729f - MOUTH_SET_BACK - 1.30f * ax * ax),
+                rx = 0.112f, ry = 0.060f, rz = 0.034f
             )
-            dHead = smin(dHead, dPhiltrum, 0.030f)
+            dHead = smin(dHead, dPhiltrum, 0.046f)
         }
 
         // ---------------------------------------------------------------------
