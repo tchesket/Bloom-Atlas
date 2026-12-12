@@ -232,6 +232,10 @@ internal object BlossomCraniofacialV84Builder {
     private const val GLABELLA_FILL = 0.0120f
     /** Soft cheek-apple fullness below the pupil (head-local units): a youthful midface, not a hollow under the eye. */
     private const val CHEEK_APPLE = 0.0170f
+    /** Soft cheekbone prominence below the outer eye (fills the lid-to-cheek groove the blend left there). */
+    private const val ZYGOMA_FILL = 0.0170f
+    /** Gentle submalar plane under the cheekbone, so the cheek doesn't carry its volume low. */
+    private const val SUBMALAR_PLANE = 0.0100f
     // Profile: the tip sits ~10 mm ahead of the upper lip, enough to leave the facial plane without reading long
     private const val NOSE_SET_BACK = 0.024f
     private const val NOSE_RIDGE_SLOPE = 0.630f
@@ -548,6 +552,19 @@ internal object BlossomCraniofacialV84Builder {
             val apple = exp(-((appleU / 0.088f).let { it * it } + (appleV / 0.066f).let { it * it })) *
                 smoothStep(0.46f, 0.60f, lz) * smoothStep(0.13f, 0.20f, ax)
             dHead -= CHEEK_APPLE * apple
+        }
+
+        // Midface contour (vertical): a soft convex cheekbone below the outer eye and a calmer submalar plane under
+        // it, so the cheek reads as bone under soft tissue rather than a groove above a low bulge
+        if (lz > 0.34f && ax > 0.20f && ax < 0.56f && ly > -0.40f && ly < 0.08f) {
+            val zu = (ax - 0.360f) * 0.966f + (ly + 0.070f) * 0.259f
+            val zv = -(ax - 0.360f) * 0.259f + (ly + 0.070f) * 0.966f
+            val zyg = exp(-((zu / 0.090f).let { it * it } + (zv / 0.046f).let { it * it })) * smoothStep(0.40f, 0.52f, lz)
+            val su = (ax - 0.360f) * 0.940f - (ly + 0.245f) * 0.342f
+            val sv = (ax - 0.360f) * 0.342f + (ly + 0.245f) * 0.940f
+            val subm = exp(-((su / 0.080f).let { it * it } + (sv / 0.055f).let { it * it })) * smoothStep(0.42f, 0.54f, lz)
+            dHead -= ZYGOMA_FILL * zyg
+            dHead += SUBMALAR_PLANE * subm
         }
 
         // ---------------------------------------------------------------------

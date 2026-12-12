@@ -1107,6 +1107,19 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedCheekboneReadsConvexAndTheCheekBelowItIsCalm() {
+        // Lateral midface, vertical profile: the cheekbone below the outer eye must be convex (it was a groove), and
+        // the cheek below it must not bulge (the volume sat low), while staying convex (no hollow cheeks)
+        fun conv(x: Float, y: Float) = refinedFrontZ(x, y) - 0.5f * (refinedFrontZ(x, y + 0.08f) + refinedFrontZ(x, y - 0.08f))
+        for (x in listOf(0.34f, 0.38f)) {
+            val bone = conv(x, -0.06f)
+            assertTrue("cheekbone at x=$x must be convex (convexity=$bone)", bone >= 0.003f)
+            val below = conv(x, -0.24f)
+            assertTrue("cheek below the cheekbone at x=$x must be calm but not hollow (convexity=$below)", below in 0.0f..0.012f)
+        }
+    }
+
+    @Test
     fun refinedNoseUndersideHasNoUpFacingPocket() {
         // Below the tip the front-visible nose base must face down; an up-facing pocket is lit by the key light
         // (no cast shadows) and reads as pale triangles beside the tip
