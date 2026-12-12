@@ -1304,4 +1304,33 @@ class BlossomV84CraniofacialGeometryTest {
             assertTrue("lower lip at x=$x must turn under at its border (drop=$drop)", drop >= 0.0195f)
         }
     }
+
+    private fun refinedFrontHalfWidth(y: Float): Float {
+        // widest |x| of the head at height y over all depths (front silhouette), by bisection along x per depth
+        val b = BlossomCraniofacialV84Builder
+        fun xmax(z: Float): Float {
+            if (b.evalHeadLocalSdf(0f, y, z) >= 0f) return 0f
+            var lo = 0f; var hi = 0.80f
+            repeat(16) { val m = 0.5f * (lo + hi); if (b.evalHeadLocalSdf(m, y, z) < 0f) lo = m else hi = m }
+            return lo
+        }
+        var best = 0f; var bz = 0f; var z = -0.40f
+        while (z < 0.80f) { val x = xmax(z); if (x > best) { best = x; bz = z }; z += 0.01f }
+        z = bz - 0.01f
+        while (z <= bz + 0.01f) { best = maxOf(best, xmax(z)); z += 0.001f }
+        return best
+    }
+
+    @Test
+    fun refinedFrontJawOutlineCurvesFromCheekToChin() {
+        // Front silhouette below the cheekbone: the outline must bend from cheek into jaw without the abrupt turn at
+        // mouth level (worst concavity over a 0.04 window: old geometry -0.00375), keeping the face's widths
+        val w = (0..14).associate { it to refinedFrontHalfWidth(-0.31f - it * 0.01f) }
+        fun hw(y: Float) = w.getValue(Math.round((-0.31f - y) / 0.01f))
+        val worst = (0..6).minOf { i -> val y = -0.35f - i * 0.01f; hw(y) - 0.5f * (hw(y + 0.04f) + hw(y - 0.04f)) }
+        assertTrue("cheek-to-jaw outline must not turn abruptly (worst concavity=$worst)", worst >= -0.0035f)
+        assertTrue("jaw width at y -0.43 must stay close to the current face (${hw(-0.43f)})", hw(-0.43f) in 0.3720f..0.3860f)
+        val chin = refinedFrontHalfWidth(-0.64f)
+        assertTrue("chin width at y -0.64 must be preserved ($chin)", chin in 0.2090f..0.2210f)
+    }
 }

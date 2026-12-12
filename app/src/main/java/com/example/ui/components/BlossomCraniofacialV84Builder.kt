@@ -234,6 +234,10 @@ internal object BlossomCraniofacialV84Builder {
     private const val CHEEK_APPLE = 0.0170f
     /** Soft cheekbone prominence below the outer eye (fills the lid-to-cheek groove the blend left there). */
     private const val ZYGOMA_FILL = 0.0170f
+    /** Soft fill along the lower jaw (front outline curves from cheek to chin). */
+    private const val JAW_FILL = 0.0040f
+    private const val RAMUS_NOTCH_FILL = 0.0110f
+    private const val CHEEK_WAIST_FILL = 0.0095f
     /** Gentle submalar plane under the cheekbone, so the cheek doesn't carry its volume low. */
     private const val SUBMALAR_PLANE = 0.0100f
     // Profile: the tip sits ~10 mm ahead of the upper lip, enough to leave the facial plane without reading long
@@ -426,6 +430,21 @@ internal object BlossomCraniofacialV84Builder {
             val buccal = exp(-(((ax - 0.345f) / 0.090f).let { it * it } + ((ly + 0.285f) / 0.110f).let { it * it } +
                 ((lz - 0.250f) / 0.170f).let { it * it }))
             dHead += 0.0085f * buccal
+        }
+
+        // Soft tissue along the lower jaw: the front outline bends gradually from cheek to chin instead of turning at
+        // mouth level and running dead straight down the soft-jaw capsule
+        if (ax > 0.18f && ly in -0.72f..-0.22f && lz in -0.30f..0.70f) {
+            val jawFill = exp(-(((ly + 0.455f) / 0.050f).let { it * it } + ((lz - 0.300f) / 0.140f).let { it * it })) *
+                smoothStep(0.20f, 0.30f, ax)
+            // at mouth level the widest point jumps from the back of the cheek (z ~ -0.1) to the front of the jaw
+            // (z ~ 0.33) across the buccal hollow: that jump was the angular turn; bridge it
+            val ramusNotch = exp(-(((ly + 0.395f) / 0.050f).let { it * it } + ((lz - 0.150f) / 0.200f).let { it * it })) *
+                smoothStep(0.28f, 0.36f, ax)
+            // and just above it, at the back of the cheek where the side outline pinches in below the cheekbone
+            val cheekWaist = exp(-(((ly + 0.388f) / 0.030f).let { it * it } + ((lz + 0.100f) / 0.120f).let { it * it })) *
+                smoothStep(0.32f, 0.40f, ax)
+            dHead -= JAW_FILL * jawFill + RAMUS_NOTCH_FILL * ramusNotch + CHEEK_WAIST_FILL * cheekWaist
         }
 
         // Subtle temple plane narrowing just lateral to upper brow (soft feminine upper-face taper)
