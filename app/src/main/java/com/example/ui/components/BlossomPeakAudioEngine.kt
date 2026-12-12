@@ -550,7 +550,8 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         AROUSED_HUM_100,
         PRE_EVENT_136,
         PEAK_CLIMAX_152,
-        POST_SIGH
+        POST_SIGH,
+        PLUG_MOAN
     }
 
     /** Which recorded voice set to use for the next session (read on the audio thread). */
@@ -615,6 +616,35 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
                 sink.write(BlossomVocalSynth.synthesizePhrase(humSpec), gain = 0.64f)
                 if (!isSessionCurrent(sink.gen) || !shouldKeepPlaying()) break
                 sink.silenceMs(((1f - frac * 0.52f) * (950L + rng.nextInt(800))).toLong().coerceIn(360L, 1750L))
+            }
+        }
+    }
+
+    /**
+     * Moans while the butt plug is held and drawn out/in: build-up style moans whose intensity follows
+     * [getIntensity] (ring stretch + motion, 0..1), with pauses shrinking as it rises.
+     */
+    fun playPlugMoans(
+        enabled: Boolean,
+        getIntensity: () -> Float,
+        shouldKeepPlaying: () -> Boolean
+    ) {
+        if (!enabled) {
+            stopIfMode(AudioMode.PLUG_MOAN)
+            return
+        }
+        startSession("blossom_plug_moan_audio", AudioMode.PLUG_MOAN, System.nanoTime()) { sink, rng, clips ->
+            while (isSessionCurrent(sink.gen) && shouldKeepPlaying()) {
+                val k = getIntensity().coerceIn(0f, 1f)
+                val progress = plugMoanProgress(k)
+                if (clips != null) {
+                    sink.write(clips.buildupCycle(progress))
+                    continue
+                }
+                val spec = BlossomVocalSynth.buildPreEventPhrase(progress, rng.nextLong())
+                sink.write(BlossomVocalSynth.synthesizePhrase(spec), gain = 0.62f + 0.18f * k)
+                if (!isSessionCurrent(sink.gen) || !shouldKeepPlaying()) break
+                sink.silenceMs(plugMoanGapMs(k, rng.nextInt(420)))
             }
         }
     }
@@ -831,3 +861,10 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         const val FADE_STEP_MS = 10L
     }
 }
+
+/** Build-up progress for plug moans: soft at a gentle hold, never reaching the pre-climax intensity. */
+internal fun plugMoanProgress(intensity: Float): Float = 0.08f + 0.62f * intensity.coerceIn(0f, 1f)
+
+/** Pause after a synthesized plug moan: long while gentle, short while the ring is stretched and moving. */
+internal fun plugMoanGapMs(intensity: Float, jitterMs: Int): Long =
+    ((1f - 0.6f * intensity.coerceIn(0f, 1f)) * (900L + jitterMs)).toLong().coerceIn(260L, 1400L)

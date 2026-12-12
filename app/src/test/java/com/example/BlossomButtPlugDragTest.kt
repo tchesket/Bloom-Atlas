@@ -2,10 +2,14 @@ package com.example
 
 import com.example.ui.components.BlossomButtPlugBuilder
 import com.example.ui.components.BlossomButtPlugDrag
+import com.example.ui.components.BlossomVocalSynth
 import com.example.ui.components.DynamicGlMesh
+import com.example.ui.components.plugMoanGapMs
+import com.example.ui.components.plugMoanProgress
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,5 +73,33 @@ class BlossomButtPlugDragTest {
         assertTrue("stretch must stimulate more ($stretched > $still)", stretched > still + 0.2f)
         assertTrue("movement must stimulate more ($moving > $still)", moving > still + 0.1f)
         assertTrue(stretched <= 1f && moving <= 1f && still >= 0.2f)
+    }
+    @Test
+    fun touchOnTheBaseTakesHoldAndTheDragFollowsTheProjectedPlugAxis() {
+        // Projected base ellipse with a finger margin, never smaller than a fingertip when zoomed out
+        assertTrue(BlossomButtPlugDrag.hitsBase(0.52f, 0.60f, 0.50f, 0.60f, 0.03f, 0.03f))
+        assertFalse(BlossomButtPlugDrag.hitsBase(0.60f, 0.60f, 0.50f, 0.60f, 0.03f, 0.03f))
+        assertTrue("tiny base still touchable", BlossomButtPlugDrag.hitsBase(0.525f, 0.60f, 0.50f, 0.60f, 0.004f, 0.004f))
+
+        // The finger drags the base along its screen-projected travel: a full-travel drag withdraws fully (1:1)
+        val travelX = 0f; val travelY = 0.10f
+        assertEquals(1f, BlossomButtPlugDrag.dragToWithdrawDelta(0f, 0.10f, travelX, travelY), 1e-4f)
+        assertEquals(-0.5f, BlossomButtPlugDrag.dragToWithdrawDelta(0f, -0.05f, travelX, travelY), 1e-4f)
+        assertEquals("sideways drag does not move it", 0f, BlossomButtPlugDrag.dragToWithdrawDelta(0.08f, 0f, travelX, travelY), 1e-4f)
+        // Axis pointing at the camera: falls back to dragging down the screen instead of exploding
+        val headOn = BlossomButtPlugDrag.dragToWithdrawDelta(0f, 0.05f, 0.001f, 0.0f)
+        assertTrue("head-on axis falls back to a bounded vertical drag ($headOn)", headOn > 0.1f && headOn < 1f)
+    }
+    @Test
+    fun plugMoansRiseWithTheStretchButStayBelowTheBuildUpToPeak() {
+        val gentle = plugMoanProgress(0f)
+        val strong = plugMoanProgress(1f)
+        assertTrue("gentle hold is soft ($gentle)", gentle < 0.15f)
+        assertTrue("stretched and moving is louder but below the pre-peak build-up ($strong)", strong > 0.6f && strong < 0.75f)
+        assertTrue("pauses shrink as it rises", plugMoanGapMs(1f, 200) < plugMoanGapMs(0f, 200))
+        for (k in listOf(0f, 0.5f, 1f)) {
+            val pcm = BlossomVocalSynth.synthesizePhrase(BlossomVocalSynth.buildPreEventPhrase(plugMoanProgress(k), 7L))
+            assertTrue("moan at $k must be audible and finite", pcm.isNotEmpty() && pcm.all { it.isFinite() && it in -1f..1f } && pcm.any { kotlin.math.abs(it) > 0.02f })
+        }
     }
 }

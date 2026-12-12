@@ -2507,15 +2507,15 @@ class VulvaAnatomySceneMesh {
                 val plugMesh = blossomButtPlugMesh ?: BlossomButtPlugBuilder.createEmptyButtPlugMesh().also {
                     blossomButtPlugMesh = it
                 }
-                BlossomButtPlugBuilder.updateButtPlugMesh(
-                    plugMesh = plugMesh,
-                    anchor = computeButtPlugAnchor(state, includeLithotomy = true)
-                )
+                val plugAnchor = computeButtPlugAnchor(state, includeLithotomy = true)
+                BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
+                BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
                 } else {
+                    BlossomButtPlugBuilder.publishedAnchor = null
                     emptyList()
                 }
                 lastAppliedButtPlugShow = state.showButtPlug
@@ -2612,15 +2612,15 @@ class VulvaAnatomySceneMesh {
                 val plugMesh = blossomButtPlugMesh ?: BlossomButtPlugBuilder.createEmptyButtPlugMesh().also {
                     blossomButtPlugMesh = it
                 }
-                BlossomButtPlugBuilder.updateButtPlugMesh(
-                    plugMesh = plugMesh,
-                    anchor = computeButtPlugAnchor(state, includeLithotomy = false)
-                )
+                val plugAnchor = computeButtPlugAnchor(state, includeLithotomy = false)
+                BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
+                BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
                 } else {
+                    BlossomButtPlugBuilder.publishedAnchor = null
                     emptyList()
                 }
                 lastAppliedButtPlugShow = state.showButtPlug

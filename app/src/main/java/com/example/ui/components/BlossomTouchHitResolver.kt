@@ -178,6 +178,31 @@ internal class BlossomCameraProjector(
  */
 internal object BlossomTouchHitResolver {
 
+    /**
+     * When a touch lands on the butt plug's flared base, the screen-normalized displacement of the base over the
+     * plug's full draw-out (for following the finger along its axis); null when it misses.
+     */
+    fun resolveButtPlugBaseTouch(
+        rawScreenNorm: Offset,
+        cam: VulvaCamera3D,
+        aspect: Float,
+        anchor: BlossomButtPlugBuilder.ButtPlugAnchor
+    ): Offset? {
+        val projector = BlossomCameraProjector(cam, aspect)
+        val faceS = BlossomButtPlugBuilder.BASE_FACE_S
+        val bx = anchor.cx + anchor.nx * faceS
+        val by = anchor.cy + anchor.ny * faceS
+        val bz = anchor.cz + anchor.nz * faceS
+        val base = projector.projectUnclamped(bx, by, bz) ?: return null
+        val rx = projector.projectRadiusX(BlossomButtPlugBuilder.BASE_RADIUS, base.depth)
+        val ry = projector.projectRadiusY(BlossomButtPlugBuilder.BASE_RADIUS, base.depth)
+        if (!BlossomButtPlugDrag.hitsBase(rawScreenNorm.x, rawScreenNorm.y, base.x, base.y, rx, ry)) return null
+        val t = BlossomButtPlugBuilder.WITHDRAW_TRAVEL
+        val out = projector.projectUnclamped(bx + anchor.nx * t, by + anchor.ny * t, bz + anchor.nz * t)
+            ?: return Offset(0f, 0f)
+        return Offset(out.x - base.x, out.y - base.y)
+    }
+
     fun resolveTouchZone(
         rawScreenNorm: Offset,
         cam: VulvaCamera3D,

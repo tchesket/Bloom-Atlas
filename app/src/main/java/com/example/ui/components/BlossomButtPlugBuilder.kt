@@ -31,6 +31,14 @@ internal object BlossomButtPlugBuilder {
         return 0.130f - 0.062f * smoothStep(0f, 1f, u)
     }
 
+    /** Centre of the flared base face along the plug axis, and its radius (touch hit-testing). */
+    const val BASE_FACE_S = 0.060f
+    const val BASE_RADIUS = 0.150f
+
+    /** Where the scene last built the plug (render thread → touch handling); null while the plug is hidden. */
+    @Volatile
+    var publishedAnchor: ButtPlugAnchor? = null
+
     data class ButtPlugAnchor(
         val cx: Float,
         val cy: Float,

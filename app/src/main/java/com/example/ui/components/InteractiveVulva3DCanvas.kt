@@ -1017,7 +1017,11 @@ private data class Pointer3DTrack(
     var lastSnappedArmPose: BlossomArmPose? = null,
     var headModeLocked: Boolean = false,
     var mouthHoldActive: Boolean = false,
-    var mouthHoldJob: Job? = null
+    var mouthHoldJob: Job? = null,
+    /** Screen travel of the butt plug base over its full draw-out when this touch landed on the base, else null. */
+    val plugTravel: Offset? = null,
+    var plugHoldActive: Boolean = false,
+    var plugHoldJob: Job? = null
 )
 
 @Composable
@@ -1094,6 +1098,11 @@ fun InteractiveVulva3DCanvas(
     val headTurn = remember(sessionState) { Animatable(sessionState.headTurn) }
     val headPitch = remember(sessionState) { Animatable(sessionState.headPitch) }
     val manualMouthOpen = remember(sessionState) { Animatable(sessionState.manualMouthOpen) }
+    // Butt plug draw-out (0 seated .. 1 bulb in the ring): press-and-hold the base, then drag along its axis
+    val buttPlugWithdraw = remember(sessionState) { Animatable(0f) }
+    var buttPlugHeld by remember(sessionState) { mutableStateOf(false) }
+    var plugMoanActive by remember(sessionState) { mutableStateOf(false) }
+    var plugMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     // Subtle elastic buttock soft-tissue channels + natural interval eyelid blink
     val leftGluteX = remember(sessionState) { Animatable(sessionState.leftGluteX) }
     val leftGluteY = remember(sessionState) { Animatable(sessionState.leftGluteY) }
@@ -1470,6 +1479,7 @@ fun InteractiveVulva3DCanvas(
             headTurn = headTurn,
             headPitch = headPitch,
             manualMouthOpen = manualMouthOpen,
+            buttPlugWithdraw = buttPlugWithdraw,
             leftGluteX = leftGluteX,
             leftGluteY = leftGluteY,
             rightGluteX = rightGluteX,
@@ -2365,6 +2375,56 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Butt plug hold-and-drag: while a finger holds the base, the stretch and motion of the plug drive heart-rate
+    // stimulus and moans; let go and the ring draws it back in (BlossomButtPlugDrag.settle), moans easing as it seats.
+    LaunchedEffect(showButtPlug, buttPlugHeld) {
+        if (!showButtPlug) {
+            buttPlugWithdraw.snapTo(0f)
+            plugMoanActive = false
+            plugMoanIntensity = 0f
+            return@LaunchedEffect
+        }
+        var lastNs = System.nanoTime()
+        var lastW = buttPlugWithdraw.value
+        var lastStimPushMs = 0L
+        var speedSmoothed = 0f
+        while (true) {
+            delay(16L)
+            val nowNs = System.nanoTime()
+            val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastNs = nowNs
+            if (!buttPlugHeld && buttPlugWithdraw.value > 0f) {
+                buttPlugWithdraw.snapTo(BlossomButtPlugDrag.settle(buttPlugWithdraw.value, dtSec))
+            }
+            val w = buttPlugWithdraw.value
+            speedSmoothed += ((w - lastW) / dtSec - speedSmoothed) * min(1f, dtSec * 10f)
+            lastW = w
+            if (buttPlugHeld) {
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastStimPushMs >= 42L) {
+                    lastStimPushMs = nowMs
+                    registerPhysiologicalStimulus(
+                        BlossomButtPlugDrag.stimulusLevel(w, speedSmoothed),
+                        isDragMotion = abs(speedSmoothed) > 0.05f
+                    )
+                }
+            }
+            plugMoanIntensity = (0.75f * BlossomButtPlugDrag.stretchFraction(w) + 0.25f * min(1f, abs(speedSmoothed) * 0.6f))
+                .coerceIn(0f, 1f)
+            // Hysteresis: once moaning, keep going while held or until the plug has nearly seated again
+            plugMoanActive = if (plugMoanActive) {
+                buttPlugHeld || w > 0.04f
+            } else {
+                buttPlugHeld && (w > 0.10f || abs(speedSmoothed) > 0.25f)
+            }
+            if (!buttPlugHeld && w <= 0f) {
+                plugMoanActive = false
+                plugMoanIntensity = 0f
+                break
+            }
+        }
+    }
+
     // Gentle small-circle clitoral hood self-touch & physiological heart-rate driver for RUB_CLITORIS.
     // Seats index+middle fingertip pads on the clitoral hood (pressing the skin in), circles slowly at first and
     // quickens over BlossomClitoralRubTempo.RAMP_SEC with a matching stimulus build, keeps rubbing through the 136->152 BPM pre-event sequence,
@@ -2804,7 +2864,9 @@ fun InteractiveVulva3DCanvas(
     //  - HR > 100 BPM: soft "mmm" hums
     //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched buildup moans (+ rare HR-scaled word)
     //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams/moans + occasional random HR-scaled words
-    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive) {
+    val latestPlugMoanActive by rememberUpdatedState(plugMoanActive)
+    val latestPlugMoanIntensity by rememberUpdatedState(plugMoanIntensity)
+    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive, plugMoanActive) {
         peakAudioEngine.voiceClipSet = voiceClipSet
         if (!showExperimentalLegs || !peakAudioEnabled) {
             peakAudioEngine.stop()
@@ -2830,6 +2892,19 @@ fun InteractiveVulva3DCanvas(
                     durationMs = PEAK_PRE_EVENT_DURATION_MS,
                     getHeartRateBpm = { latestHeartRateBpm },
                     isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
+                )
+            }
+            plugMoanActive -> {
+                peakAudioEngine.playPlugMoans(
+                    enabled = true,
+                    getIntensity = { latestPlugMoanIntensity },
+                    shouldKeepPlaying = {
+                        latestShowFullBody &&
+                            latestPeakAudioEnabled &&
+                            latestPlugMoanActive &&
+                            !latestPeakPreEventActive &&
+                            !latestPeakEpisodeActive
+                    }
                 )
             }
             over100AudioArmed -> {
@@ -6702,7 +6777,13 @@ fun InteractiveVulva3DCanvas(
                                         val activeIds = pressed.map { it.id }.toSet()
                                         val removedIds = tracks.keys.filter { it !in activeIds }
                                         for (rid in removedIds) {
-                                            tracks.remove(rid)?.mouthHoldJob?.cancel()
+                                            tracks.remove(rid)?.let { gone ->
+                                                gone.mouthHoldJob?.cancel()
+                                                gone.plugHoldJob?.cancel()
+                                                if (gone.plugHoldActive) {
+                                                    buttPlugHeld = tracks.values.any { it.plugHoldActive }
+                                                }
+                                            }
                                         }
 
                                         if (pressed.isEmpty()) {
@@ -6805,6 +6886,7 @@ fun InteractiveVulva3DCanvas(
                                         var dHeadTurn = 0f
                                         var dHeadPitch = 0f
                                         var dManualMouth = 0f
+                                        var dPlugFollow = 0f
                                         var dLeftGluteX = 0f
                                         var dLeftGluteY = 0f
                                         var dRightGluteX = 0f
@@ -6867,6 +6949,7 @@ fun InteractiveVulva3DCanvas(
                                             rightGluteX = rightGluteX.value,
                                             rightGluteY = rightGluteY.value,
                                             showButtPlug = showButtPlug,
+                                            buttPlugWithdraw = if (showButtPlug) buttPlugWithdraw.value else 0f,
                                             showBra = showBra
                                         )
 
@@ -6886,7 +6969,14 @@ fun InteractiveVulva3DCanvas(
                                                     deform = liveDeform,
                                                     showFullBody = latestShowFullBody
                                                 )
-                                                val zone = hitResult.zone
+                                                val plugTravel = if (showButtPlug) {
+                                                    BlossomButtPlugBuilder.publishedAnchor?.let { anchor ->
+                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                                val zone = if (plugTravel != null) TouchTargetZone.NONE else hitResult.zone
                                                 val startLocal = hitResult.vulvaLocalNorm ?: rawScreen
                                                 val track = Pointer3DTrack(
                                                     lastPos = pos,
@@ -6902,8 +6992,25 @@ fun InteractiveVulva3DCanvas(
                                                         TouchTargetZone.RIGHT_HAND -> sessionState.rightArmPose
                                                         else -> null
                                                     },
-                                                    headModeLocked = !hitResult.isLowerMouthChin
+                                                    headModeLocked = !hitResult.isLowerMouthChin,
+                                                    plugTravel = plugTravel
                                                 )
+                                                if (plugTravel != null) {
+                                                    // Press-and-hold on the plug base, like the mouth: then drag along its axis
+                                                    track.plugHoldJob = coroutineScope.launch {
+                                                        delay(BlossomButtPlugDrag.HOLD_ACTIVATION_MS)
+                                                        track.plugHoldActive = true
+                                                        buttPlugHeld = true
+                                                        sessionState.recordTouchTelemetry(
+                                                            regionLabel = "butt plug",
+                                                            actionType = "hold",
+                                                            isOngoing = true
+                                                        )
+                                                        if (latestHapticsEnabled) {
+                                                            hapticsEngine.triggerTap(SensitivityTier.HIGH)
+                                                        }
+                                                    }
+                                                }
                                                 if (zone == TouchTargetZone.HEAD && hitResult.isLowerMouthChin) {
                                                     track.mouthHoldJob = coroutineScope.launch {
                                                         delay(MOUTH_HOLD_ACTIVATION_MS)
@@ -7002,7 +7109,22 @@ fun InteractiveVulva3DCanvas(
 
                                                 when (existing.zone) {
                                                     TouchTargetZone.NONE -> {
-                                                        // Ignored non-interactive touch: zero tissue stretch, zero haptics
+                                                        // Ignored non-interactive touch (zero tissue stretch, zero haptics) unless it holds the plug
+                                                        val travel = existing.plugTravel
+                                                        if (travel != null) {
+                                                            if (existing.plugHoldActive) {
+                                                                dPlugFollow += BlossomButtPlugDrag.dragToWithdrawDelta(rawDx, rawDy, travel.x, travel.y)
+                                                                val nowMs = System.currentTimeMillis()
+                                                                if (hypot(rawDx, rawDy) > 0.004f && nowMs - lastDragFeedbackMs >= 120L) {
+                                                                    lastDragFeedbackMs = nowMs
+                                                                    if (latestHapticsEnabled) {
+                                                                        hapticsEngine.triggerDragPulse(SensitivityTier.HIGH)
+                                                                    }
+                                                                }
+                                                            } else if (hypot(pos.x - existing.startPos.x, pos.y - existing.startPos.y) > holdSlopPx) {
+                                                                existing.plugHoldJob?.cancel()
+                                                            }
+                                                        }
                                                     }
                                                     TouchTargetZone.LEFT_BREAST -> {
                                                         val breastGain = (1.65f / zoomScale.coerceAtLeast(0.22f)).coerceIn(2.6f, 7.5f)
@@ -7319,6 +7441,12 @@ fun InteractiveVulva3DCanvas(
                                             val nextManualMouth = (manualMouthOpen.value + dManualMouth).coerceIn(0f, 1f)
                                             coroutineScope.launch {
                                                 manualMouthOpen.snapTo(nextManualMouth)
+                                            }
+                                        }
+                                        if (dPlugFollow != 0f) {
+                                            val nextWithdraw = BlossomButtPlugDrag.applyDrag(buttPlugWithdraw.value, dPlugFollow)
+                                            coroutineScope.launch {
+                                                buttPlugWithdraw.snapTo(nextWithdraw)
                                             }
                                         }
                                     }
@@ -9421,6 +9549,7 @@ private class BlossomViewportAnimatables(
     val headTurn: Animatable<Float, AnimationVector1D>,
     val headPitch: Animatable<Float, AnimationVector1D>,
     val manualMouthOpen: Animatable<Float, AnimationVector1D>,
+    val buttPlugWithdraw: Animatable<Float, AnimationVector1D>,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
     val leftGluteY: Animatable<Float, AnimationVector1D>,
     val rightGluteX: Animatable<Float, AnimationVector1D>,
@@ -9687,6 +9816,7 @@ private fun BlossomGlViewportSync(
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
         showButtPlug = sessionState.showButtPlug,
+        buttPlugWithdraw = if (sessionState.showButtPlug) animatables.buttPlugWithdraw.value else 0f,
         showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(
