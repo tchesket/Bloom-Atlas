@@ -3538,7 +3538,7 @@ class VulvaGlTextureView(
                             float hB85 = hash31(vec3(cell85 * 1.37, fk + 4.0, isUpper + 2.0));
                             float hC85 = hash31(vec3(cell85 * 0.73, fk + 9.0, isUpper + 5.0));
                             float dx85 = abs(fract(coord85) - 0.5 - (hA85 - 0.5) * 0.55 - (hC85 - 0.5) * 0.62 * lashT * lashT);
-                            float w85 = mix(0.46 - 0.12 * uPortraitDetail, 0.13, lashT) * mix(0.72, 1.18, hB85);
+                            float w85 = mix(0.46 - mix(0.215, 0.15, isUpper) * uPortraitDetail, 0.13, lashT) * mix(0.72, 1.18, hB85);
                             float len85 = min(mix(0.46 - 0.16 * uPortraitDetail, 1.0, hB85) + 0.12 * step(0.86, hC85), 1.0) * mix(0.70, 1.0, smoothstep(0.12, 0.85, lashU)) * (1.0 - 0.08 * fk);
                             float s85 = (1.0 - smoothstep(w85 * 0.55, w85, dx85)) * (1.0 - smoothstep(len85 - 0.18, len85, lashT)) * step(0.10, hA85 + 0.12 * (1.0 - fk));
                             strand85 = max(strand85, s85 * (1.0 - 0.12 * fk));
@@ -3563,7 +3563,7 @@ class VulvaGlTextureView(
                     }
                     if (uPortraitDetail > 0.5) {
                         // Preserve a fine lower lash line and taper the upper lashes near the tear duct.
-                        float lower = strandMask * endFade * (0.69 - 0.42 * lashT);
+                        float lower = strandMask * endFade * (0.47 - 0.34 * lashT) * smoothstep(0.16, 0.46, lashU);
                         lashAlpha = mix(lower, lashAlpha * (0.54 + 0.55 * smoothstep(0.07, 0.64, lashU)), isUpper);
                     }
                     if (lashAlpha < 0.026) {
@@ -4396,6 +4396,7 @@ class VulvaGlTextureView(
                     float lidContact85 = 1.0;
                     float meniscus85 = 0.0;
                     float lidShade = 1.0;
+                    float wetEdge = 0.0;
                     float tearDuct = 0.0;
                     float waterline = 0.0;
                     if (eyeV84 > 0.5 && uHeadOriginal < 0.5) {
@@ -4439,15 +4440,23 @@ class VulvaGlTextureView(
                         if (uPortraitDetail > 0.5) {
                             // An overhanging upper lid casts a penumbra across both sclera and iris.
                             lidShade = smoothstep(0.0, 0.24, belowUp85);
-                            tearDuct = smoothstep(0.64, 0.89, -uN85);
+                            tearDuct = smoothstep(0.47, 0.86, -uN85);
+                            // Reflected lower lid is warm along its length. Only a thin, broken
+                            // line catches the key light, fading out towards the corners.
+                            wetEdge = exp(-sq((aboveLo85 - 0.026) / 0.009)) * (1.0 - smoothstep(0.43, 0.91, abs(uN85))) *
+                                smoothstep(0.26, 0.80, nIrisFine) * (1.0 - uBetaRealismPose.w);
                             waterline = (1.0 - smoothstep(0.0, 0.060, aboveLo85)) * (1.0 - smoothstep(0.55, 0.95, abs(uN85)));
                             float corner = smoothstep(0.54, 0.98, abs(uN85));
-                            lidContact85 = (0.33 + 0.67 * lidShade) * (1.0 - 0.29 * corner - 0.22 * waterline);
-                            scleraCol *= vec3(0.93, 0.94, 0.98);
+                            lidContact85 = (0.27 + 0.73 * lidShade) * (1.0 - 0.36 * corner - 0.26 * waterline);
+                            scleraCol *= mix(vec3(0.98, 0.98, 1.0), vec3(0.95, 0.77, 0.73), corner);
+                            // Use the existing iris samples to vary the collar, keeping the iris
+                            // colour setting visible in both the bright and shaded halves.
+                            float collar = smoothstep(0.12, 0.21, irisR) * (1.0 - smoothstep(0.21, 0.29, irisR));
+                            irisCol = mix(irisCol, uEyeInner, 0.30 * collar * nIrisFine);
                             // A soft limbus, uneven radial fibres and a warmer ring near the pupil.
-                            inIris = 1.0 - smoothstep(0.326, 0.381, irisR + (nIrisFine - 0.5) * 0.012);
+                            inIris = 1.0 - smoothstep(0.324, 0.385, irisR + (nIrisFine - 0.5) * 0.021);
                             irisCol = mix(irisCol, uEyeInner * 0.62, 0.27 * (1.0 - smoothstep(0.14, 0.28, irisR)));
-                            irisCol *= (0.78 + 0.36 * nIrisFine) * (0.88 + 0.18 * fiberB);
+                            irisCol *= (0.88 + 0.23 * nIrisFine) * (0.91 + 0.14 * fiberB);
                         }
                         // wet tear meniscus riding on the visible lower-lid margin
                         meniscus85 = exp(-sq((aboveLo85 - 0.010) / 0.013)) * (1.0 - smoothstep(0.62, 0.95, abs(uN85)));
@@ -4532,16 +4541,16 @@ class VulvaGlTextureView(
                         vec2 panel = (reflected.xy - vec2(-0.21 - 0.09 * uLightMode, 0.12)) / vec2(0.094, 0.078);
                         float window = (1.0 - smoothstep(0.53, 1.20, length(panel))) * smoothstep(0.35, 0.76, reflected.z);
                         float sky = exp(-sq((reflected.y - 0.08) / 0.25)) * corneaZone;
-                        float visibility = 0.20 + 0.80 * smoothstep(0.0, 0.38, lidShade);
+                        float visibility = smoothstep(0.0, 0.47, lidShade);
                         float strip = (1.0 - smoothstep(0.54, 1.00, length(panel * vec2(1.6, 1.0) - vec2(2.6, 0.25)))) *
                                       smoothstep(0.35, 0.76, reflected.z);
-                        float glint = (window * 1.20 + strip * 0.38 + 0.37 * corneaGlint1 + 0.45 * extraCatchlight +
+                        float glint = (window * 1.10 + strip * 0.22 + 0.30 * corneaGlint1 + 0.28 * extraCatchlight +
                                        0.17 * corneaGlint2 + 0.28 * windowReflection) * visibility;
-                        vec3 wet = vec3(0.97, 0.985, 1.0) * (glint + 0.039 * sky + 0.85 * wetTearLine);
+                        vec3 wet = vec3(0.97, 0.985, 1.0) * (glint + 0.052 * sky + 0.68 * wetTearLine + 0.15 * wetEdge);
                         globe += causticTint * (0.26 + 0.44 * eyeOcc) + vec3(0.067, 0.031, 0.024) * cornerWarm;
                         // Blend into the lacrimal tissue and the moist line of the lower eyelid.
-                        vec3 lidBounce = mix(uSkinShadow, uMucosaDeep, 0.36) * (0.53 + 0.22 * dKeyE);
-                        eyeLit = mix(globe, lidBounce, max(tearDuct * 0.82, 0.54 * waterline)) + wet;
+                        vec3 lidBounce = mix(uSkinShadow, uMucosaDeep, 0.47) * (0.38 + 0.17 * dKeyE);
+                        eyeLit = mix(globe, lidBounce, max(tearDuct, 0.46 * waterline)) + wet;
                     }
                     vec3 eyeMapped = eyeLit / (eyeLit + vec3(0.68));
                     eyeMapped = pow(clamp(eyeMapped * 1.24, 0.0, 1.0), vec3(1.01));
@@ -5719,8 +5728,8 @@ class VulvaGlTextureView(
                             float fallB = smoothstep(0.275, 0.464, axC);
                             float ycB = 0.157 + 0.016 * riseB - 0.024 * fallB + 0.002 * sin(hlxC * 15.0);
                             float thB = mix(mix(0.017, 0.013, smoothstep(0.13, 0.335, axC)), 0.0045, smoothstep(0.335, 0.472, axC));
-                            ycB += uPortraitDetail * (0.009 * riseB - 0.007 - 0.003 * fallB);
-                            thB += uPortraitDetail * (0.0016 - 0.001 * fallB);
+                            ycB += uPortraitDetail * (0.012 * riseB - 0.006 - 0.006 * fallB);
+                            thB += uPortraitDetail * (0.0008 - 0.001 * fallB);
                             float dyB = hlyC - ycB;
                             float tB = dyB / (thB * mix(0.92, 1.14, step(0.0, dyB)));
                             float vB = exp(-tB * tB * (0.55 + 0.45 * tB * tB));
@@ -5815,9 +5824,12 @@ class VulvaGlTextureView(
                                     float lidY = mix(uLidY84, lowerY, uBetaRealismPose.w);
                                     float margin = 1.0 - smoothstep(0.79, 1.0, abs(uNorm84));
                                     float lashRoot = exp(-sq((hlyC - lidY) / 0.007)) * margin;
-                                    float lidRoll = exp(-sq((hlyC - lowerY + 0.011) / 0.006)) * margin;
-                                    albedo *= 1.0 - vec3(0.42, 0.51, 0.55) * lashRoot - creaseMask84 * 0.17 +
-                                        0.12 * lidRoll - vec3(0.18, 0.24, 0.25) * lowerLash84;
+                                    float lidRoll = exp(-sq((hlyC - lowerY + 0.013) / 0.008)) * margin;
+                                    float pouch = exp(-sq((hlyC - lowerY + 0.024) / 0.012)) * margin *
+                                                  smoothstep(-0.035, -0.019, hlyC);
+                                    albedo *= 1.0 - vec3(0.068, 0.103, 0.092) * pouch;
+                                    albedo *= 1.0 - vec3(0.38, 0.47, 0.51) * lashRoot - creaseMask84 * 0.12 +
+                                        0.097 * lidRoll - vec3(0.25, 0.32, 0.31) * lowerLash84;
                                 }
                             }
                         } else if (v83Face > 0.5 && hlyC > 0.055 && hlyC < 0.165 && axC > 0.12 && axC < 0.39 && hlzC > 0.44) {
@@ -6518,6 +6530,8 @@ class VulvaGlTextureView(
                 if (uPortraitDetail > 0.5 && isHeadRegion > 0.5 && uMeshSurfaceFlags.w < 0.5) {
                     float rimY = ((vRestPos.y - 6.39) * 0.99595 + (vRestPos.z - uBetaV5Flags.z) * 0.08988) / 1.254;
                     float tightline = max(smoothstep(0.014, 0.22, pigment), smoothstep(0.042, 0.062, rimY));
+                    float lowerRim = (1.0 - tightline) * smoothstep(0.03, 0.17, wetness);
+                    albedo = mix(albedo, uSkinShadow * vec3(0.98, 0.80, 0.79), 0.46 * lowerRim);
                     albedo *= 1.0 - vec3(0.76, 0.82, 0.83) * tightline;
                 }
                 float v84HeadSkin = isHeadRegion * uMeshSurfaceFlags.w * uBetaV81Flags.w;
