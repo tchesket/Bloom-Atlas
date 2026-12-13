@@ -366,7 +366,7 @@ internal object BlossomCraniofacialV84HairBuilder {
             val z1 = 0.655f - 0.24f * (x1 * x1) + 0.028f
 
             // Neighbouring fringe locks turn together, then separate near the brow.
-            val sweep = if (layeredBob) 0.044f * sin(s * 7.5f + 0.4f) - 0.018f else 0f
+            val sweep = if (layeredBob) 0.053f * sin(s * 6.4f + 0.4f) - 0.024f else 0f
             val x2 = s * 0.515f + jA * 0.016f + sweep
             val y2 = 0.43f - 0.060f * smoothStep(0.48f, 1.0f, absS) + jB * 0.014f
             val z2 = 0.725f - 0.46f * (x2 * x2) + 0.020f
@@ -379,10 +379,13 @@ internal object BlossomCraniofacialV84HairBuilder {
             val templeDrop = -0.095f * smoothStep(0.52f, 1.0f, absS)
             val sweepBias = if (absS < 0.34f) (if (s >= 0f) 0.014f else -0.010f) else 0f
             val fringeSweep = if (bob) 0.023f * sin(5.0f * s - 0.6f) + jB * 0.024f else 0f
-            val x3 = s * 0.575f + sweepBias + jB * 0.016f + fringeSweep + 0.60f * sweep
-            val layerDrop = if (layeredBob) 0.015f + 0.020f * sin(12f * s + 0.9f) + 0.038f * jLen else 0f
+            val tipSweep = if (layeredBob) 0.024f * sin(14f * s + 0.7f) + jA * 0.020f else 0f
+            val x3 = s * 0.575f + sweepBias + jB * 0.016f + fringeSweep + 0.60f * sweep + tipSweep
+            val layerDrop = if (layeredBob) 0.022f + 0.029f * sin(12f * s + 0.9f) - 0.014f * jLen else 0f
             val y3 = ((if (bob) 0.175f else 0.168f) + centerArch + choppyRipple + templeDrop - layerDrop).coerceIn(0.060f, 0.245f)
-            val z3 = 0.715f - 0.56f * (x3 * x3) + 0.018f
+            // Wrap the outer ends back against the temple in profile.
+            val returnAtTemple = if (layeredBob) 0.158f * smoothStep(0.31f, 0.58f, abs(x3)) else 0f
+            val z3 = 0.715f - 0.56f * (x3 * x3) + 0.018f - returnAtTemple
 
             addLock(
                 p0 = floatArrayOf(x0, y0, z0),
@@ -433,21 +436,21 @@ internal object BlossomCraniofacialV84HairBuilder {
                 // Hug outer temple/cheekbone sleekly, draping continuously down across cheek & pre-ear
                 // Shorter, finer temple locks follow the cheek and curl away near the jaw.
                 val frame = if (layeredBob) 1f - smoothStep(0f, 0.40f, f) else 0f
-                val x2 = if (bob) side * (0.635f - 0.092f * frame + 0.048f * f + jB * 0.034f) else side * (0.530f + 0.115f * f + jB * 0.014f)
+                val x2 = if (bob) side * (0.635f - 0.065f * frame + 0.048f * f + jB * 0.034f) else side * (0.530f + 0.115f * f + jB * 0.014f)
                 val y2 = if (bob) -0.16f - 0.16f * f + jA * 0.010f else 0.02f - 0.34f * f + jA * 0.016f
-                val z2 = if (bob) 0.46f + 0.068f * frame - 0.56f * f + jB * 0.025f else 0.54f - 0.64f * f + jB * 0.015f
+                val z2 = if (bob) 0.46f + 0.078f * frame - 0.56f * f + jB * 0.025f else 0.54f - 0.64f * f + jB * 0.015f
 
                 // Bob: face-framing ends just below the jaw, tucked slightly in. Long cut: layered tips onto the shoulders
-                val x3 = if (bob) side * (0.455f - 0.014f * frame + 0.135f * f + jA * 0.046f) else side * (0.545f + 0.165f * f + jA * 0.020f)
-                val y3 = if (bob) -0.811f + 0.142f * frame + 0.052f * f + jB * 0.044f else -0.34f - 1.06f * f + jB * 0.040f
-                val z3 = if (bob) 0.40f - 0.50f * f + jA * 0.012f else 0.45f - 0.48f * f + jA * 0.020f
+                val x3 = if (bob) side * (0.455f - 0.039f * frame + 0.135f * f + jA * 0.046f) else side * (0.545f + 0.165f * f + jA * 0.020f)
+                val y3 = if (bob) -0.811f + 0.170f * frame + 0.052f * f + jB * 0.044f else -0.34f - 1.06f * f + jB * 0.040f
+                val z3 = if (bob) 0.40f + 0.045f * frame - 0.50f * f + jA * 0.012f else 0.45f - 0.48f * f + jA * 0.020f
 
                 addLock(
                     p0 = floatArrayOf(x0, y0, z0),
                     p1 = floatArrayOf(x1, y1, z1),
                     p2 = floatArrayOf(x2, y2, z2),
                     p3 = floatArrayOf(x3, y3, z3),
-                    halfW = 0.070f + 0.012f * seed - 0.010f * frame,
+                    halfW = 0.070f + 0.012f * seed - 0.029f * frame,
                     depthThick = 0.019f + 0.004f * seed,
                     skullClearance = 0.025f + 0.008f * (k % 2),
                     waveAmp = if (bob) 0.018f + 0.006f * seed else 0.014f + 0.007f * seed,
@@ -505,7 +508,8 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val layerShorten = if (isOuter) (if (bob) 0.055f else 0.145f) * (0.35f + 0.65f * hash01(id, 3.3f)) else 0.0f
                 // Round 4 bob: an uneven hem — wider length scatter and the odd shorter, choppier piece
                 val chop = if (bob && hash01(id, 5.5f) < 0.22f) 0.030f + 0.030f * hash01(id, 5.9f) else 0f
-                val y3 = if (bob) -0.760f - 0.010f * (1f - f) + layerShorten + chop + jLen * 0.050f
+                val sideDrop = if (layeredBob) (0.052f + 0.024f * jLen) * (1f - f * f) else 0f
+                val y3 = if (bob) -0.760f - 0.010f * (1f - f) + layerShorten + chop + jLen * 0.050f - sideDrop
                     else -1.42f - 0.12f * (1f - f * 0.45f) + layerShorten + jLen * 0.068f
                 val z3 = if (bob) earBehindZ * 0.90f + 0.18f * (1f - f) * (1f - f) + 0.05f + jB * 0.012f
                     else earBehindZ + 0.24f * (1f - f) * (1f - f) + 0.05f + jB * 0.024f
@@ -764,6 +768,10 @@ internal object BlossomCraniofacialV84HairBuilder {
                 floatArrayOf(dxr * seatR, 0.12f + dyr * seatR, -0.03f + dzr * seatR)
             }
             val p1 = lock.p1; val p2 = lock.p2; val p3 = lock.p3
+            // Turn the side layers under the jaw, keeping the nape in contact with the pillow.
+            val sideWeight = if (layeredBob && !lock.isBang && !lock.whorl) {
+                smoothStep(0.25f, 0.55f, abs(p3[0])) * smoothStep(-0.50f, -0.12f, p3[2])
+            } else 0f
             for (r in 0 until wispRows) {
                 val t = r.toFloat() / (wispRows - 1)
                 val omt = 1f - t
@@ -788,6 +796,11 @@ internal object BlossomCraniofacialV84HairBuilder {
                     val ux = centers[r][0] / rr; val uz = centers[r][2] / rr
                     centers[r][0] += ux * radial - uz * lateral
                     centers[r][2] += uz * radial + ux * lateral
+                    if (sideWeight > 0f) {
+                        val bend = 0.024f * smoothStep(0.34f, 0.68f, t) -
+                            (0.113f + 0.047f * lock.seed) * smoothStep(0.71f, 1f, t)
+                        centers[r][0] += ux * sideWeight * bend
+                    }
                 }
                 val rootEase = 0.72f + 0.28f * smoothStep(0.0f, 0.18f, t)
                 enforceV84HeadClearance(centers[r], clr * rootEase, lock.clearEar)
@@ -839,7 +852,8 @@ internal object BlossomCraniofacialV84HairBuilder {
                     (0.80f + 0.20f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.86f * smoothStep(0.30f, 1.0f, t))
                 } else if (lock.isBang && layeredBob) {
                     // Taper the geometry itself so fine ends survive the alpha pass.
-                    (0.78f + 0.28f * smoothStep(0f, 0.20f, t)) * (1f - 0.87f * smoothStep(0.50f, 1.05f, t))
+                    val split = smoothStep(0.48f + 0.13f * lock.seed, 1.04f, t)
+                    (0.78f + 0.28f * smoothStep(0f, 0.20f, t)) * (1f - (0.84f - 0.28f * lock.seed) * split)
                 } else if (lock.isBang && bob) {
                     // Let light through between the last few centimetres of the fringe.
                     (0.78f + 0.28f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.77f * t.pow(2.9f))
@@ -850,7 +864,8 @@ internal object BlossomCraniofacialV84HairBuilder {
                 } else {
                     (0.76f + 0.30f * smoothStep(0.0f, 0.20f, t)) * (1f - 0.50f * t.pow(2.20f))
                 }
-                val curHalfW = lock.halfW * tipTaper
+                val sideTaper = 1f - sideWeight * (0.24f + 0.28f * lock.seed) * smoothStep(0.73f, 1f, t)
+                val curHalfW = lock.halfW * tipTaper * sideTaper
                 val crownFlat = if (bob) 0.50f + 0.50f * smoothStep(0.06f, 0.38f, t) else 1f
                 val curThick = lock.depthThick * (0.48f + 0.52f * sin(t * PI.toFloat()).coerceAtLeast(0f)) * (1f - 0.45f * t) * crownFlat
 

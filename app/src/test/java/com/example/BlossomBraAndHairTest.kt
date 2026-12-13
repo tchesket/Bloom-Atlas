@@ -128,6 +128,27 @@ class BlossomBraAndHairTest {
     }
 
     @Test
+    fun v84BobTurnsInBelowBothCheekbones() {
+        val mesh = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh()
+        val data = extractFloatSnapshot(mesh)
+        val cheek = FloatArray(2)
+        val hem = FloatArray(2)
+        for (b in data.indices step DynamicGlMesh.FLOATS_PER_VERTEX) {
+            val p = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[b], data[b + 1], data[b + 2])
+            val side = if (p[0] < 0f) 0 else 1
+            val width = abs(p[0])
+            if (p[1] in -0.48f..-0.31f) cheek[side] = max(cheek[side], width)
+            // The first material coordinate runs from root to tip. Exclude the short crown locks.
+            if (p[1] < -0.61f && data[b + 6] > 0.995f) hem[side] = max(hem[side], width)
+        }
+        for (side in cheek.indices) {
+            assertTrue("Missing side layers on side $side", hem[side] > 0.40f)
+            assertTrue("Bob should turn inward on side $side (cheek=${cheek[side]}, hem=${hem[side]})",
+                cheek[side] - hem[side] > 0.06f)
+        }
+    }
+
+    @Test
     fun v84LengthenedHairReachesShouldersWithoutClippingTorsoOrMattress() {
         // The long layered cut (still fitted onto the MakeHuman head)
         val hairLocks = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh(bob = false)

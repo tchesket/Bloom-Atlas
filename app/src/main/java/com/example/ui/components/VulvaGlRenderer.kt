@@ -3638,7 +3638,10 @@ class VulvaGlTextureView(
                         // each lock's end splits into a few soft-pointed pieces of their own length; the fringe's are
                         // narrower and longer-pointed so its brow-line ends read wispy, not cut
                         float pcs5 = uFib5 * mix(2.4, 3.0, bangF5) + seed * 7.3 + 0.35 * sin(uFib5 * 7.0 + seed * 5.0);
-                        float pH5 = fract(sin(floor(pcs5) * 78.233 + seed * 41.7) * 43758.5453);
+                        // Interpolating a constant can shift it by a few ulps across a triangle.
+                        // Stabilize the seed before hashing to avoid speckle along the cut edge.
+                        float tipSeed = mix(seed, floor(seed * 256.0 + 0.5) / 256.0, uPortraitDetail * sleek5);
+                        float pH5 = fract(sin(floor(pcs5) * 78.233 + tipSeed * 41.7) * 43758.5453);
                         float pV5 = abs(fract(pcs5) - 0.5) * 2.0;
                         tipReach5 = mix(tipReach5, mix(mix(0.968, 0.915, bangF5), 1.0, pH5) - mix(0.022, 0.060, bangF5) * pow(pV5, 1.5) + (strandF5 - 0.5) * mix(0.010, 0.022, bangF5), sleek5);
                         float tipTaper5 = mix(1.0 - smoothstep(tipReach5 - mix(0.15, mix(0.20, mix(0.10, 0.05, bangF5), sleek5), isV84HairF), tipReach5, tLen), 1.0 - smoothstep(tipReach5 - mix(0.15, 0.16, isV84HairF), tipReach5, tLen), uHeadOriginal);
@@ -3659,15 +3662,27 @@ class VulvaGlTextureView(
                             strandMask5 *= mix(1.0, smoothstep(0.21, 0.73, fineSilk5), fringe);
                             coreSolid5 *= 1.0 - fringe;
                             if (uPortraitDetail > 0.5) {
-                                // Keep wispy ends translucent instead of punching hard-edged holes in the fringe.
-                                float layer = smoothstep(0.68, 0.92, tLen);
-                                strandMask5 = mix(strandMask5, smoothstep(0.26, 0.78, 0.68 * strandM5 + 0.32 * fineSilk5), layer);
-                                tipTaper5 = mix(tipTaper5, 1.0 - smoothstep(0.79, 0.99, tLen), layer);
+                                // Vary reach across each lock so the fringe parts in threads.
+                                float layer = smoothstep(0.58, 0.86, tLen);
+                                float thread = 0.46 * strandM5 + 0.26 * subClump5 + 0.28 * fineSilk5;
+                                float reach = 0.898 + thread * 0.136 - 0.034 * uCentered;
+                                strandMask5 = mix(strandMask5, smoothstep(0.27, 0.75, thread), layer);
+                                tipTaper5 = mix(tipTaper5, 1.0 - smoothstep(reach - 0.17, reach, tLen), layer);
                             }
+                        }
+                        if (uPortraitDetail > 0.5 && sleek5 > 0.5) {
+                            // Feather the sides of the locks as well as the ends. Retain solid inner coverage.
+                            float edge = smoothstep(0.38, 0.98, uCentered);
+                            float split = mix(edge, 1.0, smoothstep(0.82, 1.0, tLen));
+                            edgeFade5 *= 1.0 - split * (0.95 - 0.90 * smoothstep(0.21, 0.79, fineSilk5));
+                            rootEase5 *= smoothstep(0.0, 0.095, tLen);
                         }
                         float wispAlpha5 = clamp(edgeFade5 * rootEase5 * tipTaper5 * max(strandMask5, coreSolid5) * mix(0.84, 0.99, isVolLock), 0.0, 0.99);
 
-                        float solidCoverage = mix(0.48, 0.80 + 0.15 * strandM5, uPortraitDetail * bangF5);
+                        // Keep the nape dense under the side layers and the front edges translucent.
+                        float inner5 = 1.0 - smoothstep(-0.42, 0.28, vRestPos.z - uBetaV5Flags.z);
+                        float solidCoverage = mix(0.48, 0.84 + 0.07 * strandM5 + 0.03 * bangF5 - 0.30 * inner5,
+                                                  uPortraitDetail * sleek5);
                         if (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) {
                             if (wispAlpha5 < solidCoverage) {
                                 discard;
@@ -3739,9 +3754,11 @@ class VulvaGlTextureView(
                             // Keep the chosen hair colour, with warm highlights following the curved locks.
                             lit5 += uHairHighlight * (0.38 * specTRT5 + 0.24 * specR5) * fibAo5;
                             lit5 *= 1.0 + 0.34 * (fineSilk5 - 0.5) + 0.20 * (clumpV84 - 0.5);
-                            lit5 *= 1.0 + uPortraitDetail * (0.39 * (seedC5 - 0.5) - 0.17 * (fineSilk5 - 0.5) +
-                                0.28 * (clumpV84 - 0.5) - 0.12 * bangF5);
+                            lit5 *= 1.0 + uPortraitDetail * (0.51 * (seedC5 - 0.5) - 0.06 * (fineSilk5 - 0.5) +
+                                0.19 * (clumpV84 - 0.5) - 0.06 * bangF5 +
+                                0.32 * (subClump5 - 0.5) * rootCalm5 + 0.085 * smoothstep(0.45, 0.90, tLen));
                         }
+                        lit5 *= 1.0 - 0.46 * uPortraitDetail * sleek5 * inner5 * smoothstep(0.35, 0.84, tLen);
                         vec3 map5 = lit5 / (lit5 + vec3(0.72));
                         map5 = pow(clamp(map5 * 1.24, 0.0, 1.0), vec3(1.01));
                         float outAlpha5 = (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) ? 1.0 : wispAlpha5;
