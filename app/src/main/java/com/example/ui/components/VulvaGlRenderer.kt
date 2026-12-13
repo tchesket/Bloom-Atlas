@@ -4931,6 +4931,9 @@ class VulvaGlTextureView(
                             float closeLip = 1.0 - smoothstep(2.2, 4.8, camDist);
                             float lipDetailW = mix(0.80, 1.15, max(max(max(uBetaRealismFlags3.y, hdSkinDetail), uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)));
                             vec3 lP = vRestPos * vec3(178.0, 36.0, 120.0);
+                            // Let the surface relief bend with the lip instead of etching parallel lines.
+                            lP.y *= 1.0 + 0.78 * uPortraitDetail;
+                            lP.x += uPortraitDetail * ((nMid - 0.5) * 1.5 + (nMicro - 0.5) * 0.37);
                             float lC = vnoise3(lP) * 0.54 + vnoise3(lP * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
                             float refLip85 = uBetaV81Flags.w * (1.0 - uHeadOriginal);
                             if (closeLip > 0.001) {
@@ -4939,7 +4942,7 @@ class VulvaGlTextureView(
                                 float lX = vnoise3(lPx) * 0.54 + vnoise3(lPx * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
                                 vec3 lipDir = vec3(1.0, 0.0, 0.0) - N * N.x;
                                 // Refined head: crisper vertical lip lines (they break up the sheen below, so the lip reads as tissue)
-                                microGrad += lipDir * ((lC - lX) * 0.135 * lipM * closeLip * lipDetailW) * (1.0 + 0.8 * refLip85);
+                                microGrad += lipDir * ((lC - lX) * 0.135 * lipM * closeLip * lipDetailW) * (1.0 + (0.8 - 0.54 * uPortraitDetail) * refLip85);
                             }
                             facialLipCreaseAo = 1.0 - (1.0 - lC) * 0.13 * lipM * lipDetailW;
                             // Hydrated natural satin moisture sheen across center lower-lip pillow & Cupid's bow ridge
@@ -5631,12 +5634,19 @@ class VulvaGlTextureView(
                             );
                             float lipPixMaskC = clamp(max(uLipPixC, lLipPixC), 0.0, 1.0) * antMaskC * lipOpenKeepC * lipFrontGuard;
 
+                            // The lower corners stretch beyond the analytic oval when speaking.
+                            // Follow the mesh's vermilion weight there, stopping at the recessed sleeve.
+                            if (uPortraitDetail > 0.5 && mouthOpenC > 0.04) {
+                                float lipRoll = smoothstep(0.055, 0.26, mucosa) * (1.0 - smoothstep(0.28, 0.48, mucosa));
+                                lipPixMaskC = max(lipPixMaskC, 0.89 * lipRoll * antMaskC * openAmt83);
+                            }
+
                             // Lift lower-lip vertex AO in v82/v83/v84 when open so outer lower lip NEVER turns muddy brown!
                             if (v82MouthOn > 0.5 && mouthOpenC > 0.04) {
                                 v82LowerLipAoLift = clamp(lLipPixC * lipFrontGuard * smoothstep(0.04, 0.25, mouthOpenC) * smoothstep(0.52, 0.61, hlzC), 0.0, 1.0);
                             }
 
-                            float lipMicroC = vnoise3(vec3(hlxC * 138.0, hlyC * 32.0, hlzC * 28.0));
+                            float lipMicroC = vnoise3(vec3(hlxC * 138.0, hlyC * (32.0 + 40.0 * uPortraitDetail), hlzC * 28.0));
                             float upperShadeC = mix(1.0, 0.915, uLipPixC);
                             // Richer inner-vermilion warmth near the parted lip edge when mouth opens
                             float innerLipRimC = v81Or82Mouth * mouthOpenC * lipFrontGuard * (
@@ -5657,9 +5667,9 @@ class VulvaGlTextureView(
                                 float lowerFullC = exp(-sq((hlyC - (lInnerC - 0.032)) / 0.016)) * lLipPixC * (1.0 - smoothstep(0.05, 0.62, lipUC));
                                 float upperFullC = exp(-sq((hlyC - (uInnerC + 0.020)) / 0.012)) * uLipPixC * (1.0 - smoothstep(0.10, 0.55, lipUC));
                                 // Radial folds turn with the lip roll. Keep the wet band broken into short glints.
-                                float foldX = hlxC + uPortraitDetail * (hlxC * (hlyC - lipPartYC) * 0.96 +
-                                    (lipMicroC - 0.5) * 0.002 + (nMicro - 0.5) * 0.001);
-                                float lipLinesC = vnoise3(vec3(foldX * 460.0, hlyC * (16.0 + 32.0 * uPortraitDetail), 3.7));
+                                float foldX = hlxC + uPortraitDetail * (hlxC * (hlyC - mix(lInnerC, uInnerC, uLipPixC)) * 1.5 +
+                                    (lipMicroC - 0.5) * 0.0035 + (nMicro - 0.5) * 0.0016);
+                                float lipLinesC = vnoise3(vec3(foldX * 460.0, hlyC * (16.0 + 64.0 * uPortraitDetail), 3.7));
                                 dustyRoseC *= vec3(1.055, 0.976, 0.985);
                                 // Round 5 (owner: lipstick look): only a faint deepening at the border, not a drawn liner
                                 dustyRoseC *= 1.0 - 0.05 * lipBorderC - (0.12 + 0.13 * uPortraitDetail) * lipPartDeepC;
@@ -5678,8 +5688,8 @@ class VulvaGlTextureView(
                                 dustyRoseC = mix(dustyRoseC, albedo * vec3(0.975, 0.875, 0.870), smoothstep(0.52, 0.97, lipUC) * 0.50);
                                 // Round 5 (owner: lips look lipstick-coated): unmade-up lips — fine vertical lines a step finer than
                                 // the Round 4 comb, ~18% less saturated and a touch rosier rather than coral, still pink
-                                float lipFineC = vnoise3(vec3(foldX * 920.0, hlyC * (22.0 + 71.0 * uPortraitDetail), 7.1));
-                                dustyRoseC *= 1.0 + (lipFineC - 0.5) * (0.045 + 0.068 * uPortraitDetail);
+                                float lipFineC = vnoise3(vec3(foldX * 920.0, hlyC * (22.0 + 143.0 * uPortraitDetail), 7.1));
+                                dustyRoseC *= 1.0 + (lipFineC - 0.5) * (0.045 + 0.045 * uPortraitDetail);
                                 float lipLumC = dot(dustyRoseC, vec3(0.299, 0.587, 0.114));
                                 dustyRoseC = mix(vec3(lipLumC), dustyRoseC, 0.82) * vec3(1.000, 0.985, 1.005);
                                 // moisture sits on the fullest part of the lower lip, the upper-lip tubercle and just inside the
@@ -5697,9 +5707,15 @@ class VulvaGlTextureView(
                             albedo *= 1.0 + refinedLipC * 0.032 * exp(-sq((hlyC - (lBotC - 0.0085)) / 0.0055)) * spanEdgeC * antMaskC;
 
                             if (uPortraitDetail > 0.5) {
-                                float underLip = exp(-sq((hlyC - lBotC + 0.014) / 0.017) - sq(axC / 0.104));
+                                // A soft pigment transition follows the two moving borders independently.
+                                float edge = max(hlyC - uTopC, lBotC - hlyC);
+                                float roll = (1.0 - smoothstep(-0.006, 0.017, edge)) * spanEdgeC * antMaskC * lipFrontGuard;
+                                float tint = roll * (1.0 - 0.7 * lipPixMaskC);
+                                albedo *= 1.0 - vec3(0.033, 0.116, 0.105) * tint;
+                                albedo *= 1.0 + vec3(0.06, -0.032, -0.043) * lipPixMaskC;
+                                float underLip = exp(-sq((hlyC - lBotC + 0.015) / 0.022) - sq(axC / 0.112));
                                 float cupid = exp(-sq((hlyC - uTopC - 0.006) / 0.008) - sq(axC / 0.072));
-                                albedo *= 1.0 + (0.12 * cupid - vec3(0.102, 0.15, 0.15) * underLip) * antMaskC;
+                                albedo *= 1.0 + (0.085 * cupid - vec3(0.085, 0.124, 0.124) * underLip) * antMaskC;
                             }
 
                             // Deepen recessed oral cavity: v84 uses true 3D mucosal sleeve depth + vertex mucosa (zero rectangular cutout!),
@@ -5725,6 +5741,14 @@ class VulvaGlTextureView(
                                               antMaskC * (1.0 - mouthOpenC * 0.85);
                             float cornerShC = exp(-sq((axC - (lipHalfWC - 0.003)) / mix(0.017, 0.026, refinedLipC)) - sq((hlyC - (lipPartYC + 0.002)) / mix(0.014, 0.020, refinedLipC))) *
                                               antMaskC * (1.0 - mouthOpenC * mix(0.45, 0.72, v83Face)) * mix(1.0, 0.70, refinedLipC);
+                            // Carry soft contact shade right up to the crease as the corners close.
+                            if (uPortraitDetail > 0.5) {
+                                float contact = exp(-sq((hlyC - lipPartYC) / 0.012)) *
+                                    (1.0 - smoothstep(0.72, 1.10, lipUC)) * antMaskC * (1.0 - openAmt83);
+                                float innerRoll = smoothstep(0.24, 0.36, mucosa) * (1.0 - smoothstep(0.38, 0.61, mucosa));
+                                albedo *= 1.0 - vec3(0.16, 0.22, 0.21) * (contact + cornerShC)
+                                    - vec3(0.26, 0.40, 0.36) * innerRoll * antMaskC;
+                            }
                             albedo *= (1.0 - partLineC * mix(0.38, mix(0.36, 0.28, v84Face), v83Face) - cornerShC * mix(0.16, 0.12, v83Face));
                         }
 
