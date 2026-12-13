@@ -1446,6 +1446,41 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedMeshBlendsTheJawIntoTheChinOnBothSides() {
+        // Sample the final triangles, including the local contour adjustment after SDF projection.
+        val head = BlossomCraniofacialV84Builder.buildV84HeadMesh()
+        val data = head.mesh.vertexData
+        val idx = head.mesh.indexBuffer
+        val points = Array(head.headNeckVertCount) { i ->
+            val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+            BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[k], data[k + 1], data[k + 2])
+        }
+        fun width(y: Float, side: Float): Float {
+            var extent = 0f
+            // Each interior edge runs upwards in one of its two incident triangles.
+            for (k in 0 until head.headNeckTriCount * 3) {
+                val a = points[idx.get(k).toInt() and 0xffff]
+                val b = points[idx.get(if (k % 3 == 2) k - 2 else k + 1).toInt() and 0xffff]
+                if (a[1] > y || b[1] <= y) continue
+                val t = (y - a[1]) / (b[1] - a[1])
+                val x = a[0] + t * (b[0] - a[0])
+                val z = a[2] + t * (b[2] - a[2])
+                // Project onto the horizontal axis of a camera turned 23 degrees.
+                extent = max(extent, side * x * 0.920505f + z * 0.390731f)
+            }
+            return extent
+        }
+        for (side in listOf(-1f, 1f)) {
+            val jaw = width(-0.49f, side)
+            val join = width(-0.53f, side)
+            val chin = width(-0.57f, side)
+            assertTrue("Jaw must taper continuously", jaw > join && join > chin)
+            val dip = 0.5f * (jaw + chin) - join
+            assertTrue("Visible jaw notch on side $side ($dip)", dip <= 0.002f)
+        }
+    }
+
+    @Test
     fun refinedJawFlowsIntoChinWhenViewedObliquely() {
         // A front view hides the notch where the jaw meets the lateral chin.
         // At a 23 degree turn the old silhouette dipped 0.0095 below the chord.

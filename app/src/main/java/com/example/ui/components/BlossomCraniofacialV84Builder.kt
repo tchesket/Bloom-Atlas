@@ -2134,6 +2134,7 @@ internal object BlossomCraniofacialV84Builder {
         val nose = if (refinedBaseline) null else BlossomNasalSurface.refine(base, qMesh.vx, qMesh.vy, qMesh.vz)
         val surface = nose?.triangles ?: base
         val headVerts = qMesh.vertCount + (nose?.parents?.size ?: 0)
+        val normalWeights = if (nose != null) FloatArray(headVerts) else null
         val headTriIndices = surface.size
         val headTriCount = headTriIndices / 3
         val totalVerts = headVerts + vertsPerEar * 2
@@ -2321,6 +2322,24 @@ internal object BlossomCraniofacialV84Builder {
                 }
             }
 
+            // The widest point moves from the back of the cheek to the front of the
+            // mandible as the head turns. Blend across that handoff in the neutral mesh.
+            // Leave the lip loops, ears, neck and the centre of the chin in place.
+            if (normalWeights != null && tag == TAG_GENERAL && ly in -0.70f..-0.12f && ax > 0.10f) {
+                val side = smoothStep(0.10f, 0.225f, ax) * smoothStep(-0.20f, 0.0f, lz) *
+                    (1f - smoothStep(0.56f, 0.68f, lz))
+                val edge = smoothStep(-0.70f, -0.62f, ly) * (1f - smoothStep(-0.22f, -0.12f, ly))
+                val cheek = smoothStep(0.27f, 0.41f, ax)
+                val jaw = smoothStep(0.17f, 0.35f, lz)
+                // Ease the two sharper bends without narrowing the entire lower face.
+                val cheekCurve = 0.0042f * bell(ly, -0.345f, 0.063f) - 0.0048f * bell(ly, -0.252f, 0.070f)
+                val chinCurve = 0.0066f * bell(ly, -0.520f, 0.046f) - 0.0045f * bell(ly, -0.579f, 0.045f) -
+                    0.0031f * bell(ly, -0.494f, 0.085f) + 0.0017f * bell(ly, -0.641f, 0.037f)
+                val offset = side * edge * (cheek * cheekCurve + jaw * chinCurve)
+                wx += (if (lx < 0f) -offset else offset) * BlossomUpperBodyBuilder.V84_HEAD_SCALE
+                normalWeights[i] = side * edge * max(cheek, jaw)
+            }
+
             val dst = i * stride
             data[dst] = wx; data[dst + 1] = wy; data[dst + 2] = wz
             data[dst + 3] = nx; data[dst + 4] = ny; data[dst + 5] = nz
@@ -2330,7 +2349,10 @@ internal object BlossomCraniofacialV84Builder {
             data[dst + 9] = pigment
         }
 
-        if (nose != null) BlossomNasalSurface.sculpt(nose, data, qMesh.vertCount)
+        if (nose != null && normalWeights != null) {
+            BlossomNasalSurface.sculpt(nose, data, qMesh.vertCount, normalWeights)
+            blendSculptNormals(surface, data, qMesh.vertCount, normalWeights)
+        }
 
         // Append Blossom's sculpted bilateral 3D ears (identical ear proportions, zero regression!)
         appendSculptedEars(mesh, indices, headVerts, headTriIndices)
@@ -2768,6 +2790,47 @@ internal object BlossomCraniofacialV84Builder {
     }
 
     private fun smax(a: Float, b: Float, k: Float): Float = -smin(-a, -b, k)
+
+    private fun bell(y: Float, center: Float, width: Float): Float {
+        val t = (y - center) / width
+        return exp(-t * t)
+    }
+
+    // Both local sculpts share one normal pass. Newly inserted vertices always need normalization.
+    private fun blendSculptNormals(t: ShortArray, data: FloatArray, baseCount: Int, weights: FloatArray) {
+        fun sq(x: Float) = x * x
+        val count = weights.size
+        // Area-weighted normals meet the existing analytical normals at the boundary.
+        val sum = FloatArray(count * 3)
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        for (i in t.indices step 3) {
+            val a = t[i].toInt() and 65535
+            val b = t[i + 1].toInt() and 65535
+            val c = t[i + 2].toInt() and 65535
+            if (weights[a] + weights[b] + weights[c] == 0f) continue
+            for (axis in 0..2) {
+                val j = (axis + 1) % 3
+                val k = (axis + 2) % 3
+                val nj = data[a * stride + j]
+                val nk = data[a * stride + k]
+                val n = (data[b * stride + j] - nj) * (data[c * stride + k] - nk) -
+                    (data[b * stride + k] - nk) * (data[c * stride + j] - nj)
+                sum[3 * a + axis] += n
+                sum[3 * b + axis] += n
+                sum[3 * c + axis] += n
+            }
+        }
+        for (i in 0 until count) {
+            val w = weights[i]
+            if (w == 0f && i < baseCount) continue
+            val k = i * 3
+            val dst = i * stride + 3
+            val scale = w / sqrt(sq(sum[k]) + sq(sum[k + 1]) + sq(sum[k + 2])).coerceAtLeast(1e-12f)
+            for (axis in 0..2) data[dst + axis] = data[dst + axis] * (1f - w) + sum[k + axis] * scale
+            val len = sqrt(sq(data[dst]) + sq(data[dst + 1]) + sq(data[dst + 2])).coerceAtLeast(1e-8f)
+            for (axis in 0..2) data[dst + axis] /= len
+        }
+    }
 
     internal fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)

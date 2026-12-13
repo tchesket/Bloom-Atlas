@@ -99,7 +99,7 @@ internal object BlossomNasalSurface {
 
     private fun sq(x: Float) = x * x
 
-    fun sculpt(patch: Patch, data: FloatArray, baseCount: Int) {
+    fun sculpt(patch: Patch, data: FloatArray, baseCount: Int, weights: FloatArray) {
         // Project the inserted edge samples back onto the smooth undetailed surface.
         for ((i, edge) in patch.parents.withIndex()) {
             val a = edge.first * STRIDE
@@ -110,7 +110,6 @@ internal object BlossomNasalSurface {
             for (j in 0..2) data[dst + j] -= d * data[dst + 3 + j]
         }
         val count = baseCount + patch.parents.size
-        val weights = FloatArray(count)
         for (i in 0 until count) {
             val k = i * STRIDE
             if (abs(data[k]) > 0.20f || data[k + 2] < frontZ) continue
@@ -151,37 +150,6 @@ internal object BlossomNasalSurface {
             val slope = exp(-sq(x / 0.078f) - sq((y + 0.172f) / 0.044f))
             data[k + 8] += (1f - data[k + 8]) * slope * 0.90f * blend
             data[k + 8] *= 1f - 0.53f * floor * blend
-        }
-
-        // Area-weighted normals meet the existing analytical normals at the boundary.
-        val sum = FloatArray(count * 3)
-        val t = patch.triangles
-        for (i in t.indices step 3) {
-            val a = t[i].toInt() and 65535
-            val b = t[i + 1].toInt() and 65535
-            val c = t[i + 2].toInt() and 65535
-            if (weights[a] + weights[b] + weights[c] == 0f) continue
-            for (axis in 0..2) {
-                val j = (axis + 1) % 3
-                val k = (axis + 2) % 3
-                val nj = data[a * STRIDE + j]
-                val nk = data[a * STRIDE + k]
-                val n = (data[b * STRIDE + j] - nj) * (data[c * STRIDE + k] - nk) -
-                    (data[b * STRIDE + k] - nk) * (data[c * STRIDE + j] - nj)
-                sum[3 * a + axis] += n
-                sum[3 * b + axis] += n
-                sum[3 * c + axis] += n
-            }
-        }
-        for (i in 0 until count) {
-            val w = weights[i]
-            if (w == 0f && i < baseCount) continue
-            val k = i * 3
-            val dst = i * STRIDE + 3
-            val scale = w / sqrt(sq(sum[k]) + sq(sum[k + 1]) + sq(sum[k + 2])).coerceAtLeast(1e-12f)
-            for (axis in 0..2) data[dst + axis] = data[dst + axis] * (1f - w) + sum[k + axis] * scale
-            val len = sqrt(sq(data[dst]) + sq(data[dst + 1]) + sq(data[dst + 2])).coerceAtLeast(1e-8f)
-            for (axis in 0..2) data[dst + axis] /= len
         }
     }
 }
