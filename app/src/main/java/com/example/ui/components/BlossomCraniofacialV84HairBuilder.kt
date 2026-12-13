@@ -171,7 +171,7 @@ internal object BlossomCraniofacialV84HairBuilder {
      * Hugs the v84 skull SDF directly with soft natural crown loft, wraps continuously over the
      * upper temples behind the bangs/framing locks, and curves cleanly behind the ears.
      */
-    fun buildV84ReferenceHairCapMesh(): DynamicGlMesh {
+    fun buildV84ReferenceHairCapMesh(refinedBaseline: Boolean = false): DynamicGlMesh {
         val cols = 64
         val rows = 36
         val mesh = DynamicGlMesh(cols * rows, (cols - 1) * (rows - 1) * 6)
@@ -290,7 +290,7 @@ internal object BlossomCraniofacialV84HairBuilder {
      * Builds 184 continuous root-to-tip shaggy bob & choppy feathered bang locks matching the
      * four-panel reference silhouette across front, 3/4, and side profile views.
      */
-    fun buildV84ReferenceHairLocksMesh(bob: Boolean = true): DynamicGlMesh {
+    fun buildV84ReferenceHairLocksMesh(bob: Boolean = true, refinedBaseline: Boolean = false): DynamicGlMesh {
         class LockSpec(
             val p0: FloatArray,
             val p1: FloatArray,

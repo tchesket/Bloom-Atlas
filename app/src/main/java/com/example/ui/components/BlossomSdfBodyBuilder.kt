@@ -91,15 +91,20 @@ internal object BlossomSdfBodyBuilder {
         val aoValues: FloatArray,
         val pigmentValues: FloatArray
     ) {
+        private val invSpanX = 1f / (LUT_MAX_X - LUT_MIN_X)
+        private val invSpanY = 1f / (LUT_MAX_Y - LUT_MIN_Y)
+        private val maxIdxF = (size - 1).toFloat()
+        private val maxIdx0 = size - 2
+
         private fun sampleBilinear(table: FloatArray, x: Float, y: Float): Float {
-            val u = ((x - LUT_MIN_X) / (LUT_MAX_X - LUT_MIN_X)).coerceIn(0f, 1f) * (size - 1)
-            val v = ((y - LUT_MIN_Y) / (LUT_MAX_Y - LUT_MIN_Y)).coerceIn(0f, 1f) * (size - 1)
-            val ix0 = u.toInt().coerceIn(0, size - 2)
-            val iy0 = v.toInt().coerceIn(0, size - 2)
+            val u = ((x - LUT_MIN_X) * invSpanX).coerceIn(0f, 1f) * maxIdxF
+            val v = ((y - LUT_MIN_Y) * invSpanY).coerceIn(0f, 1f) * maxIdxF
+            val ix0 = u.toInt().coerceIn(0, maxIdx0)
+            val iy0 = v.toInt().coerceIn(0, maxIdx0)
             val fx = u - ix0
             val fy = v - iy0
             val r0 = iy0 * size + ix0
-            val r1 = (iy0 + 1) * size + ix0
+            val r1 = r0 + size
             val v0 = table[r0] + (table[r0 + 1] - table[r0]) * fx
             val v1 = table[r1] + (table[r1 + 1] - table[r1]) * fx
             return v0 + (v1 - v0) * fy
@@ -108,6 +113,29 @@ internal object BlossomSdfBodyBuilder {
         fun sampleZ(x: Float, y: Float): Float = sampleBilinear(zValues, x, y)
         fun sampleAo(x: Float, y: Float): Float = sampleBilinear(aoValues, x, y)
         fun samplePigment(x: Float, y: Float): Float = sampleBilinear(pigmentValues, x, y)
+
+        /** Samples Z (returned) and optionally AO/pigment into [outAoPig] sharing a single bilinear index lookup. */
+        fun sampleZAndMat(x: Float, y: Float, needMat: Boolean, outAoPig: FloatArray): Float {
+            val u = ((x - LUT_MIN_X) * invSpanX).coerceIn(0f, 1f) * maxIdxF
+            val v = ((y - LUT_MIN_Y) * invSpanY).coerceIn(0f, 1f) * maxIdxF
+            val ix0 = u.toInt().coerceIn(0, maxIdx0)
+            val iy0 = v.toInt().coerceIn(0, maxIdx0)
+            val fx = u - ix0
+            val fy = v - iy0
+            val r0 = iy0 * size + ix0
+            val r1 = r0 + size
+            val z0 = zValues[r0] + (zValues[r0 + 1] - zValues[r0]) * fx
+            val z1 = zValues[r1] + (zValues[r1 + 1] - zValues[r1]) * fx
+            if (needMat) {
+                val a0 = aoValues[r0] + (aoValues[r0 + 1] - aoValues[r0]) * fx
+                val a1 = aoValues[r1] + (aoValues[r1 + 1] - aoValues[r1]) * fx
+                outAoPig[0] = a0 + (a1 - a0) * fy
+                val p0 = pigmentValues[r0] + (pigmentValues[r0 + 1] - pigmentValues[r0]) * fx
+                val p1 = pigmentValues[r1] + (pigmentValues[r1 + 1] - pigmentValues[r1]) * fx
+                outAoPig[1] = p0 + (p1 - p0) * fy
+            }
+            return z0 + (z1 - z0) * fy
+        }
     }
 
     fun buildAnteriorSurfaceLut(
@@ -2436,18 +2464,20 @@ internal object BlossomSdfBodyBuilder {
                         val gy = if (side < 0f) ly else ry
                         bnx += gx * 0.08f * gw
                         bny += gy * 0.08f * gw
-                        val bLen = sqrt(bnx * bnx + bny * bny + bnz * bnz).coerceAtLeast(1e-5f)
-                        bnx /= bLen; bny /= bLen; bnz /= bLen
+                        val bInvLen = 1f / sqrt(bnx * bnx + bny * bny + bnz * bnz).coerceAtLeast(1e-5f)
+                        bnx *= bInvLen; bny *= bInvLen; bnz *= bInvLen
                     }
                 }
-                val mx = data[vIdx + 3] * (1f - normalBlend) + bnx * normalBlend
-                val my = data[vIdx + 4] * (1f - normalBlend) + bny * normalBlend
-                val mz = data[vIdx + 5] * (1f - normalBlend) + bnz * normalBlend
+                val invB = 1f - normalBlend
+                val mx = data[vIdx + 3] * invB + bnx * normalBlend
+                val my = data[vIdx + 4] * invB + bny * normalBlend
+                val mz = data[vIdx + 5] * invB + bnz * normalBlend
                 val len = sqrt(mx * mx + my * my + mz * mz)
                 if (len > 1e-5f) {
-                    data[vIdx + 3] = mx / len
-                    data[vIdx + 4] = my / len
-                    data[vIdx + 5] = mz / len
+                    val invLen = 1f / len
+                    data[vIdx + 3] = mx * invLen
+                    data[vIdx + 4] = my * invLen
+                    data[vIdx + 5] = mz * invLen
                 } else {
                     data[vIdx + 3] = bnx
                     data[vIdx + 4] = bny
@@ -4914,7 +4944,20 @@ internal object BlossomSdfBodyBuilder {
         val bodyV66DistGluteVolDz: FloatArray = FloatArray(0),
         val bodyV66DistGluteVolW: FloatArray = FloatArray(0),
         val v66DistGluteVolNormalBlendW: FloatArray = FloatArray(0)
-    )
+    ) {
+        // Reusable zero-allocation scratch buffers for geometric normal accumulation passes
+        internal var normalAccNx: FloatArray = FloatArray(0)
+        internal var normalAccNy: FloatArray = FloatArray(0)
+        internal var normalAccNz: FloatArray = FloatArray(0)
+
+        internal fun ensureNormalAccumulators(vCount: Int) {
+            if (normalAccNx.size < vCount) {
+                normalAccNx = FloatArray(vCount)
+                normalAccNy = FloatArray(vCount)
+                normalAccNz = FloatArray(vCount)
+            }
+        }
+    }
 
     fun buildLegSkinCache(
         bodyMesh: DynamicGlMesh,

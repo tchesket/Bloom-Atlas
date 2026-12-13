@@ -570,13 +570,23 @@ class BlossomViewportSessionState {
     internal val betaV84OriginalState = mutableStateOf(false)
     var betaV84Original: Boolean by betaV84OriginalState
 
+    // Beta "Heads" picker: Recoverable pre-refinement Refined v84 baseline snapshot
+    internal val betaV84RefinedBaselineState = mutableStateOf(false)
+    var betaV84RefinedBaseline: Boolean by betaV84RefinedBaselineState
+
     // Beta "Heads" picker: MakeHuman head (assets/heads/makehuman), shown on top of the v84 path
     internal val betaMakeHumanHeadState = mutableStateOf(false)
     var betaMakeHumanHead: Boolean by betaMakeHumanHeadState
 
     /** Head currently selected in the Beta "Heads" picker; LEGACY when no head beta is on. */
     val headVariant: HeadVariant
-        get() = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original, betaMakeHumanHead)
+        get() = headVariantFor(
+            betaV84CraniofacialSdf,
+            betaV83AnatomicalFaceSculpt,
+            betaV84Original,
+            betaMakeHumanHead,
+            betaV84RefinedBaseline
+        )
 
     fun selectHeadVariant(v: HeadVariant) {
         val f = v.toFlags()
@@ -584,6 +594,7 @@ class BlossomViewportSessionState {
         betaV83AnatomicalFaceSculpt = f.v83
         betaV84Original = f.v84Original
         betaMakeHumanHead = f.makeHuman
+        betaV84RefinedBaseline = f.v84RefinedBaseline
     }
 
     /** Effective vulva elastic resistance (0f when toggled OFF while preserving last slider value). */
@@ -691,6 +702,7 @@ class BlossomViewportSessionState {
         betaV83AnatomicalFaceSculpt = false
         betaV84CraniofacialSdf = false
         betaV84Original = false
+        betaV84RefinedBaseline = false
         betaMakeHumanHead = false
     }
 

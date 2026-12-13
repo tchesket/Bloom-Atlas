@@ -1214,12 +1214,33 @@ internal object BlossomUpperBodyBuilder {
         val localEx = FloatArray(count)
         val localEy = FloatArray(count)
         val edgeR = FloatArray(count)
+
+        // Lazily populated static edgeR tables & per-side dirty tracking (zero visual change)
+        internal var staticEdgeTablesReady = false
+        internal val softShiftW = FloatArray(count)
+        internal val collarBias = FloatArray(count)
+        internal val normalBlend = FloatArray(count)
+        internal val collarFade = FloatArray(count)
+        internal var lastCollarSizeNorm = Float.NaN
+        internal var lastCollarEffectiveBoost = Float.NaN
+        internal var lastRenderedShiftX = Float.NaN
+        internal var lastRenderedShiftY = Float.NaN
+        internal var lastRenderedSizeNorm = Float.NaN
+        internal var lastRenderedBoostFrac = Float.NaN
+        internal var lastRenderedArmSqueeze = Float.NaN
     }
 
     class BlossomBreastsCache(
         val left: BreastSideCache,
         val right: BreastSideCache
-    )
+    ) {
+        internal val scratchSideBuf = FloatArray(max(left.count, right.count) * DynamicGlMesh.FLOATS_PER_VERTEX)
+        internal val upperDomeLut = FloatArray(BREAST_DOME_LUT_STEPS + 1)
+        internal val lowerDomeLut = FloatArray(BREAST_DOME_LUT_STEPS + 1)
+        internal var lastDomeLutSizeNorm = Float.NaN
+    }
+
+    private const val BREAST_DOME_LUT_STEPS = 512
 
     fun buildBreastsCache(): BlossomBreastsCache {
         fun sampleSide(side: Float): BreastSideCache {
@@ -1309,7 +1330,7 @@ internal object BlossomUpperBodyBuilder {
     ) {
         val data = mesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val sideBuf = FloatArray(cache.left.count * stride)
+        val sideBuf = cache.scratchSideBuf
 
         val sizeNorm = state.breastSize.coerceIn(0f, 1f)
         val largeT = smoothStep(0.45f, 1.0f, sizeNorm)
@@ -1342,7 +1363,77 @@ internal object BlossomUpperBodyBuilder {
         val collarEnd = (0.84f + 0.06f * sizeNorm + effectiveBoost * 0.06f).coerceAtMost(0.925f)
         val collarPow = (1.35f - 0.20f * sizeNorm).toDouble()
 
+        // Rebuild 512-step cos^p dome LUTs only when breastSize changes (max interp error < 1e-5)
+        if (cache.lastDomeLutSizeNorm != sizeNorm) {
+            val upperPow = (2.05f - 0.12f * sizeNorm).toDouble()
+            val lowerPow = (1.46f - 0.16f * sizeNorm).toDouble()
+            val uLut = cache.upperDomeLut
+            val lLut = cache.lowerDomeLut
+            for (k in 0..BREAST_DOME_LUT_STEPS) {
+                val r = k.toDouble() / BREAST_DOME_LUT_STEPS
+                val c = cos(r * (PI * 0.5)).coerceAtLeast(0.0)
+                uLut[k] = Math.pow(c, upperPow).toFloat()
+                lLut[k] = Math.pow(c, lowerPow).toFloat()
+            }
+            cache.lastDomeLutSizeNorm = sizeNorm
+        }
+        val upperDomeLut = cache.upperDomeLut
+        val lowerDomeLut = cache.lowerDomeLut
+        val areolaScale = 0.86f + 0.24f * sizeNorm
+        val areolaOuterR = 0.164f * areolaScale
+        val areolaCushionOuterR = 0.152f * areolaScale
+        val areolaInnerR = 0.094f * areolaScale
+        val areolaCullR = max(areolaOuterR * 1.07f + 0.01f, 0.14f)
+
+        var anySideUpdated = false
+
         fun updateSide(sideCache: BreastSideCache, shiftX: Float, shiftY: Float, sideOffsetVerts: Int) {
+            if (sideCache.lastRenderedShiftX == shiftX &&
+                sideCache.lastRenderedShiftY == shiftY &&
+                sideCache.lastRenderedSizeNorm == sizeNorm &&
+                sideCache.lastRenderedBoostFrac == boostFrac &&
+                sideCache.lastRenderedArmSqueeze == armSqueeze
+            ) {
+                return
+            }
+            anySideUpdated = true
+            sideCache.lastRenderedShiftX = shiftX
+            sideCache.lastRenderedShiftY = shiftY
+            sideCache.lastRenderedSizeNorm = sizeNorm
+            sideCache.lastRenderedBoostFrac = boostFrac
+            sideCache.lastRenderedArmSqueeze = armSqueeze
+
+            if (!sideCache.staticEdgeTablesReady) {
+                val eArr = sideCache.edgeR
+                val sW = sideCache.softShiftW
+                val cB = sideCache.collarBias
+                val nB = sideCache.normalBlend
+                for (i in 0 until sideCache.count) {
+                    val e = eArr[i]
+                    val t = 1f - smoothStep(0.0f, 0.86f, e)
+                    sW[i] = t * t * (3f - 2f * t)
+                    cB[i] = 0.0028f * smoothStep(0.58f, 0.78f, e) * (1f - smoothStep(0.85f, 0.91f, e)) -
+                        0.0068f * smoothStep(0.89f, 1.0f, e)
+                    nB[i] = smoothStep(0.60f, 0.88f, e)
+                }
+                sideCache.staticEdgeTablesReady = true
+            }
+
+            if (sideCache.lastCollarSizeNorm != sizeNorm || sideCache.lastCollarEffectiveBoost != effectiveBoost) {
+                val eArr = sideCache.edgeR
+                val cF = sideCache.collarFade
+                for (i in 0 until sideCache.count) {
+                    val e = eArr[i]
+                    cF[i] = when {
+                        e <= collarStart -> 1f
+                        e >= collarEnd -> 0f
+                        else -> Math.pow((1f - smoothStep(collarStart, collarEnd, e)).toDouble(), collarPow).toFloat()
+                    }
+                }
+                sideCache.lastCollarSizeNorm = sizeNorm
+                sideCache.lastCollarEffectiveBoost = effectiveBoost
+            }
+
             val side = sideCache.side
             val sx = shiftX.coerceIn(-1f, 1f) * (0.20f + 0.08f * sizeNorm)
             val sy = shiftY.coerceIn(-1f, 1f) * (0.18f + 0.07f * sizeNorm)
@@ -1356,113 +1447,173 @@ internal object BlossomUpperBodyBuilder {
             val latBlendApex = smoothStep(-0.35f, 0.35f, apexEx * side)
             val rxWorldAtApex = BREAST_MEDIAL_R * (1f - latBlendApex) + BREAST_LATERAL_R * latBlendApex
             val areolaLatComp = 1f / (1f + 0.06f * gravityMobility * largeT)
+            val rxWorldScale = rxWorldAtApex * areolaLatComp
+
+            val medialSpread = (0.88f + 0.14f * sizeNorm + 0.14f * (armSqueeze + manualMedialT)) * footprintScaleX
+            val lateralSpread = (0.90f + 0.14f * gravityMobility - 0.09f * armSqueeze) * footprintScaleX
+            val upperSpread = (1.14f + 0.10f * sizeNorm) * footprintScaleY
+            val lowerSpread = (0.86f + 0.14f * sizeNorm) * footprintScaleY
+            val moundBaseAmp = 0.485f * moundZScale + medialGather * 0.16f + liftFullness
+            val latDrapeNorm = (0.035f + 0.085f * gravityMobility - 0.075f * armSqueeze - 0.07f * manualMedialT).coerceIn(-0.04f, 0.15f)
+            val sideLatDrape = side * latDrapeNorm
+            val nySizeTerm = 0.006f + 0.014f * sizeNorm
+            val pzShiftCoeff = medialGather * 0.06f - abs(sx) * 0.025f
+            val supineLatBase = side * (0.006f + 0.076f * gravityMobility)
+            val lowerGravBase = -(0.018f + 0.026f * sizeNorm)
+            val upperSlopeGain = 0.08f + 0.05f * gravityMobility
+            val medialSupineGain = 0.14f * gravityMobility * (1f - armSqueeze)
+            val lowerPlushGain = 0.04f + 0.07f * sizeNorm
+            val latGravGain = 0.04f + 0.14f * gravityMobility
+            val medCompGain = 0.14f * (armSqueeze + manualMedialT)
+            val tailAmp = 0.034f * moundZScale
+
+            val exArr = sideCache.localEx
+            val eyArr = sideCache.localEy
+            val edgeRArr = sideCache.edgeR
+            val collarFadeArr = sideCache.collarFade
+            val softShiftWArr = sideCache.softShiftW
+            val collarBiasArr = sideCache.collarBias
+            val baseXArr = sideCache.baseX
+            val baseYArr = sideCache.baseY
+            val baseZArr = sideCache.baseZ
+            val baseNxArr = sideCache.baseNx
+            val baseNyArr = sideCache.baseNy
+            val baseNzArr = sideCache.baseNz
+            val baseAoArr = sideCache.baseAo
+            val basePigArr = sideCache.basePigment
 
             for (i in 0 until sideCache.count) {
-                val ex = sideCache.localEx[i]
-                val ey = sideCache.localEy[i]
-                val edgeR = sideCache.edgeR[i]
+                val ex = exArr[i]
+                val ey = eyArr[i]
+                val edgeR = edgeRArr[i]
+                val collarFade = collarFadeArr[i]
+                val softShiftW = softShiftWArr[i]
 
-                // Smooth C2 zero-slope chest-wall collar falloff reaching exact zero cleanly before edgeR = 0.90
-                val collarLinear = 1f - smoothStep(collarStart, collarEnd, edgeR)
-                val collarFade = Math.pow(collarLinear.toDouble(), collarPow).toFloat()
-                val softShiftW = (1f - smoothStep(0.0f, 0.86f, edgeR)).let { t -> t * t * (3f - 2f * t) }
+                val roundedDome: Float
+                val moundHeight: Float
+                val areolaMask: Float
+                val areolaCushion: Float
+                val basalGroove: Float
+                val nippleDome: Float
+                val nippleMask: Float
+                val nippleRimAo: Float
 
-                val dxRel = ex - apexEx
-                val dyRel = ey - apexEy
-                val dxLatBlend = smoothStep(-0.36f, 0.36f, dxRel * side)
-                val dyUpBlend = smoothStep(-0.38f, 0.38f, dyRel)
-                val medialSpread = (0.88f + 0.14f * sizeNorm + 0.14f * (armSqueeze + manualMedialT)) * footprintScaleX
-                val lateralSpread = (0.90f + 0.14f * gravityMobility - 0.09f * armSqueeze) * footprintScaleX
-                val upperSpread = (1.14f + 0.10f * sizeNorm) * footprintScaleY
-                val lowerSpread = (0.86f + 0.14f * sizeNorm) * footprintScaleY
+                if (collarFade > 0f) {
+                    val dxRel = ex - apexEx
+                    val dyRel = ey - apexEy
+                    val dxLatBlend = smoothStep(-0.36f, 0.36f, dxRel * side)
+                    val dyUpBlend = smoothStep(-0.38f, 0.38f, dyRel)
+                    val spreadX = medialSpread + (lateralSpread - medialSpread) * dxLatBlend
+                    val spreadY = lowerSpread + (upperSpread - lowerSpread) * dyUpBlend
+                    val dxA = dxRel / spreadX
+                    val dyA = dyRel / spreadY
+                    val rawRDome = sqrt(dxA * dxA + dyA * dyA)
+                    val rDome = (rawRDome + 0.07f * smoothStep(0.68f, 0.90f, edgeR)).coerceIn(0f, 1f)
 
-                val spreadX = medialSpread * (1f - dxLatBlend) + lateralSpread * dxLatBlend
-                val spreadY = lowerSpread * (1f - dyUpBlend) + upperSpread * dyUpBlend
-                val dxA = dxRel / spreadX
-                val dyA = dyRel / spreadY
-                val rawRDome = sqrt(dxA * dxA + dyA * dyA)
-                val rDome = (rawRDome + 0.07f * smoothStep(0.68f, 0.90f, edgeR)).coerceIn(0f, 1f)
+                    val lutF = rDome * BREAST_DOME_LUT_STEPS
+                    val lutIdx = lutF.toInt().coerceAtMost(BREAST_DOME_LUT_STEPS - 1)
+                    val lutFrac = lutF - lutIdx
+                    val lowerHalfT = smoothStep(0.32f, -0.34f, dyRel)
+                    val domeVal = when {
+                        lowerHalfT <= 0f -> upperDomeLut[lutIdx] + (upperDomeLut[lutIdx + 1] - upperDomeLut[lutIdx]) * lutFrac
+                        lowerHalfT >= 1f -> lowerDomeLut[lutIdx] + (lowerDomeLut[lutIdx + 1] - lowerDomeLut[lutIdx]) * lutFrac
+                        else -> {
+                            val uV = upperDomeLut[lutIdx] + (upperDomeLut[lutIdx + 1] - upperDomeLut[lutIdx]) * lutFrac
+                            val lV = lowerDomeLut[lutIdx] + (lowerDomeLut[lutIdx + 1] - lowerDomeLut[lutIdx]) * lutFrac
+                            uV + (lV - uV) * lowerHalfT
+                        }
+                    }
+                    roundedDome = domeVal * collarFade
 
-                // Organic supine teardrop dome (cos^p has zero slope at both crown AND chest-wall base!):
-                //  - Upper pole (dyRel > 0): long graceful concave-to-convex pectoral sweep seamlessly out of chest wall
-                //  - Lower pole (dyRel < 0): fuller soft convex teardrop roll curving gently into inframammary crease
-                //  - Eliminates flat-topped cylinder plateau and steep vertical perimeter cliffs in side profile!
-                val cosDome = cos(rDome * (PI.toFloat() * 0.5f)).coerceAtLeast(0f)
-                val upperPow = (2.05f - 0.12f * sizeNorm).toDouble()
-                val lowerPow = (1.46f - 0.16f * sizeNorm).toDouble()
-                val upperRamp = Math.pow(cosDome.toDouble(), upperPow).toFloat()
-                val lowerFull = Math.pow(cosDome.toDouble(), lowerPow).toFloat()
-                val lowerHalfT = smoothStep(0.32f, -0.34f, dyRel)
-                val roundedDome = (upperRamp * (1f - lowerHalfT) + lowerFull * lowerHalfT) * collarFade
+                    val exSide = ex * side
+                    val tailOfSpence = tailAmp *
+                        smoothStep(-0.08f, 0.48f, exSide) * smoothStep(0.02f, 0.52f, ey) *
+                        (1f - smoothStep(0.60f, 0.87f, edgeR)) * collarFade
 
-                // Subtle anatomical upper-outer pectoral bridge (Tail of Spence) so breasts grow organically from the chest wall
-                val tailOfSpence = 0.034f * moundZScale *
-                    smoothStep(-0.08f, 0.48f, ex * side) * smoothStep(0.02f, 0.52f, ey) *
-                    (1f - smoothStep(0.60f, 0.87f, edgeR)) * collarFade
+                    val upperSlopeSoften = 1f - upperSlopeGain * smoothStep(0.14f, 0.86f, ey)
+                    val medialSupineSlope = 1f - medialSupineGain * smoothStep(0.12f, -0.56f, exSide)
+                    val lowerPlush = 1f + lowerPlushGain * smoothStep(-0.02f, -0.44f, ey) * (1f - smoothStep(0.46f, 0.82f, edgeR))
+                    val lateralGravityFull = 1f + latGravGain * smoothStep(0.00f, 0.42f, exSide) * (1f - smoothStep(0.48f, 0.84f, edgeR))
+                    val medialCompressFull = 1f + medCompGain *
+                        smoothStep(0.14f, -0.58f, exSide) * (1f - smoothStep(0.52f, 0.84f, edgeR))
 
-                // Gentle upper-pole softness, natural lower teardrop cushion, and smooth supine lateral fullness
-                // (peaking smoothly inside the dome so outer walls never bulge into a cylindrical shelf)
-                val upperSlopeSoften = 1f - (0.08f + 0.05f * gravityMobility) * smoothStep(0.14f, 0.86f, ey)
-                val medialSupineSlope = 1f - (0.14f * gravityMobility * (1f - armSqueeze)) * smoothStep(0.12f, -0.56f, ex * side)
-                val lowerPlush = 1f + (0.04f + 0.07f * sizeNorm) * smoothStep(-0.02f, -0.44f, ey) * (1f - smoothStep(0.46f, 0.82f, edgeR))
-                val lateralGravityFull = 1f + (0.04f + 0.14f * gravityMobility) * smoothStep(0.00f, 0.42f, ex * side) * (1f - smoothStep(0.48f, 0.84f, edgeR))
-                val medialCompressFull = 1f + (0.14f * (armSqueeze + manualMedialT)) *
-                    smoothStep(0.14f, -0.58f, ex * side) * (1f - smoothStep(0.52f, 0.84f, edgeR))
+                    moundHeight = moundBaseAmp *
+                        roundedDome * upperSlopeSoften * medialSupineSlope * lowerPlush * lateralGravityFull * medialCompressFull + tailOfSpence
 
-                val moundHeight = (0.485f * moundZScale + medialGather * 0.16f + liftFullness) *
-                    roundedDome * upperSlopeSoften * medialSupineSlope * lowerPlush * lateralGravityFull * medialCompressFull + tailOfSpence
+                    val relWx = dxRel * rxWorldScale
+                    val relWy = dyRel * BREAST_VERTICAL_R
+                    val dist2Apex = relWx * relWx + relWy * relWy
+                    if (dist2Apex < areolaCullR * areolaCullR) {
+                        val distApexWorld = sqrt(dist2Apex)
+                        val ang = kotlin.math.atan2(relWy, relWx)
+                        val organicEdge = 1f + 0.032f * sin(ang * 3f + side * 1.1f) +
+                            0.018f * cos(ang * 5f - side * 0.7f)
+                        val distOrg = sqrt((relWx * 0.98f).let { it * it } + (relWy * 1.02f).let { it * it }) / organicEdge
 
-                // Richer, more visible natural v6.3 areola & sculpted 3D nipple papilla on soft teardrop breasts (apex-centered circular coords)
-                val relWx = dxRel * rxWorldAtApex * areolaLatComp
-                val relWy = dyRel * BREAST_VERTICAL_R
-                val distApexWorld = sqrt(relWx * relWx + relWy * relWy)
-                val ang = kotlin.math.atan2(relWy, relWx)
-                val organicEdge = 1f + 0.032f * sin(ang * 3f + side * 1.1f) +
-                    0.018f * cos(ang * 5f - side * 0.7f)
-                val distOrg = sqrt((relWx * 0.98f).let { it * it } + (relWy * 1.02f).let { it * it }) / organicEdge
+                        areolaMask = (1f - smoothStep(areolaInnerR, areolaOuterR, distOrg)) * collarFade
+                        areolaCushion = 0.0052f * (1f - smoothStep(0.024f, areolaCushionOuterR, distOrg)) * collarFade
+                        val bgD = (distApexWorld - 0.044f) / 0.013f
+                        basalGroove = if (bgD * bgD < 16f) -0.0032f * exp(-(bgD * bgD)) * collarFade else 0f
 
-                val areolaScale = 0.86f + 0.24f * sizeNorm
-                val areolaMask = (1f - smoothStep(0.094f * areolaScale, 0.164f * areolaScale, distOrg)) * collarFade
-                val areolaCushion = 0.0052f * (1f - smoothStep(0.024f, 0.152f * areolaScale, distOrg)) * collarFade
-                val basalGroove = -0.0032f * exp(-((distApexWorld - 0.044f) / 0.013f).let { it * it }) * collarFade
-
-                val nipR = 0.038f
-                val nipT = (distApexWorld / nipR).coerceIn(0f, 1.4f)
-                val nippleDome = if (nipT < 1f) {
-                    val roundedCrown = Math.pow((1.0 - Math.pow(nipT.toDouble(), 2.4)), 0.56).toFloat()
-                    0.035f * roundedCrown * collarFade
+                        val nipT = distApexWorld * (1f / 0.038f)
+                        nippleDome = if (nipT < 1f) {
+                            val roundedCrown = Math.pow((1.0 - Math.pow(nipT.toDouble(), 2.4)), 0.56).toFloat()
+                            0.035f * roundedCrown * collarFade
+                        } else {
+                            0f
+                        }
+                        nippleMask = if (distApexWorld < 0.044f) (1f - smoothStep(0.026f, 0.044f, distApexWorld)) * collarFade else 0f
+                        val rimD = (distApexWorld - 0.042f) / 0.014f
+                        nippleRimAo = if (rimD * rimD < 16f) exp(-(rimD * rimD)) * 0.13f * collarFade else 0f
+                    } else {
+                        areolaMask = 0f
+                        areolaCushion = 0f
+                        basalGroove = 0f
+                        nippleDome = 0f
+                        nippleMask = 0f
+                        nippleRimAo = 0f
+                    }
                 } else {
-                    0f
+                    roundedDome = 0f
+                    moundHeight = 0f
+                    areolaMask = 0f
+                    areolaCushion = 0f
+                    basalGroove = 0f
+                    nippleDome = 0f
+                    nippleMask = 0f
+                    nippleRimAo = 0f
                 }
-                val nippleMask = (1f - smoothStep(0.026f, 0.044f, distApexWorld)) * collarFade
 
-                // Smooth micro-lift through the transition band then invisible tuck beneath the ribcage at edgeR 0.89..1.00
-                val collarBias = 0.0028f * smoothStep(0.58f, 0.78f, edgeR) * (1f - smoothStep(0.85f, 0.91f, edgeR)) -
-                    0.0068f * smoothStep(0.89f, 1.0f, edgeR)
-                val totalLift = moundHeight + areolaCushion + basalGroove + nippleDome + collarBias
+                val totalLift = moundHeight + areolaCushion + basalGroove + nippleDome + collarBiasArr[i]
 
                 // True tangential X/Y radial tissue expansion as size grows toward Full (wider cleavage/ribcage + fuller lower drape)
-                val bloomMask = roundedDome * (1f - smoothStep(0.62f, 0.88f, edgeR))
-                val bloomX = ex * 0.155f * sizeBloom * bloomMask
-                val bloomY = (ey * 0.115f - 0.072f * smoothStep(0.22f, -0.68f, ey)) * sizeBloom * bloomMask
+                val bloomMask = if (roundedDome > 0f && sizeBloom > 0f) roundedDome * (1f - smoothStep(0.62f, 0.88f, edgeR)) else 0f
+                val bloomX = if (bloomMask > 0f) ex * 0.155f * sizeBloom * bloomMask else 0f
+                val bloomY = if (bloomMask > 0f) (ey * 0.115f - 0.072f * smoothStep(0.22f, -0.68f, ey)) * sizeBloom * bloomMask else 0f
 
-                // Moderate natural lateral settle & gentle lower drape (keeps breasts seated comfortably closer while redistributing fuller sizes outward)
-                val lateralTuckMask = smoothStep(-0.15f, 0.75f, ex * side) * roundedDome
-                val supineLateralShiftX = side * (0.006f + 0.076f * gravityMobility) * roundedDome * (0.45f + 0.55f * smoothStep(-0.25f, 0.55f, ex * side))
-                val armTuckX = -side * (0.145f * armSqueeze * lateralTuckMask + 0.065f * armSqueeze * roundedDome)
-                val lowerGravityY = -(0.018f + 0.026f * sizeNorm) * roundedDome * (0.45f + 0.55f * smoothStep(0.15f, -0.70f, ey))
+                // Moderate natural lateral settle & gentle lower drape
+                val lateralTuckMask = if (roundedDome > 0f) smoothStep(-0.15f, 0.75f, ex * side) * roundedDome else 0f
+                val supineLateralShiftX = if (roundedDome > 0f) {
+                    supineLatBase * roundedDome * (0.45f + 0.55f * smoothStep(-0.25f, 0.55f, ex * side))
+                } else 0f
+                val armTuckX = if (roundedDome > 0f && armSqueeze > 0f) {
+                    -side * (0.145f * armSqueeze * lateralTuckMask + 0.065f * armSqueeze * roundedDome)
+                } else 0f
+                val lowerGravityY = if (roundedDome > 0f) {
+                    lowerGravBase * roundedDome * (0.45f + 0.55f * smoothStep(0.15f, -0.70f, ey))
+                } else 0f
 
                 // Follow local curved ribcage normal cleanly with subtle natural outward orientation
-                val latDrapeNorm = (0.035f + 0.085f * gravityMobility - 0.075f * armSqueeze - 0.07f * manualMedialT).coerceIn(-0.04f, 0.15f)
-                val nxB = sideCache.baseNx[i] * 0.42f + side * latDrapeNorm * softShiftW
-                val nyB = sideCache.baseNy[i] * 0.28f - (0.006f + 0.014f * sizeNorm) * softShiftW
-                val nzB = (sideCache.baseNz[i] * 0.58f + 0.42f).coerceAtLeast(0.52f)
-                val dirLen = sqrt(nxB * nxB + nyB * nyB + nzB * nzB).coerceAtLeast(1e-5f)
+                val nxB = baseNxArr[i] * 0.42f + sideLatDrape * softShiftW
+                val nyB = baseNyArr[i] * 0.28f - nySizeTerm * softShiftW
+                val nzB = (baseNzArr[i] * 0.58f + 0.42f).coerceAtLeast(0.52f)
+                val invDirLen = 1f / sqrt(nxB * nxB + nyB * nyB + nzB * nzB).coerceAtLeast(1e-5f)
+                val liftScaled = totalLift * invDirLen
 
-                var px = sideCache.baseX[i] + (nxB / dirLen) * totalLift + sx * softShiftW + bloomX + supineLateralShiftX + armTuckX
-                val py = sideCache.baseY[i] + (nyB / dirLen) * totalLift + sy * softShiftW + bloomY + lowerGravityY
-                var pz = sideCache.baseZ[i] + (nzB / dirLen) * totalLift +
-                    (medialGather * 0.06f - abs(sx) * 0.025f) * softShiftW +
+                var px = baseXArr[i] + nxB * liftScaled + sx * softShiftW + bloomX + supineLateralShiftX + armTuckX
+                val py = baseYArr[i] + nyB * liftScaled + sy * softShiftW + bloomY + lowerGravityY
+                var pz = baseZArr[i] + nzB * liftScaled +
+                    pzShiftCoeff * softShiftW +
                     0.038f * armSqueeze * lateralTuckMask
 
                 // Preserve clean non-crossing midline valley even when fuller or pushed inward manually / by arm-spread
@@ -1476,14 +1627,13 @@ internal object BlossomUpperBodyBuilder {
                     pz += pressDepth * 0.048f * roundedDome
                 }
 
-                // Pure torso-matched AO across the breast & chest-wall boundary (zero dark smeared under-breast band!)
-                val nippleRimAo = exp(-((distApexWorld - 0.042f) / 0.014f).let { it * it }) * 0.13f * collarFade
-                val ao = (sideCache.baseAo[i] * (1f - nippleRimAo)).coerceIn(0.24f, 1f)
+                // Pure torso-matched AO across the breast & chest-wall boundary
+                val ao = (baseAoArr[i] * (1f - nippleRimAo)).coerceIn(0.24f, 1f)
 
                 // Exact torso skin wetness match (0.055f) at outer collar, darker matte natural v6.3 areola & nipple finish
                 val mucosa = (areolaMask * 0.14f + nippleMask * 0.10f).coerceIn(0f, 0.26f)
                 val wetness = (0.055f - areolaMask * 0.028f - nippleMask * 0.006f).coerceIn(0.020f, 0.055f)
-                val pigment = (sideCache.basePigment[i] + areolaMask * 0.56f + nippleMask * 0.34f).coerceIn(0f, 0.94f)
+                val pigment = (basePigArr[i] + areolaMask * 0.56f + nippleMask * 0.34f).coerceIn(0f, 0.94f)
 
                 val idx = i * stride
                 sideBuf[idx] = px; sideBuf[idx + 1] = py; sideBuf[idx + 2] = pz
@@ -1496,27 +1646,30 @@ internal object BlossomUpperBodyBuilder {
             computeNormals(sideBuf, sideCache.cols, sideCache.rows, false, false)
 
             // Smooth normal convergence into the analytical ribcage normals BEFORE the outer skirt tucks in (0.60..0.88)
+            val nBlendArr = sideCache.normalBlend
             for (i in 0 until sideCache.count) {
-                val edgeR = sideCache.edgeR[i]
-                val nBlend = smoothStep(0.60f, 0.88f, edgeR)
-                val idx = i * stride
+                val nBlend = nBlendArr[i]
                 if (nBlend > 0.001f) {
-                    val mx = sideBuf[idx + 3] * (1f - nBlend) + sideCache.baseNx[i] * nBlend
-                    val my = sideBuf[idx + 4] * (1f - nBlend) + sideCache.baseNy[i] * nBlend
-                    val mz = sideBuf[idx + 5] * (1f - nBlend) + sideCache.baseNz[i] * nBlend
-                    val len = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
-                    sideBuf[idx + 3] = mx / len
-                    sideBuf[idx + 4] = my / len
-                    sideBuf[idx + 5] = mz / len
+                    val idx = i * stride
+                    val invB = 1f - nBlend
+                    val mx = sideBuf[idx + 3] * invB + baseNxArr[i] * nBlend
+                    val my = sideBuf[idx + 4] * invB + baseNyArr[i] * nBlend
+                    val mz = sideBuf[idx + 5] * invB + baseNzArr[i] * nBlend
+                    val invLen = 1f / sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
+                    sideBuf[idx + 3] = mx * invLen
+                    sideBuf[idx + 4] = my * invLen
+                    sideBuf[idx + 5] = mz * invLen
                 }
             }
 
-            System.arraycopy(sideBuf, 0, data, sideOffsetVerts * stride, sideBuf.size)
+            System.arraycopy(sideBuf, 0, data, sideOffsetVerts * stride, sideCache.count * stride)
         }
 
         updateSide(cache.left, state.leftBreastX, state.leftBreastY, 0)
         updateSide(cache.right, state.rightBreastX, state.rightBreastY, cache.left.count)
-        mesh.commitVertices()
+        if (anySideUpdated) {
+            mesh.commitVertices()
+        }
     }
 
     internal data class BreastDomeSurfaceTarget(
@@ -3287,11 +3440,11 @@ internal object BlossomUpperBodyBuilder {
     internal fun v84LowerLashLength(edgeEnv: Float, uRise: Float, original: Boolean): Float =
         if (original) 0.0018f + 0.0032f * edgeEnv * (0.76f + 0.24f * uRise) else 0.0040f + 0.0110f * edgeEnv * (0.76f + 0.24f * uRise)
 
-    private fun v84UpperCutY(u: Float, original: Boolean): Float =
-        if (original) BlossomCraniofacialV84OriginalBuilder.evaluateV84UpperCutY(u) else BlossomCraniofacialV84Builder.evaluateV84UpperCutY(u)
+    private fun v84UpperCutY(u: Float, original: Boolean, refinedBaseline: Boolean = false): Float =
+        if (original) BlossomCraniofacialV84OriginalBuilder.evaluateV84UpperCutY(u) else BlossomCraniofacialV84Builder.evaluateV84UpperCutY(u, refinedBaseline)
 
-    private fun v84LowerCutY(u: Float, original: Boolean): Float =
-        if (original) BlossomCraniofacialV84OriginalBuilder.evaluateV84LowerCutY(u) else BlossomCraniofacialV84Builder.evaluateV84LowerCutY(u)
+    private fun v84LowerCutY(u: Float, original: Boolean, refinedBaseline: Boolean = false): Float =
+        if (original) BlossomCraniofacialV84OriginalBuilder.evaluateV84LowerCutY(u) else BlossomCraniofacialV84Builder.evaluateV84LowerCutY(u, refinedBaseline)
 
     private fun evaluateLashPointLocal(
         side: Float,
@@ -3305,7 +3458,8 @@ internal object BlossomUpperBodyBuilder {
         betaV82EyelidEyeIntegration: Boolean = false,
         betaV83AnatomicalFaceSculpt: Boolean = false,
         betaV84CraniofacialSdf: Boolean = false,
-        v84Original: Boolean = false
+        v84Original: Boolean = false,
+        v84RefinedBaseline: Boolean = false
     ): FloatArray {
         val useV4Eyes = betaV4EyesAndEyelids || betaV5PortraitFace
         val v84Lash = betaV84CraniofacialSdf && !useV4Eyes
@@ -3338,12 +3492,12 @@ internal object BlossomUpperBodyBuilder {
 
         val clampedU = if (v84Lash) eyeU.coerceIn(-0.92f, 0.92f) else eyeU.coerceIn(-0.98f, 0.98f)
         val upperLidY = if (v84Lash) {
-            v84UpperCutY(clampedU, v84Original)
+            v84UpperCutY(clampedU, v84Original, v84RefinedBaseline)
         } else {
             evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash)
         }
         val lowerLidY = if (v84Lash) {
-            v84LowerCutY(clampedU, v84Original)
+            v84LowerCutY(clampedU, v84Original, v84RefinedBaseline)
         } else {
             evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash)
         }
@@ -3431,7 +3585,8 @@ internal object BlossomUpperBodyBuilder {
         betaV82EyelidEyeIntegration: Boolean = false,
         betaV83AnatomicalFaceSculpt: Boolean = false,
         betaV84CraniofacialSdf: Boolean = false,
-        v84Original: Boolean = false
+        v84Original: Boolean = false,
+        v84RefinedBaseline: Boolean = false
     ): DynamicGlMesh {
         val useV4Eyes = betaV4EyesAndEyelids || betaV5PortraitFace
         val v84Lash = betaV84CraniofacialSdf && !useV4Eyes
@@ -3555,10 +3710,10 @@ internal object BlossomUpperBodyBuilder {
                 val eyeU = uMin + (uMax - uMin) * u01
                 eyeUArr[c] = eyeU
                 val lidY = if (cfg.isUpper) {
-                    if (v84Lash) v84UpperCutY(eyeU, v84Original) + 0.0012f
+                    if (v84Lash) v84UpperCutY(eyeU, v84Original, v84RefinedBaseline) + 0.0012f
                     else evaluateUpperLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) + 0.0020f
                 } else {
-                    if (v84Lash) v84LowerCutY(eyeU, v84Original) - 0.0010f
+                    if (v84Lash) v84LowerCutY(eyeU, v84Original, v84RefinedBaseline) - 0.0010f
                     else evaluateLowerLidY(eyeU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration, betaV83AnatomicalFaceSculpt = v83Lash) - 0.0018f
                 }
                 val eyeCxAbs = if (betaV5PortraitFace) {
@@ -3600,7 +3755,8 @@ internal object BlossomUpperBodyBuilder {
                         betaV82EyelidEyeIntegration = betaV82EyelidEyeIntegration,
                         betaV83AnatomicalFaceSculpt = v83Lash,
                         betaV84CraniofacialSdf = v84Lash,
-                        v84Original = v84Original
+                        v84Original = v84Original,
+                        v84RefinedBaseline = v84RefinedBaseline
                     )
                     localGrid[r][c] = pt
                 }
@@ -3833,6 +3989,7 @@ internal object BlossomUpperBodyBuilder {
         betaV83AnatomicalFaceSculpt: Boolean = false,
         betaV84CraniofacialSdf: Boolean = false,
         v84Original: Boolean = false,
+        v84RefinedBaseline: Boolean = false,
         v84HeadCervicalWeights: FloatArray = FloatArray(0),
         v84OralSleeveDepth: FloatArray = FloatArray(0),
         v84OralUpperSign: FloatArray = FloatArray(0),
@@ -3944,12 +4101,12 @@ internal object BlossomUpperBodyBuilder {
 
             val clampedU = eyeU.coerceIn(-1f, 1f)
             val upperLidY = if (useV84Face) {
-                v84UpperCutY(clampedU, v84Original)
+                v84UpperCutY(clampedU, v84Original, v84RefinedBaseline)
             } else {
                 evaluateUpperLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids)
             }
             val lowerLidY = if (useV84Face) {
-                v84LowerCutY(clampedU, v84Original)
+                v84LowerCutY(clampedU, v84Original, v84RefinedBaseline)
             } else {
                 evaluateLowerLidY(clampedU, betaV5PortraitFace = betaV5PortraitFace, betaV82EyelidEyeIntegration = useClassicV82Eyelids, betaV83AnatomicalFaceSculpt = useClassicV83Eyelids)
             }
@@ -3999,7 +4156,11 @@ internal object BlossomUpperBodyBuilder {
                     lz
                 }
                 targetLz = min(lz, maxRecessZ)
-                val outerCornerW = smoothStep(0.67f, 0.75f, eyeU)
+                val outerCornerW = if (useV84Face && !v84RefinedBaseline) {
+                    smoothStep(0.64f, 0.70f, eyeU)
+                } else {
+                    smoothStep(0.67f, 0.75f, eyeU)
+                }
                 if (useV84Face && !v84Original && distEyeRest > eyeRadius && outerCornerW > 0f) {
                     // Refined v84: at the outer corner some socket vertices are visible tissue lying in front of
                     // the eyeball. Recessing them sank them through it and a dark sliver of eyeball showed past
@@ -4929,7 +5090,8 @@ internal object BlossomUpperBodyBuilder {
                             betaV82EyelidEyeIntegration = useClassicV82Eyelids,
                             betaV83AnatomicalFaceSculpt = useClassicV83Eyelids,
                             betaV84CraniofacialSdf = v84LashRig,
-                            v84Original = v84Original
+                            v84Original = v84Original,
+                            v84RefinedBaseline = v84RefinedBaseline
                         )
                     }
                 }
@@ -4987,7 +5149,7 @@ internal object BlossomUpperBodyBuilder {
             } else if (useV84Face && !useV4Eyes && v84Original) {
                 BlossomCraniofacialV84OriginalFeaturesBuilder.buildV84EyelidWaterlineClosedPose(eyelidRimsMesh)
             } else if (useV84Face && !useV4Eyes) {
-                BlossomCraniofacialV84FeaturesBuilder.buildV84EyelidWaterlineClosedPose(eyelidRimsMesh)
+                BlossomCraniofacialV84FeaturesBuilder.buildV84EyelidWaterlineClosedPose(eyelidRimsMesh, refinedBaseline = v84RefinedBaseline)
             } else if (useClassicV81Eyelids) {
                 BlossomFaceHairV4Builder.buildEyelidRimsClosedPose(
                     eyelidRimsMesh = eyelidRimsMesh,
@@ -5830,23 +5992,39 @@ internal object BlossomUpperBodyBuilder {
         val tmp = cache.tmp6
 
         if (needHead || needEyes || needLashes || needEyelidRims || needMouthInterior) {
-            // Precompute rigid head rotation trig ONCE instead of per vertex across ~7,500+ vertices
+            // Precompute rigid head 3x3 rotation matrix ONCE instead of 3 sequential rotations per vertex (~7,500+ verts)
             val cpFull = cos(fullPitch); val spFull = sin(fullPitch)
             val cyFull = cos(fullYaw); val syFull = sin(fullYaw)
             val crFull = cos(fullRoll); val srFull = sin(fullRoll)
+            val m00 = cyFull * crFull
+            val m01 = spFull * syFull * crFull - cpFull * srFull
+            val m02 = cpFull * syFull * crFull + spFull * srFull
+            val m10 = cyFull * srFull
+            val m11 = spFull * syFull * srFull + cpFull * crFull
+            val m12 = cpFull * syFull * srFull - spFull * crFull
+            val m20 = -syFull
+            val m21 = spFull * cyFull
+            val m22 = cpFull * cyFull
 
             fun applyRigid(mesh: DynamicGlMesh, rest: FloatArray) {
                 val dst = mesh.vertexData
                 for (i in 0 until mesh.vertexCount) {
                     val s = i * 6
                     val d = i * stride
-                    rotatePointAndNormalTrig(
-                        rest[s], rest[s + 1], rest[s + 2],
-                        rest[s + 3], rest[s + 4], rest[s + 5],
-                        cpFull, spFull, cyFull, syFull, crFull, srFull, tmp
-                    )
-                    dst[d] = tmp[0]; dst[d + 1] = tmp[1]; dst[d + 2] = tmp[2]
-                    dst[d + 3] = tmp[3]; dst[d + 4] = tmp[4]; dst[d + 5] = tmp[5]
+                    val rx = rest[s]
+                    val ry = rest[s + 1] - pivotY
+                    val rz = rest[s + 2] - pivotZ
+                    dst[d] = rx * m00 + ry * m01 + rz * m02
+                    dst[d + 1] = pivotY + rx * m10 + ry * m11 + rz * m12
+                    dst[d + 2] = pivotZ + rx * m20 + ry * m21 + rz * m22
+                    val nx = rest[s + 3]; val ny = rest[s + 4]; val nz = rest[s + 5]
+                    val nx2 = nx * m00 + ny * m01 + nz * m02
+                    val ny2 = nx * m10 + ny * m11 + nz * m12
+                    val nz2 = nx * m20 + ny * m21 + nz * m22
+                    val invLen = 1f / sqrt(nx2 * nx2 + ny2 * ny2 + nz2 * nz2).coerceAtLeast(1e-5f)
+                    dst[d + 3] = nx2 * invLen
+                    dst[d + 4] = ny2 * invLen
+                    dst[d + 5] = nz2 * invLen
                 }
                 mesh.commitVertices()
             }
@@ -5867,11 +6045,21 @@ internal object BlossomUpperBodyBuilder {
                         val d = i * stride
                         val w = cervW[i]
                         if (w >= 0.9999f) {
-                            rotatePointAndNormalTrig(
-                                headWork[s], headWork[s + 1], headWork[s + 2],
-                                headWork[s + 3], headWork[s + 4], headWork[s + 5],
-                                cpFull, spFull, cyFull, syFull, crFull, srFull, tmp
-                            )
+                            val rx = headWork[s]
+                            val ry = headWork[s + 1] - pivotY
+                            val rz = headWork[s + 2] - pivotZ
+                            dst[d] = rx * m00 + ry * m01 + rz * m02
+                            dst[d + 1] = pivotY + rx * m10 + ry * m11 + rz * m12
+                            dst[d + 2] = pivotZ + rx * m20 + ry * m21 + rz * m22
+                            val nx = headWork[s + 3]; val ny = headWork[s + 4]; val nz = headWork[s + 5]
+                            val nx2 = nx * m00 + ny * m01 + nz * m02
+                            val ny2 = nx * m10 + ny * m11 + nz * m12
+                            val nz2 = nx * m20 + ny * m21 + nz * m22
+                            val invLen = 1f / sqrt(nx2 * nx2 + ny2 * ny2 + nz2 * nz2).coerceAtLeast(1e-5f)
+                            dst[d + 3] = nx2 * invLen
+                            dst[d + 4] = ny2 * invLen
+                            dst[d + 5] = nz2 * invLen
+                            continue
                         } else {
                             val rx = headWork[s]
                             val ry = headWork[s + 1]
@@ -5905,8 +6093,8 @@ internal object BlossomUpperBodyBuilder {
                                     tmp[2] += lift
                                     val nShiftX = (if (rx >= 0f) 1f else -1f) * (ax - scmX) * (-1.4f) * lift
                                     val nx = tmp[3] + nShiftX; val ny = tmp[4]; val nz = tmp[5]
-                                    val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
-                                    tmp[3] = nx / nLen; tmp[4] = ny / nLen; tmp[5] = nz / nLen
+                                    val invLen = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+                                    tmp[3] = nx * invLen; tmp[4] = ny * invLen; tmp[5] = nz * invLen
                                 }
                             }
                         }

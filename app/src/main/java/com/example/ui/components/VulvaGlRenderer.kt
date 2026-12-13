@@ -242,6 +242,7 @@ class VulvaGlTextureView(
         var makeHumanSkinTexId: Int = 0
         var makeHumanLashTexId: Int = 0
         var makeHumanTexFailed: Boolean = false
+        var drawRunnable: Runnable? = null
     }
 
     private val sessionLock = Any()
@@ -348,6 +349,15 @@ class VulvaGlTextureView(
     // Reusable per-frame output buffers to avoid heap allocations on the GL render thread
     private val camPosOut = FloatArray(3)
     private val breathDispOut = FloatArray(2)
+    private val handOffLOut = FloatArray(3)
+    private val handOffROut = FloatArray(3)
+    private val meshSurfFlagsOut = FloatArray(4)
+    private var cachedInvHeadTurn = Float.NaN
+    private var cachedInvHeadPitch = Float.NaN
+    private var cachedInvHeadRoll = Float.NaN
+    private var cachedInvHeadV84 = false
+    private var cachedMhSkinMeanMeta: Any? = null
+    private val cachedMhSkinMeanSrgb = FloatArray(3)
     private val breathRng = kotlin.random.Random(System.nanoTime())
     private var lastDeepBreathEnabled = false
     private var breathCycleFreqMul = 1.0f
@@ -398,11 +408,11 @@ class VulvaGlTextureView(
         if (isHostPaused || !isHostVisible) return
         session.pendingRenderRequested.set(true)
         if (session.renderScheduled.compareAndSet(false, true)) {
-            session.handler.post {
+            val runnable = session.drawRunnable ?: Runnable {
                 if (session.generation != renderGeneration || session.teardownPosted) {
                     session.pendingRenderRequested.set(false)
                     session.renderScheduled.set(false)
-                    return@post
+                    return@Runnable
                 }
                 session.pendingRenderRequested.set(false)
                 if (session.breathTickerScheduled) {
@@ -422,7 +432,8 @@ class VulvaGlTextureView(
                 ) {
                     requestFrame()
                 }
-            }
+            }.also { session.drawRunnable = it }
+            session.handler.post(runnable)
         }
     }
 
@@ -1001,17 +1012,17 @@ class VulvaGlTextureView(
         val rightWrist = armCache.lastRightWristPos
         val leftPalm = armCache.lastLeftPalmPos
         val rightPalm = armCache.lastRightPalmPos
-        val handOffL = evaluateRigidHandBreathingOffset(
-            leftPalm.x, leftPalm.y, leftPalm.z, breathDispOut[0], breathDispOut[1], handBreathL
+        evaluateRigidHandBreathingOffsetInto(
+            leftPalm.x, leftPalm.y, leftPalm.z, breathDispOut[0], breathDispOut[1], handBreathL, handOffLOut
         )
-        val handOffR = evaluateRigidHandBreathingOffset(
-            rightPalm.x, rightPalm.y, rightPalm.z, breathDispOut[0], breathDispOut[1], handBreathR
+        evaluateRigidHandBreathingOffsetInto(
+            rightPalm.x, rightPalm.y, rightPalm.z, breathDispOut[0], breathDispOut[1], handBreathR, handOffROut
         )
         if (uHandBreathOffsetLLoc >= 0) {
-            GLES20.glUniform3f(uHandBreathOffsetLLoc, handOffL[0], handOffL[1], handOffL[2])
+            GLES20.glUniform3f(uHandBreathOffsetLLoc, handOffLOut[0], handOffLOut[1], handOffLOut[2])
         }
         if (uHandBreathOffsetRLoc >= 0) {
-            GLES20.glUniform3f(uHandBreathOffsetRLoc, handOffR[0], handOffR[1], handOffR[2])
+            GLES20.glUniform3f(uHandBreathOffsetRLoc, handOffROut[0], handOffROut[1], handOffROut[2])
         }
         if (uLeftWristPosLoc >= 0) {
             GLES20.glUniform3f(uLeftWristPosLoc, leftWrist.x, leftWrist.y, leftWrist.z)
@@ -1043,13 +1054,24 @@ class VulvaGlTextureView(
             if (currentDeform.betaV3MedialRootContinuity) currentDeform.betaV3MedialRootStrength.coerceIn(0f, 1f) else 0f
         )
         // v29.0 Exact inverse rigid head transform so facial & hair procedural textures stay 100% locked when head moves
-        BlossomUpperBodyBuilder.computeInverseHeadMatrix(
-            headTurn = currentDeform.headTurn,
-            headPitch = currentDeform.headPitch,
-            headRollOffset = currentDeform.headRollOffset,
-            outMat4 = invHeadMatrix,
-            useV84Pivot = legsMode && !currentDeform.betaV5PortraitFace && currentDeform.betaV84CraniofacialSdf
-        )
+        val useV84InvPivot = legsMode && !currentDeform.betaV5PortraitFace && currentDeform.betaV84CraniofacialSdf
+        if (cachedInvHeadTurn != currentDeform.headTurn ||
+            cachedInvHeadPitch != currentDeform.headPitch ||
+            cachedInvHeadRoll != currentDeform.headRollOffset ||
+            cachedInvHeadV84 != useV84InvPivot
+        ) {
+            BlossomUpperBodyBuilder.computeInverseHeadMatrix(
+                headTurn = currentDeform.headTurn,
+                headPitch = currentDeform.headPitch,
+                headRollOffset = currentDeform.headRollOffset,
+                outMat4 = invHeadMatrix,
+                useV84Pivot = useV84InvPivot
+            )
+            cachedInvHeadTurn = currentDeform.headTurn
+            cachedInvHeadPitch = currentDeform.headPitch
+            cachedInvHeadRoll = currentDeform.headRollOffset
+            cachedInvHeadV84 = useV84InvPivot
+        }
         // v27.0–v29.0 Visual Realism & Option #9 packed uniforms (all strictly 0.0 when toggled OFF)
         // x=layeredHair, y=Option #9 upper hood-mons blend (0..1), z=eyesAndLashes, w=contactShadows
         GLES20.glUniform4f(
@@ -1434,6 +1456,34 @@ class VulvaGlTextureView(
             return ids[0]
         }
 
+        // Per-frame GL uniform/attrib shadow state to skip redundant driver calls across the ~15 draw calls/frame
+        var lastAllowPubic = -1
+        var lastAllowBreath = Float.NaN
+        var lastUseSmoothHole = -1
+        var lastUseNaturalPelvic = -1
+        var lastDiagUniform = Float.NaN
+        var lastInvHeadIsHead = -1
+        var lastIsGlans = -1
+        var lastSurf0 = Float.NaN
+        var lastSurf1 = Float.NaN
+        var lastSurf2 = Float.NaN
+        var lastSurf3 = Float.NaN
+        var lastIsArch = -1
+        var lastUseArchWarmFix = -1
+        var lastUseInnerLabiaRefine = -1
+        var archAlphaAttribState = -1 // -1=unknown, 0=disabled+default(1f), 1=enabled
+        var bodyBindAttribState = -1  // -1=unknown, 0=disabled+default, 1=enabled
+        var uvAttribState = -1        // -1=unknown, 0=disabled+default(0,0), 1=enabled
+        var lastTexMode = Float.NaN
+        var lastArchAlphaPass = Float.NaN
+
+        fun setArchAlphaPass(v: Float) {
+            if (lastArchAlphaPass != v) {
+                GLES20.glUniform1f(uArchAlphaPassLoc, v)
+                lastArchAlphaPass = v
+            }
+        }
+
         /** Binds the MakeHuman UVs and texture for [glMesh]; returns the shader texture mode (0 when off). */
         fun bindMakeHumanTexture(glMesh: DynamicGlMesh): Float {
             val uv = glMesh.uvData
@@ -1451,31 +1501,56 @@ class VulvaGlTextureView(
             if (session.makeHumanTexFailed) mode = 0f
             if (mode > 0.5f && uv != null) {
                 GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ensureMakeHumanUvVbo(glMesh, uv))
-                GLES20.glEnableVertexAttribArray(aUvLoc)
+                if (uvAttribState != 1) {
+                    GLES20.glEnableVertexAttribArray(aUvLoc)
+                    uvAttribState = 1
+                }
                 GLES20.glVertexAttribPointer(aUvLoc, 2, GLES20.GL_FLOAT, false, 8, 0)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (mode < 1.5f) session.makeHumanSkinTexId else session.makeHumanLashTexId)
                 GLES20.glUniform1i(uHeadTexLoc, 0)
                 MakeHumanHeadAssets.meta()?.let { m ->
                     // The shader's albedo is display-referred (no output gamma), so compare against the sRGB mean.
-                    val g = 1.0 / 2.2
+                    if (cachedMhSkinMeanMeta !== m) {
+                        val g = 1.0 / 2.2
+                        cachedMhSkinMeanSrgb[0] = Math.pow(m.skinMeanRgb[0].toDouble(), g).toFloat()
+                        cachedMhSkinMeanSrgb[1] = Math.pow(m.skinMeanRgb[1].toDouble(), g).toFloat()
+                        cachedMhSkinMeanSrgb[2] = Math.pow(m.skinMeanRgb[2].toDouble(), g).toFloat()
+                        cachedMhSkinMeanMeta = m
+                    }
                     GLES20.glUniform3f(
                         uTexSkinMeanLoc,
-                        Math.pow(m.skinMeanRgb[0].toDouble(), g).toFloat(),
-                        Math.pow(m.skinMeanRgb[1].toDouble(), g).toFloat(),
-                        Math.pow(m.skinMeanRgb[2].toDouble(), g).toFloat()
+                        cachedMhSkinMeanSrgb[0],
+                        cachedMhSkinMeanSrgb[1],
+                        cachedMhSkinMeanSrgb[2]
                     )
                 }
-            } else {
+            } else if (uvAttribState != 0) {
                 GLES20.glDisableVertexAttribArray(aUvLoc)
                 GLES20.glVertexAttrib2f(aUvLoc, 0f, 0f)
+                uvAttribState = 0
             }
-            GLES20.glUniform1f(uTexModeLoc, mode)
+            if (lastTexMode != mode) {
+                GLES20.glUniform1f(uTexModeLoc, mode)
+                lastTexMode = mode
+            }
             return mode
         }
 
+        val diagModeNow = currentDeform.betaDiagThighWeightMode.coerceIn(0, BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS)
+        val isMeshPartsDiag = diagModeNow == BlossomLegIkRig.DIAG_MODE_MESH_PARTS
+        val isNoContourDiag = isMeshPartsDiag ||
+            diagModeNow == BlossomLegIkRig.DIAG_MODE_EDGE_STRAIN ||
+            diagModeNow == BlossomLegIkRig.DIAG_MODE_TRI_VALIDITY ||
+            diagModeNow == BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES ||
+            diagModeNow == BlossomLegIkRig.DIAG_MODE_AREA_STRAIN ||
+            diagModeNow == BlossomLegIkRig.DIAG_MODE_NORMAL_DEVIATION ||
+            diagModeNow == BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS
+        val useV84RefHair = currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
+            !currentDeform.betaV4SculptedHair && !currentDeform.betaV5NaturalHair
+
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
-            GLES20.glUniform1f(uMaterialTypeLoc, materialType)
+            var materialUniformBound = false
             for (i in meshes.indices) {
                 val glMesh = meshes[i]
                 if (glMesh.indexCount == 0) continue
@@ -1483,10 +1558,18 @@ class VulvaGlTextureView(
                 if (!isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
                     continue
                 }
+                if (!materialUniformBound) {
+                    GLES20.glUniform1f(uMaterialTypeLoc, materialType)
+                    materialUniformBound = true
+                }
 
                 val allowPubic = (materialType < 0.5f) &&
                     (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.pelvisMesh)
-                GLES20.glUniform1f(uAllowPubicHairLoc, if (allowPubic) 1.0f else 0.0f)
+                val allowPubicInt = if (allowPubic) 1 else 0
+                if (lastAllowPubic != allowPubicInt) {
+                    GLES20.glUniform1f(uAllowPubicHairLoc, if (allowPubic) 1.0f else 0.0f)
+                    lastAllowPubic = allowPubicInt
+                }
                 val isHandBreathMesh = legsMode && (
                     (materialType < 0.5f && (glMesh === mesh.blossomPalmsMesh || glMesh === mesh.blossomHandsMesh)) ||
                         (materialType > 3.5f && materialType < 4.5f && glMesh === mesh.blossomNailsMesh)
@@ -1498,26 +1581,28 @@ class VulvaGlTextureView(
                     isHandBreathMesh && (handBreathL > 0.0001f || handBreathR > 0.0001f) -> 2.0f
                     else -> 0.0f
                 }
-                GLES20.glUniform1f(uAllowBreathingLoc, allowBreathMode)
+                if (lastAllowBreath != allowBreathMode) {
+                    GLES20.glUniform1f(uAllowBreathingLoc, allowBreathMode)
+                    lastAllowBreath = allowBreathMode
+                }
                 val useSmoothBodyHole = legsMode && materialType < 0.5f &&
                     currentDeform.betaSmoothBodyHoleCutoff && glMesh === mesh.blossomBodyMesh
-                GLES20.glUniform1f(uBetaSmoothBodyHoleLoc, if (useSmoothBodyHole) 1.0f else 0.0f)
+                val useSmoothHoleInt = if (useSmoothBodyHole) 1 else 0
+                if (lastUseSmoothHole != useSmoothHoleInt) {
+                    GLES20.glUniform1f(uBetaSmoothBodyHoleLoc, if (useSmoothBodyHole) 1.0f else 0.0f)
+                    lastUseSmoothHole = useSmoothHoleInt
+                }
                 val useNaturalPelvicFinish = currentDeform.betaV2NaturalPelvicFinish && materialType < 0.5f &&
                     (glMesh === mesh.blossomBodyMesh ||
                         glMesh === mesh.blossomVulvaPatchMesh ||
                         glMesh === mesh.pelvisMesh ||
                         glMesh === mesh.labiaHoodArchMesh ||
                         glMesh === mesh.glansMesh)
-                GLES20.glUniform1f(uBetaV2NaturalPelvicFinishLoc, if (useNaturalPelvicFinish) 1.0f else 0.0f)
-                val diagModeNow = currentDeform.betaDiagThighWeightMode.coerceIn(0, BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS)
-                val isMeshPartsDiag = diagModeNow == BlossomLegIkRig.DIAG_MODE_MESH_PARTS
-                val isNoContourDiag = isMeshPartsDiag ||
-                    diagModeNow == BlossomLegIkRig.DIAG_MODE_EDGE_STRAIN ||
-                    diagModeNow == BlossomLegIkRig.DIAG_MODE_TRI_VALIDITY ||
-                    diagModeNow == BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES ||
-                    diagModeNow == BlossomLegIkRig.DIAG_MODE_AREA_STRAIN ||
-                    diagModeNow == BlossomLegIkRig.DIAG_MODE_NORMAL_DEVIATION ||
-                    diagModeNow == BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS
+                val useNatPelvicInt = if (useNaturalPelvicFinish) 1 else 0
+                if (lastUseNaturalPelvic != useNatPelvicInt) {
+                    GLES20.glUniform1f(uBetaV2NaturalPelvicFinishLoc, if (useNaturalPelvicFinish) 1.0f else 0.0f)
+                    lastUseNaturalPelvic = useNatPelvicInt
+                }
                 val useDiagHeatmapMesh = legsMode &&
                     materialType < 0.5f &&
                     currentDeform.betaDiagThighWeightHeatmap &&
@@ -1528,8 +1613,9 @@ class VulvaGlTextureView(
                     isNoContourDiag -> 2.0f
                     else -> 1.0f
                 }
-                if (uDiagWeightHeatmapLoc >= 0) {
+                if (uDiagWeightHeatmapLoc >= 0 && lastDiagUniform != diagUniformVal) {
                     GLES20.glUniform1f(uDiagWeightHeatmapLoc, diagUniformVal)
+                    lastDiagUniform = diagUniformVal
                 }
 
                 val vboEntry = ensureMeshBuffers(glMesh)
@@ -1547,7 +1633,8 @@ class VulvaGlTextureView(
                         glMesh === mesh.blossomEyelidRimsMesh ||
                         glMesh === mesh.blossomMouthInteriorMesh
                     )
-                if (uInvHeadMatrixLoc >= 0) {
+                val invHeadInt = if (isHeadAnchoredMesh) 1 else 0
+                if (uInvHeadMatrixLoc >= 0 && lastInvHeadIsHead != invHeadInt) {
                     GLES20.glUniformMatrix4fv(
                         uInvHeadMatrixLoc,
                         1,
@@ -1555,12 +1642,15 @@ class VulvaGlTextureView(
                         if (isHeadAnchoredMesh) invHeadMatrix else identityMatrix,
                         0
                     )
+                    lastInvHeadIsHead = invHeadInt
                 }
-                if (uIsGlansMeshLoc >= 0) {
-                    GLES20.glUniform1f(uIsGlansMeshLoc, if (glMesh === mesh.glansMesh) 1.0f else 0.0f)
+                val isGlansInt = if (glMesh === mesh.glansMesh) 1 else 0
+                if (uIsGlansMeshLoc >= 0 && lastIsGlans != isGlansInt) {
+                    GLES20.glUniform1f(uIsGlansMeshLoc, if (isGlansInt == 1) 1.0f else 0.0f)
+                    lastIsGlans = isGlansInt
                 }
                 if (uMeshSurfaceFlagsLoc >= 0) {
-                    val surfFlags = resolveMeshSurfaceFlags(
+                    resolveMeshSurfaceFlagsInto(
                         isSkinPass = materialType < 0.5f,
                         // The textured MakeHuman head gets no procedural face paint.
                         isHeadMesh = legsMode && glMesh === mesh.blossomHeadMesh && glMesh.uvData == null,
@@ -1571,24 +1661,45 @@ class VulvaGlTextureView(
                             glMesh === mesh.blossomVulvaPatchMesh ||
                             glMesh === mesh.pelvisMesh ||
                             glMesh === mesh.labiaHoodArchMesh ||
-                            glMesh === mesh.glansMesh)
+                            glMesh === mesh.glansMesh),
+                        out = meshSurfFlagsOut
                     )
-                    GLES20.glUniform4f(
-                        uMeshSurfaceFlagsLoc,
-                        surfFlags[0],
-                        surfFlags[1],
-                        surfFlags[2],
-                        surfFlags[3]
-                    )
+                    if (lastSurf0 != meshSurfFlagsOut[0] || lastSurf1 != meshSurfFlagsOut[1] ||
+                        lastSurf2 != meshSurfFlagsOut[2] || lastSurf3 != meshSurfFlagsOut[3]
+                    ) {
+                        GLES20.glUniform4f(
+                            uMeshSurfaceFlagsLoc,
+                            meshSurfFlagsOut[0],
+                            meshSurfFlagsOut[1],
+                            meshSurfFlagsOut[2],
+                            meshSurfFlagsOut[3]
+                        )
+                        lastSurf0 = meshSurfFlagsOut[0]
+                        lastSurf1 = meshSurfFlagsOut[1]
+                        lastSurf2 = meshSurfFlagsOut[2]
+                        lastSurf3 = meshSurfFlagsOut[3]
+                    }
                 }
 
                 val isArchMesh = materialType < 0.5f && glMesh === mesh.labiaHoodArchMesh
-                GLES20.glUniform1f(uIsLabiaArchMeshLoc, if (isArchMesh) 1.0f else 0.0f)
+                val isArchInt = if (isArchMesh) 1 else 0
+                if (lastIsArch != isArchInt) {
+                    GLES20.glUniform1f(uIsLabiaArchMeshLoc, if (isArchMesh) 1.0f else 0.0f)
+                    lastIsArch = isArchInt
+                }
                 val useArchWarmFix = isArchMesh && currentDeform.betaWarmTransitionZone
-                GLES20.glUniform1f(uBetaWarmTransitionZoneLoc, if (useArchWarmFix) 1.0f else 0.0f)
+                val useArchWarmInt = if (useArchWarmFix) 1 else 0
+                if (lastUseArchWarmFix != useArchWarmInt) {
+                    GLES20.glUniform1f(uBetaWarmTransitionZoneLoc, if (useArchWarmFix) 1.0f else 0.0f)
+                    lastUseArchWarmFix = useArchWarmInt
+                }
 
                 val useInnerLabiaRefine = isArchMesh && currentDeform.betaRefineInnerLabia
-                GLES20.glUniform1f(uBetaRefineInnerLabiaLoc, if (useInnerLabiaRefine) 1.0f else 0.0f)
+                val useInnerLabiaInt = if (useInnerLabiaRefine) 1 else 0
+                if (lastUseInnerLabiaRefine != useInnerLabiaInt) {
+                    GLES20.glUniform1f(uBetaRefineInnerLabiaLoc, if (useInnerLabiaRefine) 1.0f else 0.0f)
+                    lastUseInnerLabiaRefine = useInnerLabiaInt
+                }
 
                 val useArchSoftEdge = isArchMesh && currentDeform.betaSoftArchEdge
                 if (isArchMesh && (useArchWarmFix || useArchSoftEdge)) {
@@ -1597,11 +1708,15 @@ class VulvaGlTextureView(
                 if (aArchAlphaLoc >= 0) {
                     if (useArchSoftEdge) {
                         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.archAlphaVboId)
-                        GLES20.glEnableVertexAttribArray(aArchAlphaLoc)
+                        if (archAlphaAttribState != 1) {
+                            GLES20.glEnableVertexAttribArray(aArchAlphaLoc)
+                            archAlphaAttribState = 1
+                        }
                         GLES20.glVertexAttribPointer(aArchAlphaLoc, 1, GLES20.GL_FLOAT, false, 4, 0)
-                    } else {
+                    } else if (archAlphaAttribState != 0) {
                         GLES20.glDisableVertexAttribArray(aArchAlphaLoc)
                         GLES20.glVertexAttrib1f(aArchAlphaLoc, 1.0f)
+                        archAlphaAttribState = 0
                     }
                 }
                 val useBodyBindCoords = legsMode && glMesh === mesh.blossomBodyMesh
@@ -1609,11 +1724,15 @@ class VulvaGlTextureView(
                     if (useSmoothBodyHole || useBodyBindCoords) {
                         ensureBodyBindHoleBuffer()
                         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.bodyBindHoleVboId)
-                        GLES20.glEnableVertexAttribArray(aBodyBindHoleLoc)
+                        if (bodyBindAttribState != 1) {
+                            GLES20.glEnableVertexAttribArray(aBodyBindHoleLoc)
+                            bodyBindAttribState = 1
+                        }
                         GLES20.glVertexAttribPointer(aBodyBindHoleLoc, 4, GLES20.GL_FLOAT, false, 16, 0)
-                    } else {
+                    } else if (bodyBindAttribState != 0) {
                         GLES20.glDisableVertexAttribArray(aBodyBindHoleLoc)
                         GLES20.glVertexAttrib4f(aBodyBindHoleLoc, 2.0f, 2.0f, -2.0f, 0.0f)
+                        bodyBindAttribState = 0
                     }
                 }
                 if (aUvLoc >= 0 && uTexModeLoc >= 0) bindMakeHumanTexture(glMesh)
@@ -1626,7 +1745,7 @@ class VulvaGlTextureView(
                     // offset so oblique views never pull the recessed patch forward through labiaHoodArchMesh
                     // or glansMesh; apply Seam A polygon offset strictly to the outer seam ring (edgeR >= 0.88).
                     ensureVulvaPatchSplitBuffers()
-                    GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
+                    setArchAlphaPass(0.0f)
                     if (mesh.vulvaPatchInteriorIndexCount > 0) {
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.vulvaPatchInteriorIboId)
                         GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.vulvaPatchInteriorIndexCount, GLES20.GL_UNSIGNED_SHORT, 0)
@@ -1643,14 +1762,12 @@ class VulvaGlTextureView(
                         GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
                         GLES20.glPolygonOffset(SEAM_A_PATCH_POLY_OFFSET_FACTOR, SEAM_A_PATCH_POLY_OFFSET_UNITS)
                     }
-                    val useV84RefHair = currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
-                        !currentDeform.betaV4SculptedHair && !currentDeform.betaV5NaturalHair
                     val useV4HairTwoPass = legsMode && materialType > 4.5f && materialType < 5.5f &&
                         (currentDeform.betaV4SculptedHair || currentDeform.betaV5NaturalHair || useV84RefHair)
                     val idxType = if (glMesh.usesIntIndices) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT
                     if (useArchSoftEdge) {
                         // Pass 1: Opaque interior core (writes depth for clean self-occlusion)
-                        GLES20.glUniform1f(uArchAlphaPassLoc, 1.0f)
+                        setArchAlphaPass(1.0f)
                         if (useArchWarmFix) {
                             if (mesh.labiaHoodArchCoreIndexCount > 0) {
                                 GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.archCoreIboId)
@@ -1662,7 +1779,7 @@ class VulvaGlTextureView(
                         }
 
                         // Pass 2: Feathered outer ~20% skirt alpha-blended cleanly onto underlying vulva patch
-                        GLES20.glUniform1f(uArchAlphaPassLoc, 2.0f)
+                        setArchAlphaPass(2.0f)
                         GLES20.glEnable(GLES20.GL_BLEND)
                         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                         GLES20.glDepthMask(false)
@@ -1677,13 +1794,13 @@ class VulvaGlTextureView(
                         }
                         GLES20.glDepthMask(true)
                         GLES20.glDisable(GLES20.GL_BLEND)
-                        GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
+                        setArchAlphaPass(0.0f)
                     } else if (useV4HairTwoPass) {
                         // v75.0 2-Pass AAA Sculpted Volumetric Hair Clumps:
                         // Pass 1 writes opaque depth on clump cores so outer layers genuinely occlude deeper layers!
                         GLES20.glDisable(GLES20.GL_BLEND)
                         GLES20.glDepthMask(true)
-                        GLES20.glUniform1f(uArchAlphaPassLoc, 1.0f)
+                        setArchAlphaPass(1.0f)
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.iboId)
                         GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, idxType, 0)
 
@@ -1691,14 +1808,14 @@ class VulvaGlTextureView(
                         GLES20.glEnable(GLES20.GL_BLEND)
                         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                         GLES20.glDepthMask(false)
-                        GLES20.glUniform1f(uArchAlphaPassLoc, 2.0f)
+                        setArchAlphaPass(2.0f)
                         GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, idxType, 0)
 
                         GLES20.glDepthMask(true)
                         GLES20.glDisable(GLES20.GL_BLEND)
-                        GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
+                        setArchAlphaPass(0.0f)
                     } else {
-                        GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
+                        setArchAlphaPass(0.0f)
                         val iboId = if (useArchWarmFix) session.archCcwIboId else vboEntry.iboId
                         val drawIdxType = if (useArchWarmFix) GLES20.GL_UNSIGNED_SHORT else idxType
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, iboId)
@@ -1741,16 +1858,18 @@ class VulvaGlTextureView(
                         }
                         vboEntry.diagLineIndexVersion = glMesh.indexVersion
                     }
-                    GLES20.glUniform1f(uArchAlphaPassLoc, 0.0f)
+                    setArchAlphaPass(0.0f)
                     GLES20.glDepthFunc(GLES20.GL_LEQUAL)
                     if (wantWireOverlay && vboEntry.wireframeIndexCount > 0) {
                         GLES20.glUniform1f(uDiagWeightHeatmapLoc, 3.0f)
+                        lastDiagUniform = 3.0f
                         GLES20.glLineWidth(1.5f)
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.wireframeIboId)
                         GLES20.glDrawElements(GLES20.GL_LINES, vboEntry.wireframeIndexCount, GLES20.GL_UNSIGNED_SHORT, 0)
                     }
                     if (wantBoundaryOverlay && vboEntry.boundaryIndexCount > 0) {
                         GLES20.glUniform1f(uDiagWeightHeatmapLoc, 4.0f)
+                        lastDiagUniform = 4.0f
                         GLES20.glLineWidth(3.5f)
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.boundaryIboId)
                         GLES20.glDrawElements(GLES20.GL_LINES, vboEntry.boundaryIndexCount, GLES20.GL_UNSIGNED_SHORT, 0)
@@ -2062,6 +2181,25 @@ class VulvaGlTextureView(
          * receive `(0, 0, 0, 0)` so moving hands in front of the face, chest, or pelvis can NEVER
          * receive facial lips/nostrils/brows, chest pigmentation, or pelvic shading artifacts.
          */
+        internal fun resolveMeshSurfaceFlagsInto(
+            isSkinPass: Boolean,
+            isHeadMesh: Boolean,
+            isEyelidRimMesh: Boolean,
+            isBodyMesh: Boolean,
+            isBreastsMesh: Boolean,
+            isPelvicVulvaMesh: Boolean,
+            out: FloatArray
+        ) {
+            if (!isSkinPass) {
+                out[0] = 0f; out[1] = 0f; out[2] = 0f; out[3] = 0f
+                return
+            }
+            out[0] = if (isHeadMesh || isEyelidRimMesh) 1f else 0f
+            out[1] = if (isBodyMesh || isBreastsMesh) 1f else 0f
+            out[2] = if (isPelvicVulvaMesh) 1f else 0f
+            out[3] = if (isHeadMesh) 1f else 0f
+        }
+
         internal fun resolveMeshSurfaceFlags(
             isSkinPass: Boolean,
             isHeadMesh: Boolean,
@@ -2070,13 +2208,11 @@ class VulvaGlTextureView(
             isBreastsMesh: Boolean,
             isPelvicVulvaMesh: Boolean
         ): FloatArray {
-            if (!isSkinPass) return floatArrayOf(0f, 0f, 0f, 0f)
-            return floatArrayOf(
-                if (isHeadMesh || isEyelidRimMesh) 1f else 0f,
-                if (isBodyMesh || isBreastsMesh) 1f else 0f,
-                if (isPelvicVulvaMesh) 1f else 0f,
-                if (isHeadMesh) 1f else 0f
+            val out = FloatArray(4)
+            resolveMeshSurfaceFlagsInto(
+                isSkinPass, isHeadMesh, isEyelidRimMesh, isBodyMesh, isBreastsMesh, isPelvicVulvaMesh, out
             )
+            return out
         }
 
         fun computeMatricesInto(
@@ -2097,15 +2233,17 @@ class VulvaGlTextureView(
             val yawRad = Math.toRadians(cam.yawDeg.toDouble()).toFloat()
             val pitchRad = Math.toRadians(cam.pitchDeg.toDouble()).toFloat()
 
-            val eyeX = cam.targetX + radius * cos(pitchRad) * sin(yawRad)
+            val cosPitch = cos(pitchRad)
+            val eyeX = cam.targetX + radius * cosPitch * sin(yawRad)
             val eyeY = cam.targetY + radius * sin(pitchRad)
-            val eyeZ = cam.targetZ + radius * cos(pitchRad) * cos(yawRad)
+            val eyeZ = cam.targetZ + radius * cosPitch * cos(yawRad)
 
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, 0f, 1f, 0f)
             // Extended far plane (115f) guarantees zero clipping even at telephoto 22° full-body distance compensation
             Matrix.perspectiveM(proj, 0, clampedFov, aspect, 0.18f, 115f)
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
-            Matrix.multiplyMM(mvp, 0, vp, 0, model, 0)
+            // model is identity, so mvp == vp (avoids a full 4x4 matrix multiply every frame)
+            System.arraycopy(vp, 0, mvp, 0, 16)
             outCamPos[0] = eyeX
             outCamPos[1] = eyeY
             outCamPos[2] = eyeZ
@@ -2566,18 +2704,20 @@ class VulvaGlTextureView(
          * (`leftSol.poseHand` / `rightSol.poseHand`). Eliminates `x = 0` sign flips, palm flattening,
          * and `chestLatMask` stepping when hands/arms cross the chest or neck during deep breathing.
          */
-        internal fun evaluateRigidHandBreathingOffset(
+        internal fun evaluateRigidHandBreathingOffsetInto(
             palmX: Float,
             palmY: Float,
             palmZ: Float,
             breathChest: Float,
             breathAbdomen: Float,
-            handBreathWeight: Float
-        ): FloatArray {
+            handBreathWeight: Float,
+            out: FloatArray
+        ) {
             if (handBreathWeight <= 1e-4f ||
                 (kotlin.math.abs(breathChest) <= 1e-5f && kotlin.math.abs(breathAbdomen) <= 1e-5f)
             ) {
-                return floatArrayOf(0f, 0f, 0f)
+                out[0] = 0f; out[1] = 0f; out[2] = 0f
+                return
             }
             fun glSmoothStep(e0: Float, e1: Float, v: Float): Float {
                 val t = ((v - e0) / (e1 - e0)).coerceIn(0f, 1f)
@@ -2607,7 +2747,24 @@ class VulvaGlTextureView(
             val liftY = (breathChest * chestEnv * chestMask * 0.24f - breathAbdomen * abdEnv * abdMask * 0.08f) * handBreathWeight
             val latRib = (breathChest * chestEnv * ribLatMask * 0.36f +
                 breathAbdomen * abdEnv * abdMask * glSmoothStep(0.14f, 0.78f, ax) * 0.18f) * sgnX * handBreathWeight
-            return floatArrayOf(latRib, liftY, liftZ)
+            out[0] = latRib
+            out[1] = liftY
+            out[2] = liftZ
+        }
+
+        internal fun evaluateRigidHandBreathingOffset(
+            palmX: Float,
+            palmY: Float,
+            palmZ: Float,
+            breathChest: Float,
+            breathAbdomen: Float,
+            handBreathWeight: Float
+        ): FloatArray {
+            val out = FloatArray(3)
+            evaluateRigidHandBreathingOffsetInto(
+                palmX, palmY, palmZ, breathChest, breathAbdomen, handBreathWeight, out
+            )
+            return out
         }
 
         /**
@@ -3091,12 +3248,12 @@ class VulvaGlTextureView(
                 }
                 vec3 V = normalize(uCamPos - vWorldPos);
 
-                // Shared Studio 3-Point Lighting Rig (Exam Overhead vs Dramatic Raking Side Light)
-                vec3 LkeyExam = normalize(vec3(-0.34, 0.54, 0.77));
-                vec3 LkeySide = normalize(vec3(-0.76, 0.34, 0.55));
+                // Shared Studio 3-Point Lighting Rig (pre-normalized unit vectors save 4 inversqrt/fragment)
+                vec3 LkeyExam = vec3(-0.339983, 0.539973, 0.769962);
+                vec3 LkeySide = vec3(-0.761639, 0.340733, 0.551186);
                 vec3 Lkey = normalize(mix(LkeyExam, LkeySide, uLightMode));
-                vec3 Lfill = normalize(vec3(0.62, -0.22, 0.74));
-                vec3 Lrim = normalize(vec3(0.42, 0.28, -0.84));
+                vec3 Lfill = vec3(0.626167, -0.222188, 0.747360);
+                vec3 Lrim = vec3(0.428571, 0.285714, -0.857143);
 
                 // -----------------------------------------------------------------
                 // PASS J: FITTED 3D LINGERIE BRA (ROSE-BURGUNDY SATIN & LACE TRIM)
@@ -4183,9 +4340,11 @@ class VulvaGlTextureView(
                     // Gentle lower-lid rim AO + subtle scleral corner curvature shading
                     float lowerLidRimAo = 1.0 - smoothstep(0.76, 0.96, 1.0 - vMat.w) * mix(0.15, mix(0.24, 0.14, eyeV83), eyeV81Or82);
                     float scleraCornerAo = mix(1.0 - smoothstep(0.46, 0.90, rawIrisR) * (1.0 - inIris) * mix(0.24, mix(0.34, mix(0.22, 0.36, eyeV84), eyeV83), eyeV81Or82), 1.0 - smoothstep(0.46, 0.90, rawIrisR) * (1.0 - inIris) * mix(0.24, mix(0.34, 0.22, eyeV83), eyeV81Or82), uHeadOriginal);
-                    float capillaryHint = smoothstep(0.54, 0.88, rawIrisR) * (1.0 - inIris) *
-                        smoothstep(0.58, 0.86, vnoise3(vRestPos * 52.0 + vec3(2.1, -1.3, 0.7)));
-                    scleraCol = mix(scleraCol, vec3(0.88, 0.68, 0.65), capillaryHint * mix(0.18, mix(0.24, 0.14, eyeV83), v45Eye));
+                    if (rawIrisR > 0.54 && inIris < 0.999) {
+                        float capillaryHint = smoothstep(0.54, 0.88, rawIrisR) * (1.0 - inIris) *
+                            smoothstep(0.58, 0.86, vnoise3(vRestPos * 52.0 + vec3(2.1, -1.3, 0.7)));
+                        scleraCol = mix(scleraCol, vec3(0.88, 0.68, 0.65), capillaryHint * mix(0.18, mix(0.24, 0.14, eyeV83), v45Eye));
+                    }
 
                     // Color-faithful corneal refraction caustic crescent (soft blue-gray clarity in v84)
                     vec2 irisDir = vec2(cos(irisAngle), sin(irisAngle));
@@ -4320,59 +4479,61 @@ class VulvaGlTextureView(
 
                     vec3 drapeBase = vec3(0.155, 0.132, 0.148) * weave * mix(0.90, 1.12, linenMottle * 0.65 + foldShade * 0.35);
                     float topMask = smoothstep(0.20, 0.62, N.z);
-                    float cx = vWorldPos.x;
-                    float cy = vWorldPos.y;
-                    float acx = abs(cx);
+                    if (topMask > 0.001) {
+                        float cx = vWorldPos.x;
+                        float cy = vWorldPos.y;
+                        float acx = abs(cx);
 
-                    // v50.0 Solved-joint foot/heel & lower-leg/calf contact shadows (always track live leg IK, zero stale rest patch)
-                    float lHClear = max(uLeftHeelShadow.z, 0.0);
-                    float lHSpread = 1.0 + lHClear * 0.55;
-                    float shHeelL = exp(-sq((cx - uLeftHeelShadow.x) / (0.46 * lHSpread)) - sq((cy - uLeftHeelShadow.y) / (0.64 * lHSpread))) * 0.46 * exp(-lHClear * 2.2);
-                    float rHClear = max(uRightHeelShadow.z, 0.0);
-                    float rHSpread = 1.0 + rHClear * 0.55;
-                    float shHeelR = exp(-sq((cx - uRightHeelShadow.x) / (0.46 * rHSpread)) - sq((cy - uRightHeelShadow.y) / (0.64 * rHSpread))) * 0.46 * exp(-rHClear * 2.2);
+                        // v50.0 Solved-joint foot/heel & lower-leg/calf contact shadows (always track live leg IK, zero stale rest patch)
+                        float lHClear = max(uLeftHeelShadow.z, 0.0);
+                        float lHSpread = 1.0 + lHClear * 0.55;
+                        float shHeelL = exp(-sq((cx - uLeftHeelShadow.x) / (0.46 * lHSpread)) - sq((cy - uLeftHeelShadow.y) / (0.64 * lHSpread))) * 0.46 * exp(-lHClear * 2.2);
+                        float rHClear = max(uRightHeelShadow.z, 0.0);
+                        float rHSpread = 1.0 + rHClear * 0.55;
+                        float shHeelR = exp(-sq((cx - uRightHeelShadow.x) / (0.46 * rHSpread)) - sq((cy - uRightHeelShadow.y) / (0.64 * rHSpread))) * 0.46 * exp(-rHClear * 2.2);
 
-                    float lCClear = max(uLeftCalfShadow.z, 0.0);
-                    float lCSpread = 1.0 + lCClear * 0.42;
-                    vec2 lRel = vec2(cx - uLeftCalfShadow.x, cy - uLeftCalfShadow.y);
-                    vec2 lDir = vec2(uLeftHeelShadow.w, uLeftCalfShadow.w);
-                    float lAlong = dot(lRel, lDir) / (1.08 * lCSpread);
-                    float lAcross = (-lRel.x * lDir.y + lRel.y * lDir.x) / (0.46 * lCSpread);
-                    float shCalfL = exp(-(lAlong * lAlong + lAcross * lAcross)) * 0.34 * exp(-lCClear * 1.45);
+                        float lCClear = max(uLeftCalfShadow.z, 0.0);
+                        float lCSpread = 1.0 + lCClear * 0.42;
+                        vec2 lRel = vec2(cx - uLeftCalfShadow.x, cy - uLeftCalfShadow.y);
+                        vec2 lDir = vec2(uLeftHeelShadow.w, uLeftCalfShadow.w);
+                        float lAlong = dot(lRel, lDir) / (1.08 * lCSpread);
+                        float lAcross = (-lRel.x * lDir.y + lRel.y * lDir.x) / (0.46 * lCSpread);
+                        float shCalfL = exp(-(lAlong * lAlong + lAcross * lAcross)) * 0.34 * exp(-lCClear * 1.45);
 
-                    float rCClear = max(uRightCalfShadow.z, 0.0);
-                    float rCSpread = 1.0 + rCClear * 0.42;
-                    vec2 rRel = vec2(cx - uRightCalfShadow.x, cy - uRightCalfShadow.y);
-                    vec2 rDir = vec2(uRightHeelShadow.w, uRightCalfShadow.w);
-                    float rAlong = dot(rRel, rDir) / (1.08 * rCSpread);
-                    float rAcross = (-rRel.x * rDir.y + rRel.y * rDir.x) / (0.46 * rCSpread);
-                    float shCalfR = exp(-(rAlong * rAlong + rAcross * rAcross)) * 0.34 * exp(-rCClear * 1.45);
+                        float rCClear = max(uRightCalfShadow.z, 0.0);
+                        float rCSpread = 1.0 + rCClear * 0.42;
+                        vec2 rRel = vec2(cx - uRightCalfShadow.x, cy - uRightCalfShadow.y);
+                        vec2 rDir = vec2(uRightHeelShadow.w, uRightCalfShadow.w);
+                        float rAlong = dot(rRel, rDir) / (1.08 * rCSpread);
+                        float rAcross = (-rRel.x * rDir.y + rRel.y * rDir.x) / (0.46 * rCSpread);
+                        float shCalfR = exp(-(rAlong * rAlong + rAcross * rAcross)) * 0.34 * exp(-rCClear * 1.45);
 
-                    float solvedLegContact = clamp(max(max(shHeelL, shHeelR), max(shCalfL, shCalfR)), 0.0, 0.54);
+                        float solvedLegContact = clamp(max(max(shHeelL, shHeelR), max(shCalfL, shCalfR)), 0.0, 0.54);
 
-                    if (uBetaRealismFlags1.w > 0.5) {
-                        // v27.0 + v50.0 Soft Contact Shadows & Cushion Weight Grounding:
-                        float spreadPose = uBetaRealismPose.x;
+                        if (uBetaRealismFlags1.w > 0.5) {
+                            // v27.0 + v50.0 Soft Contact Shadows & Cushion Weight Grounding:
+                            float spreadPose = uBetaRealismPose.x;
 
-                        float shHead = exp(-sq(cx / 0.88) - sq((cy - 6.38) / 0.84)) * 0.44;
-                        float shHair = exp(-sq((acx - 0.72) / 0.55) - sq((cy - 5.62) / 0.68)) * 0.26;
-                        float shBack = exp(-sq(cx / 1.28) - sq((cy - 3.35) / 1.55)) * 0.38;
-                        float shGlute = exp(-sq((acx - 0.52) / 0.88) - sq((cy + 0.48) / 0.92)) * 0.46;
-                        float armGround = 1.0 - spreadPose * 0.86;
-                        float shArms = exp(-sq((acx - 1.92) / 0.48) - sq((cy - 1.75) / 1.38)) * 0.30 * armGround;
+                            float shHead = exp(-sq(cx / 0.88) - sq((cy - 6.38) / 0.84)) * 0.44;
+                            float shHair = exp(-sq((acx - 0.72) / 0.55) - sq((cy - 5.62) / 0.68)) * 0.26;
+                            float shBack = exp(-sq(cx / 1.28) - sq((cy - 3.35) / 1.55)) * 0.38;
+                            float shGlute = exp(-sq((acx - 0.52) / 0.88) - sq((cy + 0.48) / 0.92)) * 0.46;
+                            float armGround = 1.0 - spreadPose * 0.86;
+                            float shArms = exp(-sq((acx - 1.92) / 0.48) - sq((cy - 1.75) / 1.38)) * 0.30 * armGround;
 
-                        float totalContact = clamp(max(max(shHead, shHair), max(max(shBack, shGlute), max(shArms, solvedLegContact))), 0.0, 0.54) * topMask;
-                        clothAo = clamp(clothAo * (1.0 - totalContact), 0.10, 1.0);
+                            float totalContact = clamp(max(max(shHead, shHair), max(max(shBack, shGlute), max(shArms, solvedLegContact))), 0.0, 0.54) * topMask;
+                            clothAo = clamp(clothAo * (1.0 - totalContact), 0.10, 1.0);
 
-                        // Subtle radial tension micro-creases around gluteal & shoulder weight wells
-                        float wellDist = min(length(vec2((acx - 0.62) * 0.9, (cy + 0.50) * 0.85)),
-                                             length(vec2((acx - 0.75) * 0.85, (cy - 3.95) * 0.75)));
-                        float tensionEnv = smoothstep(1.95, 0.65, wellDist) * smoothstep(0.28, 0.72, wellDist) * topMask;
-                        float tensionRipple = sin(wellDist * 18.0 + linenMottle * 2.6) * 0.036 * tensionEnv;
-                        drapeBase *= (1.0 + tensionRipple);
-                    } else {
-                        // Even with extra realism contact shadows OFF, feet & calves still cast dynamic shadows from solved joints
-                        clothAo = clamp(clothAo * (1.0 - solvedLegContact * topMask), 0.14, 1.0);
+                            // Subtle radial tension micro-creases around gluteal & shoulder weight wells
+                            float wellDist = min(length(vec2((acx - 0.62) * 0.9, (cy + 0.50) * 0.85)),
+                                                 length(vec2((acx - 0.75) * 0.85, (cy - 3.95) * 0.75)));
+                            float tensionEnv = smoothstep(1.95, 0.65, wellDist) * smoothstep(0.28, 0.72, wellDist) * topMask;
+                            float tensionRipple = sin(wellDist * 18.0 + linenMottle * 2.6) * 0.036 * tensionEnv;
+                            drapeBase *= (1.0 + tensionRipple);
+                        } else {
+                            // Even with extra realism contact shadows OFF, feet & calves still cast dynamic shadows from solved joints
+                            clothAo = clamp(clothAo * (1.0 - solvedLegContact * topMask), 0.14, 1.0);
+                        }
                     }
                     float dKey = clamp((dot(N, Lkey) + 0.18) / 1.18, 0.0, 1.0);
                     float dFill = clamp((dot(N, Lfill) + 0.22) / 1.22, 0.0, 1.0);
@@ -4397,7 +4558,11 @@ class VulvaGlTextureView(
                 // instead of coarse Marching Cubes voxel stair-steps (disabled in Legacy Vulva mode).
                 // Evaluated strictly in unposed bind-pose anterior pelvic coordinates (vBodyBindHole) so
                 // posed limbs (e.g., strongly squeezed inner thighs passing in front of the pelvis) stay 100% opaque.
-                if (uBetaSmoothBodyHole > 0.5) {
+                if (uBetaSmoothBodyHole > 0.5 &&
+                    vBodyBindHole.z > -0.92 &&
+                    vBodyBindHole.w > -0.35 &&
+                    abs(vBodyBindHole.x) < uSmoothBodyHoleOvalR &&
+                    abs(vBodyBindHole.y) < uSmoothBodyHoleOvalR) {
                     float rawHoleR = length(vBodyBindHole.xy);
                     float effHoleEy = vBodyBindHole.y;
                     if (effHoleEy < 0.0) {
@@ -4659,28 +4824,33 @@ class VulvaGlTextureView(
                     }
                     if (mucosa > 0.08) {
                         float lipM = smoothstep(0.12, 0.40, mucosa) * (1.0 - smoothstep(6.02, 6.14, vRestPos.y));
-                        float closeLip = 1.0 - smoothstep(2.2, 4.8, camDist);
-                        float lipDetailW = mix(0.80, 1.15, max(max(max(uBetaRealismFlags3.y, hdSkinDetail), uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)));
-                        float lEps = 0.0018;
-                        vec3 lP = vRestPos * vec3(178.0, 36.0, 120.0);
-                        float lC = vnoise3(lP) * 0.54 + vnoise3(lP * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
-                        float lX = vnoise3(lP + vec3(lEps * 178.0, 0.0, 0.0)) * 0.54 + vnoise3((lP + vec3(lEps * 178.0, 0.0, 0.0)) * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
-                        vec3 lipDir = vec3(1.0, 0.0, 0.0) - N * N.x;
-                        // Refined head: crisper vertical lip lines (they break up the sheen below, so the lip reads as tissue)
-                        float refLip85 = uBetaV81Flags.w * (1.0 - uHeadOriginal);
-                        microGrad += lipDir * ((lC - lX) * 0.135 * lipM * closeLip * lipDetailW) * (1.0 + 0.8 * refLip85);
-                        facialLipCreaseAo = 1.0 - (1.0 - lC) * 0.13 * lipM * lipDetailW;
-                        // Hydrated natural satin moisture sheen across center lower-lip pillow & Cupid's bow ridge
-                        float lowerLipPillow = smoothstep(5.70, 5.81, vRestPos.y) * (1.0 - smoothstep(5.84, 5.88, vRestPos.y)) *
-                                               (1.0 - smoothstep(0.06, 0.20, abs(vRestPos.x))) * smoothstep(0.24, 0.72, N.z);
-                        float upperBowRidge = smoothstep(5.86, 5.90, vRestPos.y) * (1.0 - smoothstep(5.94, 6.00, vRestPos.y)) *
-                                              (1.0 - smoothstep(0.05, 0.15, abs(vRestPos.x))) * smoothstep(0.26, 0.72, N.z);
-                        float lipWetScale = 1.0 - max(max(uBetaClassicFacePolish, uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)) * 0.74;
-                        wetness = clamp(wetness + lipM * (0.13 + lowerLipPillow * 0.30 + upperBowRidge * 0.16) * lipDetailW * lipWetScale, 0.02, 0.92);
-                        // Refined head: soft satin sheen on the lower-lip centre and a little on the upper lip (they were matte)
-                        float refLowerPillow = smoothstep(5.712, 5.735, vRestPos.y) * (1.0 - smoothstep(5.758, 5.776, vRestPos.y)) *
-                                               (1.0 - smoothstep(0.03, 0.13, abs(vRestPos.x))) * smoothstep(0.30, 0.80, N.z);
-                        wetness = clamp(wetness + refLip85 * lipM * (0.035 + 0.11 * refLowerPillow) * (0.75 + 0.5 * lC), 0.02, 0.92);
+                        if (lipM > 0.001) {
+                            float closeLip = 1.0 - smoothstep(2.2, 4.8, camDist);
+                            float lipDetailW = mix(0.80, 1.15, max(max(max(uBetaRealismFlags3.y, hdSkinDetail), uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)));
+                            vec3 lP = vRestPos * vec3(178.0, 36.0, 120.0);
+                            float lC = vnoise3(lP) * 0.54 + vnoise3(lP * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
+                            float refLip85 = uBetaV81Flags.w * (1.0 - uHeadOriginal);
+                            if (closeLip > 0.001) {
+                                float lEps = 0.0018;
+                                vec3 lPx = lP + vec3(lEps * 178.0, 0.0, 0.0);
+                                float lX = vnoise3(lPx) * 0.54 + vnoise3(lPx * 2.35 + vec3(3.1, -1.7, 0.8)) * 0.46;
+                                vec3 lipDir = vec3(1.0, 0.0, 0.0) - N * N.x;
+                                // Refined head: crisper vertical lip lines (they break up the sheen below, so the lip reads as tissue)
+                                microGrad += lipDir * ((lC - lX) * 0.135 * lipM * closeLip * lipDetailW) * (1.0 + 0.8 * refLip85);
+                            }
+                            facialLipCreaseAo = 1.0 - (1.0 - lC) * 0.13 * lipM * lipDetailW;
+                            // Hydrated natural satin moisture sheen across center lower-lip pillow & Cupid's bow ridge
+                            float lowerLipPillow = smoothstep(5.70, 5.81, vRestPos.y) * (1.0 - smoothstep(5.84, 5.88, vRestPos.y)) *
+                                                   (1.0 - smoothstep(0.06, 0.20, abs(vRestPos.x))) * smoothstep(0.24, 0.72, N.z);
+                            float upperBowRidge = smoothstep(5.86, 5.90, vRestPos.y) * (1.0 - smoothstep(5.94, 6.00, vRestPos.y)) *
+                                                  (1.0 - smoothstep(0.05, 0.15, abs(vRestPos.x))) * smoothstep(0.26, 0.72, N.z);
+                            float lipWetScale = 1.0 - max(max(uBetaClassicFacePolish, uBetaV81Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w)) * 0.74;
+                            wetness = clamp(wetness + lipM * (0.13 + lowerLipPillow * 0.30 + upperBowRidge * 0.16) * lipDetailW * lipWetScale, 0.02, 0.92);
+                            // Refined head: soft satin sheen on the lower-lip centre and a little on the upper lip (they were matte)
+                            float refLowerPillow = smoothstep(5.712, 5.735, vRestPos.y) * (1.0 - smoothstep(5.758, 5.776, vRestPos.y)) *
+                                                   (1.0 - smoothstep(0.03, 0.13, abs(vRestPos.x))) * smoothstep(0.30, 0.80, N.z);
+                            wetness = clamp(wetness + refLip85 * lipM * (0.035 + 0.11 * refLowerPillow) * (0.75 + 0.5 * lC), 0.02, 0.92);
+                        }
                     }
                 }
 
@@ -4849,27 +5019,34 @@ class VulvaGlTextureView(
                 float pigmentWeight = mix(0.38 + pelvicSkinZone * 0.14, 0.30, archWarmMask) * (1.0 - neckSkinBlend * 0.65);
                 vec3 pigmentedSkin = mix(warmBlush, pigmentTarget, pigmentColor * pigmentWeight);
                 // Darker, more naturally visible v6.3 areola & nipple pigmentation (warm dusty rose-terracotta adapting smoothly to skin tone)
-                vec3 warmRoseDeep = mix(uMucosaBase * 0.68, uMucosaDeep * 1.15, 0.35);
-                vec3 areolaBaseTone = mix(uSkinShadow * vec3(0.74, 0.58, 0.54), warmRoseDeep, 0.42);
-                vec3 areolaMottle = mix(areolaBaseTone * 0.92, areolaBaseTone * 1.08, nMid * 0.55 + nMelanin * 0.45);
-                vec3 nippleDeepTone = areolaBaseTone * vec3(0.84, 0.78, 0.78);
-                vec3 areolaFinalTone = mix(areolaMottle, nippleDeepTone, nippleTipMask * 0.65);
-                pigmentedSkin = mix(pigmentedSkin, areolaFinalTone, dryPigmentMask * 0.80);
+                if (dryPigmentMask > 0.001) {
+                    vec3 warmRoseDeep = mix(uMucosaBase * 0.68, uMucosaDeep * 1.15, 0.35);
+                    vec3 areolaBaseTone = mix(uSkinShadow * vec3(0.74, 0.58, 0.54), warmRoseDeep, 0.42);
+                    vec3 areolaMottle = mix(areolaBaseTone * 0.92, areolaBaseTone * 1.08, nMid * 0.55 + nMelanin * 0.45);
+                    vec3 nippleDeepTone = areolaBaseTone * vec3(0.84, 0.78, 0.78);
+                    vec3 areolaFinalTone = mix(areolaMottle, nippleDeepTone, nippleTipMask * 0.65);
+                    pigmentedSkin = mix(pigmentedSkin, areolaFinalTone, dryPigmentMask * 0.80);
+                }
 
                 // Soft velvety vascular harmonization between surrounding skin and labial / facial lip mucosa
                 vec3 harmonizedMucosa = mix(uSkinBase * vec3(1.03, 0.88, 0.88), uMucosaBase, 0.64);
-                // v73.0 Natural sculpted rose-peach feminine lips (crisp vermilion warmth + deeper inner fissure & oral depth!)
-                vec3 facialLipOuter = mix(uSkinBase * vec3(1.04, 0.73, 0.74), uMucosaBase * vec3(1.09, 0.78, 0.81), 0.74);
-                vec3 facialLipInner = mix(uMucosaBase * vec3(0.90, 0.57, 0.62), uMucosaDeep * vec3(1.08, 0.74, 0.78), 0.48);
-                float lipInnerDepth = smoothstep(0.32, 0.78, mucosa) * (1.0 - smoothstep(0.08, 0.22, abs(vRestPos.x)));
-                vec3 facialLipTone = mix(facialLipOuter, facialLipInner, lipInnerDepth * 0.60);
-                // Subtle warm pearl-ivory hint on upper dental arch inside opened mouth (disabled when 3D teeth/mouth interior active)
-                float openDentalGlimpse = isHeadRegion * uMeshSurfaceFlags.w * (1.0 - max(max(uBetaV81Flags.y, uBetaV5Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w))) *
-                    smoothstep(5.835, 5.855, vRestPos.y) * (1.0 - smoothstep(5.870, 5.892, vRestPos.y)) *
-                    (1.0 - smoothstep(0.055, 0.135, abs(vRestPos.x))) *
-                    smoothstep(0.55, 0.22, mucosa) * smoothstep(0.20, 0.46, ao) * smoothstep(0.70, 0.34, ao);
-                facialLipTone = mix(facialLipTone, vec3(0.92, 0.89, 0.84), openDentalGlimpse * 0.42);
-                vec3 baseMucosaTone = mix(harmonizedMucosa, facialLipTone, isHeadRegion);
+                vec3 baseMucosaTone = harmonizedMucosa;
+                if (isHeadRegion > 0.001) {
+                    // v73.0 Natural sculpted rose-peach feminine lips (crisp vermilion warmth + deeper inner fissure & oral depth!)
+                    vec3 facialLipOuter = mix(uSkinBase * vec3(1.04, 0.73, 0.74), uMucosaBase * vec3(1.09, 0.78, 0.81), 0.74);
+                    vec3 facialLipInner = mix(uMucosaBase * vec3(0.90, 0.57, 0.62), uMucosaDeep * vec3(1.08, 0.74, 0.78), 0.48);
+                    float lipInnerDepth = smoothstep(0.32, 0.78, mucosa) * (1.0 - smoothstep(0.08, 0.22, abs(vRestPos.x)));
+                    vec3 facialLipTone = mix(facialLipOuter, facialLipInner, lipInnerDepth * 0.60);
+                    // Subtle warm pearl-ivory hint on upper dental arch inside opened mouth (disabled when 3D teeth/mouth interior active)
+                    if (uMeshSurfaceFlags.w > 0.5 && vRestPos.y > 5.83 && vRestPos.y < 5.90) {
+                        float openDentalGlimpse = isHeadRegion * uMeshSurfaceFlags.w * (1.0 - max(max(uBetaV81Flags.y, uBetaV5Flags.y), max(uBetaV82Flags.z, uBetaV82Flags.w))) *
+                            smoothstep(5.835, 5.855, vRestPos.y) * (1.0 - smoothstep(5.870, 5.892, vRestPos.y)) *
+                            (1.0 - smoothstep(0.055, 0.135, abs(vRestPos.x))) *
+                            smoothstep(0.55, 0.22, mucosa) * smoothstep(0.20, 0.46, ao) * smoothstep(0.70, 0.34, ao);
+                        facialLipTone = mix(facialLipTone, vec3(0.92, 0.89, 0.84), openDentalGlimpse * 0.42);
+                    }
+                    baseMucosaTone = mix(harmonizedMucosa, facialLipTone, isHeadRegion);
+                }
                 float mucosaVarLo = mix(0.93, 0.97, labiaInnerMask);
                 float mucosaVarHi = mix(1.07, 1.03, labiaInnerMask);
                 vec3 mucosaVar = mix(baseMucosaTone * mucosaVarLo, baseMucosaTone * mucosaVarHi, nMid * 0.45 + nHemo * 0.35 + 0.15);
@@ -5057,11 +5234,15 @@ class VulvaGlTextureView(
                     float v84Shade = uBetaV81Flags.w;
                     float axH = mix(abs(vRestPos.x), abs(vRestPos.x) / 1.10, v84Shade);
                     float yH = mix(vRestPos.y, 6.42 + (vRestPos.y - 6.39) / 1.10, v84Shade);
-                    float wispDapple = (vnoise3(vRestPos * vec3(24.0, 9.0, 18.0)) - 0.5) * mix(0.092, 0.028, cleanForehead);
-                    float fineBreakup = (vnoise3(vRestPos * vec3(68.0, 24.0, 48.0)) - 0.5) * mix(0.042, 0.014, cleanForehead);
-                    float hairlineArchY = 6.78 - axH * axH * 0.44 - smoothstep(-0.28, 0.32, -vRestPos.x) * 0.062 + wispDapple + fineBreakup;
-                    float hairlineShadow = smoothstep(hairlineArchY - 0.18, hairlineArchY + 0.06, yH) *
-                                           smoothstep(-0.08, 0.55, N.z) * (1.0 - mucosa);
+                    float hairlineArchY = 6.78;
+                    float hairlineShadow = 0.0;
+                    if (yH > 6.10 && N.z > -0.08 && mucosa < 0.99) {
+                        float wispDapple = (vnoise3(vRestPos * vec3(24.0, 9.0, 18.0)) - 0.5) * mix(0.092, 0.028, cleanForehead);
+                        float fineBreakup = (vnoise3(vRestPos * vec3(68.0, 24.0, 48.0)) - 0.5) * mix(0.042, 0.014, cleanForehead);
+                        hairlineArchY = 6.78 - axH * axH * 0.44 - smoothstep(-0.28, 0.32, -vRestPos.x) * 0.062 + wispDapple + fineBreakup;
+                        hairlineShadow = smoothstep(hairlineArchY - 0.18, hairlineArchY + 0.06, yH) *
+                                         smoothstep(-0.08, 0.55, N.z) * (1.0 - mucosa);
+                    }
                     float templeShadow = smoothstep(0.40, 0.61, axH) *
                                          smoothstep(5.96, 6.46, yH) * (1.0 - smoothstep(6.82, 7.12, yH)) *
                                          smoothstep(-0.10, 0.52, N.z) * 0.78;
@@ -5415,12 +5596,18 @@ class VulvaGlTextureView(
                                 float wTailB = smoothstep(0.32, 0.42, axC);
                                 float wBodyB = max(1.0 - wHeadB - wTailB, 0.0);
                                 vec2 pB = vec2(axC, hlyC);
-                                float aH = dot(pB, vec2(-0.949, 0.316)); float lH = dot(pB, vec2(0.316, 0.949));
+                                float sH = 0.0;
+                                if (wHeadB > 0.001) {
+                                    float aH = dot(pB, vec2(-0.949, 0.316)); float lH = dot(pB, vec2(0.316, 0.949));
+                                    sH = max(vnoise3(vec3(aH * 520.0, lH * 30.0, 1.7)), vnoise3(vec3(aH * 760.0 + 3.1, lH * 42.0, 5.3)) * 0.92);
+                                }
                                 float aM = dot(pB, vec2(-0.407, 0.914)); float lM = dot(pB, vec2(0.914, 0.407));
-                                float aT = dot(pB, vec2(0.149, 0.989)); float lT = dot(pB, vec2(0.989, -0.149));
-                                float sH = max(vnoise3(vec3(aH * 520.0, lH * 30.0, 1.7)), vnoise3(vec3(aH * 760.0 + 3.1, lH * 42.0, 5.3)) * 0.92);
                                 float sM = max(vnoise3(vec3(aM * 520.0, lM * 30.0, 2.9)), vnoise3(vec3(aM * 760.0 + 1.3, lM * 42.0, 7.1)) * 0.92);
-                                float sT = max(vnoise3(vec3(aT * 520.0, lT * 30.0, 4.3)), vnoise3(vec3(aT * 760.0 - 2.2, lT * 42.0, 9.7)) * 0.92);
+                                float sT = 0.0;
+                                if (wTailB > 0.001) {
+                                    float aT = dot(pB, vec2(0.149, 0.989)); float lT = dot(pB, vec2(0.989, -0.149));
+                                    sT = max(vnoise3(vec3(aT * 520.0, lT * 30.0, 4.3)), vnoise3(vec3(aT * 760.0 - 2.2, lT * 42.0, 9.7)) * 0.92);
+                                }
                                 float hairsB = smoothstep(0.38, 0.72, sH * wHeadB + sM * wBodyB + sT * wTailB);
                                 float denseB = mix(0.50, 0.96, smoothstep(0.10, 0.19, axC));
                                 vec3 bColR = mix(uHairBase * vec3(0.64, 0.60, 0.56), vec3(0.17, 0.11, 0.08), 0.50);
@@ -5547,16 +5734,18 @@ class VulvaGlTextureView(
                     float v84Freckle = uBetaV81Flags.w;
                     float axF = mix(abs(vRestPos.x), abs(vRestPos.x) / 1.10, v84Freckle);
                     float yF = mix(vRestPos.y, 6.42 + (vRestPos.y - 6.39) / 1.10, v84Freckle);
-                    float freckleCluster = smoothstep(0.24, 0.76, vnoise3(vRestPos * 20.0 + vec3(0.7, -1.2, 1.5)));
-                    float freckleZone = (exp(-sq(axF / 0.30) - sq((yF - 6.22) / 0.135)) +
-                                         exp(-sq((axF - 0.25) / 0.145) - sq((yF - 6.24) / 0.115)) * 0.74) *
-                                        smoothstep(0.22, 0.68, N.z) * (1.0 - mucosa) * (0.55 + 0.45 * freckleCluster);
-                    float fDot1 = smoothstep(mix(0.74, mix(0.79, mix(0.73, 0.77, uHeadOriginal), v84Freckle), v83Freckle), mix(0.88, 0.91, v83Freckle), vnoise3(vRestPos * mix(88.0, mix(165.0, 112.0, v84Freckle * (1.0 - uHeadOriginal)), v83Freckle) + vec3(2.3, -1.7, 0.9)));
-                    float fDot2 = smoothstep(mix(0.77, mix(0.81, mix(0.76, 0.79, uHeadOriginal), v84Freckle), v83Freckle), mix(0.90, 0.93, v83Freckle), vnoise3(vRestPos * mix(138.0, mix(245.0, 176.0, v84Freckle * (1.0 - uHeadOriginal)), v83Freckle) + vec3(-4.1, 3.2, -1.4)));
-                    float freckleMask = clamp((fDot1 * 0.74 + fDot2 * 0.56) * freckleZone, 0.0, 1.0);
-                    vec3 freckleColor = mix(mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), mix(0.32, 0.62, v84Freckle)), mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), 0.32), uHeadOriginal);
-                    float freckleOpacity = mix(mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.34, v84Freckle), v83Freckle), mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.20, v84Freckle), v83Freckle), uHeadOriginal);
-                    albedo = mix(albedo, freckleColor, freckleMask * freckleOpacity * mix(1.0, 0.40, uRefinedHead));
+                    if (N.z > 0.22 && mucosa < 0.999 && yF > 5.75 && yF < 6.70 && axF < 0.78) {
+                        float freckleCluster = smoothstep(0.24, 0.76, vnoise3(vRestPos * 20.0 + vec3(0.7, -1.2, 1.5)));
+                        float freckleZone = (exp(-sq(axF / 0.30) - sq((yF - 6.22) / 0.135)) +
+                                             exp(-sq((axF - 0.25) / 0.145) - sq((yF - 6.24) / 0.115)) * 0.74) *
+                                            smoothstep(0.22, 0.68, N.z) * (1.0 - mucosa) * (0.55 + 0.45 * freckleCluster);
+                        float fDot1 = smoothstep(mix(0.74, mix(0.79, mix(0.73, 0.77, uHeadOriginal), v84Freckle), v83Freckle), mix(0.88, 0.91, v83Freckle), vnoise3(vRestPos * mix(88.0, mix(165.0, 112.0, v84Freckle * (1.0 - uHeadOriginal)), v83Freckle) + vec3(2.3, -1.7, 0.9)));
+                        float fDot2 = smoothstep(mix(0.77, mix(0.81, mix(0.76, 0.79, uHeadOriginal), v84Freckle), v83Freckle), mix(0.90, 0.93, v83Freckle), vnoise3(vRestPos * mix(138.0, mix(245.0, 176.0, v84Freckle * (1.0 - uHeadOriginal)), v83Freckle) + vec3(-4.1, 3.2, -1.4)));
+                        float freckleMask = clamp((fDot1 * 0.74 + fDot2 * 0.56) * freckleZone, 0.0, 1.0);
+                        vec3 freckleColor = mix(mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), mix(0.32, 0.62, v84Freckle)), mix(uSkinShadow * vec3(0.78, 0.60, 0.48), vec3(0.46, 0.28, 0.19), 0.32), uHeadOriginal);
+                        float freckleOpacity = mix(mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.34, v84Freckle), v83Freckle), mix(mix(0.20, 0.24, max(max(max(uBetaV5Flags.y, uBetaClassicFacePolish), uBetaV81Flags.z), uBetaV82Flags.z)), mix(0.15, 0.20, v84Freckle), v83Freckle), uHeadOriginal);
+                        albedo = mix(albedo, freckleColor, freckleMask * freckleOpacity * mix(1.0, 0.40, uRefinedHead));
+                    }
 
                     // Soft balanced rose-peach warmth on cheek apples & nose bridge (smoothed evenly in v82/v83/v84)
                     float v82Blush = max(uBetaV82Flags.z, uBetaV82Flags.w);
@@ -5733,11 +5922,12 @@ class VulvaGlTextureView(
                 // Refined face: the wrapped key fades out on a soft tail instead of a hard cut-off. With the cut-off,
                 // red outlasted blue past the terminator and then stopped dead, so a small strongly curved form turned
                 // away from a raking light (the far alar wing) showed a fill-only grey-blue spot inside a red ring
-                {
+                float softTailW = max(headV83Mask * uBetaV81Flags.w * (1.0 - uHeadOriginal), neckSkinR5);
+                if (softTailW > 0.001) {
                     vec3 xk = (vec3(NdotL1) + sssWrapKey) / (vec3(1.0) + sssWrapKey);
                     vec3 softK = min(0.12 * log(vec3(1.0) + exp(xk / 0.12)), vec3(1.0));
                     // (Round 5: and over the neck, matching the face's wrap there)
-                    diffKeyRGB = mix(diffKeyRGB, softK, max(headV83Mask * uBetaV81Flags.w * (1.0 - uHeadOriginal), neckSkinR5));
+                    diffKeyRGB = mix(diffKeyRGB, softK, softTailW);
                 }
                 vec3 diffFillRGB = clamp((vec3(NdotL2) + sssWrapFill) / (vec3(1.0) + sssWrapFill), 0.0, 1.0);
                 vec3 keyPowExp = mix(vec3(0.90, 1.05, 1.22), vec3(0.96, 1.00, 1.04), max(headV83Mask * 0.75, submentalJawClean * 0.92));
@@ -5808,13 +5998,21 @@ class VulvaGlTextureView(
                     faceTZone = clamp((rForehead * 0.85 + rNose + rChin * 0.80) * rFront * rOil, 0.0, 1.0);
                     cheekBoneZone = exp(-sq((rHx - 0.355) / 0.085) - sq((rHy + 0.060) / 0.060)) * smoothstep(0.30, 0.80, N.z) * 0.85;
                 }
-                float kneeRoughZone = smoothstep(-3.28, -2.86, vRestPos.y) * (1.0 - smoothstep(-2.46, -2.02, vRestPos.y)) *
-                    smoothstep(0.85, 1.25, ax) * (1.0 - smoothstep(1.92, 2.28, ax)) * (1.0 - mucosa);
-                float elbowRoughZone = smoothstep(1.92, 2.18, vRestPos.y) * (1.0 - smoothstep(2.42, 2.68, vRestPos.y)) *
-                    smoothstep(1.88, 2.18, ax) * (1.0 - mucosa);
-                float jointDryZone = clamp(kneeRoughZone + elbowRoughZone, 0.0, 1.0);
-                float handDorsumZone = smoothstep(2.00, 2.28, ax) * (1.0 - smoothstep(0.45, 0.88, vRestPos.y)) *
-                    smoothstep(-0.85, -0.45, vRestPos.y) * (1.0 - mucosa);
+                float jointDryZone = 0.0;
+                float handDorsumZone = 0.0;
+                if (vRestPos.y < 2.70 && mucosa < 0.999) {
+                    if (vRestPos.y < -2.02 && vRestPos.y > -3.28) {
+                        jointDryZone = smoothstep(-3.28, -2.86, vRestPos.y) * (1.0 - smoothstep(-2.46, -2.02, vRestPos.y)) *
+                            smoothstep(0.85, 1.25, ax) * (1.0 - smoothstep(1.92, 2.28, ax)) * (1.0 - mucosa);
+                    } else if (vRestPos.y > 1.92 && ax > 1.88) {
+                        jointDryZone = smoothstep(1.92, 2.18, vRestPos.y) * (1.0 - smoothstep(2.42, 2.68, vRestPos.y)) *
+                            smoothstep(1.88, 2.18, ax) * (1.0 - mucosa);
+                    }
+                    if (ax > 2.00 && vRestPos.y > -0.85 && vRestPos.y < 0.88) {
+                        handDorsumZone = smoothstep(2.00, 2.28, ax) * (1.0 - smoothstep(0.45, 0.88, vRestPos.y)) *
+                            smoothstep(-0.85, -0.45, vRestPos.y) * (1.0 - mucosa);
+                    }
+                }
                 float limbZone = clamp(smoothstep(1.35, 1.95, ax) + smoothstep(-0.35, -1.65, vRestPos.y), 0.0, 1.0) *
                     (1.0 - jointDryZone * 0.70);
                 float naturalSheen = clamp(shoulderClavZone * 0.78 + faceTZone * 0.54 + cheekBoneZone * 0.40 +
@@ -6112,28 +6310,33 @@ class VulvaGlTextureView(
                 // v67.0 Soft warm anatomical crevice & near-contact occlusion (inherits hemoglobin coloredAo bounce):
                 // grounds intergluteal cleft, gluteal-thigh fold, underarm axilla, clavicular/jugular hollow,
                 // inframammary crease, and closely approaching inner thighs without muddy gray shadows.
-                float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.46, vRestPos.y)) *
-                    (1.0 - smoothstep(0.08, 0.52, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *
-                    smoothstep(0.28, -0.28, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
-                float gluteThighFoldAo = smoothstep(-1.72, -1.32, vRestPos.y) * (1.0 - smoothstep(-1.02, -0.68, vRestPos.y)) *
-                    smoothstep(0.22, 0.58, ax) * (1.0 - smoothstep(1.12, 1.48, ax)) *
-                    smoothstep(0.10, -0.34, vRestPos.z) * smoothstep(0.20, -0.45, N.y) * (1.0 - mucosa);
-                float axillaCreaseAo = smoothstep(3.74, 4.08, vRestPos.y) * (1.0 - smoothstep(4.32, 4.58, vRestPos.y)) *
-                    smoothstep(1.04, 1.28, ax) * (1.0 - smoothstep(1.46, 1.72, ax)) *
-                    smoothstep(0.35, -0.32, N.y) * (1.0 - mucosa);
-                float jugularHollowAo = smoothstep(4.70, 4.86, vRestPos.y) * (1.0 - smoothstep(4.96, 5.14, vRestPos.y)) *
-                    (1.0 - smoothstep(0.10, 0.34, ax)) * smoothstep(0.20, 0.72, N.z) * (1.0 - mucosa);
-                float infraMammaryAo = smoothstep(2.60, 2.88, vRestPos.y) * (1.0 - smoothstep(3.04, 3.28, vRestPos.y)) *
-                    smoothstep(0.22, 0.48, ax) * (1.0 - smoothstep(1.08, 1.38, ax)) *
-                    smoothstep(-0.10, -0.62, N.y) * (1.0 - mucosa);
-                float innerThighNearAo = smoothstep(-2.60, -1.60, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.42, vRestPos.y)) *
-                    smoothstep(0.34, 0.68, ax) * (1.0 - smoothstep(0.06, 0.44, abs(vWorldPos.x))) *
-                    smoothstep(-0.14, -0.62, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
-                float anatomicalContactAo = 1.0 - clamp(
-                    gluteCleftAo * 0.16 + gluteThighFoldAo * 0.14 + axillaCreaseAo * 0.15 +
-                    jugularHollowAo * 0.10 + infraMammaryAo * 0.14 + innerThighNearAo * 0.18,
-                    0.0, 0.32
-                );
+                float anatomicalContactAo = 1.0;
+                if (mucosa < 0.999 && vRestPos.y > -2.60 && vRestPos.y < 5.14) {
+                    float creviceSum = 0.0;
+                    if (vRestPos.y < -0.42) {
+                        float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.46, vRestPos.y)) *
+                            (1.0 - smoothstep(0.08, 0.52, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *
+                            smoothstep(0.28, -0.28, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
+                        float gluteThighFoldAo = smoothstep(-1.72, -1.32, vRestPos.y) * (1.0 - smoothstep(-1.02, -0.68, vRestPos.y)) *
+                            smoothstep(0.22, 0.58, ax) * (1.0 - smoothstep(1.12, 1.48, ax)) *
+                            smoothstep(0.10, -0.34, vRestPos.z) * smoothstep(0.20, -0.45, N.y) * (1.0 - mucosa);
+                        float innerThighNearAo = smoothstep(-2.60, -1.60, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.42, vRestPos.y)) *
+                            smoothstep(0.34, 0.68, ax) * (1.0 - smoothstep(0.06, 0.44, abs(vWorldPos.x))) *
+                            smoothstep(-0.14, -0.62, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
+                        creviceSum = gluteCleftAo * 0.16 + gluteThighFoldAo * 0.14 + innerThighNearAo * 0.18;
+                    } else if (vRestPos.y > 2.60) {
+                        float axillaCreaseAo = smoothstep(3.74, 4.08, vRestPos.y) * (1.0 - smoothstep(4.32, 4.58, vRestPos.y)) *
+                            smoothstep(1.04, 1.28, ax) * (1.0 - smoothstep(1.46, 1.72, ax)) *
+                            smoothstep(0.35, -0.32, N.y) * (1.0 - mucosa);
+                        float jugularHollowAo = smoothstep(4.70, 4.86, vRestPos.y) * (1.0 - smoothstep(4.96, 5.14, vRestPos.y)) *
+                            (1.0 - smoothstep(0.10, 0.34, ax)) * smoothstep(0.20, 0.72, N.z) * (1.0 - mucosa);
+                        float infraMammaryAo = smoothstep(2.60, 2.88, vRestPos.y) * (1.0 - smoothstep(3.04, 3.28, vRestPos.y)) *
+                            smoothstep(0.22, 0.48, ax) * (1.0 - smoothstep(1.08, 1.38, ax)) *
+                            smoothstep(-0.10, -0.62, N.y) * (1.0 - mucosa);
+                        creviceSum = axillaCreaseAo * 0.15 + jugularHollowAo * 0.10 + infraMammaryAo * 0.14;
+                    }
+                    anatomicalContactAo = 1.0 - clamp(creviceSum, 0.0, 0.32);
+                }
                 float fullAo = clamp(featheredAo * microAo * tangleCreaseAo * dynamicLandmarkAo * skinContactAo * anatomicalContactAo * facialLipCreaseAo, 0.06, 1.0);
                 vec3 aoExponents = mix(vec3(0.76, 1.00, 1.18), vec3(0.68, 0.90, 1.06), jointSss * 0.65);
                 aoExponents = mix(aoExponents, vec3(0.68, 0.96, 1.22), archWarmMask * 0.60);

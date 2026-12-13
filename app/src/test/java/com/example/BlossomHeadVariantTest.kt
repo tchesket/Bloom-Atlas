@@ -67,4 +67,22 @@ class BlossomHeadVariantTest {
         s.selectHeadVariant(HeadVariant.V84_REFINED)
         assertEquals(HeadVariant.V84_REFINED.toFlags(), HeadFlags(s.betaV84CraniofacialSdf, s.betaV83AnatomicalFaceSculpt, s.betaV84Original))
     }
+
+    @Test fun refinedBaselineMapsToRecoverableV84BaselineFlag() {
+        assertTrue(HeadVariant.V84_REFINED_BASELINE.available)
+        assertEquals(
+            HeadFlags(v84 = true, v83 = true, v84Original = false, makeHuman = false, v84RefinedBaseline = true),
+            HeadVariant.V84_REFINED_BASELINE.toFlags()
+        )
+        val s = BlossomViewportSessionState()
+        s.selectHeadVariant(HeadVariant.V84_REFINED_BASELINE)
+        assertEquals(HeadVariant.V84_REFINED_BASELINE, s.headVariant)
+        assertTrue(s.betaV84CraniofacialSdf)
+        assertTrue(s.betaV84RefinedBaseline)
+        assertFalse(s.betaV84Original)
+        assertFalse(s.betaMakeHumanHead)
+        s.selectHeadVariant(HeadVariant.V84_REFINED)
+        assertEquals(HeadVariant.V84_REFINED, s.headVariant)
+        assertFalse(s.betaV84RefinedBaseline)
+    }
 }

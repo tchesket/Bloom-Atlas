@@ -2180,7 +2180,8 @@ internal object BlossomLegIkRig {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
         val vCount = bodyMesh.vertexCount
-        val accNx = FloatArray(vCount); val accNy = FloatArray(vCount); val accNz = FloatArray(vCount)
+        cache.ensureNormalAccumulators(vCount)
+        val accNx = cache.normalAccNx; val accNy = cache.normalAccNy; val accNz = cache.normalAccNz
         var ti = 0
         while (ti + 2 < tris.size) {
             val a = tris[ti]; val b = tris[ti + 1]; val c = tris[ti + 2]; ti += 3
@@ -2199,13 +2200,20 @@ internal object BlossomLegIkRig {
             val gx = accNx[v]; val gy = accNy[v]; val gz = accNz[v]
             val gLen = sqrt(gx * gx + gy * gy + gz * gz)
             if (gLen <= 1e-6f) continue
-            val gnx = gx / gLen; val gny = gy / gLen; val gnz = gz / gLen
+            val invGLen = 1f / gLen
+            val gnx = gx * invGLen; val gny = gy * invGLen; val gnz = gz * invGLen
             val o = v * stride
             val onx = bData[o + 3]; val ony = bData[o + 4]; val onz = bData[o + 5]
             if (onx * gnx + ony * gny + onz * gnz < -0.25f) continue
-            val mx = onx * (1f - w) + gnx * w; val my = ony * (1f - w) + gny * w; val mz = onz * (1f - w) + gnz * w
-            val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
-            bData[o + 3] = mx / mLen; bData[o + 4] = my / mLen; bData[o + 5] = mz / mLen
+            val invW = 1f - w
+            val mx = onx * invW + gnx * w; val my = ony * invW + gny * w; val mz = onz * invW + gnz * w
+            val invMLen = 1f / sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
+            bData[o + 3] = mx * invMLen; bData[o + 4] = my * invMLen; bData[o + 5] = mz * invMLen
+        }
+        // Zero only touched accumulator entries so the reusable buffers stay clean without full-array clears
+        for (i in tris.indices) {
+            val v = tris[i]
+            accNx[v] = 0f; accNy[v] = 0f; accNz[v] = 0f
         }
     }
 
@@ -4048,9 +4056,10 @@ internal object BlossomLegIkRig {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
         val vCount = bodyMesh.vertexCount
-        val accNx = FloatArray(vCount)
-        val accNy = FloatArray(vCount)
-        val accNz = FloatArray(vCount)
+        cache.ensureNormalAccumulators(vCount)
+        val accNx = cache.normalAccNx
+        val accNy = cache.normalAccNy
+        val accNz = cache.normalAccNz
 
         var ti = 0
         while (ti + 2 < tris.size) {
@@ -4103,20 +4112,26 @@ internal object BlossomLegIkRig {
             val gx = accNx[v]; val gy = accNy[v]; val gz = accNz[v]
             val gLen = sqrt(gx * gx + gy * gy + gz * gz)
             if (gLen <= 1e-6f) continue
-            val gnx = gx / gLen; val gny = gy / gLen; val gnz = gz / gLen
+            val invGLen = 1f / gLen
+            val gnx = gx * invGLen; val gny = gy * invGLen; val gnz = gz * invGLen
 
             val o = v * stride
             val onx = bData[o + 3]; val ony = bData[o + 4]; val onz = bData[o + 5]
             // Guard against opposite winding (only blend if hemisphere-aligned)
             if (onx * gnx + ony * gny + onz * gnz < -0.25f) continue
 
-            val mx = onx * (1f - w) + gnx * w
-            val my = ony * (1f - w) + gny * w
-            val mz = onz * (1f - w) + gnz * w
-            val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
-            bData[o + 3] = mx / mLen
-            bData[o + 4] = my / mLen
-            bData[o + 5] = mz / mLen
+            val invW = 1f - w
+            val mx = onx * invW + gnx * w
+            val my = ony * invW + gny * w
+            val mz = onz * invW + gnz * w
+            val invMLen = 1f / sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
+            bData[o + 3] = mx * invMLen
+            bData[o + 4] = my * invMLen
+            bData[o + 5] = mz * invMLen
+        }
+        for (i in tris.indices) {
+            val v = tris[i]
+            accNx[v] = 0f; accNy[v] = 0f; accNz[v] = 0f
         }
     }
 

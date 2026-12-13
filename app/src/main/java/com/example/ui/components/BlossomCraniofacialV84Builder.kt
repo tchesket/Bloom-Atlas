@@ -94,15 +94,16 @@ internal object BlossomCraniofacialV84Builder {
     internal const val UPPER_LID_HOOD = 0.0046f
     internal const val LOWER_LID_DROP = 0.0370f
 
-    internal fun evaluateV84UpperCutY(eyeU: Float): Float {
+    internal fun evaluateV84UpperCutY(eyeU: Float, refinedBaseline: Boolean = false): Float {
         val uNorm = (eyeU / 0.94f).coerceIn(-1f, 1f)
         val s = (1f - uNorm * uNorm).coerceAtLeast(0f)
         val taperH = Math.pow(s.toDouble(), if (uNorm >= 0f) 0.78 else 0.72).toFloat()
         val canthalTilt = 0.0085f * uNorm
-        return 0.0420f + canthalTilt + (UPPER_LID_RISE + 0.0030f * uNorm) * taperH - UPPER_LID_HOOD * s * s * s
+        val hood = if (refinedBaseline) 0f else UPPER_LID_HOOD
+        return 0.0420f + canthalTilt + (UPPER_LID_RISE + 0.0030f * uNorm) * taperH - hood * s * s * s
     }
 
-    internal fun evaluateV84LowerCutY(eyeU: Float): Float {
+    internal fun evaluateV84LowerCutY(eyeU: Float, refinedBaseline: Boolean = false): Float {
         val uNorm = (eyeU / 0.94f).coerceIn(-1f, 1f)
         val s = (1f - uNorm * uNorm).coerceAtLeast(0f)
         val taperH = Math.pow(s.toDouble(), if (uNorm >= 0f) 0.84 else 0.80).toFloat()
@@ -2064,7 +2065,7 @@ internal object BlossomCraniofacialV84Builder {
      * craniofacial-cervical SDF, and optionally snapped 1-to-1 onto [bodyStitchCache]'s cut neck
      * loop so the head-to-neck-to-body manifold has zero gap and zero overlap.
      */
-    fun buildV84HeadMesh(bodyStitchCache: BodyNeckStitchCache? = null): HeadV84Result {
+    fun buildV84HeadMesh(bodyStitchCache: BodyNeckStitchCache? = null, refinedBaseline: Boolean = false): HeadV84Result {
         var qMesh = buildAnatomicalBaseCage()
         repeat(SUBDIV_LEVELS) {
             qMesh = subdivideCatmullClark(qMesh)

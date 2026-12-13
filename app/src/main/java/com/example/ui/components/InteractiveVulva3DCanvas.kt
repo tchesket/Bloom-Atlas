@@ -79,6 +79,7 @@ import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,6 +94,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -1329,6 +1331,7 @@ fun InteractiveVulva3DCanvas(
     var betaV83AnatomicalFaceSculpt by sessionState.betaV83AnatomicalFaceSculptState
     var betaV84CraniofacialSdf by sessionState.betaV84CraniofacialSdfState
     var betaV84Original by sessionState.betaV84OriginalState
+    var betaV84RefinedBaseline by sessionState.betaV84RefinedBaselineState
     var betaMakeHumanHead by sessionState.betaMakeHumanHeadState
 
     var activePresetOrdinal by sessionState.activePresetOrdinalState
@@ -1558,8 +1561,8 @@ fun InteractiveVulva3DCanvas(
     val latestLeftArmPose by rememberUpdatedState(leftArmPose)
     val latestRightArmPose by rememberUpdatedState(rightArmPose)
     val latestEyesHeldClosed by rememberUpdatedState(eyesHeldClosed)
-    val latestTouchStimulus by rememberUpdatedState(touchStimulus)
-    val latestHeartRateBpm by rememberUpdatedState(heartRateBpm)
+    // Note: touchStimulus & heartRateBpm are intentionally read directly from sessionState inside
+    // coroutines/callbacks and scoped HUD composables so 20 Hz physiological ticks never recompose the root canvas.
     val latestBetaLifeDoubleBlinking by rememberUpdatedState(betaLifeDoubleBlinking)
     val latestBetaLife2AsymmetricBlinking by rememberUpdatedState(betaLife2AsymmetricBlinking)
     val latestBetaLife2GazeAnticipation by rememberUpdatedState(betaLife2GazeAnticipation)
@@ -2900,7 +2903,7 @@ fun InteractiveVulva3DCanvas(
                     enabled = true,
                     startMs = startMs,
                     endMs = endMs,
-                    getHeartRateBpm = { latestHeartRateBpm },
+                    getHeartRateBpm = { sessionState.heartRateBpm },
                     isStillPeak = { latestShowFullBody && latestPeakEpisodeActive && latestPeakAudioEnabled }
                 )
             }
@@ -2910,7 +2913,7 @@ fun InteractiveVulva3DCanvas(
                     enabled = true,
                     startMs = startMs,
                     durationMs = PEAK_PRE_EVENT_DURATION_MS,
-                    getHeartRateBpm = { latestHeartRateBpm },
+                    getHeartRateBpm = { sessionState.heartRateBpm },
                     isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
                 )
             }
@@ -2930,13 +2933,13 @@ fun InteractiveVulva3DCanvas(
             over100AudioArmed -> {
                 peakAudioEngine.playArousedHumsOver100(
                     enabled = true,
-                    getHeartRateBpm = { latestHeartRateBpm },
+                    getHeartRateBpm = { sessionState.heartRateBpm },
                     shouldKeepPlaying = {
                         latestShowFullBody &&
                             latestPeakAudioEnabled &&
                             !latestPeakPreEventActive &&
                             !latestPeakEpisodeActive &&
-                            latestHeartRateBpm >= 95f
+                            sessionState.heartRateBpm >= 95f
                     }
                 )
             }
@@ -3555,7 +3558,7 @@ fun InteractiveVulva3DCanvas(
         }
         heartPillPulseScale.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
         while (true) {
-            val bpm = latestHeartRateBpm.coerceIn(
+            val bpm = sessionState.heartRateBpm.coerceIn(
                 VulvaGlTextureView.RESTING_HEART_RATE_BPM,
                 VulvaGlTextureView.PEAK_MAX_HEART_RATE_BPM
             )
@@ -3642,7 +3645,7 @@ fun InteractiveVulva3DCanvas(
             // Skip animating 60 FPS eyelid blinks when zoomed tightly onto the pelvis (face at y ~ 6.35 is off-screen)
             val faceCouldBeVisible = camZoom.value <= 0.62f || camTargetY.value >= 2.2f
             if (faceCouldBeVisible) {
-                val stimAtBlink = latestTouchStimulus.coerceIn(0f, 1f)
+                val stimAtBlink = sessionState.touchStimulus.coerceIn(0f, 1f)
                 val enhancedDoubleBlink = latestBetaLifeDoubleBlinking
                 val asymBlink = latestBetaLife2AsymmetricBlinking
                 if (!enhancedDoubleBlink) {
@@ -3699,7 +3702,7 @@ fun InteractiveVulva3DCanvas(
             var elapsedWaitMs = 0L
             while (true) {
                 if (latestPeakEpisodeActive) break
-                val range = computeBlinkIntervalRangeMs(latestTouchStimulus)
+                val range = computeBlinkIntervalRangeMs(sessionState.touchStimulus)
                 val baseWaitMs = range.first + ((range.last - range.first) * jitter).toLong()
                 val targetWaitMs = (baseWaitMs * cadenceSpread).toLong().coerceAtLeast(850L)
                 if (elapsedWaitMs >= targetWaitMs) break
@@ -3978,8 +3981,8 @@ fun InteractiveVulva3DCanvas(
                 continue
             }
             val stim = max(
-                latestTouchStimulus.coerceIn(0f, 1f),
-                VulvaGlTextureView.heartRateExertionNorm(latestHeartRateBpm)
+                sessionState.touchStimulus.coerceIn(0f, 1f),
+                VulvaGlTextureView.heartRateExertionNorm(sessionState.heartRateBpm)
             )
             val deepBeat = rng.nextFloat() < (0.24f + stim * 0.18f)
             val inhaleMs = ((if (deepBeat) 1950 else 1480) + rng.nextInt(380) - (stim * 620f).roundToInt()).coerceAtLeast(620)
@@ -4014,8 +4017,8 @@ fun InteractiveVulva3DCanvas(
         val rng = kotlin.random.Random(System.currentTimeMillis() xor 0x4D2A8F1EL)
         while (true) {
             val stim = max(
-                latestTouchStimulus.coerceIn(0f, 1f),
-                VulvaGlTextureView.heartRateExertionNorm(latestHeartRateBpm)
+                sessionState.touchStimulus.coerceIn(0f, 1f),
+                VulvaGlTextureView.heartRateExertionNorm(sessionState.heartRateBpm)
             )
             val targetWarmth = (0.24f + rng.nextFloat() * 0.14f + stim * 0.56f).coerceIn(0.20f, 0.96f)
             val durMs = if (stim > 0.2f) 1100 + rng.nextInt(500) else 2400 + rng.nextInt(1800)
@@ -4109,7 +4112,7 @@ fun InteractiveVulva3DCanvas(
                 delay(420L)
                 continue
             }
-            val stim = latestTouchStimulus.coerceIn(0f, 1f)
+            val stim = sessionState.touchStimulus.coerceIn(0f, 1f)
             val mood = rng.nextFloat()
             val tWarmth: Float
             val tBrow: Float
@@ -4763,7 +4766,13 @@ fun InteractiveVulva3DCanvas(
                     ) {
                         if (betaMenuTab == BETA_TAB_HEADS) {
                             HeadVariantPicker(
-                                selected = headVariantFor(betaV84CraniofacialSdf, betaV83AnatomicalFaceSculpt, betaV84Original, betaMakeHumanHead),
+                                selected = headVariantFor(
+                                    betaV84CraniofacialSdf,
+                                    betaV83AnatomicalFaceSculpt,
+                                    betaV84Original,
+                                    betaMakeHumanHead,
+                                    betaV84RefinedBaseline
+                                ),
                                 onSelect = { v ->
                                     sessionState.selectHeadVariant(v)
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -7498,6 +7507,8 @@ fun InteractiveVulva3DCanvas(
                 }
 
                 // Optional Live Heart Rate (BPM) HUD Pill anchored top-left over the 3D viewport
+                // Isolated into its own composable + draw-phase graphicsLayer scaling so 20 Hz BPM ticks
+                // and 60 FPS heartbeat pulses never recompose the 3D viewport host.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showExperimentalLegs && betaLife2ShowHeartRate,
                     enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.92f),
@@ -7506,142 +7517,32 @@ fun InteractiveVulva3DCanvas(
                         .align(Alignment.TopStart)
                         .padding(10.dp)
                 ) {
-                    val bpmInt = heartRateBpm.roundToInt()
-                    val hrNorm = VulvaGlTextureView.heartRateExertionNorm(heartRateBpm)
-                    val preGreenPulseFrac = ((heartPillPulseScale.value - 0.98f) / 0.15f).coerceIn(0f, 1f)
-                    val heartTint = if (peakPreEventActive) {
-                        Color(
-                            red = 0.20f + 0.14f * preGreenPulseFrac,
-                            green = 0.88f + 0.12f * preGreenPulseFrac,
-                            blue = 0.48f + 0.16f * preGreenPulseFrac,
-                            alpha = 1.0f
-                        )
-                    } else {
-                        Color(
-                            red = 1.0f,
-                            green = (0.48f - 0.18f * hrNorm).coerceIn(0.24f, 0.55f),
-                            blue = (0.56f - 0.24f * hrNorm).coerceIn(0.26f, 0.60f),
-                            alpha = 1.0f
-                        )
-                    }
-                    val pillBackground = if (peakPreEventActive) {
-                        Color(0xFF0E2B1C).copy(alpha = 0.84f + 0.10f * preGreenPulseFrac)
-                    } else {
-                        Color(0xFF1D1416).copy(alpha = 0.80f)
-                    }
-                    val pillBorderColor = if (peakPreEventActive) {
-                        heartTint.copy(alpha = 0.55f + 0.42f * preGreenPulseFrac)
-                    } else {
-                        heartTint.copy(alpha = 0.32f + 0.38f * hrNorm)
-                    }
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        Surface(
-                            modifier = Modifier
-                                .scale(heartPillPulseScale.value)
-                                .testTag("heart_rate_hud_pill")
-                                .semantics {
-                                    contentDescription = "Heart rate $bpmInt beats per minute"
-                                },
-                            shape = RoundedCornerShape(20.dp),
-                            color = pillBackground,
-                            border = androidx.compose.foundation.BorderStroke(
-                                width = if (peakPreEventActive) 1.5.dp else 1.dp,
-                                color = pillBorderColor
-                            ),
-                            shadowElevation = 4.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Favorite,
-                                    contentDescription = null,
-                                    tint = heartTint,
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .scale(heartPulseScale.value)
-                                )
-                                Text(
-                                    text = "$bpmInt",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (peakPreEventActive) Color(0xFFE6FFF1) else Color.White
-                                )
-                                Text(
-                                    text = "BPM",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (peakPreEventActive) Color(0xFF8CFFB8) else Color.White.copy(alpha = 0.72f)
-                                )
+                    BlossomHeartRateHudColumn(
+                        sessionState = sessionState,
+                        heartPulseScale = heartPulseScale,
+                        heartPillPulseScale = heartPillPulseScale,
+                        peakPreEventActive = peakPreEventActive,
+                        peakEpisodeActive = peakEpisodeActive,
+                        onTriggerPeak = {
+                            if (latestHapticsEnabled) {
+                                composeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
+                            peakPreEventActive = false
+                            peakEpisodeActive = false
+                            peakPostCooldownActive = false
+                            peakRecoveryFastEndMs = 0L
+                            peakRecoveryHoldUntilMs = 0L
+                            peakRefractoryUntilMs = 0L
+                            sessionState.peakWetnessDecayStartMs = 0L
+                            sessionLeftFootPlanted = false
+                            sessionRightFootPlanted = false
+                            applyAutoArmCommands(sessionState.eventGestureController.onEventEndedOrCancelled())
+                            applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
+                            gesturePreviewActive = false
+                            gesturePreviewStatusText = ""
+                            heartRateBpm = PEAK_EPISODE_TRIGGER_BPM
                         }
-
-                        val sequenceRunning = peakPreEventActive || peakEpisodeActive
-                        Surface(
-                            onClick = {
-                                if (latestHapticsEnabled) {
-                                    composeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                peakPreEventActive = false
-                                peakEpisodeActive = false
-                                peakPostCooldownActive = false
-                                peakRecoveryFastEndMs = 0L
-                                peakRecoveryHoldUntilMs = 0L
-                                peakRefractoryUntilMs = 0L
-                                sessionState.peakWetnessDecayStartMs = 0L
-                                sessionLeftFootPlanted = false
-                                sessionRightFootPlanted = false
-                                applyAutoArmCommands(sessionState.eventGestureController.onEventEndedOrCancelled())
-                                applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
-                                gesturePreviewActive = false
-                                gesturePreviewStatusText = ""
-                                heartRateBpm = PEAK_EPISODE_TRIGGER_BPM
-                            },
-                            modifier = Modifier
-                                .testTag("trigger_peak_hr_button")
-                                .semantics {
-                                    contentDescription = "Set heart rate to 136 BPM to test peak sequence"
-                                },
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (sequenceRunning) {
-                                Color(0xFF103322).copy(alpha = 0.84f)
-                            } else {
-                                Color(0xFF26181C).copy(alpha = 0.82f)
-                            },
-                            border = androidx.compose.foundation.BorderStroke(
-                                width = 1.dp,
-                                color = if (sequenceRunning) {
-                                    Color(0xFF56F09B).copy(alpha = 0.62f)
-                                } else {
-                                    Color(0xFFFFB74D).copy(alpha = 0.52f)
-                                }
-                            ),
-                            shadowElevation = 3.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Bolt,
-                                    contentDescription = null,
-                                    tint = if (sequenceRunning) Color(0xFF69F0AE) else Color(0xFFFFCA68),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = if (sequenceRunning) "Restart 136" else "Trigger 136",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (sequenceRunning) Color(0xFFD9FFE8) else Color(0xFFFFE6B8)
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
 
                 betaControls()
@@ -8375,11 +8276,10 @@ fun InteractiveVulva3DCanvas(
 
                 // Opt-in Alpha overlay: minimal floating speech bubble + compact input pill
                 if (talkAlphaEnabled) {
-                    BlossomTalkOverlay(
+                    BlossomTalkOverlayHost(
+                        sessionState = sessionState,
                         talkState = talkState,
                         voiceEnabled = talkVoiceEnabled,
-                        heartRateBpm = heartRateBpm,
-                        arousalWetness = arousalWetness,
                         onSendMessage = onSendTalkMessage,
                         onRetry = onRetryTalkMessage,
                         onDismissBubble = onDismissTalkBubble,
@@ -9816,6 +9716,7 @@ private fun BlossomGlViewportSync(
         betaV83AnatomicalFaceSculpt = sessionState.betaV83AnatomicalFaceSculpt,
         betaV84CraniofacialSdf = sessionState.betaV84CraniofacialSdf,
         betaV84Original = sessionState.betaV84Original,
+        betaV84RefinedBaseline = sessionState.betaV84RefinedBaseline,
         betaMakeHumanHead = sessionState.betaMakeHumanHead,
         arousalWetness = sessionState.arousalWetness,
         clitoralEngorgement = sessionState.clitoralEngorgement,
@@ -9955,10 +9856,41 @@ private fun Blossom3DLabelsOverlay(
         fovDeg = animatables.camFovDeg.value
     )
     val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
+    // Compute the camera MVP matrix ONCE per frame into reusable scratch buffers instead of
+    // recomputing view/proj/MVP and allocating 7 FloatArrays per label pin.
+    val projScratch = remember {
+        object {
+            val model = FloatArray(16)
+            val view = FloatArray(16)
+            val proj = FloatArray(16)
+            val vp = FloatArray(16)
+            val mvp = FloatArray(16)
+            val camPos = FloatArray(3)
+            val input = FloatArray(4)
+            val clip = FloatArray(4)
+        }
+    }
+    VulvaGlTextureView.computeMatricesInto(
+        labelCam,
+        aspect,
+        projScratch.model,
+        projScratch.view,
+        projScratch.proj,
+        projScratch.vp,
+        projScratch.mvp,
+        projScratch.camPos
+    )
 
     parts.forEach { part ->
         val worldPt = VulvaAnatomySceneMesh.computeLandmark3D(part.id, labelDeform)
-        val screenNorm = VulvaGlTextureView.projectPointToNormalizedScreen(worldPt, labelCam, aspect)
+        projScratch.input[0] = worldPt[0]
+        projScratch.input[1] = worldPt[1]
+        projScratch.input[2] = worldPt[2]
+        projScratch.input[3] = 1f
+        android.opengl.Matrix.multiplyMV(projScratch.clip, 0, projScratch.mvp, 0, projScratch.input, 0)
+        val clipW = projScratch.clip[3].coerceAtLeast(0.0001f)
+        val screenNormX = (((projScratch.clip[0] / clipW) + 1f) * 0.5f).coerceIn(0.05f, 0.95f)
+        val screenNormY = (((1f - (projScratch.clip[1] / clipW)) * 0.5f)).coerceIn(0.05f, 0.95f)
         val isSelected = part.id == selectedPartId
         val visibilityAlpha = when (part.id) {
             "ext_glans" -> (0.84f + labelDeform.hoodRetract * 0.16f).coerceIn(0.84f, 1f)
@@ -9966,8 +9898,8 @@ private fun Blossom3DLabelsOverlay(
             else -> 1f
         }
 
-        val xPx = (screenNorm.x * widthPx).roundToInt()
-        val yPx = (screenNorm.y * heightPx).roundToInt()
+        val xPx = (screenNormX * widthPx).roundToInt()
+        val yPx = (screenNormY * heightPx).roundToInt()
 
         Box(
             modifier = Modifier
@@ -9979,7 +9911,7 @@ private fun Blossom3DLabelsOverlay(
                     contentDescription = "Inspect ${part.name}, marker ${part.number}"
                 }
                 .clickable {
-                    onPinClick(part, screenNorm.x, screenNorm.y)
+                    onPinClick(part, screenNormX, screenNormY)
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -10007,8 +9939,8 @@ private fun Blossom3DLabelsOverlay(
         }
 
         if (isSelected) {
-            val labelOffsetY = if (screenNorm.y > 0.78f) -44.dp else 26.dp
-            val clampedX = screenNorm.x.coerceIn(0.24f, 0.76f)
+            val labelOffsetY = if (screenNormY > 0.78f) -44.dp else 26.dp
+            val clampedX = screenNormX.coerceIn(0.24f, 0.76f)
             Surface(
                 modifier = Modifier
                     .offset {
@@ -10037,3 +9969,190 @@ private fun Blossom3DLabelsOverlay(
         }
     }
 }
+
+/**
+ * Isolated Heart Rate HUD Pill & Trigger 136 button.
+ * Subscribes only to rounded integer BPM (derivedStateOf) and applies heartbeat scaling in the
+ * draw/graphicsLayer phase so 20 Hz BPM ticks & 60 FPS heartbeat pulses never recompose the 3D viewport.
+ */
+@Composable
+private fun BlossomHeartRateHudColumn(
+    sessionState: BlossomViewportSessionState,
+    heartPulseScale: Animatable<Float, AnimationVector1D>,
+    heartPillPulseScale: Animatable<Float, AnimationVector1D>,
+    peakPreEventActive: Boolean,
+    peakEpisodeActive: Boolean,
+    onTriggerPeak: () -> Unit
+) {
+    val bpmInt by remember(sessionState) {
+        derivedStateOf { sessionState.heartRateBpm.roundToInt() }
+    }
+    val hrNorm = VulvaGlTextureView.heartRateExertionNorm(bpmInt.toFloat())
+    val preGreenPulseFrac = if (peakPreEventActive) {
+        ((heartPillPulseScale.value - 0.98f) / 0.15f).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val heartTint = if (peakPreEventActive) {
+        Color(
+            red = 0.20f + 0.14f * preGreenPulseFrac,
+            green = 0.88f + 0.12f * preGreenPulseFrac,
+            blue = 0.48f + 0.16f * preGreenPulseFrac,
+            alpha = 1.0f
+        )
+    } else {
+        Color(
+            red = 1.0f,
+            green = (0.48f - 0.18f * hrNorm).coerceIn(0.24f, 0.55f),
+            blue = (0.56f - 0.24f * hrNorm).coerceIn(0.26f, 0.60f),
+            alpha = 1.0f
+        )
+    }
+    val pillBackground = if (peakPreEventActive) {
+        Color(0xFF0E2B1C).copy(alpha = 0.84f + 0.10f * preGreenPulseFrac)
+    } else {
+        Color(0xFF1D1416).copy(alpha = 0.80f)
+    }
+    val pillBorderColor = if (peakPreEventActive) {
+        heartTint.copy(alpha = 0.55f + 0.42f * preGreenPulseFrac)
+    } else {
+        heartTint.copy(alpha = 0.32f + 0.38f * hrNorm)
+    }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.Start
+    ) {
+        Surface(
+            modifier = Modifier
+                .graphicsLayer {
+                    val s = heartPillPulseScale.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .testTag("heart_rate_hud_pill")
+                .semantics {
+                    contentDescription = "Heart rate $bpmInt beats per minute"
+                },
+            shape = RoundedCornerShape(20.dp),
+            color = pillBackground,
+            border = androidx.compose.foundation.BorderStroke(
+                width = if (peakPreEventActive) 1.5.dp else 1.dp,
+                color = pillBorderColor
+            ),
+            shadowElevation = 4.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Favorite,
+                    contentDescription = null,
+                    tint = heartTint,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .graphicsLayer {
+                            val s = heartPulseScale.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                )
+                Text(
+                    text = "$bpmInt",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (peakPreEventActive) Color(0xFFE6FFF1) else Color.White
+                )
+                Text(
+                    text = "BPM",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (peakPreEventActive) Color(0xFF8CFFB8) else Color.White.copy(alpha = 0.72f)
+                )
+            }
+        }
+
+        val sequenceRunning = peakPreEventActive || peakEpisodeActive
+        Surface(
+            onClick = onTriggerPeak,
+            modifier = Modifier
+                .testTag("trigger_peak_hr_button")
+                .semantics {
+                    contentDescription = "Set heart rate to 136 BPM to test peak sequence"
+                },
+            shape = RoundedCornerShape(16.dp),
+            color = if (sequenceRunning) {
+                Color(0xFF103322).copy(alpha = 0.84f)
+            } else {
+                Color(0xFF26181C).copy(alpha = 0.82f)
+            },
+            border = androidx.compose.foundation.BorderStroke(
+                width = 1.dp,
+                color = if (sequenceRunning) {
+                    Color(0xFF56F09B).copy(alpha = 0.62f)
+                } else {
+                    Color(0xFFFFB74D).copy(alpha = 0.52f)
+                }
+            ),
+            shadowElevation = 3.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = null,
+                    tint = if (sequenceRunning) Color(0xFF69F0AE) else Color(0xFFFFCA68),
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = if (sequenceRunning) "Restart 136" else "Trigger 136",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (sequenceRunning) Color(0xFFD9FFE8) else Color(0xFFFFE6B8)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Isolated host for [BlossomTalkOverlay] so reading live physiological state
+ * (`heartRateBpm`, `arousalWetness`) stays strictly scoped to the Talk overlay.
+ */
+@Composable
+private fun BlossomTalkOverlayHost(
+    sessionState: BlossomViewportSessionState,
+    talkState: BlossomTalkUiState,
+    voiceEnabled: Boolean,
+    onSendMessage: (String) -> Unit,
+    onRetry: () -> Unit,
+    onDismissBubble: () -> Unit,
+    onToggleVoice: () -> Unit,
+    onListeningChanged: (Boolean, String) -> Unit,
+    onSpeakingChanged: (Boolean) -> Unit,
+    onShowNotice: (String) -> Unit,
+    talkLlmProvider: com.example.data.ai.BlossomLlmProvider,
+    openAiKeyStatus: OpenAiKeyStatus,
+    modifier: Modifier = Modifier
+) {
+    BlossomTalkOverlay(
+        talkState = talkState,
+        voiceEnabled = voiceEnabled,
+        heartRateBpm = sessionState.heartRateBpm,
+        arousalWetness = sessionState.arousalWetness,
+        onSendMessage = onSendMessage,
+        onRetry = onRetry,
+        onDismissBubble = onDismissBubble,
+        onToggleVoice = onToggleVoice,
+        onListeningChanged = onListeningChanged,
+        onSpeakingChanged = onSpeakingChanged,
+        onShowNotice = onShowNotice,
+        talkLlmProvider = talkLlmProvider,
+        openAiKeyStatus = openAiKeyStatus,
+        modifier = modifier
+    )
+}
+
