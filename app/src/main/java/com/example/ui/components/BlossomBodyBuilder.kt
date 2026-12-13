@@ -42,6 +42,16 @@ internal object BlossomBodyBuilder {
     // -------------------------------------------------------------------------
     // FULL-LENGTH DARK DRAPED CLINICAL EXAM TABLE MATTRESS + HEADREST PILLOW
     // -------------------------------------------------------------------------
+    // The back of the Refined bob travels farther into the pillow during a
+    // backward nod than it lifts during a forward nod (see applyHeadTurn).
+    internal fun headrestCompression(headPitch: Float): Float {
+        val pitch = headPitch.coerceIn(-1f, 1f)
+        // The contact point rolls over the curve of the bob. Interpolating
+        // linearly between the end poses clips the hair midway through a nod.
+        val travel = if (pitch < 0f) 0.348f + 0.180f * pitch else 0.202f - 0.088f * pitch
+        return 0.378f - pitch * travel
+    }
+
     fun buildExamCushionMesh(
         buildIndices: (Int, Int) -> ShortArray,
         computeNormals: (FloatArray, Int, Int, Boolean, Boolean) -> Unit
@@ -131,8 +141,14 @@ internal object BlossomBodyBuilder {
                 data[idx] = x
                 data[idx + 1] = y
                 data[idx + 2] = z
-                data[idx + 6] = 0f
-                data[idx + 7] = 0f
+                // Store the available cushion height and pressure footprint once.
+                // The vertex shader compresses only the raised portion of the pillow.
+                data[idx + 6] = headrestLift
+                data[idx + 7] = if (headrestLift > 0f) {
+                    val dx = x / 0.92f
+                    val dy = (y - 6.54f) / 0.84f
+                    exp(-dx * dx - dy * dy) * isTopFace
+                } else 0f
                 data[idx + 8] = ao
                 data[idx + 9] = (0.5f + drapeFold * 14f + pillowBase * 0.16f).coerceIn(0f, 1f)
             }

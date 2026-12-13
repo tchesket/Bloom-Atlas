@@ -427,13 +427,15 @@ internal object BlossomCraniofacialV84HairBuilder {
                 val z1 = 0.65f - 0.68f * f + jA * 0.014f
 
                 // Hug outer temple/cheekbone sleekly, draping continuously down across cheek & pre-ear
-                val x2 = if (bob) side * (0.635f + 0.048f * f + jB * 0.034f) else side * (0.530f + 0.115f * f + jB * 0.014f)
+                // Shorter, finer temple locks follow the cheek and curl away near the jaw.
+                val frame = if (bob && !refinedBaseline) 1f - smoothStep(0f, 0.40f, f) else 0f
+                val x2 = if (bob) side * (0.635f - 0.092f * frame + 0.048f * f + jB * 0.034f) else side * (0.530f + 0.115f * f + jB * 0.014f)
                 val y2 = if (bob) -0.16f - 0.16f * f + jA * 0.010f else 0.02f - 0.34f * f + jA * 0.016f
-                val z2 = if (bob) 0.46f - 0.56f * f + jB * 0.025f else 0.54f - 0.64f * f + jB * 0.015f
+                val z2 = if (bob) 0.46f + 0.068f * frame - 0.56f * f + jB * 0.025f else 0.54f - 0.64f * f + jB * 0.015f
 
                 // Bob: face-framing ends just below the jaw, tucked slightly in. Long cut: layered tips onto the shoulders
-                val x3 = if (bob) side * (0.455f + 0.135f * f + jA * 0.046f) else side * (0.545f + 0.165f * f + jA * 0.020f)
-                val y3 = if (bob) -0.811f + 0.052f * f + jB * 0.044f else -0.34f - 1.06f * f + jB * 0.040f
+                val x3 = if (bob) side * (0.455f - 0.014f * frame + 0.135f * f + jA * 0.046f) else side * (0.545f + 0.165f * f + jA * 0.020f)
+                val y3 = if (bob) -0.811f + 0.142f * frame + 0.052f * f + jB * 0.044f else -0.34f - 1.06f * f + jB * 0.040f
                 val z3 = if (bob) 0.40f - 0.50f * f + jA * 0.012f else 0.45f - 0.48f * f + jA * 0.020f
 
                 addLock(
@@ -441,7 +443,7 @@ internal object BlossomCraniofacialV84HairBuilder {
                     p1 = floatArrayOf(x1, y1, z1),
                     p2 = floatArrayOf(x2, y2, z2),
                     p3 = floatArrayOf(x3, y3, z3),
-                    halfW = 0.070f + 0.012f * seed,
+                    halfW = 0.070f + 0.012f * seed - 0.010f * frame,
                     depthThick = 0.019f + 0.004f * seed,
                     skullClearance = 0.025f + 0.008f * (k % 2),
                     waveAmp = if (bob) 0.018f + 0.006f * seed else 0.014f + 0.007f * seed,
@@ -567,7 +569,10 @@ internal object BlossomCraniofacialV84HairBuilder {
             val chop = if (bob && hash01(id, 5.5f) < 0.22f) 0.030f + 0.030f * hash01(id, 5.9f) else 0f
             val y3 = if (bob) -0.750f - 0.020f * cosA + layerShorten + chop + jLen * 0.050f
                 else -1.38f - 0.10f * cosA + layerShorten + jLen * 0.068f
-            val z3 = -0.05f - cosA * (r3 * (if (bob) 0.90f else 0.88f)) + jB * (if (bob) 0.012f else 0.024f)
+            // Close the open underside of the bob by sweeping the inner layer
+            // back toward the nape without adding more hair cards.
+            val napeTuck = if (bob && !refinedBaseline && !isOuter) 0.115f * cosA else 0f
+            val z3 = -0.05f - cosA * (r3 * (if (bob) 0.90f else 0.88f) - napeTuck) + jB * (if (bob) 0.012f else 0.024f)
 
             addLock(
                 p0 = floatArrayOf(x0, y0, z0),

@@ -75,7 +75,8 @@ internal object BlossomCraniofacialV84Builder {
     internal const val LIP_PART_CENTER_Y = -0.415f
 
     // One resting curve for the sculpt, mouth loops, lip pigment and jaw animation.
-    internal fun lipPartYAt(lipU: Float) = LIP_PART_CENTER_Y + 0.020f * lipU * lipU
+    internal const val LIP_CORNER_RISE = 0.029f
+    internal fun lipPartYAt(lipU: Float) = LIP_PART_CENTER_Y + LIP_CORNER_RISE * lipU * lipU
 
     internal const val V84_JAW_OPEN_MAX_RAD = 0.194f
 
@@ -89,9 +90,8 @@ internal object BlossomCraniofacialV84Builder {
     // Lid opening: the visible upper edge covers the top ~2 mm of the iris and the lower edge sits at its bottom, a
     // ~9.5 mm adult opening; the shader repeats these (VulvaGlRenderer, lidContact85 / uLidY84)
     internal const val UPPER_LID_RISE = 0.0440f
-    // Round 5 (owner: eyes slightly staring): the upper lid rests ~0.6 mm lower over the middle of the iris, a flatter,
-    // more relaxed arch; the drop fades out toward the corners so the canthi keep their shape
-    internal const val UPPER_LID_HOOD = 0.0046f
+    // A small central hood keeps the lid relaxed. It fades out toward the canthi.
+    internal const val UPPER_LID_HOOD = 0.0026f
     internal const val LOWER_LID_DROP = 0.0370f
 
     internal fun evaluateV84UpperCutY(eyeU: Float, refinedBaseline: Boolean = false): Float {
@@ -241,7 +241,7 @@ internal object BlossomCraniofacialV84Builder {
     /** Profile pass: glabella fill between the brow ridges (head-local units). */
     private const val GLABELLA_FILL = 0.0120f
     /** Soft cheek-apple fullness below the pupil (head-local units): a youthful midface, not a hollow under the eye. */
-    private const val CHEEK_APPLE = 0.0210f
+    private const val CHEEK_APPLE = 0.030f
     /** Soft cheekbone prominence below the outer eye (fills the lid-to-cheek groove the blend left there). */
     private const val ZYGOMA_FILL = 0.0170f
     /** Soft fill along the lower jaw (front outline curves from cheek to chin). */
@@ -251,7 +251,7 @@ internal object BlossomCraniofacialV84Builder {
     private const val RAMUS_NOTCH_FILL = 0.0110f
     private const val CHEEK_WAIST_FILL = 0.0095f
     /** Gentle submalar plane under the cheekbone, so the cheek doesn't carry its volume low. */
-    private const val SUBMALAR_PLANE = 0.0095f
+    private const val SUBMALAR_PLANE = 0.0075f
     // Profile: the tip sits ~10 mm ahead of the upper lip, enough to leave the facial plane without reading long
     private const val NOSE_SET_BACK = 0.024f
     private const val NOSE_RIDGE_SLOPE = 0.630f
@@ -460,7 +460,7 @@ internal object BlossomCraniofacialV84Builder {
                 ((lz - 0.250f) / 0.170f).let { it * it }))
             // Round 5 (owner: cheeks too flat): a much shallower hollow; with the old depth the cheek read flat and
             // the front outline pinched in below the cheekbone
-            dHead += 0.0030f * buccal
+            dHead += 0.001f * buccal
         }
 
         // Round 5 (owner: cheeks too flat): a lower, rounder mound of malar fat under the CHEEK_APPLE fill further down,
@@ -503,9 +503,9 @@ internal object BlossomCraniofacialV84Builder {
             val side = smoothStep(0.07f, 0.33f, ax) * smoothStep(-0.38f, -0.18f, lz)
             // Round the transition from the jaw body into the chin, leaving the
             // central sulcus and the neck behind the mandible untouched.
-            val jawPad = exp(-(((ly + 0.582f) / 0.043f).let { it * it } +
+            val jawPad = exp(-(((ly + 0.582f) / 0.055f).let { it * it } +
                 ((lz - 0.468f) / 0.148f).let { it * it }))
-            dHead += (LOWER_FACE_TAPER * taper - 0.0165f * jawPad) * side
+            dHead += (LOWER_FACE_TAPER * taper - 0.020f * jawPad) * side
         }
 
         // Subtle temple plane narrowing just lateral to upper brow (soft feminine upper-face taper)
@@ -519,7 +519,9 @@ internal object BlossomCraniofacialV84Builder {
         // (ZERO flat horizontal chin tabletop in front view, ZERO skin chin-strap ridge under jaw!)
         if (ly < -0.18f && lz > -0.38f) {
             val chinU = (ax / 0.44f).coerceIn(0f, 1f)
-            val chinCurveY = -0.719f +
+            // Lift the central chin slightly and blend out before the jaw angle.
+            val chinLift = 0.015f * (1f - smoothStep(0.0f, 0.23f, ax))
+            val chinCurveY = -0.719f + chinLift +
                 0.255f * chinU * chinU +
                 0.040f * smoothStep(0.50f, 0.00f, lz) +
                 0.050f * smoothStep(0.05f, -0.25f, lz)
@@ -644,7 +646,7 @@ internal object BlossomCraniofacialV84Builder {
         if (lz > 0.40f && ax > 0.06f && ax < 0.48f && ly > -0.36f && ly < 0.06f) {
             val appleU = (ax - 0.255f) * 0.940f + (ly + 0.125f) * 0.342f
             val appleV = -(ax - 0.255f) * 0.342f + (ly + 0.125f) * 0.940f
-            val apple = exp(-((appleU / 0.088f).let { it * it } + (appleV / 0.066f).let { it * it })) *
+            val apple = exp(-((appleU / 0.099f).let { it * it } + (appleV / 0.079f).let { it * it })) *
                 smoothStep(0.46f, 0.60f, lz) * smoothStep(0.13f, 0.20f, ax)
             dHead -= CHEEK_APPLE * apple
         }
@@ -1870,9 +1872,13 @@ internal object BlossomCraniofacialV84Builder {
             } else {
                 // Outside-in sphere-trace + bisection along smooth outward craniofacial ray
                 val o = i * 3
-                val rayX = rays[o]
-                val rayY = rays[o + 1]
-                val rayZ = rays[o + 2]
+                // The inner mouth rings fold back on themselves. Their averaged normals
+                // can point at the nose when the corners lift. Trace along head-local
+                // +Z to preserve their height before recessing the oral sleeve.
+                val oral = smoothStep(0.12f, 0.65f, mesh.oralDepth[i])
+                val rayX = rays[o] * (1f - oral)
+                val rayY = rays[o + 1] * (1f - oral) - BlossomUpperBodyBuilder.SIN_PITCH * oral
+                val rayZ = rays[o + 2] * (1f - oral) + BlossomUpperBodyBuilder.COS_PITCH * oral
                 val x0 = vx[i]; val y0 = vy[i]; val z0 = vz[i]
 
                 fun evalT(t: Float): Float {

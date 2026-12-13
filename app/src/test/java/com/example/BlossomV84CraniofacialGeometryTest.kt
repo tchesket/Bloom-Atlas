@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomCraniofacialV84Builder
 import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.BlossomViewportSessionState
@@ -89,6 +90,38 @@ class BlossomV84CraniofacialGeometryTest {
     ).copy(
         betaV84CraniofacialSdf = true
     )
+
+    @Test
+    fun v84BobRestsOnTheRaisedPillowThroughNodsAndTurns() {
+        val scene = VulvaAnatomySceneMesh()
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val pillow = extractFloatSnapshot(scene.examCushionMesh)
+        val cols = BlossomBodyBuilder.CUSHION_COLS
+        val rows = BlossomBodyBuilder.CUSHION_ROWS
+        // The two centre columns span the contact patch. Sample their actual
+        // height after the vertex shader compresses the raised linen.
+        val poses = listOf(0f to 0f, 0f to 1f, -1f to 0f, 1f to 0f, -0.5f to -0.5f, 1f to 0.5f)
+        for ((pitch, turn) in poses) {
+            scene.update(v84State(headPitch = pitch, headTurn = turn), includeLithotomyBody = true)
+            val pressure = BlossomBodyBuilder.headrestCompression(pitch)
+            val heights = FloatArray(rows) { r ->
+                val b = (r * cols + cols / 2) * stride
+                pillow[b + 2] - min(pillow[b + 6], pressure * pillow[b + 7])
+            }
+            val y0 = pillow[1]
+            val dy = pillow[cols * stride + 1] - y0
+            val hair = extractFloatSnapshot(scene.blossomHairWispsMesh)
+            var nearest = Float.POSITIVE_INFINITY
+            for (i in hair.indices step stride) {
+                if (abs(hair[i]) > 0.25f) continue
+                val row = (hair[i + 1] - y0) / dy
+                val r = row.toInt()
+                val surface = heights[r] + (row - r) * (heights[r + 1] - heights[r])
+                nearest = min(nearest, hair[i + 2] - surface)
+            }
+            assertTrue("Pillow gap $nearest at pitch=$pitch turn=$turn", nearest in -0.005f..0.060f)
+        }
+    }
 
     @Test
     fun v84TopologyIsManifoldWithFeatureConformingEyeMouthAndNeckLoops() {
@@ -234,6 +267,12 @@ class BlossomV84CraniofacialGeometryTest {
             val b = i * stride
             val wx = data[b]; val wy = data[b + 1]; val wz = data[b + 2]
             val od = res.oralSleeveDepth[i]
+            if (od > 0.04f) {
+                // The inner mouth must stay below the philtrum even with lifted lip corners.
+                // A misplaced projection ray used to pull it through the skin under the nose.
+                val y = BlossomUpperBodyBuilder.v84HeadWorldToLocal(wx, wy, wz)[1]
+                assertTrue("Inner mouth rose above the upper lip (vertex=$i, y=$y)", y < -0.34f)
+            }
             if (res.vertexTags[i] != BlossomCraniofacialV84Builder.TAG_NECK_STITCH && od <= 0.04f) {
                 exteriorChecked++
                 val d = abs(BlossomCraniofacialV84Builder.evalUnifiedWorldSdf(wx, wy, wz))
