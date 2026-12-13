@@ -5892,12 +5892,12 @@ class VulvaGlTextureView(
                                 nostrilDepth = (1.0 - smoothstep(0.36, 1.02, r)) * smoothstep(0.75, 0.80, surfaceZ);
                                 float rim = exp(-sq((r - 1.18) / 0.28));
                                 float foldX = axC - 0.115 + 0.014 * sq((hlyC + 0.225) / 0.039);
-                                float fold = exp(-sq(foldX / 0.010) - sq((hlyC + 0.226) / 0.042));
+                                float fold = exp(-sq(foldX / 0.012) - sq((hlyC + 0.226) / 0.042));
                                 float base = exp(-sq((axC - 0.062) / 0.067) - sq((hlyC + 0.273) / 0.024));
                                 float column = exp(-sq(axC / 0.020) - sq((hlyC + 0.263) / 0.032));
                                 float philtrum = exp(-sq(axC / 0.017) - sq((hlyC + 0.319) / 0.033));
-                                albedo *= 1.0 + antMaskC * (rim * 0.019 + column * 0.048 - 0.065 * philtrum -
-                                    vec3(0.13, 0.18, 0.20) * fold - vec3(0.23, 0.33, 0.34) * base);
+                                albedo *= 1.0 + antMaskC * (rim * 0.024 + column * 0.048 - 0.065 * philtrum -
+                                    vec3(0.09, 0.13, 0.15) * fold - vec3(0.20, 0.285, 0.30) * base);
                             } else if (v83Face > 0.5) {
                                 // Refined head (profile pass): nostrils and alar wings sit wider (BlossomCraniofacialV84Builder.ALA_X)
                                 float refinedNose = v84Face * (1.0 - uHeadOriginal);
