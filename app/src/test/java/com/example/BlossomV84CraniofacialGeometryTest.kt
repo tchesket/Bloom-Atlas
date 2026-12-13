@@ -1182,6 +1182,60 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedBridgeHasNoDarkBandAboveTheTip() {
+        val head = BlossomCraniofacialV84Builder.buildV84HeadMesh()
+        val data = head.mesh.vertexData
+        var samples = 0
+        for (i in 0 until head.headNeckVertCount) {
+            val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+            if (abs(data[k]) > 0.012f) continue
+            val p = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[k], data[k + 1], data[k + 2])
+            if (p[1] !in -0.191f..-0.137f || p[2] < 0.80f) continue
+            samples++
+            // This part of the ridge is exposed to the light. An occlusion dip here
+            // previously drew a dark edge above the tip even under diffuse lighting.
+            assertTrue("Excess bridge shadow at y=${p[1]}", data[k + 8] > 0.94f)
+        }
+        assertTrue("Bridge must be sampled through the transition into the tip", samples >= 5)
+    }
+
+    @Test
+    fun refinedNostrilsRecedeBehindBothRimsAndReceiveLessLight() {
+        val head = BlossomCraniofacialV84Builder.buildV84HeadMesh()
+        val data = head.mesh.vertexData
+        for (side in listOf(-1, 1)) {
+            // Take a section through the opening in the sloped plane under the tip.
+            // Compare its floor to the front and rear lips of the same opening.
+            val floor = mutableListOf<Float>()
+            val front = mutableListOf<Float>()
+            val back = mutableListOf<Float>()
+            val occlusion = mutableListOf<Float>()
+            for (i in 0 until head.headNeckVertCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                if (data[k] * side !in 0.04f..0.07f) continue
+                val p = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[k], data[k + 1], data[k + 2])
+                if (abs(p[0] * side - 0.047f) >= 0.007f || abs(p[1] + 0.256f) >= 0.035f) continue
+                val y = p[1] + 0.256f
+                val z = p[2] - 0.852f
+                val along = 0.48f * y + 0.877f * z
+                val height = -0.877f * y + 0.48f * z
+                when {
+                    abs(along) < 0.006f -> {
+                        floor.add(height)
+                        occlusion.add(data[k + 8])
+                    }
+                    abs(along - 0.023f) < 0.006f -> front.add(height)
+                    abs(along + 0.023f) < 0.006f -> back.add(height)
+                }
+            }
+            assertTrue("Nostril $side must resolve both rims and the floor", minOf(front.size, back.size, floor.size) >= 3)
+            val inset = min(front.average(), back.average()) - floor.average()
+            assertTrue("Nostril $side has insufficient depth ($inset)", inset > 0.003)
+            assertTrue("Nostril $side needs cavity shading", occlusion.average() < 0.7)
+        }
+    }
+
+    @Test
     fun refinedNoseTipAndAlaeReadAsSeparateForms() {
         // Across the nose base the tip lobule, each alar wing and the cheek must read as separate forms: a soft groove
         // between tip and ala, a convex ala, and an alar-facial crease where the ala meets the cheek

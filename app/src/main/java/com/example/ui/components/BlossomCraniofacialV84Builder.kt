@@ -818,8 +818,7 @@ internal object BlossomCraniofacialV84Builder {
                 smoothStep(0.69f, 0.78f, lz)
             dHead -= 0.0012f * nostrilSill
 
-            // Nostrils are painted (VulvaGlRenderer nosDark83), not carved: a cavity open to the base leaves
-            // up-facing walls the key light picks out as pale triangles
+            // Nostril relief is applied after projection so it can use the finer local triangles.
         }
 
         // v85 philtrum / premaxilla fill: the skin between nose base and lip slopes forward into the upper lip
@@ -2099,23 +2098,14 @@ internal object BlossomCraniofacialV84Builder {
         relaxTangential(qMesh, smoothRays, passes = 2)
         recessOralSleeve(qMesh)
 
-        val headVerts = qMesh.vertCount
         val headQuadCount = qMesh.quadCount
-        val headTriCount = headQuadCount * 2
-        val headTriIndices = headTriCount * 3
 
         // Include Blossom's existing sculpted bilateral ears cleanly on the lateral temple
         val earCols = BlossomUpperBodyBuilder.EAR_COLS
         val earRows = BlossomUpperBodyBuilder.EAR_ROWS
         val vertsPerEar = earCols * earRows
         val trisPerEar = (earCols - 1) * (earRows - 1) * 6
-        val totalVerts = headVerts + vertsPerEar * 2
-        val totalIndices = headTriIndices + trisPerEar * 2
-
-        val mesh = DynamicGlMesh(totalVerts, totalIndices)
-        val indices = ShortArray(totalIndices)
-        val data = mesh.vertexData
-        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val base = ShortArray(headQuadCount * 6)
 
         // Triangulate quads in strict outward CCW order (split along shorter diagonal for best aspect ratio!)
         val quads = qMesh.quads
@@ -2133,14 +2123,28 @@ internal object BlossomCraniofacialV84Builder {
                 (qMesh.vy[i3] - qMesh.vy[i1]).let { it * it } +
                 (qMesh.vz[i3] - qMesh.vz[i1]).let { it * it }
             if (d02 <= d13) {
-                indices[outI++] = i0.toShort(); indices[outI++] = i1.toShort(); indices[outI++] = i2.toShort()
-                indices[outI++] = i0.toShort(); indices[outI++] = i2.toShort(); indices[outI++] = i3.toShort()
+                base[outI++] = i0.toShort(); base[outI++] = i1.toShort(); base[outI++] = i2.toShort()
+                base[outI++] = i0.toShort(); base[outI++] = i2.toShort(); base[outI++] = i3.toShort()
             } else {
-                indices[outI++] = i0.toShort(); indices[outI++] = i1.toShort(); indices[outI++] = i3.toShort()
-                indices[outI++] = i1.toShort(); indices[outI++] = i2.toShort(); indices[outI++] = i3.toShort()
+                base[outI++] = i0.toShort(); base[outI++] = i1.toShort(); base[outI++] = i3.toShort()
+                base[outI++] = i1.toShort(); base[outI++] = i2.toShort(); base[outI++] = i3.toShort()
             }
         }
 
+        val nose = if (refinedBaseline) null else BlossomNasalSurface.refine(base, qMesh.vx, qMesh.vy, qMesh.vz)
+        val surface = nose?.triangles ?: base
+        val headVerts = qMesh.vertCount + (nose?.parents?.size ?: 0)
+        val headTriIndices = surface.size
+        val headTriCount = headTriIndices / 3
+        val totalVerts = headVerts + vertsPerEar * 2
+        val totalIndices = headTriIndices + trisPerEar * 2
+
+        val mesh = DynamicGlMesh(totalVerts, totalIndices)
+        val indices = ShortArray(totalIndices)
+        val data = mesh.vertexData
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        surface.copyInto(indices)
         // Collect topological feature index lists & smooth C1-continuous cervical rotation weights
         val stitchList = ArrayList<Int>(256)
         val eyeLeftList = ArrayList<Int>(128)
@@ -2158,7 +2162,7 @@ internal object BlossomCraniofacialV84Builder {
         val zAxisStitch = neckAxisZAt(NECK_STITCH_Y)
         val wBodyAtStitch = smoothStep(4.92f, 5.72f, NECK_STITCH_Y)
 
-        for (i in 0 until headVerts) {
+        for (i in 0 until qMesh.vertCount) {
             var wx = qMesh.vx[i]
             var wy = qMesh.vy[i]
             var wz = qMesh.vz[i]
@@ -2247,7 +2251,7 @@ internal object BlossomCraniofacialV84Builder {
                     wetness = max(wetness, (0.022f + eyeWaterline * 0.075f).coerceIn(0.02f, 0.11f))
                 }
 
-                val nostrilAo = exp(-(((ax - 0.042f) / 0.019f).let { it * it } + ((ly + 0.228f) / 0.016f).let { it * it })) *
+                val nostrilAo = if (!refinedBaseline) 0f else exp(-(((ax - 0.042f) / 0.019f).let { it * it } + ((ly + 0.228f) / 0.016f).let { it * it })) *
                     smoothStep(0.66f, 0.78f, lz) * 0.38f
                 val alarAo = exp(-(((ax - 0.106f) / 0.018f).let { it * it } + ((ly + 0.214f) / 0.028f).let { it * it })) *
                     smoothStep(0.65f, 0.76f, lz) * 0.08f
@@ -2326,6 +2330,8 @@ internal object BlossomCraniofacialV84Builder {
             data[dst + 9] = pigment
         }
 
+        if (nose != null) BlossomNasalSurface.sculpt(nose, data, qMesh.vertCount)
+
         // Append Blossom's sculpted bilateral 3D ears (identical ear proportions, zero regression!)
         appendSculptedEars(mesh, indices, headVerts, headTriIndices)
 
@@ -2339,7 +2345,7 @@ internal object BlossomCraniofacialV84Builder {
             mesh = mesh,
             headNeckVertCount = headVerts,
             headNeckTriCount = headTriCount,
-            vertexTags = qMesh.tags,
+            vertexTags = qMesh.tags.copyOf(headVerts),
             cervicalRotWeights = cervicalWeights,
             neckStitchIndices = stitchList.toIntArray(),
             eyeMarginLeftIndices = eyeLeftList.toIntArray(),
@@ -2763,7 +2769,7 @@ internal object BlossomCraniofacialV84Builder {
 
     private fun smax(a: Float, b: Float, k: Float): Float = -smin(-a, -b, k)
 
-    private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+    internal fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }

@@ -3572,7 +3572,12 @@ internal object BlossomUpperBodyBuilder {
             }
         } else {
             projZ = lashLen * (0.84f * t - 0.10f * t * t)
-            curlY = -lashLen * (0.32f * t + 0.18f * t * t)
+            // Keep the roots at the waterline and fan the lower tips below it.
+            curlY = if (v84Lash && !v84Original && !v84RefinedBaseline) {
+                -lashLen * (0.57f * t + 0.37f * t * t)
+            } else {
+                -lashLen * (0.32f * t + 0.18f * t * t)
+            }
         }
 
         return floatArrayOf(baseLx + splayX, baseLy + curlY, baseLz + projZ)
