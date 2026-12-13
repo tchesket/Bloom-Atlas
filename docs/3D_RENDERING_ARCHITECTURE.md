@@ -1,4 +1,6 @@
-# 3D Rendering & Anatomy Architecture Guide (v38.0)
+# 3D Rendering & Anatomy Architecture Guide (v112.0)
+
+> **Work in progress.** The engine changes often, and the head and hair especially are still being reworked. Sections 1–7 were first written for v38 and are kept current where they still hold. Section 8 covers what has been added since (the heads, the newer meshes and shader passes, and the interactions).
 
 This document is a plain-English map of **what draws what**, **which variables control which colors and shapes**, **how the performance caches stay bit-exact**, and **the subtle OpenGL gotchas** inside Bloom Atlas's procedural 3D engine.
 
@@ -74,7 +76,7 @@ All rendering goes through one unified GLSL ES 2.0 shader program branched by `u
   - **Packed Realism & Physiology Uniforms**:
     - `uBetaRealismFlags1`: `x` = layered hair, `y` = upper hood–mons blend strength, `z` = 3D lashes & iris depth, `w` = cushion contact shadows.
     - `uBetaRealismFlags3`: `x` = dorsal hood–mons blend strength, `y` = head-locked organic lip texture, feathered brows & delicate freckles, `z` = live `hoodRetract` for upper hood landmark tracking, `w` = areola relief, sub-dermal vein hints, and Pass E longitudinal keratin nail ridges + lunula.
-    - `uBetaV3SheenWetness`: `x` = inner tissue sheen (`betaV3InnerTissueSheenStrength`, default `0.30`), `y` = physiological arousal wetness (`arousalWetness`, `0..1`), `z` = peak wetness intensity (`betaV3PeakWetnessIntensity`, default `0.37`), `w` = continuous animation phase (`uBreathPhase`) driving subtle glistening liquid pooling & slow viscous vestibule trickle along the lower cleft/perineal fourchette.
+    - `uBetaV3SheenWetness`: `x` = inner tissue sheen (`betaV3InnerTissueSheenStrength`, default `0.30`), `y` = physiological arousal wetness (`arousalWetness`, `0..1`), `z` = peak wetness intensity (`betaV3PeakWetnessIntensity`, default `0.40`), `w` = continuous animation phase (`uBreathPhase`) driving subtle glistening liquid pooling & slow viscous vestibule trickle along the lower cleft/perineal fourchette.
     - `uIsGlansMesh`: explicitly excludes `glansMesh` from Option #9 upper hood–mons blending.
   - **Filmic Reinhard tone mapper**: `lit / (lit + 0.76)` with gentle saturation preservation.
 - **Pass B (`uMaterialType > 0.5`)** — Matte clinical linen weave (`blossomDrapeMeshes`), plus pose-aware body/arm/leg contact shadows and weight-tension ripples (`uBetaRealismFlags1.w`).
@@ -89,7 +91,7 @@ All rendering goes through one unified GLSL ES 2.0 shader program branched by `u
 ## 5. Beta Refinements, Session Persistence & Vulva Seam Architecture
 
 - **Persistent Session State (`BlossomViewportSessionState.kt`)**: Hoisted in `AtlasViewModel` above `AnatomyScreen`'s `LazyColumn`, preserving Blossom's pose, camera, physiological heart rate, arousal wetness, breathing phase, and Beta Lab controls across scroll disposal and tab navigation.
-- **Beta Lab Visibility**: All Beta Lab toggles and sliders (Vulva, Life, and Life+ tabs) run at their calibrated v38.0 defaults (inner tissue sheen `30%`, introitus roundness `53%`, peak wetness intensity `37%`, vulva elastic resistance `57%`, breast size boost `45%`, all realism toggles ON) and are consolidated behind **Settings → Extra Beta Options**, leaving only the **Heart Rate HUD (BPM)** toggle surfaced in the Beta drawer when Extra Beta Options is OFF.
+- **Beta Lab Visibility**: All Beta Lab toggles and sliders (Vulva, Life, and Life+ tabs) run at their calibrated defaults (inner tissue sheen `30%`, introitus roundness `53%`, peak wetness intensity `40%`, vulva elastic resistance `57%`, breast size boost `45%`, all realism toggles ON) and are consolidated behind **Settings → Extra Beta Options**, leaving only the **Heart Rate HUD (BPM)** toggle surfaced in the Beta drawer when Extra Beta Options is OFF.
 - **Beta v1 Core Refinements** (all ON by default; **Advanced rendering → Legacy vulva** turns all 12 OFF at once):
   1. **Shorter Perineum (-20%)** (`betaShortPerineum`): Moves anus & lower gluteal cleft `+0.08` Y toward the fourchette.
   2. **Soft Buttock & Fold** (`betaSoftButtockTable`): Rounds buttock-to-cushion contact with posterior pelvic-basin rounding and natural infragluteal under-fold fading smoothly to the outer thigh.
@@ -143,3 +145,49 @@ All rendering goes through one unified GLSL ES 2.0 shader program branched by `u
 | Head, face, ears, mouth morph, eyes, blinking, lashes, hair, palms, hands & nails | `BlossomUpperBodyBuilder.kt` | `buildHeadMesh`, `buildHairMesh`, `applyHeadTurn`, `updateArticulatedHandsAndFingernails` |
 | Self-spread & relaxed-hand arm IK pose & targets | `BlossomArmIkRig.kt` | `SELF_SPREAD_OUTER_TARGET`, `SELF_SPREAD_INNER_TARGET`, `applyArmAndHandPose` |
 | Persistent defaults, Beta Lab state & heart-rate / wetness physiology | `BlossomViewportSessionState.kt` & `InteractiveVulva3DCanvas.kt` | `BlossomViewportSessionState`, `BlossomGlViewportSync`, `BlossomTouchHitResolver` |
+| Refined v84 head shape (nose, cheeks, eyes' sockets, lips, jaw, chin) | `BlossomCraniofacialV84Builder.kt` | `evalHeadLocalSdf(...)`, constants such as `LIP_HALF_W`, `LOWER_FACE_TAPER` |
+| Refined v84 lids, waterline and mouth interior (teeth, gums, tongue) | `BlossomCraniofacialV84FeaturesBuilder.kt` | `buildV84EyelidWaterlineMesh`, `buildV84MouthInteriorMesh` |
+| Refined bob, fringe and crown | `BlossomCraniofacialV84HairBuilder.kt` (shape) & `VulvaGlRenderer.kt` (lock shading, `uMaterialType > 4.5`) | `buildV84ReferenceHairLocksMesh`, `buildV84ReferenceHairCapMesh`, `sleek5`, `bangF5` |
+| Refined face colour, lips, nose and skin shading | `VulvaGlRenderer.kt` | `FRAGMENT_SHADER_PART_3A` (lips, nose, face masks) and `PART_3B` (face specular, skin); gate Refined-only code on `uBetaV81Flags.w` and `1.0 - uHeadOriginal` |
+| Which head is shown / adding a head | `BlossomHeadVariant.kt`, `BlossomHeadVariantPicker.kt`, `BlossomUpperBodyBuilder.kt` | `HeadVariant`, `toFlags()`, `headVariantFor(...)` |
+| MakeHuman head assets and fit | `tools/makehuman/`, `BlossomMakeHumanHead.kt` | `build_assets.py`, `assets/heads/makehuman/meta.txt` |
+| Clit Rub tempo and skin drag | `BlossomClitoralRubTempo.kt`, `VulvaGeometryBuilder.kt` | `RUB_DRAG_GAIN`, `RUB_DRAG_CENTRE_Y` |
+| Butt plug shape, travel and drag | `BlossomButtPlugBuilder.kt`, `BlossomButtPlugDrag.kt` | Pass I (`uMaterialType > 7.5`) for its material |
+| Bra fit and material | `BlossomBraBuilder.kt` | Pass J (`uMaterialType > 8.5`) |
+| Voice clips and timeline | `BlossomVoiceClips.kt`, `BlossomPeakAudioEngine.kt`, `assets/blossom_voice*/` | Studio / Alt / Mix sets |
+| Talk to Blossom actions and emotions | `data/ai/BlossomTalkEngine.kt` | `BlossomActionType`, `BlossomEmotion` |
+
+---
+
+## 8. Since v38: Heads, Newer Meshes & Passes
+
+### 8.1 Heads
+`HeadVariant` (`BlossomHeadVariant.kt`) maps each Heads-picker choice onto beta flags in `BlossomViewportSessionState`:
+
+| Head | Built by | Notes |
+| :--- | :--- | :--- |
+| **Refined v84** (default) | `BlossomCraniofacialV84Builder.kt` (+ `FeaturesBuilder`, `HairBuilder`, `BlossomFaceShapeField.kt`) | An SDF head (`evalHeadLocalSdf`) meshed by projecting a Catmull-Clark cage onto the surface. 1 head-local unit ≈ 124 mm; world = head centre + 1.254 × local. Under active development. |
+| **Original v84** | `BlossomCraniofacialV84Original*.kt` | Frozen copies, so Refined work never changes it. Its shading is selected by the `uHeadOriginal` uniform. |
+| **v83** | `BlossomUpperBodyBuilder.kt` (with the earlier face builders such as `BlossomFaceHairV5Builder.kt`) | Earlier anatomical portrait sculpt; the fallback when v84 is off. |
+| **Legacy** | `BlossomUpperBodyBuilder.kt` | The pre-v83 head (all head betas off). |
+| **MakeHuman (new)** | `BlossomMakeHumanHead.kt` + `assets/heads/makehuman/` | CC0 MakeHuman mesh, fitted to Blossom's eyes, textured skin and lashes; static for now. |
+
+Rule of thumb: any shader change meant for the Refined head must be gated (`uBetaV81Flags.w * (1.0 - uHeadOriginal)`, `refinedLipC`, `refinedNose`, `sleek5`, …) so that the Original, v83, Legacy and MakeHuman heads stay unchanged. `BlossomHeadV84OriginalTest.kt` and `BlossomV84CraniofacialGeometryTest.kt` guard this and the Refined face's shape metrics.
+
+### 8.2 Newer scene meshes
+`VulvaAnatomySceneMesh` now exposes mesh lists rather than single fields: `blossomSkinMeshes`, `blossomEyeMeshes`, `blossomEyelidRimMeshes` (v84 lid waterline), `blossomEyelashMeshes`, `blossomHairMeshes` (crown cap), `blossomHairWispMeshes` (bob lock cards), `blossomMouthInteriorMeshes`, `blossomNailMeshes`, `blossomDrapeMeshes`, `blossomButtPlugMeshes` and `blossomBraMeshes`.
+
+### 8.3 Newer material passes
+- **Pass H (`uMaterialType > 6.5`):** mouth interior: upper and lower teeth, gumlines and a moist 3D tongue.
+- **Pass I (`uMaterialType > 7.5`):** butt plug (silicone body and faceted gem base).
+- **Pass J (`uMaterialType > 8.5`):** fitted bra (satin and lace trim).
+- **Pass F** now also shades the Refined bob's lock cards. For the sleek bob, tint, AO and drift come from a smooth spatial noise field (not a per-card seed), so neighbouring cards shade alike.
+
+### 8.4 Shader source is split
+The fragment shader is assembled from `FRAGMENT_SHADER_PART_1A`, `1B`, `2`, `3A` and `3B` in `VulvaGlRenderer.kt`, because a Kotlin `const` string can't exceed 65,535 bytes. Part 3A is close to that limit, so add new face shading to 3B.
+
+### 8.5 Interactions
+- **Clit Rub:** fingertip pads press the skin. A tangential drag moves the clitoral hood and labia tops with the fingers; the glans itself isn't dragged.
+- **Butt plug:** press-and-hold drag controller with draw-out travel and ring dilation.
+- **Spreads:** one-hand V and two-hand self-spreads with direct re-grips (`BlossomArmIkRig.kt`).
+- **Event gestures:** `BlossomEventGestureController.kt` drives arm routines during the 136 BPM sequence and in Gesture Preview.

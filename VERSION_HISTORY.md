@@ -1,6 +1,36 @@
 # Bloom Atlas — Version History
 
-## Unreleased (branch `claude`)
+> Bloom Atlas is very much a work in progress: every version below is a snapshot of ongoing work, not a finished release.
+
+## Version 112.0 (`versionCode = 112`)
+**Date:** 2026-12-12
+
+- **Heads picker (`BlossomHeadVariant.kt`, `BlossomHeadVariantPicker.kt`)**
+  - New Beta Lab **Heads** tab with five heads: **Refined v84** (default), **Original v84** (frozen copy of v84 before the face work, `BlossomCraniofacialV84Original*.kt`), **v83**, **Legacy** (what *All off* gives) and **MakeHuman (new)**. All Original-head shading is gated so the two v84 heads render independently.
+  - Orbit icon moved onto the viewport; the old spread chip was dropped.
+- **MakeHuman head (`BlossomMakeHumanHead.kt`, `assets/heads/makehuman/`, `tools/makehuman/`)**
+  - A realistic head built from the CC0 MakeHuman young-adult female base mesh, sized to Blossom's eyes, with a projected skin texture applied as relative detail over her skin tone, soft textured lashes and a neck joined at its base. Static for now (no blink or mouth yet). The Refined bob is fitted to it.
+- **Refined v84 face, rounds 1–5 (`BlossomCraniofacialV84Builder.kt`, `...FeaturesBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - **Nose:** nasion and projecting nose, a bridge that blends into the cheeks, defined tip, alae and articulated nostrils, alar crease and build-time cavity occlusion. Round 5 traced the dark patches round the nostrils to SDF detail finer than the mesh can resolve, band-limited it, and narrowed the alar base (~31 → ~28.5 mm).
+  - **Eyes:** lids seated on the eyes, varied lashes, converging gaze, crisper lid-contact shadow, tear meniscus and a deeper socket; the relaxed upper lid now covers ~2 mm of the iris (less staring). Blinks keep the outer-corner tissue in front of the eyeball.
+  - **Midface:** cheekbone and malar eminence, lid-cheek junction, mild asymmetry, a rounder cheek apple and a shallower buccal hollow with no pinch in the outline.
+  - **Lips and mouth:** real vermilion forms, commissures and modiolus, a curved mentolabial fold; round 5 made the lips look naturally unmade-up (about 18% less saturated, softer border, subtle uneven pigment, fine vertical texture, small localized moisture highlights) and the skin above the lip matte and smooth.
+  - **Jaw and chin:** softer jaw outline, jaw-to-neck roll, and (round 5) a lower face that tapers to a smaller chin for a more feminine shape.
+  - **Skin:** localized pigment, T-zone sheen map, pore density, thin-tissue translucency; the face shading now fades out under the jaw and the neck shares the face's skin lighting, removing the shading line at the mandible.
+  - **Ears:** the pinna is seated on the real head surface with a forward-low concha.
+  - **6.3 Astra pass:** jaw blended into a recessed chin, one resting lip curve shared by mesh and animation, refined eyelid contact, iris reflections, brows, skin and fringe under both lights.
+- **Refined bob (`BlossomCraniofacialV84HairBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - Sleek jaw-length bob with a straight, wispy fringe; uneven choppy hem, clumped ends, deeper layering, fine flyaways and a crown whorl. Round 5: card seams hidden (shading from a smooth spatial field instead of a per-card seed), the crown locks spiral and taper, and hair layers no longer collapse into each other over the ears.
+- **Clit Rub (`BlossomClitoralRubTempo.kt`, `VulvaGeometryBuilder.kt`)**
+  - Slow-to-fast tempo with fingertip pads that press and push the skin; the clitoral hood and labia tops now travel with the fingers, uncovering the glans at stroke extremes.
+- **Butt plug (`BlossomButtPlugBuilder.kt`, `BlossomButtPlugDrag.kt`)**
+  - Press and hold the base to drag it out and in, with draw-out travel, ring dilation round the bulb, and heart-rate and moan responses.
+- **Spread:** one-hand V and two-hand spreads re-grip directly instead of returning to rest first.
+- **Shader:** fragment shader part 3A split so each part fits the JVM string limit.
+
+---
+
+## Version 110.0 (`versionCode = 110`)
 **Date:** 2026-12-10
 
 - **v84 Face Realism & Adult Proportions (`BlossomCraniofacialV84Builder.kt`, `BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`)**
@@ -48,6 +78,18 @@
 - **Tests (`BlossomV84CraniofacialGeometryTest.kt`)**
   - Session-default assertion updated for v84 ON by default.
   - Widened the nose-tip projection window (0.845..0.895) and the upper-lip Z window (0.740..0.785) for the adult profile. All other v84 geometry, blink, sclera and topology checks pass unchanged.
+
+---
+
+## Versions 39.0 – 84.0
+**Dates:** 2026-11-28 – 2026-12-09 (summarised from the commit history; these versions had no individual changelog entries)
+
+- **Talk to Blossom (alpha) (`data/ai/`, `BlossomTalkOverlay.kt`):** in-character chat that drives emotions and physical actions on the live rig, with touch persistence and per-turn context filtering. Moved from Firebase GenAI to OpenAI (user-entered key, encrypted with an Android Keystore key), then added Gemini through Firebase AI Logic with App Check.
+- **Rig and body:** expressive arm poses, leg extension and chest-rest animations, an upper-thigh hip pivot, proximal medial thigh volume and kinematics, clean SDF thigh-pelvis ownership, pelvic-thigh seam and inferomedial gluteal coupling, a distributed gluteal rig (v66), and gluteal and knee SDF refinements (v61–v68). Many of these changes carry dedicated audit tests (`BlossomV51…V71*AuditTest.kt`).
+- **Face and hair (v71–v84):** overhauled face and hair models, then the v84 craniofacial-cervical SDF system with a tapered almond eyelid aperture, Milestone 2 facial features and improved blink mechanics.
+- **Clit Rub, Butt plug and voice audio:** isolated vocal audio, the first clitoral rub and butt plug interactions, HR-scaled climax exclamations, and removal of the heavy-breathing SFX.
+- **Bra:** fitted 3D lingerie bra accessory (`BlossomBraBuilder.kt`).
+- **CI:** GitHub Actions workflow that tests and builds the APK (Java 21 for Robolectric SDK 36).
 
 ---
 
