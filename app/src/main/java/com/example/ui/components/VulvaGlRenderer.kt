@@ -5332,6 +5332,8 @@ class VulvaGlTextureView(
                 float v82LowerLipAoLift = 0.0;
                 float nostrilDepth = 0.0;
                 float lowerFaceSkin = 0.0;
+                float portraitSkin = 0.0;
+                float hairOcclusion = 0.0;
                 float lipMoistR5 = 0.0; // Round 5 (Refined): where the lips carry a natural wet sheen
                 if (isHeadRegion > 0.01 && uMeshSurfaceFlags.w > 0.5) {
                     float v45HairActive = max(uBetaV4FaceHair.x, uBetaV5Flags.x);
@@ -5513,6 +5515,16 @@ class VulvaGlTextureView(
                             float fringe = smoothstep(0.105, 0.305, hlyC) * smoothstep(0.26, 0.57, hlzC);
                             float shade = max(sides, fringe) * smoothstep(-0.32, 0.23, hlzC);
                             albedo *= 1.0 - vec3(0.33, 0.43, 0.47) * shade;
+                            if (uPortraitDetail > 0.5) {
+                                // Keep the break-up attached to the head. Use broad colour variation
+                                // under the fine grain, fading through the ears and into the neck.
+                                portraitSkin = smoothstep(-0.80, -0.60, hlyC) * smoothstep(-0.15, 0.37, surfaceZ) *
+                                    (1.0 - smoothstep(0.035, 0.21, mucosa));
+                                hairOcclusion = shade * portraitSkin;
+                                float warmth = (nHemo - 0.5) * 0.12 + (nMid - 0.5) * 0.05;
+                                albedo *= 1.0 + portraitSkin * (vec3(0.036, -0.027, -0.036) +
+                                    vec3(0.32, -0.56, -0.62) * warmth + (nMacro - 0.5) * 0.046);
+                            }
                         }
 
                         if (uPortraitDetail > 0.5 && hlyC < -0.10) {
@@ -5564,7 +5576,7 @@ class VulvaGlTextureView(
                                 float pyramid = exp(-sq(axC / 0.154) - sq((hlyC + 0.120) / 0.164)) * antMaskC;
                                 float tone = (nMelanin - 0.5) * 0.06 + (nMicro - 0.5) * 0.075;
                                 albedo *= 1.0 + pyramid * (vec3(0.034, -0.045, -0.043) + 0.255 * grain + tone);
-                                albedo *= 1.0 + blushR * vec3(0.038, -0.082, -0.081) -
+                                albedo *= 1.0 + blushR * vec3(0.034, -0.056, -0.057) -
                                     socketR * vec3(0.070, 0.118, 0.142) - underEyeR * vec3(0.061, 0.10, 0.097);
                             }
                         }
@@ -6548,7 +6560,14 @@ class VulvaGlTextureView(
                 vec3 fluidCoatColor = vec3(1.0, 0.985, 0.975);
 
                 // Refined head facial skin (not lips): matte down the broad skin highlight (owner: too shiny / waxy)
-                float skinSpec = 1.0 - lowerFaceSkin * 0.77;
+                // Recover the turning of the cheek in side light. The warm diffuse tail
+                // remains in shadow while the harder key reflection falls away under hair.
+                if (uPortraitDetail > 0.5 && portraitSkin > 0.0) {
+                    float plane = smoothstep(-0.32, 0.93, NdotL1);
+                    diffKeyRGB *= 1.0 + portraitSkin * mix(vec3(-0.23, -0.29, -0.30), vec3(0.10, 0.08, 0.08), plane);
+                    diffFillRGB *= 1.0 - portraitSkin * (0.08 + 0.23 * uLightMode);
+                }
+                float skinSpec = (1.0 - lowerFaceSkin * 0.77) * (1.0 - 0.73 * hairOcclusion);
                 float refinedFaceMatte = v84HeadSkin * (1.0 - uHeadOriginal) * (1.0 - smoothstep(0.08, 0.30, mucosa));
                 vec3 lit = ambient * coloredAo +
                            albedo * (diffKeyRGB * (0.78 + neckSkinBlend * 0.05) * keyColor + diffFillRGB * (0.22 + neckSkinBlend * 0.03) * fillColor + vec3(0.105, 0.100, 0.096) * submentalJawClean) * (vec3(0.26) + 0.74 * coloredAo) +
@@ -6570,8 +6589,11 @@ class VulvaGlTextureView(
                     // Round 5 (Refined): small, localized wet glints instead of an even cosmetic gloss
                     faceTight += pow(NdotH1, 140.0) * 0.34 * lipMoistR5 * lipRefinedR5;
                     if (uPortraitDetail > 0.5) {
-                        float oil = 0.55 + 1.1 * facePoreSpecMod;
-                        faceTight += pow(NdotH1, 43.0) * 0.19 * faceTZone * oil;
+                        // Regional roughness follows the existing grain, independent of pigment.
+                        float oil = (0.55 + 1.1 * facePoreSpecMod) * (0.87 + 0.26 * nMid);
+                        faceTight *= 1.0 - 0.80 * hairOcclusion;
+                        faceTight += pow(NdotH1, 43.0) * 0.19 * faceTZone * oil * (1.0 - hairOcclusion);
+                        faceBroad += pow(NdotH1, 12.0) * cheekBoneZone * 0.068 * portraitSkin;
                         faceBroad *= 1.7 * oil * skinSpec;
                         faceTight += pow(NdotH1, 54.0) * 0.18 * lipMoistR5;
                         // The rim shades the recessed floor, even under the frontal exam light.
