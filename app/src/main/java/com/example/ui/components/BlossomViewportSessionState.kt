@@ -316,6 +316,11 @@ class BlossomViewportSessionState {
     // Beta Option #9 (v29.0->v33.0): Upper Hood–Mons Color Blend — ON by default (75% strength)
     internal val betaV3HoodMonsUpperBlendState = mutableStateOf(true)
     var betaV3HoodMonsUpperBlend: Boolean by betaV3HoodMonsUpperBlendState
+
+    // Experimental vulva pass (v117): hooded glans, tissue materials, volume-keeping spread and
+    // soft-tissue follow-through. OFF by default so the current vulva stays exactly as it is.
+    internal val betaVulvaExperimentalState = mutableStateOf(false)
+    var betaVulvaExperimental: Boolean by betaVulvaExperimentalState
     internal val betaV3HoodMonsUpperStrengthState = mutableFloatStateOf(0.75f)
     var betaV3HoodMonsUpperStrength: Float by betaV3HoodMonsUpperStrengthState
 
@@ -636,6 +641,7 @@ class BlossomViewportSessionState {
         betaV3MedialRootContinuity = false
         betaV3HoodMonsBlend = false
         betaV3HoodMonsUpperBlend = false
+        betaVulvaExperimental = false
         betaV3InnerTissueSheenStrength = 0f
         betaV3IntroitusRoundness = 0f
         betaV3PeakWetnessIntensity = 0f

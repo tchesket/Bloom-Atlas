@@ -161,6 +161,8 @@ data class VulvaDeformationState(
      */
     val betaV3HoodMonsUpperBlend: Boolean = false,
     val betaV3HoodMonsUpperStrength: Float = 0.75f,
+    /** Experimental vulva pass (Beta Lab). OFF = the shipped vulva, bit for bit. */
+    val betaVulvaExperimental: Boolean = false,
     // v27.0–v30.0 Photorealistic Visual Realism Beta toggles (all default false so baseline stays bit-identical)
     val betaRealismLayeredHair: Boolean = false,
     val betaRealismEyesAndLashes: Boolean = false,
@@ -546,6 +548,7 @@ class VulvaAnatomySceneMesh {
     private var lastVulvaBetaV3HoodMonsStrength = Float.NaN
     private var lastVulvaBetaV3HoodMonsUpperBlend = false
     private var lastVulvaBetaV3HoodMonsUpperStrength = Float.NaN
+    private var lastVulvaExperimental = false
     private var lastVulvaBetaV3IntroitusRoundness = Float.NaN
     private var lastVulvaSelfSpreadPose = Float.NaN
     private var lastVulvaRubW = 0f
@@ -1839,6 +1842,7 @@ class VulvaAnatomySceneMesh {
                 state.betaV3HoodMonsUpperBlend != lastVulvaBetaV3HoodMonsUpperBlend ||
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
+                state.betaVulvaExperimental != lastVulvaExperimental ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
                 (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw) ||
@@ -2706,6 +2710,7 @@ class VulvaAnatomySceneMesh {
                 state.betaV3HoodMonsUpperBlend != lastVulvaBetaV3HoodMonsUpperBlend ||
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
+                state.betaVulvaExperimental != lastVulvaExperimental ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
                 (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw)
@@ -2796,6 +2801,7 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3HoodMonsStrength = state.betaV3HoodMonsStrength
         lastVulvaBetaV3HoodMonsUpperBlend = state.betaV3HoodMonsUpperBlend
         lastVulvaBetaV3HoodMonsUpperStrength = state.betaV3HoodMonsUpperStrength
+        lastVulvaExperimental = state.betaVulvaExperimental
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
         lastVulvaButtPlugShow = state.showButtPlug
         lastVulvaButtPlugWithdraw = state.buttPlugWithdraw

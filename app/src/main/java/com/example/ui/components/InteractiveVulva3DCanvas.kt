@@ -1251,6 +1251,7 @@ fun InteractiveVulva3DCanvas(
     var betaV3HoodMonsStrength by sessionState.betaV3HoodMonsStrengthState
     var betaV3HoodMonsUpperBlend by sessionState.betaV3HoodMonsUpperBlendState
     var betaV3HoodMonsUpperStrength by sessionState.betaV3HoodMonsUpperStrengthState
+    var betaVulvaExperimental by sessionState.betaVulvaExperimentalState
     var betaV3InnerTissueSheenStrength by sessionState.betaV3InnerTissueSheenStrengthState
     var betaV3IntroitusRoundness by sessionState.betaV3IntroitusRoundnessState
     var betaV3PeakWetnessIntensity by sessionState.betaV3PeakWetnessIntensityState
@@ -4433,6 +4434,7 @@ fun InteractiveVulva3DCanvas(
             (if (betaV3MedialRootContinuity) 1 else 0) +
             (if (betaV3HoodMonsBlend) 1 else 0) +
             (if (betaV3HoodMonsUpperBlend) 1 else 0) +
+            (if (betaVulvaExperimental) 1 else 0) +
             (if (betaV3InnerTissueSheenStrength > 0.005f) 1 else 0) +
             (if (betaV3IntroitusRoundness > 0.005f) 1 else 0) +
             (if (betaV3PeakWetnessIntensity > 0.005f) 1 else 0) +
@@ -5721,6 +5723,21 @@ fun InteractiveVulva3DCanvas(
                                     onValueChange = { betaV3HoodMonsUpperStrength = it }
                                 )
                             }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            VulvaBetaToggleRow(
+                                title = "Experimental vulva",
+                                subtitle = "Hooded clitoris, more lifelike tissue, fuller spread and soft follow-through. Flip to compare with the current look",
+                                checked = betaVulvaExperimental,
+                                tag = "toggle_beta_vulva_experimental",
+                                compact = true,
+                                onToggle = {
+                                    betaVulvaExperimental = !betaVulvaExperimental
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -9657,6 +9674,7 @@ private fun BlossomGlViewportSync(
         betaV3HoodMonsStrength = sessionState.betaV3HoodMonsStrength,
         betaV3HoodMonsUpperBlend = sessionState.betaV3HoodMonsUpperBlend,
         betaV3HoodMonsUpperStrength = sessionState.betaV3HoodMonsUpperStrength,
+        betaVulvaExperimental = sessionState.betaVulvaExperimental,
         betaBreastSizeBoost = sessionState.effectiveBreastSizeBoost,
         eyeGazeX = (animatables.eyeGazeX.value + animatables.anticipationGazeX.value).coerceIn(-1f, 1f),
         eyeGazeY = (animatables.eyeGazeY.value + animatables.anticipationGazeY.value).coerceIn(-1f, 1f),

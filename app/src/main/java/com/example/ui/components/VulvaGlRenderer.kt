@@ -326,6 +326,7 @@ class VulvaGlTextureView(
     private var uBetaClassicFacePolishLoc = -1
     private var uBetaV81FlagsLoc = -1
     private var uHeadOriginalLoc = -1
+    private var uVulvaExperimentalLoc = -1
     private var uRefinedHeadLoc = -1
     private var uPortraitDetailLoc = -1
     private var uHeadrestCompressionLoc = -1
@@ -752,6 +753,7 @@ class VulvaGlTextureView(
         uBetaClassicFacePolishLoc = GLES20.glGetUniformLocation(program, "uBetaClassicFacePolish")
         uBetaV81FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV81Flags")
         uHeadOriginalLoc = GLES20.glGetUniformLocation(program, "uHeadOriginal")
+        uVulvaExperimentalLoc = GLES20.glGetUniformLocation(program, "uVulvaExperimental")
         uRefinedHeadLoc = GLES20.glGetUniformLocation(program, "uRefinedHead")
         uPortraitDetailLoc = GLES20.glGetUniformLocation(program, "uPortraitDetail")
         uHeadrestCompressionLoc = GLES20.glGetUniformLocation(program, "uHeadrestCompression")
@@ -1188,6 +1190,9 @@ class VulvaGlTextureView(
                 BlossomBodyBuilder.headrestCompression(currentDeform.headPitch)
             } else 0f
             GLES20.glUniform1f(uHeadrestCompressionLoc, compression)
+        }
+        if (uVulvaExperimentalLoc >= 0) {
+            GLES20.glUniform1f(uVulvaExperimentalLoc, if (currentDeform.betaVulvaExperimental) 1.0f else 0.0f)
         }
         if (uHeadOriginalLoc >= 0) {
             GLES20.glUniform1f(uHeadOriginalLoc, headOriginalUniform(currentDeform, legsMode))
@@ -3113,7 +3118,8 @@ class VulvaGlTextureView(
                     FRAGMENT_SHADER_PART_2.length +
                     FRAGMENT_SHADER_PART_3A.length +
                     FRAGMENT_SHADER_PART_3A_EYES.length +
-                    FRAGMENT_SHADER_PART_3B.length
+                    FRAGMENT_SHADER_PART_3B.length +
+                    FRAGMENT_SHADER_PART_3C.length
             ) {
                 append(FRAGMENT_SHADER_PART_1A)
                 append(FRAGMENT_SHADER_PART_1B)
@@ -3121,6 +3127,7 @@ class VulvaGlTextureView(
                 append(FRAGMENT_SHADER_PART_3A)
                 append(FRAGMENT_SHADER_PART_3A_EYES)
                 append(FRAGMENT_SHADER_PART_3B)
+                append(FRAGMENT_SHADER_PART_3C)
             }
         }
 
@@ -3188,6 +3195,7 @@ class VulvaGlTextureView(
             uniform float uBetaClassicFacePolish; // v80.0 Classic Blossom HD face polish (1=ON, 0=OFF)
             uniform float uRefinedHead;
             uniform float uPortraitDetail;
+            uniform float uVulvaExperimental; // Beta Lab experimental vulva (0 = shipped look)
             uniform float uHeadOriginal;      // Beta Heads picker: 1 = Original v84 (shading as of 1d9e4d2)
             uniform vec4 uBetaV81Flags;       // v81.0 x=eyelidAndEyeRealism, y=noseAndLipMouth, z=facialContourAndSkin
             uniform vec4 uBetaV82Flags;       // v82.0 x=facialSculptAndNose, y=eyelidEyeIntegration, z=openMouthAndSkin
@@ -6448,7 +6456,9 @@ class VulvaGlTextureView(
                         smoothstep(-0.44, 0.28, -sign(vRestPos.x) * N.x + N.z * 0.56) * smoothstep(0.10, 0.52, archAlpha),
                         uIsLabiaArchMesh
                     );
-                    // Wet midline runoff strip extending naturally from the posterior fourchette onto the upper perineum
+"""
+        // Split from PART_3B (v117) so the late fragment pipeline has room; concatenated verbatim.
+        private const val FRAGMENT_SHADER_PART_3C = """                    // Wet midline runoff strip extending naturally from the posterior fourchette onto the upper perineum
                     float perineumRunoffMask = (1.0 - uIsLabiaArchMesh) * (1.0 - uIsGlansMesh) *
                         pelvicRegionMask * pelvicBindZGuard * (1.0 - hoodAnyW) *
                         (1.0 - smoothstep(0.055, 0.125, abs(vRestPos.x))) *
