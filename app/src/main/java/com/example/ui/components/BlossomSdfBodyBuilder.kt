@@ -508,17 +508,12 @@ internal object BlossomSdfBodyBuilder {
                 val epigastricDip = 0.022f * exp(-((x / 0.24f).let { it * it } + ((y - 2.94f) / 0.24f).let { it * it }))
                 // Calibrated sternum midline, graceful S-curved feminine collarbones, infraclavicular hollow & subtle upper pectoral plane above breasts
                 val sternalHollow = 0.022f * exp(-((x / 0.15f).let { it * it })) * smoothBell(y, 3.32f, 4.62f, 0.24f)
-                val clavY = 4.74f - 0.055f * smoothStep(0.26f, 1.16f, ax) + 0.022f * sin(ax * 2.6f)
-                val clavicleRidge = -0.036f * exp(-((y - clavY) / 0.080f).let { it * it }) * smoothBell(ax, 0.16f, 1.18f, 0.16f)
-                val supraClavHollow = 0.034f * exp(-((y - (clavY + 0.15f)) / 0.110f).let { it * it }) * smoothBell(ax, 0.24f, 1.04f, 0.18f)
-                val infraClavHollow = 0.020f * exp(-((y - (clavY - 0.155f)) / 0.115f).let { it * it }) * smoothBell(ax, 0.26f, 1.06f, 0.18f)
                 val pecSweepY = 4.26f + 0.20f * smoothStep(0.22f, 1.16f, ax)
                 val pecUpperPlane = -0.017f * exp(-((y - pecSweepY) / 0.165f).let { it * it }) * smoothBell(ax, 0.22f, 1.18f, 0.18f)
                 val deltoPecGroove = 0.014f * exp(-(((ax - 1.16f) / 0.10f).let { it * it } + ((y - 4.48f) / 0.19f).let { it * it }))
                 val sternalNotch = 0.038f * exp(-((x / 0.14f).let { it * it } + ((y - 4.82f) / 0.11f).let { it * it }))
                 dTorso += (navelDimple + navelHood + lineaAlba + hypogastricSoft + semilunarSoft + iliacCrest +
-                    costalArch + epigastricDip + sternalHollow + clavicleRidge + supraClavHollow +
-                    infraClavHollow + pecUpperPlane + deltoPecGroove + sternalNotch) * frontW
+                    costalArch + epigastricDip + sternalHollow + collarboneDistance(ax, y) + pecUpperPlane + deltoPecGroove + sternalNotch) * frontW
             }
             val backW = smoothStep(0.10f, 0.48f, zSpine - z)
             if (backW > 0.001f) {
@@ -822,21 +817,13 @@ internal object BlossomSdfBodyBuilder {
         // 5. GRACEFUL FEMININE SHOULDERS, FULLER ANATOMICAL ARMS, OVAL WRISTS, SCULPTED PALMS & NECK
         //    Natural bicep/forearm fullness proportional to thighs & torso, smooth wrist-to-palm arch, ZERO hip webbing!
         // ---------------------------------------------------------------------
-        val zShoulder = mattressSurfaceZ(4.54f) + 0.52f
-        val zElbow = mattressSurfaceZ(2.28f) + 0.36f
-        val zWrist = mattressSurfaceZ(0.42f) + 0.195f
-        val zPalm = mattressSurfaceZ(0.00f) + 0.185f
+        val zShoulder = BlossomArmIkRig.SHOULDER_Z
 
         val zNeckBase = mattressSurfaceZ(4.86f) + 0.58f
         val zNeckTop = mattressSurfaceZ(5.78f) + 0.80f
 
         // Smooth diagonal feminine trapezius curving softly from lower neck into rounded acromion
-        val dTrapezius = sdCapsule(
-            ax, y, z,
-            0.30f, 5.10f, zNeckBase - 0.10f,
-            1.28f, 4.54f, zShoulder - 0.05f,
-            0.25f, 0.27f
-        )
+        val dTrapezius = trapeziusDistance(ax, y, z, zNeckBase, zShoulder)
         // Anatomical anterior axillary fold (pectoralis-major tendon bridge linking upper chest & Tail of Spence into anterior deltoid)
         val dPecAxilla = sdCapsule(
             ax, y, z,
@@ -844,88 +831,7 @@ internal object BlossomSdfBodyBuilder {
             1.34f, 4.45f, zShoulder + 0.05f,
             0.19f, 0.18f
         )
-        // Low-profile soft feminine deltoid harmonized organically with ribcage & anterior axillary fold (NO pauldron bulge!)
-        val dDeltoid = sdEllipsoid(
-            px = ax - 1.29f,
-            py = y - 4.50f,
-            pz = z - zShoulder,
-            rx = 0.26f,
-            ry = 0.36f,
-            rz = 0.30f
-        )
-        // Anatomically proportionate upper arm with natural open armpit-to-ribcage gap below axilla (ZERO ribcage webbing!)
-        val uax0 = 1.34f; val uay0 = 4.40f; val uaz0 = zShoulder
-        val uax1 = 2.26f; val uay1 = 2.28f; val uaz1 = zElbow
-        val uadx = uax1 - uax0; val uady = uay1 - uay0; val uadz = uaz1 - uaz0
-        val uaLen2 = uadx * uadx + uady * uady + uadz * uadz
-        val hUpperArm = (((ax - uax0) * uadx + (y - uay0) * uady + (z - uaz0) * uadz) / uaLen2).coerceIn(0f, 1f)
-        val uapx = ax - (uax0 + uadx * hUpperArm)
-        val uapy = y - (uay0 + uady * hUpperArm)
-        val uapz = z - (uaz0 + uadz * hUpperArm)
-        val uaDist = sqrt(uapx * uapx + uapy * uapy + uapz * uapz)
-        val bicepFullness = exp(-((hUpperArm - 0.44f) / 0.27f).let { it * it })
-        val rUpperArm = 0.338f - 0.030f * smoothStep(0.32f, 1.0f, hUpperArm) + 0.040f * bicepFullness
-        val dUpperArm = uaDist - rUpperArm
-
-        // Natural feminine forearm: smoothly narrower than upper arm below elbow, tapering gradually to a balanced oval wrist (zero Popeye bulge or skinny pinch!)
-        val fax0 = uax1; val fay0 = uay1; val faz0 = uaz1
-        val fax1 = 2.34f; val fay1 = 0.42f; val faz1 = zWrist
-        val fadx = fax1 - fax0; val fady = fay1 - fay0; val fadz = faz1 - faz0
-        val faLen2 = fadx * fadx + fady * fady + fadz * fadz
-        val hForearm = (((ax - fax0) * fadx + (y - fay0) * fady + (z - faz0) * fadz) / faLen2).coerceIn(0f, 1f)
-        val fapx = ax - (fax0 + fadx * hForearm)
-        val fapy = y - (fay0 + fady * hForearm)
-        val fapz = z - (faz0 + fadz * hForearm)
-        val faDist = sqrt(fapx * fapx + fapy * fapy + fapz * fapz)
-        val forearmBelly = exp(-((hForearm - 0.20f) / 0.22f).let { it * it })
-        val rForearmBase = 0.308f - 0.080f * smoothStep(0.08f, 1.0f, hForearm) + 0.022f * forearmBelly
-        val distalOvalW = smoothStep(0.38f, 1.0f, hForearm)
-        val rForearm = if (distalOvalW > 0.001f && faDist > 1e-4f) {
-            val zComp = abs(fapz / faDist)
-            rForearmBase * (1f - 0.32f * distalOvalW * zComp * zComp)
-        } else {
-            rForearmBase
-        }
-        val dForearm = faDist - rForearm
-
-        // Balanced oval wrist & compact interior carpal core (high-res sculpted parametric palm mesh wraps flush outside with zero voxel blobbiness!)
-        val dWristBridge = sdEllipsoid(
-            px = ax - 2.365f,
-            py = y - 0.26f,
-            pz = z - (zWrist * 0.5f + zPalm * 0.5f),
-            rx = 0.190f,
-            ry = 0.195f,
-            rz = 0.130f
-        )
-        val dPalmCore = sdEllipsoid(
-            px = ax - 2.415f,
-            py = y - (-0.02f),
-            pz = z - zPalm,
-            rx = 0.185f,
-            ry = 0.245f,
-            rz = 0.116f
-        )
-        // Subtle posterior elbow olecranon landmark + faint anterior cubital fossa crease (preserves v6.0/v6.1 arm widths!)
-        val dOlecranon = sdEllipsoid(
-            px = ax - 2.28f,
-            py = y - 2.26f,
-            pz = z - (zElbow - 0.15f),
-            rx = 0.155f,
-            ry = 0.180f,
-            rz = 0.145f
-        )
-        val dPalm = smin(dPalmCore, dWristBridge, 0.085f)
-        var dArmChain = smin(
-            smin(dDeltoid, dUpperArm, 0.24f),
-            smin(dForearm, dPalm, 0.090f),
-            0.12f
-        )
-        dArmChain = smin(dArmChain, dOlecranon, 0.14f)
-        if (y in 2.02f..2.58f && ax > 1.92f && z > zElbow + 0.06f) {
-            val cubitalDip = exp(-(((ax - 2.24f) / 0.19f).let { it * it } + ((y - 2.30f) / 0.13f).let { it * it })) *
-                smoothStep(zElbow + 0.08f, zElbow + 0.28f, z)
-            dArmChain += 0.015f * cubitalDip
-        }
+        val dArmChain = armDistance(ax, y, z, zShoulder)
         val dShoulderArm = smin(dTrapezius, dArmChain, 0.24f)
 
         // Classical-length graceful feminine cervical neck with subtle mid-neck taper & lordosis flowing smoothly into skull base
@@ -949,7 +855,12 @@ internal object BlossomSdfBodyBuilder {
                     smoothBell(y, 4.86f, 5.58f, 0.12f) * antThroatMask
                 val jugularHollow = 0.020f * exp(-((ax / 0.14f).let { it * it } + ((y - 4.88f) / 0.11f).let { it * it })) *
                     smoothStep(0.06f, 0.28f, z - neckZRef)
-                dNeck += scmRidge + jugularHollow
+                // Blend each narrow SCM into a broader clavicular attachment, with
+                // a small central throat plane above the notch. Fade below the stitch.
+                val base = smoothBell(y, 4.85f, 5.09f, 0.12f) * antThroatMask
+                val insertion = exp(-((ax - (scmTargetX + 0.085f)) / 0.138f).let { it * it })
+                val throat = exp(-(ax / 0.105f).let { it * it }) * smoothStep(4.90f, 5.08f, y)
+                dNeck += scmRidge + jugularHollow - base * (0.026f * insertion + 0.015f * throat)
             }
             // Delicate supraclavicular hollow directly above the lateral collarbone sweeping into the trapezius slope
             val supraClav = 0.015f * exp(-(((ax - 0.62f) / 0.22f).let { it * it } + ((y - 4.92f) / 0.11f).let { it * it })) *
@@ -1181,20 +1092,15 @@ internal object BlossomSdfBodyBuilder {
                 val costalArch = -0.026f * exp(-((y - costalY) / 0.16f).let { it * it }) * smoothBell(ax, 0.14f, 1.04f, 0.18f)
                 val epigastricDip = 0.022f * exp(-((x / 0.24f).let { it * it } + ((y - 2.94f) / 0.24f).let { it * it }))
                 val sternalHollow = 0.022f * exp(-((x / 0.15f).let { it * it })) * smoothBell(y, 3.32f, 4.62f, 0.24f)
-                val clavY = 4.74f - 0.055f * smoothStep(0.26f, 1.16f, ax) + 0.022f * sin(ax * 2.6f)
-                val clavicleRidge = -0.036f * exp(-((y - clavY) / 0.080f).let { it * it }) * smoothBell(ax, 0.16f, 1.18f, 0.16f)
-                val supraClavHollow = 0.034f * exp(-((y - (clavY + 0.15f)) / 0.110f).let { it * it }) * smoothBell(ax, 0.24f, 1.04f, 0.18f)
-                val infraClavHollow = 0.020f * exp(-((y - (clavY - 0.155f)) / 0.115f).let { it * it }) * smoothBell(ax, 0.26f, 1.06f, 0.18f)
                 val pecSweepY = 4.26f + 0.20f * smoothStep(0.22f, 1.16f, ax)
                 val pecUpperPlane = -0.017f * exp(-((y - pecSweepY) / 0.165f).let { it * it }) * smoothBell(ax, 0.22f, 1.18f, 0.18f)
                 val deltoPecGroove = 0.014f * exp(-(((ax - 1.16f) / 0.10f).let { it * it } + ((y - 4.48f) / 0.19f).let { it * it }))
                 val sternalNotch = 0.038f * exp(-((x / 0.14f).let { it * it } + ((y - 4.82f) / 0.11f).let { it * it }))
-                dTorso += (costalArch + epigastricDip + sternalHollow + clavicleRidge + supraClavHollow +
-                    infraClavHollow + pecUpperPlane + deltoPecGroove + sternalNotch) * frontW
+                dTorso += (costalArch + epigastricDip + sternalHollow + collarboneDistance(ax, y) + pecUpperPlane + deltoPecGroove + sternalNotch) * frontW
             }
         }
 
-        val zShoulder = mattressSurfaceZ(4.54f) + 0.52f
+        val zShoulder = BlossomArmIkRig.SHOULDER_Z
         val dPecAxilla = sdCapsule(
             ax, y, z,
             0.84f, 4.28f, zShoulder + 0.20f,
@@ -1226,6 +1132,146 @@ internal object BlossomSdfBodyBuilder {
     internal fun isRestingHandOrDistalForearm(ax: Float, y: Float, z: Float): Boolean =
         y in -0.50f..0.44f && ax > 2.04f && z < -0.66f
 
+    // Keep the collarbone wider than a voxel. The medial head rises out of the
+    // sternal notch, dips and then turns up again towards the acromion.
+    private fun collarboneDistance(ax: Float, y: Float): Float {
+        if (y < 4.05f || ax > 1.46f) return 0f
+        val sweep = smoothStep(0.17f, 0.83f, ax)
+        val height = 4.755f - 0.092f * sweep + 0.062f * smoothStep(0.81f, 1.24f, ax)
+        val dy = y - height
+        val span = smoothBell(ax, 0.16f, 1.25f, 0.16f)
+        val ridge = -0.047f * exp(-(dy / 0.108f).let { it * it })
+        val hollow = 0.026f * exp(-((dy - 0.17f) / 0.135f).let { it * it })
+        val lowerPlane = 0.013f * exp(-((dy + 0.18f) / 0.148f).let { it * it })
+        return span * (ridge + (hollow + lowerPlane) * smoothStep(0.15f, 0.44f, ax))
+    }
+
+    private fun trapeziusDistance(ax: Float, y: Float, z: Float, neckZ: Float, shoulderZ: Float): Float {
+        // Shallow concave slope between the base of the neck and the shoulder cap.
+        // Leave the stitched ring at y=5.27 and its normal samples untouched.
+        val drop = if (y > 4.60f && y < 5.21f) {
+            0.058f * smoothBell(ax, 0.58f, 1.07f, 0.25f) * smoothBell(y, 4.75f, 5.06f, 0.15f)
+        } else 0f
+        return sdCapsule(
+            ax, y + drop, z,
+            0.30f, 5.10f, neckZ - 0.10f,
+            1.28f, 4.54f, shoulderZ - 0.05f,
+            0.25f, 0.27f
+        )
+    }
+
+    // The arm rig derives skinning weights from the same surface as the mesher.
+    private fun armDistance(ax: Float, y: Float, z: Float, zShoulder: Float): Float {
+        val zElbow = BlossomArmIkRig.ELBOW_Z
+        val zWrist = BlossomArmIkRig.WRIST_Z
+        val zPalm = BlossomArmIkRig.PALM_TIP_Z
+        // Deltoid cap at the shoulder joint.
+        val dDeltoid = sdEllipsoid(
+            px = ax - 1.29f,
+            py = y - 4.50f,
+            pz = z - zShoulder,
+            rx = 0.26f,
+            ry = 0.36f,
+            rz = 0.30f
+        )
+        // Upper arm and forearm axes follow the skeleton in its resting pose.
+        val uax0 = BlossomArmIkRig.SHOULDER_AX
+        val uay0 = BlossomArmIkRig.SHOULDER_Y
+        val uaz0 = zShoulder
+        val uax1 = BlossomArmIkRig.ELBOW_AX
+        val uay1 = BlossomArmIkRig.ELBOW_Y
+        val uaz1 = zElbow
+        val uadx = uax1 - uax0; val uady = uay1 - uay0; val uadz = uaz1 - uaz0
+        val uaLen2 = uadx * uadx + uady * uady + uadz * uadz
+        val hUpperArm = (((ax - uax0) * uadx + (y - uay0) * uady + (z - uaz0) * uadz) / uaLen2).coerceIn(0f, 1f)
+        val uapx = ax - (uax0 + uadx * hUpperArm)
+        val uapy = y - (uay0 + uady * hUpperArm)
+        val uapz = z - (uaz0 + uadz * hUpperArm)
+        val uaDist = sqrt(uapx * uapx + uapy * uapy + uapz * uapz)
+        val bicepFullness = exp(-((hUpperArm - 0.44f) / 0.27f).let { it * it })
+        val rUpperArm = 0.338f - 0.043f * smoothStep(0.32f, 1.0f, hUpperArm) + 0.040f * bicepFullness
+        // A fuller lateral deltoid gives way to a softer, deeper biceps belly.
+        // The offsets vanish at the joint centres so capsule caps stay round.
+        val upperPlane = if (hUpperArm > 0f && hUpperArm < 1f) {
+            val cap = smoothBell(hUpperArm, 0.09f, 0.26f, 0.09f)
+            val belly = smoothBell(hUpperArm, 0.32f, 0.69f, 0.18f)
+            val lateral = (uapx / rUpperArm).coerceIn(-1f, 1f)
+            val front = (uapz / rUpperArm).coerceIn(-1f, 1f)
+            0.032f * cap * lateral + belly * (0.024f * front * front - 0.012f)
+        } else 0f
+        val dUpperArm = uaDist - rUpperArm - upperPlane
+
+        // Progressively flatten the forearm towards the wrist.
+        val fax0 = uax1; val fay0 = uay1; val faz0 = uaz1
+        val fax1 = BlossomArmIkRig.WRIST_AX
+        val fay1 = BlossomArmIkRig.WRIST_Y
+        val faz1 = zWrist
+        val fadx = fax1 - fax0; val fady = fay1 - fay0; val fadz = faz1 - faz0
+        val faLen2 = fadx * fadx + fady * fady + fadz * fadz
+        val hForearm = (((ax - fax0) * fadx + (y - fay0) * fady + (z - faz0) * fadz) / faLen2).coerceIn(0f, 1f)
+        val fapx = ax - (fax0 + fadx * hForearm)
+        val fapy = y - (fay0 + fady * hForearm)
+        val fapz = z - (faz0 + fadz * hForearm)
+        val faDist = sqrt(fapx * fapx + fapy * fapy + fapz * fapz)
+        val forearmBelly = exp(-((hForearm - 0.20f) / 0.22f).let { it * it })
+        val rForearmBase = 0.295f - 0.067f * smoothStep(0.08f, 1.0f, hForearm) + 0.034f * forearmBelly
+        val distalOvalW = smoothStep(0.38f, 1.0f, hForearm)
+        val rForearm = if (distalOvalW > 0.001f && faDist > 1e-4f) {
+            val zComp = abs(fapz / faDist)
+            rForearmBase * (1f - 0.32f * distalOvalW * zComp * zComp)
+        } else {
+            rForearmBase
+        }
+        // Radial muscle mass sits just below the elbow. Roll into the flatter
+        // tendon plane before the wrist without changing the palm connection.
+        val forearmPlane = if (hForearm > 0f && hForearm < 0.88f) {
+            val radial = ((fapx + 0.38f * fapz) / rForearmBase).coerceIn(-1f, 1f)
+            0.025f * radial * smoothBell(hForearm, 0.14f, 0.36f, 0.14f) -
+                0.012f * smoothBell(hForearm, 0.49f, 0.72f, 0.16f)
+        } else 0f
+        val dForearm = faDist - rForearm - forearmPlane
+
+        // The separate palm mesh wraps around this carpal core.
+        val dWristBridge = sdEllipsoid(
+            px = ax - 2.365f,
+            py = y - 0.26f,
+            pz = z - (zWrist * 0.5f + zPalm * 0.5f),
+            rx = 0.190f,
+            ry = 0.195f,
+            rz = 0.130f
+        )
+        val dPalmCore = sdEllipsoid(
+            px = ax - 2.415f,
+            py = y - (-0.02f),
+            pz = z - zPalm,
+            rx = 0.185f,
+            ry = 0.245f,
+            rz = 0.116f
+        )
+        // Posterior olecranon and anterior cubital hollow.
+        val dOlecranon = sdEllipsoid(
+            px = ax - 2.28f,
+            py = y - 2.26f,
+            pz = z - (zElbow - 0.15f),
+            rx = 0.155f,
+            ry = 0.180f,
+            rz = 0.145f
+        )
+        val dPalm = smin(dPalmCore, dWristBridge, 0.085f)
+        var dArmChain = smin(
+            smin(dDeltoid, dUpperArm, 0.24f),
+            smin(dForearm, dPalm, 0.090f),
+            0.12f
+        )
+        dArmChain = smin(dArmChain, dOlecranon, 0.14f)
+        if (y in 2.02f..2.58f && ax > 1.92f && z > zElbow + 0.06f) {
+            val cubitalDip = exp(-(((ax - 2.24f) / 0.19f).let { it * it } + ((y - 2.30f) / 0.13f).let { it * it })) *
+                smoothStep(zElbow + 0.08f, zElbow + 0.28f, z)
+            dArmChain += 0.011f * cubitalDip
+        }
+        return dArmChain
+    }
+
     fun evaluateArmVsTorsoWeight(x: Float, y: Float, z: Float): Float {
         val ax = abs(x)
         if (ax < 0.96f || y < -0.85f || y > 5.04f) return 0f
@@ -1255,100 +1301,17 @@ internal object BlossomSdfBodyBuilder {
         val dTorso = sqrt(max(dRadTorso, 0f).let { it * it } + max(dyTorso, 0f).let { it * it }) +
             min(max(dRadTorso, dyTorso), 0f) - capR
 
-        val zShoulder = mattressSurfaceZ(4.54f) + 0.52f
-        val zElbow = mattressSurfaceZ(2.28f) + 0.36f
-        val zWrist = mattressSurfaceZ(0.42f) + 0.195f
-        val zPalm = mattressSurfaceZ(0.00f) + 0.185f
+        val zShoulder = BlossomArmIkRig.SHOULDER_Z
         val zNeckBase = mattressSurfaceZ(4.86f) + 0.58f
 
-        val dTrapezius = sdCapsule(
-            ax, y, z,
-            0.30f, 5.10f, zNeckBase - 0.10f,
-            1.28f, 4.54f, zShoulder - 0.05f,
-            0.25f, 0.27f
-        )
+        val dTrapezius = trapeziusDistance(ax, y, z, zNeckBase, zShoulder)
         val dPecAxilla = sdCapsule(
             ax, y, z,
             0.84f, 4.28f, zShoulder + 0.20f,
             1.34f, 4.45f, zShoulder + 0.05f,
             0.19f, 0.18f
         )
-        val dDeltoid = sdEllipsoid(
-            px = ax - 1.29f,
-            py = y - 4.50f,
-            pz = z - zShoulder,
-            rx = 0.26f,
-            ry = 0.36f,
-            rz = 0.30f
-        )
-
-        val uax0 = 1.34f; val uay0 = 4.40f; val uaz0 = zShoulder
-        val uax1 = 2.26f; val uay1 = 2.28f; val uaz1 = zElbow
-        val uadx = uax1 - uax0; val uady = uay1 - uay0; val uadz = uaz1 - uaz0
-        val uaLen2 = uadx * uadx + uady * uady + uadz * uadz
-        val hUpperArm = (((ax - uax0) * uadx + (y - uay0) * uady + (z - uaz0) * uadz) / uaLen2).coerceIn(0f, 1f)
-        val uapx = ax - (uax0 + uadx * hUpperArm)
-        val uapy = y - (uay0 + uady * hUpperArm)
-        val uapz = z - (uaz0 + uadz * hUpperArm)
-        val uaDist = sqrt(uapx * uapx + uapy * uapy + uapz * uapz)
-        val bicepFullness = exp(-((hUpperArm - 0.44f) / 0.27f).let { it * it })
-        val rUpperArm = 0.338f - 0.030f * smoothStep(0.32f, 1.0f, hUpperArm) + 0.040f * bicepFullness
-        val dUpperArm = uaDist - rUpperArm
-
-        val fax0 = uax1; val fay0 = uay1; val faz0 = uaz1
-        val fax1 = 2.34f; val fay1 = 0.42f; val faz1 = zWrist
-        val fadx = fax1 - fax0; val fady = fay1 - fay0; val fadz = faz1 - faz0
-        val faLen2 = fadx * fadx + fady * fady + fadz * fadz
-        val hForearm = (((ax - fax0) * fadx + (y - fay0) * fady + (z - faz0) * fadz) / faLen2).coerceIn(0f, 1f)
-        val fapx = ax - (fax0 + fadx * hForearm)
-        val fapy = y - (fay0 + fady * hForearm)
-        val fapz = z - (faz0 + fadz * hForearm)
-        val faDist = sqrt(fapx * fapx + fapy * fapy + fapz * fapz)
-        val forearmBelly = exp(-((hForearm - 0.20f) / 0.22f).let { it * it })
-        val rForearmBase = 0.308f - 0.080f * smoothStep(0.08f, 1.0f, hForearm) + 0.022f * forearmBelly
-        val distalOvalW = smoothStep(0.38f, 1.0f, hForearm)
-        val rForearm = if (distalOvalW > 0.001f && faDist > 1e-4f) {
-            val zComp = abs(fapz / faDist)
-            rForearmBase * (1f - 0.32f * distalOvalW * zComp * zComp)
-        } else {
-            rForearmBase
-        }
-        val dForearm = faDist - rForearm
-
-        val dWristBridge = sdEllipsoid(
-            px = ax - 2.365f,
-            py = y - 0.26f,
-            pz = z - (zWrist * 0.5f + zPalm * 0.5f),
-            rx = 0.190f,
-            ry = 0.195f,
-            rz = 0.130f
-        )
-        val dPalmCore = sdEllipsoid(
-            px = ax - 2.415f,
-            py = y - (-0.02f),
-            pz = z - zPalm,
-            rx = 0.185f,
-            ry = 0.245f,
-            rz = 0.116f
-        )
-        val dOlecranon = sdEllipsoid(
-            px = ax - 2.28f,
-            py = y - 2.26f,
-            pz = z - (zElbow - 0.15f),
-            rx = 0.155f,
-            ry = 0.180f,
-            rz = 0.145f
-        )
-        val dPalm = smin(dPalmCore, dWristBridge, 0.085f)
-        val dArmChain = smin(
-            smin(
-                smin(dDeltoid, dUpperArm, 0.24f),
-                smin(dForearm, dPalm, 0.090f),
-                0.12f
-            ),
-            dOlecranon,
-            0.14f
-        )
+        val dArmChain = armDistance(ax, y, z, zShoulder)
 
         val dTorsoAnchor = min(min(dTorso, dTrapezius), dPecAxilla)
         // Smooth SDF ownership transition across true axilla/shoulder crease (wide 0.34f blend at shoulder/axilla,

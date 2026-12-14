@@ -1805,17 +1805,20 @@ fun InteractiveVulva3DCanvas(
         legsEnabled: Boolean = showExperimentalLegs
     ): VulvaCamera3D {
         val base = preset.resolveCamera(legsEnabled).copy(fovDeg = cameraFovDeg)
-        return if (responsiveCameraFraming) {
+        if (!responsiveCameraFraming) return base
+        val panelOpen = showBetaMenu || showMovementsMenu || showCameraSettings
+        return if (legsEnabled && (preset == CameraAnglePreset.FULL_LEGS ||
+                preset == CameraAnglePreset.LEFT_34 || preset == CameraAnglePreset.RIGHT_34)) {
+            frameBlossomFullBody(base, viewportAspect, panelOpen && viewportWidthDp < 720f, talkAlphaEnabled)
+        } else {
             computeResponsiveCameraFraming(
                 base = base,
                 aspect = viewportAspect,
                 viewportWidthDp = viewportWidthDp,
-                hasFloatingPanelOpen = showBetaMenu || showMovementsMenu || showCameraSettings,
+                hasFloatingPanelOpen = panelOpen,
                 hasBottomOverlay = talkAlphaEnabled,
                 isFullBody = legsEnabled
             )
-        } else {
-            base
         }
     }
 
@@ -1849,6 +1852,7 @@ fun InteractiveVulva3DCanvas(
     // Strictly skips whenever the user has made an intentional manual camera adjustment!
     LaunchedEffect(
         responsiveCameraFraming,
+        cameraFovDeg,
         activePresetOrdinal,
         hasManualCameraAdjustment,
         showExperimentalLegs,
