@@ -1190,14 +1190,14 @@ internal object BlossomSdfBodyBuilder {
         val uaDist = sqrt(uapx * uapx + uapy * uapy + uapz * uapz)
         val bicepFullness = exp(-((hUpperArm - 0.44f) / 0.27f).let { it * it })
         val rUpperArm = 0.338f - 0.043f * smoothStep(0.32f, 1.0f, hUpperArm) + 0.040f * bicepFullness
-        // A fuller lateral deltoid gives way to a softer, deeper biceps belly.
-        // The offsets vanish at the joint centres so capsule caps stay round.
+        // The shoulder already has a deltoid cap. Blend in the lateral muscle
+        // below it so the two volumes don't widen the shoulder at the joint.
         val upperPlane = if (hUpperArm > 0f && hUpperArm < 1f) {
-            val cap = smoothBell(hUpperArm, 0.09f, 0.26f, 0.09f)
+            val deltoid = smoothBell(hUpperArm, 0.17f, 0.26f, 0.09f)
             val belly = smoothBell(hUpperArm, 0.32f, 0.69f, 0.18f)
             val lateral = (uapx / rUpperArm).coerceIn(-1f, 1f)
             val front = (uapz / rUpperArm).coerceIn(-1f, 1f)
-            0.032f * cap * lateral + belly * (0.024f * front * front - 0.012f)
+            0.020f * deltoid * lateral + belly * (0.024f * front * front - 0.012f)
         } else 0f
         val dUpperArm = uaDist - rUpperArm - upperPlane
 
@@ -1213,7 +1213,7 @@ internal object BlossomSdfBodyBuilder {
         val fapy = y - (fay0 + fady * hForearm)
         val fapz = z - (faz0 + fadz * hForearm)
         val faDist = sqrt(fapx * fapx + fapy * fapy + fapz * fapz)
-        val forearmBelly = exp(-((hForearm - 0.20f) / 0.22f).let { it * it })
+        val forearmBelly = exp(-((hForearm - 0.20f) / 0.28f).let { it * it })
         val rForearmBase = 0.295f - 0.067f * smoothStep(0.08f, 1.0f, hForearm) + 0.034f * forearmBelly
         val distalOvalW = smoothStep(0.38f, 1.0f, hForearm)
         val rForearm = if (distalOvalW > 0.001f && faDist > 1e-4f) {
@@ -1222,12 +1222,11 @@ internal object BlossomSdfBodyBuilder {
         } else {
             rForearmBase
         }
-        // Radial muscle mass sits just below the elbow. Roll into the flatter
-        // tendon plane before the wrist without changing the palm connection.
-        val forearmPlane = if (hForearm > 0f && hForearm < 0.88f) {
+        // Shift fullness toward the radial side below the elbow. Let the base
+        // taper and oval section alone shape the transition into the wrist.
+        val forearmPlane = if (hForearm > 0f && hForearm < 0.50f) {
             val radial = ((fapx + 0.38f * fapz) / rForearmBase).coerceIn(-1f, 1f)
-            0.025f * radial * smoothBell(hForearm, 0.14f, 0.36f, 0.14f) -
-                0.012f * smoothBell(hForearm, 0.49f, 0.72f, 0.16f)
+            0.025f * radial * smoothBell(hForearm, 0.14f, 0.36f, 0.14f)
         } else 0f
         val dForearm = faDist - rForearm - forearmPlane
 
