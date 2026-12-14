@@ -4604,7 +4604,13 @@ internal object BlossomUpperBodyBuilder {
                     val splitHalf = 0.012f + 0.102f * cornerRamp * cornerRamp
                     val belowExt = smoothStep(splitHalf, -splitHalf, dyFromSlit)
                     val belowTopo = smoothStep(0.65f, -0.65f, oSign)
-                    val topoTrust = max(isSleeve, smoothStep(0.05f, 0.35f, abs(oSign)))
+                    // Subdivision carries fractional lip signs into the surrounding skin.
+                    // Away from the seam, those weights pulled the philtrum down with the jaw
+                    // and pinched the skin beside the corners when the mouth opened.
+                    val seamWeight = if (!v84Original && !v84RefinedBaseline) {
+                        1f - smoothStep(0.036f, 0.072f, abs(dyFromSlit))
+                    } else 1f
+                    val topoTrust = max(isSleeve, seamWeight * smoothStep(0.05f, 0.35f, abs(oSign)))
                     val finalBelowW = belowExt * (1f - topoTrust) + belowTopo * topoTrust
 
                     val aboveExt = 1f - belowExt
