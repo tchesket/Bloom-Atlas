@@ -207,6 +207,9 @@ internal object BlossomArmIkRig {
         val wClavicle: FloatArray = FloatArray(bodyVertIndices.size),
         val wAxilla: FloatArray = FloatArray(bodyVertIndices.size)
     ) {
+        // Share the solved elbows with the linen contact shadow pass.
+        @Volatile var lastLeftElbowPos: Vec3 = Vec3(-ELBOW_AX, ELBOW_Y, ELBOW_Z)
+        @Volatile var lastRightElbowPos: Vec3 = Vec3(ELBOW_AX, ELBOW_Y, ELBOW_Z)
         // v64.0 Live solved wrist & palm center coordinates so GPU breathing translates hands rigidly
         // and distributes breathing smoothly along the forearm without torso-wall slicing or x=0 sign flips.
         @Volatile var lastLeftWristPos: Vec3 = Vec3(-WRIST_AX, WRIST_Y, WRIST_Z)
@@ -2061,6 +2064,8 @@ internal object BlossomArmIkRig {
         useJointVolumePreservation: Boolean = false
     ) {
 
+        cache.lastLeftElbowPos = leftSol.elbow
+        cache.lastRightElbowPos = rightSol.elbow
         cache.lastLeftWristPos = leftSol.wrist
         cache.lastRightWristPos = rightSol.wrist
         cache.lastLeftPalmPos = leftSol.poseHand.localToWorldPoint(0f, 0.34f, 0f)

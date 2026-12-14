@@ -2340,6 +2340,26 @@ internal object BlossomCraniofacialV84Builder {
                 normalWeights[i] = side * edge * max(cheek, jaw)
             }
 
+            // Ease the narrow crease where the cheek meets the mouth on the Refined mesh.
+            // Only move the exterior along local Z. Keep the lip line and the moving seal intact.
+            if (normalWeights != null && od == 0f && tag != TAG_LIP_FISSURE &&
+                ax in 0.15f..0.24f && ly in -0.45f..-0.32f && lz > 0.66f
+            ) {
+                val end = lipPartYAt(1f)
+                val blend = smoothStep(0.15f, 0.171f, ax) * (1f - smoothStep(0.205f, 0.24f, ax)) *
+                    (1f - smoothStep(0.028f, 0.060f, abs(ly - end)))
+                val dx = ax - LIP_HALF_W
+                // The fold and the small pad outside it overlap. Relax both, leaving a little
+                // more definition on one side without raising or lowering either corner.
+                val fold = bell(dx, 0.006f, 0.018f) * bell(ly, end + 0.26f * (dx - 0.004f), 0.015f)
+                val pad = bell(dx, 0.032f, 0.024f) * bell(ly, end + 0.005f, 0.026f)
+                val relief = (if (lx < 0f) 0.0044f else 0.0051f) * fold - 0.0017f * pad
+                val shift = blend * relief * BlossomUpperBodyBuilder.V84_HEAD_SCALE
+                wy -= shift * BlossomUpperBodyBuilder.SIN_PITCH
+                wz += shift * BlossomUpperBodyBuilder.COS_PITCH
+                normalWeights[i] = max(normalWeights[i], blend)
+            }
+
             val dst = i * stride
             data[dst] = wx; data[dst + 1] = wy; data[dst + 2] = wz
             data[dst + 3] = nx; data[dst + 4] = ny; data[dst + 5] = nz
@@ -2796,7 +2816,7 @@ internal object BlossomCraniofacialV84Builder {
         return exp(-t * t)
     }
 
-    // Both local sculpts share one normal pass. Newly inserted vertices always need normalization.
+    // Local sculpts share one normal pass. Newly inserted vertices always need normalization.
     private fun blendSculptNormals(t: ShortArray, data: FloatArray, baseCount: Int, weights: FloatArray) {
         fun sq(x: Float) = x * x
         val count = weights.size

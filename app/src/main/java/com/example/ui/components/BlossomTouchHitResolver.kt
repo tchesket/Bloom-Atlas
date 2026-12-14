@@ -89,7 +89,8 @@ internal class BlossomCameraProjector(
     aspect: Float
 ) {
     private val safeAspect = aspect.coerceAtLeast(0.1f)
-    private val focal = (1.0 / tan(Math.toRadians(20.0))).toFloat() // fovy = 40 deg
+    private val fov = cam.fovDeg.coerceIn(VulvaGlTextureView.MIN_FOV_DEG, VulvaGlTextureView.MAX_FOV_DEG)
+    private val focal = (1.0 / tan(Math.toRadians(fov * 0.5))).toFloat()
 
     private val eyeX: Float
     private val eyeY: Float
@@ -108,15 +109,15 @@ internal class BlossomCameraProjector(
     private val fwdZ: Float
 
     init {
-        val radius = 2.82f / cam.zoom.coerceIn(0.10f, 1.95f)
+        val radius = cam.orbitRadius()
         val yawRad = Math.toRadians(cam.yawDeg.toDouble()).toFloat()
         val pitchRad = Math.toRadians(cam.pitchDeg.toDouble()).toFloat()
 
-        eyeX = radius * cos(pitchRad) * sin(yawRad)
+        eyeX = cam.targetX + radius * cos(pitchRad) * sin(yawRad)
         eyeY = cam.targetY + radius * sin(pitchRad)
         eyeZ = cam.targetZ + radius * cos(pitchRad) * cos(yawRad)
 
-        val fx = 0f - eyeX
+        val fx = cam.targetX - eyeX
         val fy = cam.targetY - eyeY
         val fz = cam.targetZ - eyeZ
         val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)

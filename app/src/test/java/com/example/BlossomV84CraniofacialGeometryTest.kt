@@ -1526,6 +1526,50 @@ class BlossomV84CraniofacialGeometryTest {
     }
 
     @Test
+    fun refinedLipCornersHaveAGentleFoldOnBothSides() {
+        val head = BlossomCraniofacialV84Builder.buildV84HeadMesh()
+        val data = head.mesh.vertexData
+        val cornerY = BlossomCraniofacialV84Builder.lipPartYAt(1f)
+        // Measure the turn of the final surface across the dimple. The previous sharp
+        // crease changed the outward component of the normal by more than 0.5.
+        for (side in listOf(-1f, 1f)) {
+            var low = 1f
+            var high = -1f
+            var samples = 0
+            for (i in 0 until head.headNeckVertCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                val p = BlossomUpperBodyBuilder.v84HeadWorldToLocal(data[k], data[k + 1], data[k + 2])
+                if (side * p[0] !in 0.170f..0.200f || abs(p[1] - cornerY) > 0.012f ||
+                    p[2] < 0.68f || data[k + 6] >= 0.08f) continue
+                val outward = side * data[k + 3]
+                low = min(low, outward)
+                high = max(high, outward)
+                samples++
+            }
+            assertTrue("Missing skin around the lip corner on side $side", samples >= 12)
+            assertTrue("Lip fold too flat or too sharp on side $side", high - low in 0.10f..0.38f)
+        }
+    }
+
+    @Test
+    fun refinedUpperLipSkinDoesNotFollowTheLowerJaw() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(v84State(), includeLithotomyBody = true)
+        val rest = extractFloatSnapshot(scene.blossomHeadMesh)
+        scene.update(v84State(mouthOpen = 1f), includeLithotomyBody = true)
+        val open = extractFloatSnapshot(scene.blossomHeadMesh)
+        var samples = 0
+        for (k in rest.indices step DynamicGlMesh.FLOATS_PER_VERTEX) {
+            val p = BlossomUpperBodyBuilder.v84HeadWorldToLocal(rest[k], rest[k + 1], rest[k + 2])
+            if (abs(p[0]) > 0.085f || p[1] !in -0.345f..-0.305f || p[2] < 0.75f) continue
+            val moved = BlossomUpperBodyBuilder.v84HeadWorldToLocal(open[k], open[k + 1], open[k + 2])
+            assertTrue("Skin above the upper lip folded down during opening", moved[1] >= p[1] - 0.001f)
+            samples++
+        }
+        assertTrue("Missing upper lip skin samples", samples >= 20)
+    }
+
+    @Test
     fun refinedLowerFaceTapersBelowTheMouthToASmallerChin() {
         // Owner (Round 5): the jaw read slightly masculine — the lower face stayed broad down to a wide, flat-bottomed
         // chin. Old geometry: half-widths 0.3398 / 0.2991 / 0.2158 at y -0.49 / -0.55 / -0.64.
