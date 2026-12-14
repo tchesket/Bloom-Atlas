@@ -812,6 +812,56 @@ class VulvaAnatomySceneMesh {
         val u = c.toFloat() / (archCols - 1)
         if (u > 0.35f) { val t = (u - 0.35f) / (1f - 0.35f); sin(t * PI.toFloat()) * (1f - t) } else 0f
     }
+    private val archInnerTangleU = FloatArray(archCols) { c ->
+        val u = c.toFloat() / (archCols - 1)
+        if (u > 0.14f && u < 0.64f) smoothStep(0.14f, 0.26f, u) * (1f - smoothStep(0.36f, 0.64f, u)) else 0f
+    }
+    private val archBaseInnerTuck = FloatArray(archCols) { c ->
+        val u = c.toFloat() / (archCols - 1)
+        -0.014f * (1f - smoothStep(0.0f, 0.16f, u))
+    }
+    private val archMedInnerTuck = FloatArray(archCols) { c ->
+        val u = c.toFloat() / (archCols - 1)
+        -0.0038f * (1f - smoothStep(0.0f, 0.065f, u))
+    }
+    private val archOuterTuck = FloatArray(archCols) { c ->
+        val u = c.toFloat() / (archCols - 1)
+        -0.0034f * smoothStep(0.91f, 1.0f, u)
+    }
+    private val archHoodDorsalU = FloatArray(archCols) { c ->
+        smoothStep(0.11f, 0.34f, c.toFloat() / (archCols - 1))
+    }
+    private val archHoodUpperU = FloatArray(archCols) { c ->
+        smoothStep(0.16f, 0.36f, c.toFloat() / (archCols - 1))
+    }
+    private val archRootShadowInnerU = FloatArray(archCols) { c ->
+        (1f - smoothStep(0.0f, 0.22f, c.toFloat() / (archCols - 1))) * 0.26f
+    }
+    private val archRootShadowOuterU = FloatArray(archCols) { c ->
+        smoothStep(0.62f, 0.84f, c.toFloat() / (archCols - 1)) * 0.06f
+    }
+    private val archSoftEdgeUAlpha = FloatArray(archCols) { c ->
+        1f - smoothStep(SEAM_E_ARCH_ALPHA_U_START, SEAM_E_ARCH_ALPHA_U_END, c.toFloat() / (archCols - 1))
+    }
+    private val archInnerRootAlphaU = FloatArray(archCols) { c ->
+        val u = c.toFloat() / (archCols - 1)
+        if (u < 0.115f) 1f - smoothStep(0.0f, 0.115f, u) else 0f
+    }
+    private val archAlignedRootU_L = FloatArray(archCols) { c ->
+        val u = c.toFloat() / (archCols - 1)
+        if (u < 0.37f) 1f - smoothStep(0.0f, 0.37f * 0.72f, u) else 0f
+    }
+    private val archAlignedRootU_R = FloatArray(archCols) { c ->
+        val u = c.toFloat() / (archCols - 1)
+        if (u < 0.35f) 1f - smoothStep(0.0f, 0.35f * 0.72f, u) else 0f
+    }
+    private val archSkirtNormalBlendU = FloatArray(archCols) { c ->
+        smoothStep(0.68f, 0.90f, c.toFloat() / (archCols - 1))
+    }
+    private val archCosFoldU = FloatArray(archCols) { c -> cos((c.toFloat() / (archCols - 1)) * 5.2f) }
+    private val archSinFoldU = FloatArray(archCols) { c -> sin((c.toFloat() / (archCols - 1)) * 5.2f) }
+    private val archCosRippleU = FloatArray(archCols) { c -> cos((c.toFloat() / (archCols - 1)) * 4.6f) }
+    private val archSinRippleU = FloatArray(archCols) { c -> sin((c.toFloat() / (archCols - 1)) * 4.6f) }
 
     private class VulvaDetailFrameParams {
         var avgOuter = 0f
@@ -843,9 +893,11 @@ class VulvaAnatomySceneMesh {
         var useUpperFloorTaper = false
         var baseIntroRx = 0.024f
         var baseIntroRy = 0.118f
+        var introGeoR = 0.055f
         var introRoundBase = 0f
         var apexY = 0.292f
         var invYSpan = 1f
+        var alignedArchMaxAbsX = 0.38f
         var spreadExpand = 0f
         var upperYHighLo = 0.47f
         var upperYHighHi = 0.63f
@@ -2974,9 +3026,13 @@ class VulvaAnatomySceneMesh {
         p.useUpperFloorTaper = s.betaV2BalancedUpperVulvaDepth || s.betaV2BalancedUpperVulvaDepthWithCrest
         p.baseIntroRx = 0.024f + p.cavityOpen * 0.068f
         p.baseIntroRy = 0.118f + p.cavityOpen * 0.056f
+        p.introGeoR = sqrt(p.baseIntroRx * p.baseIntroRy) * 1.03f
         p.introRoundBase = s.betaV3IntroitusRoundness.coerceIn(0f, 1f)
         p.apexY = 0.292f + s.hoodRetract * 0.088f
         p.invYSpan = 1f / (p.apexY - (-0.448f))
+        val maxBaseHalfW = 0.072f + s.hoodRetract * 0.016f + p.asymBase * 0.0048f + p.foldBase * 0.0133f
+        val maxSideSpread = max(s.leftInner * 0.145f + s.leftOuter * 0.058f, s.rightInner * 0.145f + s.rightOuter * 0.058f)
+        p.alignedArchMaxAbsX = min(0.38f, maxBaseHalfW + maxSideSpread + 0.050f)
         p.spreadExpand = avgOuter.coerceIn(0f, 1f) * 0.045f
         p.upperYHighLo = 0.47f + s.hoodRetract * 0.04f
         p.upperYHighHi = 0.63f + s.hoodRetract * 0.04f
@@ -3158,8 +3214,8 @@ class VulvaAnatomySceneMesh {
         val baseW = 0.100f + 0.044f * almondCurve + contS * 0.014f
         val leftWidth = baseW + s.leftOuter * 0.022f + asymS * 0.009f
         val rightWidth = (baseW + s.rightOuter * 0.022f - asymS * 0.006f).coerceAtLeast(0.068f)
-        val lDist = abs((x - w.leftCrestX) / leftWidth)
-        val rDist = abs((x - w.rightCrestX) / rightWidth)
+        val lDist = abs((x - w.leftCrestX) * (1f / leftWidth))
+        val rDist = abs((x - w.rightCrestX) * (1f / rightWidth))
         val lDist2 = lDist * lDist
         val rDist2 = rDist * rDist
         w.lDist2 = lDist2
@@ -3400,7 +3456,7 @@ class VulvaAnatomySceneMesh {
         val introRx: Float
         val introRy: Float
         if (roundS > 1e-5f) {
-            val geoR = sqrt(p.baseIntroRx * p.baseIntroRy) * 1.03f
+            val geoR = p.introGeoR
             val targetRx = min(geoR, (vestHalfW * 0.78f).coerceAtLeast(p.baseIntroRx))
             val targetRy = max(targetRx * 1.05f, min(p.baseIntroRy, max(geoR * 1.06f, 0.062f)))
             introRx = p.baseIntroRx + (targetRx - p.baseIntroRx) * roundS
@@ -3463,10 +3519,23 @@ class VulvaAnatomySceneMesh {
         s: VulvaDeformationState,
         w: VulvaDetailWork
     ): Float {
+        // Fast exact path for upper perineum band [-0.44, -0.08) without butt plug:
+        // anusShiftY == 0, rapheGrooveSpan == 0, rapheGate == 0, and aDy >= 5.25 (aR2 >= 27.5 >= 16).
+        if (!s.showButtPlug && y >= -0.44f) {
+            w.anusShiftY = 0f
+            w.rapheSpan = 0f
+            w.anusMucosaHint = 0f
+            w.anusCenterAo = 0f
+            w.anusWetnessHint = 0f
+            w.anusPigmentCore = 0f
+            val pDx = x * 5.0f
+            val pDy = (y + 0.64f) * (1f / 0.15f)
+            return 0.022f * fastExpNeg(pDx * pDx + pDy * pDy)
+        }
         val anusShiftY = (if (s.betaShortPerineum) 0.078f * smoothStep(-0.51f, -0.60f, y) else 0f) +
             (if (s.betaRealismPerinealProportion) BlossomSdfBodyBuilder.V64_PERINEAL_EXTRA_SHIFT_Y * smoothStep(-0.48f, -0.56f, y) else 0f)
         w.anusShiftY = anusShiftY
-        val pDx = x / 0.20f
+        val pDx = x * 5.0f
         val pDy = (y - (-0.64f + anusShiftY * 0.5f)) / (0.15f - anusShiftY * 0.28f).coerceAtLeast(0.085f)
         var dz = 0.022f * fastExpNeg(pDx * pDx + pDy * pDy)
 
@@ -3598,12 +3667,12 @@ class VulvaAnatomySceneMesh {
         } else {
             w.insideVestibule
         }
-        val effVestMask = if (w.medRootS > 1e-5f && y > -0.465f && y < 0.285f && abs(x) < 0.38f) {
+        val ax = abs(x)
+        val effVestMask = if (w.medRootS > 1e-5f && vestibuleColorMask < 1f && y > -0.463f && y < 0.285f && ax < p.alignedArchMaxAbsX) {
             evalAlignedVestibuleMask(x, y, s, p, vestibuleColorMask, w.medRootS)
         } else {
             vestibuleColorMask
         }
-        val ax = abs(x)
         val warmInnerLabiaMajora = if (softEdge) {
             val warmY = smoothStep(SEAM_C_WARM_MAJORA_Y_OUTER_LO, -0.36f, y) *
                 (1f - smoothStep(0.30f, SEAM_C_WARM_MAJORA_Y_OUTER_HI, y))
@@ -4114,6 +4183,25 @@ class VulvaAnatomySceneMesh {
             val rowLabiaScale = labiaMidArch * labiaMask * wrinkleTension
             val hoodRollGain = s.hoodRetract * hoodMask
             val invCrestU = 1f / crestU
+            val alignedRootArr = if (isLeft) archAlignedRootU_L else archAlignedRootU_R
+            val rowInnerTangleScale = if (foldS > 1e-5f) labiaMidArch * labiaMask * foldS else 0f
+            val rowInnerBaseEnd = crestU * (0.68f + 0.30f * blendS)
+            val rowInnerBaseScale = labiaMask * (0.94f * blendS)
+            val rowAlignedRootScale = labiaMask * (0.92f * medRootS)
+            val rowHoodDorsalScale = if (hoodMonsS > 1e-5f && hoodMask > 1e-5f) hoodMask * hoodMonsS else 0f
+            val rowHoodUpperScale = if (hoodMonsUpperS > 1e-5f && hoodMask > 1e-5f) hoodMask * hoodMonsUpperS else 0f
+            val rowRootShadowInnerMul = 1f - 0.86f * rootShadowEase * labiaMask
+            val rowInnerRootAlphaScale = blendS * labiaMask
+            val sinFoldRow = sin(foldRowBase)
+            val cosFoldRow = cos(foldRowBase)
+            val cosRippleRow = cos(rippleRowBase)
+            val sinRippleRow = sin(rippleRowBase)
+            val hasMedRoot = medRootS > 1e-5f
+            val invMedRoot = 1f - medRootS
+            val hasBlendS = blendS > 1e-5f
+            val glansInvRx = if (nonInv && hoodMask > 0.02f) 1f / (glansRx * 1.14f) else 0f
+            val glansInvRy = if (nonInv && hoodMask > 0.02f) 1f / (glansRy * 1.14f) else 0f
+            val glansHoodSmooth = if (nonInv && hoodMask > 0.02f) smoothStep(0.02f, 0.14f, hoodMask) else 0f
 
             for (c in 0 until archCols) {
                 val u = archU[c]
@@ -4125,13 +4213,12 @@ class VulvaAnatomySceneMesh {
                     effectiveCrestPos * (1f - ease) + outerSkirtWidth * ease + rolledShoulderGain * shoulderArr[c]
                 }
 
-                val radialFoldWave = fastSin(foldRowBase + u * 5.2f)
-                val fineRippleWave = fastCos(rippleRowBase - u * 4.6f)
+                // Exact trig addition identities: sin(A + B) and cos(A - B) using static u-column LUTs
+                val radialFoldWave = sinFoldRow * archCosFoldU[c] + cosFoldRow * archSinFoldU[c]
+                val fineRippleWave = cosRippleRow * archCosRippleU[c] + sinRippleRow * archSinRippleU[c]
                 val labiaFold = (0.0052f * radialFoldWave + 0.0026f * fineRippleWave) * heightFrac * rowLabiaScale
 
-                val innerTangleMask = if (foldS > 1e-5f && u > 0.14f && u < 0.64f) {
-                    smoothStep(0.14f, 0.26f, u) * (1f - smoothStep(0.36f, 0.64f, u)) * labiaMidArch * labiaMask * foldS
-                } else 0f
+                val innerTangleMask = if (rowInnerTangleScale > 1e-5f) archInnerTangleU[c] * rowInnerTangleScale else 0f
                 var innerTangleWave = 0f
                 val innerTangleZ = if (innerTangleMask > 1e-5f) {
                     val uWarp = u * 15.5f + tSin14
@@ -4156,12 +4243,10 @@ class VulvaAnatomySceneMesh {
                 val py = rowCy + rowOy * lateralOffset
 
                 val seamBlend = smoothStep(seamStart, seamEnd, u)
-                val innerBaseBlend = if (blendS > 1e-5f && u < crestU) {
-                    (1f - smoothStep(0.0f, crestU * (0.68f + 0.30f * blendS), u)) * labiaMask * (0.94f * blendS)
+                val innerBaseBlend = if (hasBlendS && u < crestU) {
+                    (1f - smoothStep(0.0f, rowInnerBaseEnd, u)) * rowInnerBaseScale
                 } else 0f
-                val alignedRootBlend = if (medRootS > 1e-5f && u < crestU) {
-                    (1f - smoothStep(0.0f, crestU * 0.72f, u)) * labiaMask * (0.92f * medRootS)
-                } else 0f
+                val alignedRootBlend = if (hasMedRoot) alignedRootArr[c] * rowAlignedRootScale else 0f
                 val bodyLerp = max(max(seamBlend, tipBlendScaled), max(innerBaseBlend, alignedRootBlend)).coerceIn(0f, 1f)
                 val needGroundMat = bodyLerp > 1e-5f
 
@@ -4176,32 +4261,30 @@ class VulvaAnatomySceneMesh {
                 val groundZ = baseCurveZ + groundMat.dz
                 archGroundZ[rowBaseIdx + c] = groundZ
 
-                val baseInnerTuck = -0.014f * (1f - smoothStep(0.0f, 0.16f, u))
-                val innerTuck = if (medRootS > 1e-5f) {
-                    baseInnerTuck * (1f - medRootS) + (-0.0038f * (1f - smoothStep(0.0f, 0.065f, u))) * medRootS
-                } else baseInnerTuck
-                val outerTuck = -0.0034f * smoothStep(0.91f, 1.0f, u)
-                var pz = groundZ + totalHeight * heightFrac + labiaFold + innerTangleZ + hoodRelief + innerTuck + outerTuck + tipSink
+                val innerTuck = if (hasMedRoot) {
+                    archBaseInnerTuck[c] * invMedRoot + archMedInnerTuck[c] * medRootS
+                } else archBaseInnerTuck[c]
+                var pz = groundZ + totalHeight * heightFrac + labiaFold + innerTangleZ + hoodRelief + innerTuck + archOuterTuck[c] + tipSink
 
-                if (nonInv && hoodMask > 0.02f) {
-                    val gU = px / (glansRx * 1.14f)
-                    val gV = (py - glansCenterY) / (glansRy * 1.14f)
+                if (glansHoodSmooth > 0f) {
+                    val gU = px * glansInvRx
+                    val gV = (py - glansCenterY) * glansInvRy
                     val gR2 = gU * gU + gV * gV
                     if (gR2 < 1.0f) {
                         val clearanceZ = glansBaseZ + glansRz * sqrt((1f - gR2).coerceAtLeast(0f)) + 0.0035f
                         if (pz < clearanceZ) {
-                            pz += (clearanceZ - pz) * (1f - smoothStep(0.78f, 1.0f, gR2)) * smoothStep(0.02f, 0.14f, hoodMask)
+                            pz += (clearanceZ - pz) * (1f - smoothStep(0.78f, 1.0f, gR2)) * glansHoodSmooth
                         }
                     }
                 }
 
                 val innerFaceMask = archInnerFaceMask[c]
                 val hoodOuterSkin = hoodMask * archHoodOuterU[c]
-                val hoodDorsalSkinW = if (hoodMonsS > 1e-5f && hoodMask > 1e-5f) {
-                    (hoodMask * smoothStep(0.11f, 0.34f, u) * hoodMonsS).coerceIn(0f, 1f)
+                val hoodDorsalSkinW = if (rowHoodDorsalScale > 1e-5f) {
+                    (archHoodDorsalU[c] * rowHoodDorsalScale).coerceIn(0f, 1f)
                 } else 0f
-                val hoodUpperDorsalW = if (hoodMonsUpperS > 1e-5f && hoodMask > 1e-5f) {
-                    (hoodMask * smoothStep(apexY - 0.030f, apexY + 0.045f, py) * smoothStep(0.16f, 0.36f, u) * hoodMonsUpperS).coerceIn(0f, 1f)
+                val hoodUpperDorsalW = if (rowHoodUpperScale > 1e-5f) {
+                    (smoothStep(apexY - 0.030f, apexY + 0.045f, py) * archHoodUpperU[c] * rowHoodUpperScale).coerceIn(0f, 1f)
                 } else 0f
                 val combinedHoodColorW = max(hoodDorsalSkinW, hoodUpperDorsalW)
 
@@ -4220,15 +4303,14 @@ class VulvaAnatomySceneMesh {
                     0.16f * freeEdgeRim * hoodMask + foldCrevice * 0.12f + tanglePigDelta).coerceIn(0f, 1f)
                 val archPigment = (rawArchPigment * (1f - combinedHoodColorW * 0.88f)).coerceIn(0f, 1f)
 
-                val rootShadow = (1f - smoothStep(0.0f, 0.22f, u)) * 0.26f * (1f - 0.86f * rootShadowEase * labiaMask) +
-                    smoothStep(0.62f, 0.84f, u) * 0.06f * labiaMask
+                val rootShadow = archRootShadowInnerU[c] * rowRootShadowInnerMul + archRootShadowOuterU[c] * labiaMask
                 val tangleAoDrop = if (innerTangleMask > 1e-5f) ((-innerTangleWave).coerceAtLeast(0f) * 0.14f) * innerTangleMask else 0f
                 val baseArchAo = (0.95f - rootShadow - foldCrevice * 0.11f - tangleAoDrop + 0.06f * heightFrac).coerceIn(0.46f, 1f)
                 val archAo = (baseArchAo + (0.98f - baseArchAo) * hoodDorsalSkinW * 0.42f).coerceIn(0.46f, 1f)
 
                 val archAlpha = if (hasSoftArchEdge) {
-                    val uAlpha = 1f - smoothStep(SEAM_E_ARCH_ALPHA_U_START, SEAM_E_ARCH_ALPHA_U_END, u)
-                    val innerRootAlpha = if (blendS > 1e-5f && u < 0.115f) 1f - (1f - smoothStep(0.0f, 0.115f, u)) * blendS * labiaMask else 1f
+                    val uAlpha = archSoftEdgeUAlpha[c]
+                    val innerRootAlpha = if (hasBlendS) 1f - archInnerRootAlphaU[c] * rowInnerRootAlphaScale else 1f
                     val tipElevAlpha = if (tipGate > 1e-5f) {
                         1f - tipGate * (1f - smoothStep(SEAM_E_ARCH_TIP_ELEV_START, SEAM_E_ARCH_TIP_ELEV_END, pz - groundZ))
                     } else 1f
@@ -4308,7 +4390,7 @@ class VulvaAnatomySceneMesh {
             val rOff = r * archCols
             val r1Off = r1 * archCols
             for (c in 0 until archCols) {
-                val normalBlend = max(smoothStep(0.68f, 0.90f, archU[c]), tipNormalBlend)
+                val normalBlend = max(archSkirtNormalBlendU[c], tipNormalBlend)
                 if (normalBlend > 0.001f) {
                     val idx = (rOff + c) * stride
                     val c0 = max(0, c - 1)

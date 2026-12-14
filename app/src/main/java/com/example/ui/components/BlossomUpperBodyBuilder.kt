@@ -180,6 +180,86 @@ internal object BlossomUpperBodyBuilder {
         val cSign = if (cosPhi >= 0f) 1f else -1f
         cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
     }
+    private val FINGER_CAP_ANGLES_DEG = floatArrayOf(20f, 40f, 60f, 78f, 90f)
+
+    // Precomputed static per-vertex nail cross-section & material tables (bit-identical to per-frame trig/pow)
+    private class StaticNailTable(isThumb: Boolean) {
+        val rowS = FloatArray(NAIL_ROWS)
+        val rowRadScale = FloatArray(NAIL_ROWS)
+        val rowRadialW = FloatArray(NAIL_ROWS)
+        val rowFwdW = FloatArray(NAIL_ROWS)
+        val rowShaftFlat = FloatArray(NAIL_ROWS)
+        val cosPhi = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val sinPhi = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val shapedCos = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val plateLift = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val nailAo = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val vAttr = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val uAttr = FloatArray(NAIL_ROWS * NAIL_COLS)
+
+        init {
+            val nailArcHalf = if (isThumb) 0.35f * PI.toFloat() else 0.30f * PI.toFloat()
+            for (r in 0 until NAIL_ROWS) {
+                val v = r.toFloat() / (NAIL_ROWS - 1)
+                val s = if (isThumb) 0.76f + v * 0.185f else 0.775f + v * 0.175f
+                val (radScale, tipAngle) = fingerRadiusProfile(s, isThumb)
+                rowS[r] = s
+                rowRadScale[r] = radScale
+                rowRadialW[r] = cos(tipAngle * 0.60f)
+                rowFwdW[r] = sin(tipAngle * 0.60f)
+                val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
+                rowShaftFlat[r] = 1f - 0.050f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
+                val vCentered = v * 2f - 1f
+                val almondWidth = sqrt((1f - vCentered * vCentered * 0.40f).coerceAtLeast(0.28f))
+                val sinV = sin(v * PI.toFloat()).coerceAtLeast(0.14f)
+                val cutAo = 0.14f * (1f - smoothStep(0f, 0.20f, v))
+                for (c in 0 until NAIL_COLS) {
+                    val u = c.toFloat() / (NAIL_COLS - 1)
+                    val uCentered = u * 2f - 1f
+                    val phi = (PI.toFloat() * 0.5f) - uCentered * nailArcHalf * almondWidth
+                    val cp = cos(phi)
+                    val sp = sin(phi)
+                    val cSign = if (cp >= 0f) 1f else -1f
+                    val sqCos = cSign * Math.pow(abs(cp).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
+                    val idx = r * NAIL_COLS + c
+                    cosPhi[idx] = cp
+                    sinPhi[idx] = sp
+                    shapedCos[idx] = cp * (1f - 0.36f * sectionW) + sqCos * (0.36f * sectionW)
+                    val edgeBevel = sinV * cos(uCentered * PI.toFloat() * 0.46f)
+                    plateLift[idx] = 0.0038f * (0.44f + 0.56f * edgeBevel)
+                    nailAo[idx] = (0.86f + 0.14f * cos(uCentered * PI.toFloat() * 0.45f) - cutAo).coerceIn(0.62f, 1f)
+                    vAttr[idx] = v
+                    uAttr[idx] = u
+                }
+            }
+        }
+    }
+
+    private val NAIL_TABLE_THUMB by lazy { StaticNailTable(isThumb = true) }
+    private val NAIL_TABLE_FINGER by lazy { StaticNailTable(isThumb = false) }
+
+    // Per-thread cache of rest-hand-space finger & fingernail geometry keyed by (flex, floorClampW).
+    // Eliminates ~4,500 body-SDF normal evaluations + spine integrations per frame whenever finger flex is steady!
+    private class FingerAndNailRestCache {
+        val totalFingers = 10
+        val fingerVertsPerDigit = FINGER_COLS * FINGER_ROWS
+        val nailVertsPerDigit = NAIL_COLS * NAIL_ROWS
+        val fingerStrideFloats = fingerVertsPerDigit * DynamicGlMesh.FLOATS_PER_VERTEX
+        val nailStrideFloats = nailVertsPerDigit * DynamicGlMesh.FLOATS_PER_VERTEX
+        val fingerRestData = FloatArray(totalFingers * fingerStrideFloats)
+        val nailRestData = FloatArray(totalFingers * nailStrideFloats)
+        val fingerValid = BooleanArray(totalFingers)
+        val nailValid = BooleanArray(totalFingers)
+        val lastFingerFlex = arrayOfNulls<BlossomArmIkRig.FingerFlexPose>(totalFingers)
+        val lastFingerFloorClampW = FloatArray(totalFingers) { Float.NaN }
+        val lastNailFlex = arrayOfNulls<BlossomArmIkRig.FingerFlexPose>(totalFingers)
+        val resolvedFlex = arrayOfNulls<BlossomArmIkRig.FingerFlexPose>(totalFingers)
+        val tmp6 = FloatArray(6)
+    }
+
+    private val handRestCacheLocal = object : ThreadLocal<FingerAndNailRestCache>() {
+        override fun initialValue(): FingerAndNailRestCache = FingerAndNailRestCache()
+    }
 
     internal data class ArticulatedFingerSpine(
         val cx: Float,
@@ -319,8 +399,7 @@ internal object BlossomUpperBodyBuilder {
         if (r <= shaftLastRow) {
             return (r.toFloat() / shaftLastRow) * tipStart
         }
-        val capAnglesDeg = floatArrayOf(20f, 40f, 60f, 78f, 90f)
-        val deg = capAnglesDeg[(r - shaftLastRow - 1).coerceIn(0, capAnglesDeg.lastIndex)]
+        val deg = FINGER_CAP_ANGLES_DEG[(r - shaftLastRow - 1).coerceIn(0, FINGER_CAP_ANGLES_DEG.lastIndex)]
         val rad = deg * (PI.toFloat() / 180f)
         return tipStart + sin(rad) * (1f - tipStart)
     }
@@ -704,15 +783,15 @@ internal object BlossomUpperBodyBuilder {
                     tHand, tmp6
                 )
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
-                val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                val invNLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
                 dst[base] = tmp6[0]; dst[base + 1] = tmp6[1]; dst[base + 2] = tmp6[2]
-                dst[base + 3] = wnx / nLen; dst[base + 4] = wny / nLen; dst[base + 5] = wnz / nLen
+                dst[base + 3] = wnx * invNLen; dst[base + 4] = wny * invNLen; dst[base + 5] = wnz * invNLen
             } else {
                 BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
-                val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                val invNLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
                 dst[base] = tmp6[0]; dst[base + 1] = tmp6[1]; dst[base + 2] = tmp6[2]
-                dst[base + 3] = wnx / nLen; dst[base + 4] = wny / nLen; dst[base + 5] = wnz / nLen
+                dst[base + 3] = wnx * invNLen; dst[base + 4] = wny * invNLen; dst[base + 5] = wnz * invNLen
             }
             dst[base + 6] = src[base + 6]
             dst[base + 7] = src[base + 7]
@@ -781,15 +860,27 @@ internal object BlossomUpperBodyBuilder {
         relaxedHands: Boolean = false,
         commitNails: Boolean = true
     ) {
-        updateArticulatedHandsInternal(handsMesh, leftSol, rightSol, relaxedHands)
-        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands, commitNails)
+        val cache = handRestCacheLocal.get()!!
+        val fingerSpecs = BLOSSOM_FINGER_SPECS
+        val flexArr = cache.resolvedFlex
+        var idx = 0
+        for (sideIdx in 0..1) {
+            val side = if (sideIdx == 0) -1f else +1f
+            val sol = if (sideIdx == 0) leftSol else rightSol
+            for (specIdx in fingerSpecs.indices) {
+                flexArr[idx++] = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
+            }
+        }
+        updateArticulatedHandsInternal(handsMesh, leftSol, rightSol, relaxedHands, flexArr)
+        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands, commitNails, flexArr)
     }
 
     private fun updateArticulatedHandsInternal(
         mesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
         rightSol: BlossomArmIkRig.SideArmIkSolution,
-        relaxedHands: Boolean = false
+        relaxedHands: Boolean = false,
+        preResolvedFlex: Array<BlossomArmIkRig.FingerFlexPose?>? = null
     ) {
         val floorZ = BlossomBodyBuilder.MATTRESS_TOP_Z + 0.015f
         val fingerSpecs = BLOSSOM_FINGER_SPECS
@@ -798,147 +889,189 @@ internal object BlossomUpperBodyBuilder {
         val vertsPerFinger = cols * rows
         val data = mesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val sides = floatArrayOf(-1f, +1f)
-        val tmp6 = FloatArray(6)
+        val cache = handRestCacheLocal.get()!!
+        val restData = cache.fingerRestData
+        val digitFloats = cache.fingerStrideFloats
+        val tmp6 = cache.tmp6
 
         var fingerIdx = 0
-        for (side in sides) {
-            val sol = if (side < 0f) leftSol else rightSol
+        for (sideIdx in 0..1) {
+            val side = if (sideIdx == 0) -1f else +1f
+            val sol = if (sideIdx == 0) leftSol else rightSol
             val isResting = !sol.isActivePose
             val floorClampW = 1f - smoothStep(0f, 0.10f, sol.poseProgress)
 
             for (specIdx in fingerSpecs.indices) {
                 val spec = fingerSpecs[specIdx]
-                val baseVert = fingerIdx * vertsPerFinger
-                val flex = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
+                val flex = preResolvedFlex?.get(fingerIdx)
+                    ?: BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
+                val digitBaseFloat = fingerIdx * digitFloats
 
-                for (r in 0 until rows) {
-                    val s = fingerRowParameterS(r, rows, spec.isThumb)
-                    val (radScale, tipAngle) = fingerRadiusProfile(s, spec.isThumb)
-                    val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
-                    val radialW = cos(tipAngle)
-                    val fwdW = sin(tipAngle)
-                    val rootBlend = 1f - smoothStep(0f, 0.24f, s)
+                val needRebuildRest = !cache.fingerValid[fingerIdx] ||
+                    cache.lastFingerFlex[fingerIdx] != flex ||
+                    cache.lastFingerFloorClampW[fingerIdx] != floorClampW
 
-                    // v71.0 Sculpted anatomical dorsal knuckle contours + double-band skin wrinkle creases aligned to exact rigid hinges
-                    val pipCrease = if (spec.isThumb) {
-                        exp(-((s - 0.58f) / 0.036f).let { it * it })
-                    } else {
-                        exp(-((s - 0.48f) / 0.034f).let { it * it })
-                    }
-                    val pipWrinklePair = if (spec.isThumb) {
-                        exp(-((s - 0.555f) / 0.015f).let { it * it }) + exp(-((s - 0.605f) / 0.015f).let { it * it })
-                    } else {
-                        exp(-((s - 0.456f) / 0.014f).let { it * it }) + exp(-((s - 0.504f) / 0.014f).let { it * it })
-                    }
-                    val dipCrease = if (spec.isThumb) {
-                        0f
-                    } else {
-                        exp(-((s - 0.75f) / 0.030f).let { it * it })
-                    }
-                    val dipWrinklePair = if (spec.isThumb) {
-                        0f
-                    } else {
-                        exp(-((s - 0.730f) / 0.013f).let { it * it }) + exp(-((s - 0.770f) / 0.013f).let { it * it })
-                    }
-
-                    val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
-                    val shaftFlat = 1f - 0.056f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
-                    val padPlump = 0.88f + 0.18f * smoothStep(0.70f, 0.94f, s)
+                if (needRebuildRest) {
+                    val invRLat = 1f / spec.rLat
+                    val invRZ = 1f / spec.rZ
                     val bendBoost = 1f + 0.60f * (abs(flex.pipFlexRad) / 1.4f).coerceIn(0f, 1f)
-                    val nailBellS = smoothBell(s, 0.78f, 0.95f, 0.04f)
-                    val cuticleRimS = exp(-((s - 0.772f) / 0.016f).let { it * it })
+                    val bendWrinkleDamp = 1.0f - 0.35f * (bendBoost - 1.0f).coerceIn(0f, 0.6f)
+                    for (r in 0 until rows) {
+                        val s = fingerRowParameterS(r, rows, spec.isThumb)
+                        val (radScale, tipAngle) = fingerRadiusProfile(s, spec.isThumb)
+                        val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
+                        val radialW = cos(tipAngle)
+                        val fwdW = sin(tipAngle)
+                        val rootBlend = 1f - smoothStep(0f, 0.24f, s)
 
-                    for (c in 0 until cols) {
-                        val cosPhi = FINGER_COS_PHI[c]
-                        val sinPhi = FINGER_SIN_PHI[c]
-
-                        val nailMask = nailBellS * smoothStep(0.45f, 0.92f, sinPhi) *
-                            (1f - smoothStep(0.55f, 0.88f, abs(cosPhi)))
-                        val nailFold = (nailBellS * smoothStep(0.32f, 0.78f, sinPhi) *
-                            exp(-((abs(cosPhi) - 0.62f) / 0.13f).let { it * it }) +
-                            cuticleRimS * smoothStep(0.45f, 0.90f, sinPhi) * (1f - smoothStep(0.56f, 0.85f, abs(cosPhi))) * 0.85f)
-                            .coerceIn(0f, 1.2f)
-                        val nailIndent = -0.0032f * nailMask - 0.0016f * nailFold
-
-                        // Subtle anatomical D/squircle phalanx cross-section (gently flatter lateral/dorsal planes + plump palmar fingertip pads)
-                        val sqCos = FINGER_SQ_COS_PHI[c]
-                        val shapedCos = cosPhi * (1f - 0.38f * sectionW) + sqCos * (0.38f * sectionW)
-
-                        val localLat = spec.rLat * radScale * shapedCos
-                        var localDors = spec.rZ * radScale * sinPhi + nailIndent
-                        if (sinPhi < 0f) {
-                            // Softer fleshy pad on distal fingertip + crisp palmar PIP/DIP flexion creases
-                            val palmarCreaseIndent = (0.0029f * pipCrease + 0.0021f * dipCrease) *
-                                (0.72f + 0.34f * bendBoost) * (-sinPhi)
-                            localDors = localDors * padPlump + palmarCreaseIndent
+                        // v71.0 Sculpted anatomical dorsal knuckle contours + double-band skin wrinkle creases aligned to exact rigid hinges
+                        val pipCrease = if (spec.isThumb) {
+                            exp(-((s - 0.58f) / 0.036f).let { it * it })
                         } else {
-                            // Gently flattened dorsal phalanx shaft + distinct dorsal bony knuckle prominence & fine skin-wrinkle folds
-                            val knuckleCreaseDip = -(0.0014f * pipWrinklePair + 0.0010f * dipWrinklePair) *
-                                (1.0f - 0.35f * (bendBoost - 1.0f).coerceIn(0f, 0.6f)) * smoothStep(0.35f, 0.92f, sinPhi) *
-                                (1f - smoothStep(0.55f, 0.90f, abs(cosPhi)))
-                            localDors = localDors * shaftFlat +
-                                (0.0058f * pipCrease * bendBoost + 0.0036f * dipCrease * bendBoost) * sinPhi +
-                                knuckleCreaseDip
+                            exp(-((s - 0.48f) / 0.034f).let { it * it })
+                        }
+                        val pipWrinklePair = if (spec.isThumb) {
+                            exp(-((s - 0.555f) / 0.015f).let { it * it }) + exp(-((s - 0.605f) / 0.015f).let { it * it })
+                        } else {
+                            exp(-((s - 0.456f) / 0.014f).let { it * it }) + exp(-((s - 0.504f) / 0.014f).let { it * it })
+                        }
+                        val dipCrease = if (spec.isThumb) {
+                            0f
+                        } else {
+                            exp(-((s - 0.75f) / 0.030f).let { it * it })
+                        }
+                        val dipWrinklePair = if (spec.isThumb) {
+                            0f
+                        } else {
+                            exp(-((s - 0.730f) / 0.013f).let { it * it }) + exp(-((s - 0.770f) / 0.013f).let { it * it })
                         }
 
-                        var px = spine.cx + spine.latX * localLat + spine.dorsX * localDors
-                        var py = spine.cy + spine.latY * localLat + spine.dorsY * localDors
-                        var pz = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors
-                        if (floorClampW > 0.001f && pz < floorZ) {
-                            pz = pz + (floorZ - pz) * floorClampW
+                        val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
+                        val shaftFlat = 1f - 0.056f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
+                        val padPlump = 0.88f + 0.18f * smoothStep(0.70f, 0.94f, s)
+                        val nailBellS = smoothBell(s, 0.78f, 0.95f, 0.04f)
+                        val cuticleRimS = exp(-((s - 0.772f) / 0.016f).let { it * it })
+                        val rowInterAoScale = 0.24f * (1f - smoothStep(0.08f, 0.62f, s))
+                        val rowTipBlushScale = smoothStep(0.68f, 0.96f, s)
+                        val rowKnuckleDorsAo = 0.105f * pipCrease + 0.082f * dipCrease + 0.048f * pipWrinklePair + 0.036f * dipWrinklePair
+                        val rowKnucklePalmAo = 0.125f * pipCrease + 0.095f * dipCrease
+                        val rowKnucklePig = pipCrease * 0.072f + dipCrease * 0.055f
+                        val latRad = spec.rLat * radScale
+                        val dorsRad = spec.rZ * radScale
+                        val radOverRLat = radialW * invRLat
+                        val radOverRZ = radialW * invRZ
+                        val fwdOverRLat = fwdW * invRLat
+                        val rowLatBlend = 0.38f * sectionW
+                        val rowOneMinusLatBlend = 1f - rowLatBlend
+                        val rowOff = digitBaseFloat + r * cols * stride
+
+                        for (c in 0 until cols) {
+                            val cosPhi = FINGER_COS_PHI[c]
+                            val sinPhi = FINGER_SIN_PHI[c]
+                            val absCosPhi = abs(cosPhi)
+
+                            val nailMask = nailBellS * smoothStep(0.45f, 0.92f, sinPhi) *
+                                (1f - smoothStep(0.55f, 0.88f, absCosPhi))
+                            val nailFold = (nailBellS * smoothStep(0.32f, 0.78f, sinPhi) *
+                                exp(-((absCosPhi - 0.62f) / 0.13f).let { it * it }) +
+                                cuticleRimS * smoothStep(0.45f, 0.90f, sinPhi) * (1f - smoothStep(0.56f, 0.85f, absCosPhi)) * 0.85f)
+                                .coerceIn(0f, 1.2f)
+                            val nailIndent = -0.0032f * nailMask - 0.0016f * nailFold
+
+                            // Subtle anatomical D/squircle phalanx cross-section (gently flatter lateral/dorsal planes + plump palmar fingertip pads)
+                            val sqCos = FINGER_SQ_COS_PHI[c]
+                            val shapedCos = cosPhi * rowOneMinusLatBlend + sqCos * rowLatBlend
+
+                            val localLat = latRad * shapedCos
+                            var localDors = dorsRad * sinPhi + nailIndent
+                            if (sinPhi < 0f) {
+                                // Softer fleshy pad on distal fingertip + crisp palmar PIP/DIP flexion creases
+                                val palmarCreaseIndent = (0.0029f * pipCrease + 0.0021f * dipCrease) *
+                                    (0.72f + 0.34f * bendBoost) * (-sinPhi)
+                                localDors = localDors * padPlump + palmarCreaseIndent
+                            } else {
+                                // Gently flattened dorsal phalanx shaft + distinct dorsal bony knuckle prominence & fine skin-wrinkle folds
+                                val knuckleCreaseDip = -(0.0014f * pipWrinklePair + 0.0010f * dipWrinklePair) *
+                                    bendWrinkleDamp * smoothStep(0.35f, 0.92f, sinPhi) *
+                                    (1f - smoothStep(0.55f, 0.90f, absCosPhi))
+                                localDors = localDors * shaftFlat +
+                                    (0.0058f * pipCrease * bendBoost + 0.0036f * dipCrease * bendBoost) * sinPhi +
+                                    knuckleCreaseDip
+                            }
+
+                            val px = spine.cx + spine.latX * localLat + spine.dorsX * localDors
+                            val py = spine.cy + spine.latY * localLat + spine.dorsY * localDors
+                            var pz = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors
+                            if (floorClampW > 0.001f && pz < floorZ) {
+                                pz = pz + (floorZ - pz) * floorClampW
+                            }
+
+                            val cW = cosPhi * radOverRLat
+                            val sW = sinPhi * radOverRZ
+                            var nx = spine.latX * cW + spine.dorsX * sW + spine.tanX * fwdOverRLat
+                            var ny = spine.latY * cW + spine.dorsY * sW + spine.tanY * fwdOverRLat
+                            var nz = spine.latZ * cW + spine.dorsZ * sW + spine.tanZ * fwdOverRLat
+                            val invNLen = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+                            nx *= invNLen; ny *= invNLen; nz *= invNLen
+
+                            // Seamless normal fusion into unified SDF palm at knuckle root
+                            if (rootBlend > 0.001f) {
+                                val sdfNorm = BlossomSdfBodyBuilder.evaluateBodyNormal(px, py, pz, eps = 0.016f)
+                                val invRoot = 1f - rootBlend
+                                val mx = nx * invRoot + sdfNorm[0] * rootBlend
+                                val my = ny * invRoot + sdfNorm[1] * rootBlend
+                                val mz = nz * invRoot + sdfNorm[2] * rootBlend
+                                val invMLen = 1f / sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
+                                nx = mx * invMLen; ny = my * invMLen; nz = mz * invMLen
+                            }
+
+                            val interdigitalAo = 1f - absCosPhi * rowInterAoScale
+                            val padAo = 1f - smoothStep(0.10f, 0.85f, -sinPhi) * 0.22f
+                            val knuckleAo = 1f - rowKnuckleDorsAo * smoothStep(0.22f, 0.90f, sinPhi) -
+                                rowKnucklePalmAo * smoothStep(0.20f, 0.85f, -sinPhi) -
+                                0.080f * nailFold
+                            val ao = (interdigitalAo * padAo * knuckleAo).coerceIn(0.36f, 1f)
+                            val tipBlush = rowTipBlushScale * (0.095f + 0.045f * smoothStep(0.05f, 0.85f, -sinPhi))
+                            val pigment = (0.050f + tipBlush + rowKnucklePig * smoothStep(0.2f, 0.9f, sinPhi)).coerceIn(0f, 1f)
+
+                            val rIdx = rowOff + c * stride
+                            restData[rIdx] = px; restData[rIdx + 1] = py; restData[rIdx + 2] = pz
+                            restData[rIdx + 3] = nx; restData[rIdx + 4] = ny; restData[rIdx + 5] = nz
+                            restData[rIdx + 6] = nailMask * 0.16f
+                            restData[rIdx + 7] = 0.054f
+                            restData[rIdx + 8] = ao
+                            restData[rIdx + 9] = pigment
                         }
+                    }
+                    cache.fingerValid[fingerIdx] = true
+                    cache.lastFingerFlex[fingerIdx] = flex
+                    cache.lastFingerFloorClampW[fingerIdx] = floorClampW
+                }
 
-                        var nx = spine.latX * (cosPhi * radialW / spec.rLat) +
-                            spine.dorsX * (sinPhi * radialW / spec.rZ) +
-                            spine.tanX * (fwdW / spec.rLat)
-                        var ny = spine.latY * (cosPhi * radialW / spec.rLat) +
-                            spine.dorsY * (sinPhi * radialW / spec.rZ) +
-                            spine.tanY * (fwdW / spec.rLat)
-                        var nz = spine.latZ * (cosPhi * radialW / spec.rLat) +
-                            spine.dorsZ * (sinPhi * radialW / spec.rZ) +
-                            spine.tanZ * (fwdW / spec.rLat)
-                        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
-                        nx /= nLen; ny /= nLen; nz /= nLen
-
-                        // Seamless normal fusion into unified SDF palm at knuckle root
-                        if (rootBlend > 0.001f) {
-                            val sdfNorm = BlossomSdfBodyBuilder.evaluateBodyNormal(px, py, pz, eps = 0.016f)
-                            val mx = nx * (1f - rootBlend) + sdfNorm[0] * rootBlend
-                            val my = ny * (1f - rootBlend) + sdfNorm[1] * rootBlend
-                            val mz = nz * (1f - rootBlend) + sdfNorm[2] * rootBlend
-                            val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
-                            nx = mx / mLen; ny = my / mLen; nz = mz / mLen
-                        }
-
-                        // Map cleanly from rest hand frame into live posed 2-bone IK hand frame!
-                        if (!isResting) {
-                            BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
-                            val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
-                            val wnLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
-                            px = tmp6[0]; py = tmp6[1]; pz = tmp6[2]
-                            nx = wnx / wnLen; ny = wny / wnLen; nz = wnz / wnLen
-                        }
-
-                        val interdigitalAo = 1f - abs(cosPhi) * 0.24f * (1f - smoothStep(0.08f, 0.62f, s))
-                        val padAo = 1f - smoothStep(0.10f, 0.85f, -sinPhi) * 0.22f
-                        val knuckleAo = 1f - (0.105f * pipCrease + 0.082f * dipCrease + 0.048f * pipWrinklePair + 0.036f * dipWrinklePair) *
-                            smoothStep(0.22f, 0.90f, sinPhi) -
-                            (0.125f * pipCrease + 0.095f * dipCrease) * smoothStep(0.20f, 0.85f, -sinPhi) -
-                            0.080f * nailFold
-                        val ao = (interdigitalAo * padAo * knuckleAo).coerceIn(0.36f, 1f)
-                        val wetness = 0.054f
-                        val tipBlush = smoothStep(0.68f, 0.96f, s) * (0.095f + 0.045f * smoothStep(0.05f, 0.85f, -sinPhi))
-                        val pigment = (0.050f + tipBlush +
-                            (pipCrease * 0.072f + dipCrease * 0.055f) * smoothStep(0.2f, 0.9f, sinPhi)).coerceIn(0f, 1f)
-
-                        val vIdx = (baseVert + r * cols + c) * stride
-                        data[vIdx] = px; data[vIdx + 1] = py; data[vIdx + 2] = pz
-                        data[vIdx + 3] = nx; data[vIdx + 4] = ny; data[vIdx + 5] = nz
-                        data[vIdx + 6] = nailMask * 0.16f
-                        data[vIdx + 7] = wetness
-                        data[vIdx + 8] = ao
-                        data[vIdx + 9] = pigment
+                // Map cleanly from cached rest-hand frame into live posed 2-bone IK hand frame (or direct copy at rest)
+                if (isResting) {
+                    System.arraycopy(restData, digitBaseFloat, data, digitBaseFloat, digitFloats)
+                } else {
+                    val restHand = sol.restHand
+                    val poseHand = sol.poseHand
+                    var vOff = digitBaseFloat
+                    val vEnd = digitBaseFloat + digitFloats
+                    while (vOff < vEnd) {
+                        BlossomArmIkRig.transformPointAndNormalBetweenFrames(
+                            restHand, poseHand,
+                            restData[vOff], restData[vOff + 1], restData[vOff + 2],
+                            restData[vOff + 3], restData[vOff + 4], restData[vOff + 5],
+                            tmp6
+                        )
+                        val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                        val invWnLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                        data[vOff] = tmp6[0]; data[vOff + 1] = tmp6[1]; data[vOff + 2] = tmp6[2]
+                        data[vOff + 3] = wnx * invWnLen; data[vOff + 4] = wny * invWnLen; data[vOff + 5] = wnz * invWnLen
+                        data[vOff + 6] = restData[vOff + 6]
+                        data[vOff + 7] = restData[vOff + 7]
+                        data[vOff + 8] = restData[vOff + 8]
+                        data[vOff + 9] = restData[vOff + 9]
+                        vOff += stride
                     }
                 }
                 fingerIdx++
@@ -952,92 +1085,104 @@ internal object BlossomUpperBodyBuilder {
         leftSol: BlossomArmIkRig.SideArmIkSolution,
         rightSol: BlossomArmIkRig.SideArmIkSolution,
         relaxedHands: Boolean = false,
-        commitNails: Boolean = true
+        commitNails: Boolean = true,
+        preResolvedFlex: Array<BlossomArmIkRig.FingerFlexPose?>? = null
     ) {
         val nailCols = NAIL_COLS
         val nailRows = NAIL_ROWS
-        val vertsPerNail = nailCols * nailRows
         val fingerSpecs = BLOSSOM_FINGER_SPECS
         val data = nailsMesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val sides = floatArrayOf(-1f, +1f)
-        val tmp6 = FloatArray(6)
+        val cache = handRestCacheLocal.get()!!
+        val restData = cache.nailRestData
+        val digitFloats = cache.nailStrideFloats
+        val tmp6 = cache.tmp6
+        val thumbTable = NAIL_TABLE_THUMB
+        val fingerTable = NAIL_TABLE_FINGER
 
         var nailIdx = 0
-        for (side in sides) {
-            val sol = if (side < 0f) leftSol else rightSol
+        for (sideIdx in 0..1) {
+            val side = if (sideIdx == 0) -1f else +1f
+            val sol = if (sideIdx == 0) leftSol else rightSol
             val isResting = !sol.isActivePose
 
             for (specIdx in fingerSpecs.indices) {
                 val spec = fingerSpecs[specIdx]
-                val baseVert = nailIdx * vertsPerNail
-                val flex = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
+                val flex = preResolvedFlex?.get(nailIdx)
+                    ?: BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
+                val digitBaseFloat = nailIdx * digitFloats
 
-                for (r in 0 until nailRows) {
-                    val v = r.toFloat() / (nailRows - 1)
-                    // Natural short oval fingernails hugging flush onto the distal nailbed (ZERO pointy claw overhang!)
-                    val s = if (spec.isThumb) 0.76f + v * 0.185f else 0.775f + v * 0.175f
-                    val (radScale, tipAngle) = fingerRadiusProfile(s, spec.isThumb)
-                    val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
+                val needRebuildRest = !cache.nailValid[nailIdx] || cache.lastNailFlex[nailIdx] != flex
+                if (needRebuildRest) {
+                    val tbl = if (spec.isThumb) thumbTable else fingerTable
+                    val invRLat = 1f / spec.rLat
+                    val invRZ = 1f / spec.rZ
+                    for (r in 0 until nailRows) {
+                        val s = tbl.rowS[r]
+                        val radScale = tbl.rowRadScale[r]
+                        val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
+                        val radOverRLat = tbl.rowRadialW[r] * invRLat
+                        val radOverRZ = tbl.rowRadialW[r] * invRZ
+                        val fwdOverRLat = tbl.rowFwdW[r] * invRLat
+                        val latRad = spec.rLat * radScale
+                        val dorsRadFlat = spec.rZ * radScale * tbl.rowShaftFlat[r]
+                        val tblRowBase = r * nailCols
+                        val outRowBase = digitBaseFloat + tblRowBase * stride
 
-                    val vCentered = v * 2f - 1f
-                    val almondWidth = sqrt((1f - vCentered * vCentered * 0.40f).coerceAtLeast(0.28f))
-                    val nailArcHalf = if (spec.isThumb) 0.35f * PI.toFloat() else 0.30f * PI.toFloat()
-                    val radialW = cos(tipAngle * 0.60f)
-                    val fwdW = sin(tipAngle * 0.60f)
+                        for (c in 0 until nailCols) {
+                            val tIdx = tblRowBase + c
+                            val cp = tbl.cosPhi[tIdx]
+                            val sp = tbl.sinPhi[tIdx]
+                            val cW = cp * radOverRLat
+                            val sW = sp * radOverRZ
+                            var nx = spine.latX * cW + spine.dorsX * sW + spine.tanX * fwdOverRLat
+                            var ny = spine.latY * cW + spine.dorsY * sW + spine.tanY * fwdOverRLat
+                            var nz = spine.latZ * cW + spine.dorsZ * sW + spine.tanZ * fwdOverRLat
+                            val invNLen = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+                            nx *= invNLen; ny *= invNLen; nz *= invNLen
 
-                    for (c in 0 until nailCols) {
-                        val u = c.toFloat() / (nailCols - 1)
-                        val uCentered = u * 2f - 1f
-                        val phi = (PI.toFloat() * 0.5f) - uCentered * nailArcHalf * almondWidth
-                        val cosPhi = cos(phi)
-                        val sinPhi = sin(phi)
+                            val plateLift = tbl.plateLift[tIdx]
+                            val localLat = latRad * tbl.shapedCos[tIdx]
+                            val localDors = dorsRadFlat * sp
 
-                        var nx = spine.latX * (cosPhi * radialW / spec.rLat) +
-                            spine.dorsX * (sinPhi * radialW / spec.rZ) +
-                            spine.tanX * (fwdW / spec.rLat)
-                        var ny = spine.latY * (cosPhi * radialW / spec.rLat) +
-                            spine.dorsY * (sinPhi * radialW / spec.rZ) +
-                            spine.tanY * (fwdW / spec.rLat)
-                        var nz = spine.latZ * (cosPhi * radialW / spec.rLat) +
-                            spine.dorsZ * (sinPhi * radialW / spec.rZ) +
-                            spine.tanZ * (fwdW / spec.rLat)
-                        val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
-                        nx /= nLen; ny /= nLen; nz /= nLen
-
-                        val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
-                        val cSign = if (cosPhi >= 0f) 1f else -1f
-                        val sqCos = cSign * Math.pow(abs(cosPhi).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
-                        val shapedCos = cosPhi * (1f - 0.36f * sectionW) + sqCos * (0.36f * sectionW)
-                        val shaftFlat = 1f - 0.050f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
-
-                        val edgeBevel = sin(v * PI.toFloat()).coerceAtLeast(0.14f) * cos(uCentered * PI.toFloat() * 0.46f)
-                        val plateLift = 0.0038f * (0.44f + 0.56f * edgeBevel)
-                        val localLat = spec.rLat * radScale * shapedCos
-                        val localDors = spec.rZ * radScale * sinPhi * shaftFlat
-
-                        var px = spine.cx + spine.latX * localLat + spine.dorsX * localDors + nx * plateLift
-                        var py = spine.cy + spine.latY * localLat + spine.dorsY * localDors + ny * plateLift
-                        var pz = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors + nz * plateLift
-
-                        if (!isResting) {
-                            BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
-                            val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
-                            val wnLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
-                            px = tmp6[0]; py = tmp6[1]; pz = tmp6[2]
-                            nx = wnx / wnLen; ny = wny / wnLen; nz = wnz / wnLen
+                            val rIdx = outRowBase + c * stride
+                            restData[rIdx] = spine.cx + spine.latX * localLat + spine.dorsX * localDors + nx * plateLift
+                            restData[rIdx + 1] = spine.cy + spine.latY * localLat + spine.dorsY * localDors + ny * plateLift
+                            restData[rIdx + 2] = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors + nz * plateLift
+                            restData[rIdx + 3] = nx; restData[rIdx + 4] = ny; restData[rIdx + 5] = nz
+                            restData[rIdx + 6] = tbl.vAttr[tIdx]
+                            restData[rIdx + 7] = tbl.uAttr[tIdx]
+                            restData[rIdx + 8] = tbl.nailAo[tIdx]
+                            restData[rIdx + 9] = 0.0f // fingernail
                         }
+                    }
+                    cache.nailValid[nailIdx] = true
+                    cache.lastNailFlex[nailIdx] = flex
+                }
 
-                        val nailAo = (0.86f + 0.14f * cos(uCentered * PI.toFloat() * 0.45f) -
-                            0.14f * (1f - smoothStep(0f, 0.20f, v))).coerceIn(0.62f, 1f)
-
-                        val vIdx = (baseVert + r * nailCols + c) * stride
-                        data[vIdx] = px; data[vIdx + 1] = py; data[vIdx + 2] = pz
-                        data[vIdx + 3] = nx; data[vIdx + 4] = ny; data[vIdx + 5] = nz
-                        data[vIdx + 6] = v
-                        data[vIdx + 7] = u
-                        data[vIdx + 8] = nailAo
-                        data[vIdx + 9] = 0.0f // fingernail
+                if (isResting) {
+                    System.arraycopy(restData, digitBaseFloat, data, digitBaseFloat, digitFloats)
+                } else {
+                    val restHand = sol.restHand
+                    val poseHand = sol.poseHand
+                    var vOff = digitBaseFloat
+                    val vEnd = digitBaseFloat + digitFloats
+                    while (vOff < vEnd) {
+                        BlossomArmIkRig.transformPointAndNormalBetweenFrames(
+                            restHand, poseHand,
+                            restData[vOff], restData[vOff + 1], restData[vOff + 2],
+                            restData[vOff + 3], restData[vOff + 4], restData[vOff + 5],
+                            tmp6
+                        )
+                        val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
+                        val invWnLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                        data[vOff] = tmp6[0]; data[vOff + 1] = tmp6[1]; data[vOff + 2] = tmp6[2]
+                        data[vOff + 3] = wnx * invWnLen; data[vOff + 4] = wny * invWnLen; data[vOff + 5] = wnz * invWnLen
+                        data[vOff + 6] = restData[vOff + 6]
+                        data[vOff + 7] = restData[vOff + 7]
+                        data[vOff + 8] = restData[vOff + 8]
+                        data[vOff + 9] = restData[vOff + 9]
+                        vOff += stride
                     }
                 }
                 nailIdx++

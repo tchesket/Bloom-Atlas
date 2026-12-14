@@ -6791,6 +6791,8 @@ fun InteractiveVulva3DCanvas(
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val tracks = mutableMapOf<PointerId, Pointer3DTrack>()
+                                val pressed = ArrayList<androidx.compose.ui.input.pointer.PointerInputChange>(4)
+                                val removedIds = ArrayList<PointerId>(4)
                                 var lastHitPartId: String? = null
                                 var lastDragFeedbackMs = 0L
                                 var lastPinchDist = -1f
@@ -6804,17 +6806,33 @@ fun InteractiveVulva3DCanvas(
                                         val event = awaitPointerEvent()
                                         val w = size.width.toFloat().coerceAtLeast(1f)
                                         val h = size.height.toFloat().coerceAtLeast(1f)
-                                        val pressed = event.changes.filter { it.pressed }
+                                        pressed.clear()
+                                        val changes = event.changes
+                                        for (ci in changes.indices) {
+                                            val ch = changes[ci]
+                                            if (ch.pressed) pressed.add(ch)
+                                        }
                                         activePointerCount = pressed.size
 
-                                        val activeIds = pressed.map { it.id }.toSet()
-                                        val removedIds = tracks.keys.filter { it !in activeIds }
-                                        for (rid in removedIds) {
-                                            tracks.remove(rid)?.let { gone ->
-                                                gone.mouthHoldJob?.cancel()
-                                                gone.plugHoldJob?.cancel()
-                                                if (gone.plugHoldActive) {
-                                                    buttPlugHeld = tracks.values.any { it.plugHoldActive }
+                                        if (tracks.isNotEmpty()) {
+                                            removedIds.clear()
+                                            for (tid in tracks.keys) {
+                                                var stillActive = false
+                                                for (pi in pressed.indices) {
+                                                    if (pressed[pi].id == tid) {
+                                                        stillActive = true
+                                                        break
+                                                    }
+                                                }
+                                                if (!stillActive) removedIds.add(tid)
+                                            }
+                                            for (ri in removedIds.indices) {
+                                                tracks.remove(removedIds[ri])?.let { gone ->
+                                                    gone.mouthHoldJob?.cancel()
+                                                    gone.plugHoldJob?.cancel()
+                                                    if (gone.plugHoldActive) {
+                                                        buttPlugHeld = tracks.values.any { it.plugHoldActive }
+                                                    }
                                                 }
                                             }
                                         }
@@ -6928,65 +6946,74 @@ fun InteractiveVulva3DCanvas(
                                         val holdSlopPx = 14.dp.toPx()
                                         val handDragSlopPx = 20.dp.toPx()
                                         val zoomScale = camZoom.value.coerceIn(0.10f, 1.90f)
-                                        val liveCam = VulvaCamera3D(
-                                            yawDeg = camYaw.value,
-                                            pitchDeg = camPitch.value,
-                                            zoom = camZoom.value,
-                                            targetY = camTargetY.value,
-                                            targetZ = camTargetZ.value,
-                                            targetX = camTargetX.value,
-                                            fovDeg = camFovDeg.value
-                                        )
                                         val aspectLive = w / h
-                                        val liveDeform = VulvaDeformationState(
-                                            leftOuter = leftOuterSpread.value,
-                                            rightOuter = rightOuterSpread.value,
-                                            leftInner = leftInnerOpen.value,
-                                            rightInner = rightInnerOpen.value,
-                                            hoodRetract = hoodRetraction.value,
-                                            leftBreastX = leftBreastX.value,
-                                            leftBreastY = leftBreastY.value,
-                                            rightBreastX = rightBreastX.value,
-                                            rightBreastY = rightBreastY.value,
-                                            breastSize = breastSize,
-                                            betaBreastSizeBoost = latestBetaBreastSizeBoost,
-                                            leftLegSpread = leftLegSpread.value,
-                                            rightLegSpread = rightLegSpread.value,
-                                            leftKneeShift = peakKneeShiftL.value,
-                                            rightKneeShift = peakKneeShiftR.value,
-                                            leftLegExtend = leftLegExtend.value,
-                                            rightLegExtend = rightLegExtend.value,
-                                            leftFootPlanted = sessionState.leftFootPlanted,
-                                            rightFootPlanted = sessionState.rightFootPlanted,
-                                            betaRealismHipThighSwing = sessionState.betaRealismHipThighSwing,
-                                            betaRealismUpperThighPivot = sessionState.betaRealismUpperThighPivot,
-                                            betaRealismFullFrontThigh = sessionState.betaRealismFullFrontThigh,
-                                            selfSpreadPose = selfSpreadPose.value,
-                                            leftArmPose = if (leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,
-                                            leftArmProgress = leftArmProgress.value,
-                                            rightArmPose = if (rightArmProgress.value > 0.0001f) sessionState.rightArmActivePose else BlossomArmPose.REST,
-                                            rightArmProgress = rightArmProgress.value,
-                                            leftArmFromPose = sessionState.leftArmFromPose,
-                                            leftArmTransition = leftArmTransition.value,
-                                            rightArmFromPose = sessionState.rightArmFromPose,
-                                            rightArmTransition = rightArmTransition.value,
-                                            clitoralRubAngleRad = clitoralRubAngleState.floatValue,
-                                            clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue,
-                                            headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
-                                            headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
-                                            headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
-                                            mouthOpen = max(peakMouthOpen.value, manualMouthOpen.value).coerceIn(0f, 1f),
-                                            eyeBlink = eyeBlink.value,
-                                            leftGluteX = leftGluteX.value,
-                                            leftGluteY = leftGluteY.value,
-                                            rightGluteX = rightGluteX.value,
-                                            rightGluteY = rightGluteY.value,
-                                            showButtPlug = showButtPlug,
-                                            buttPlugWithdraw = if (showButtPlug) buttPlugWithdraw.value else 0f,
-                                            showBra = showBra
-                                        )
+                                        var cachedLiveCam: VulvaCamera3D? = null
+                                        fun getLiveCam(): VulvaCamera3D {
+                                            cachedLiveCam?.let { return it }
+                                            return VulvaCamera3D(
+                                                yawDeg = camYaw.value,
+                                                pitchDeg = camPitch.value,
+                                                zoom = camZoom.value,
+                                                targetY = camTargetY.value,
+                                                targetZ = camTargetZ.value,
+                                                targetX = camTargetX.value,
+                                                fovDeg = camFovDeg.value
+                                            ).also { cachedLiveCam = it }
+                                        }
+                                        var cachedLiveDeform: VulvaDeformationState? = null
+                                        fun getLiveDeform(): VulvaDeformationState {
+                                            cachedLiveDeform?.let { return it }
+                                            return VulvaDeformationState(
+                                                leftOuter = leftOuterSpread.value,
+                                                rightOuter = rightOuterSpread.value,
+                                                leftInner = leftInnerOpen.value,
+                                                rightInner = rightInnerOpen.value,
+                                                hoodRetract = hoodRetraction.value,
+                                                leftBreastX = leftBreastX.value,
+                                                leftBreastY = leftBreastY.value,
+                                                rightBreastX = rightBreastX.value,
+                                                rightBreastY = rightBreastY.value,
+                                                breastSize = breastSize,
+                                                betaBreastSizeBoost = latestBetaBreastSizeBoost,
+                                                leftLegSpread = leftLegSpread.value,
+                                                rightLegSpread = rightLegSpread.value,
+                                                leftKneeShift = peakKneeShiftL.value,
+                                                rightKneeShift = peakKneeShiftR.value,
+                                                leftLegExtend = leftLegExtend.value,
+                                                rightLegExtend = rightLegExtend.value,
+                                                leftFootPlanted = sessionState.leftFootPlanted,
+                                                rightFootPlanted = sessionState.rightFootPlanted,
+                                                betaRealismHipThighSwing = sessionState.betaRealismHipThighSwing,
+                                                betaRealismUpperThighPivot = sessionState.betaRealismUpperThighPivot,
+                                                betaRealismFullFrontThigh = sessionState.betaRealismFullFrontThigh,
+                                                selfSpreadPose = selfSpreadPose.value,
+                                                leftArmPose = if (leftArmProgress.value > 0.0001f) sessionState.leftArmActivePose else BlossomArmPose.REST,
+                                                leftArmProgress = leftArmProgress.value,
+                                                rightArmPose = if (rightArmProgress.value > 0.0001f) sessionState.rightArmActivePose else BlossomArmPose.REST,
+                                                rightArmProgress = rightArmProgress.value,
+                                                leftArmFromPose = sessionState.leftArmFromPose,
+                                                leftArmTransition = leftArmTransition.value,
+                                                rightArmFromPose = sessionState.rightArmFromPose,
+                                                rightArmTransition = rightArmTransition.value,
+                                                clitoralRubAngleRad = clitoralRubAngleState.floatValue,
+                                                clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue,
+                                                headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
+                                                headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
+                                                headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
+                                                mouthOpen = max(peakMouthOpen.value, manualMouthOpen.value).coerceIn(0f, 1f),
+                                                eyeBlink = eyeBlink.value,
+                                                leftGluteX = leftGluteX.value,
+                                                leftGluteY = leftGluteY.value,
+                                                rightGluteX = rightGluteX.value,
+                                                rightGluteY = rightGluteY.value,
+                                                showButtPlug = showButtPlug,
+                                                buttPlugWithdraw = if (showButtPlug) buttPlugWithdraw.value else 0f,
+                                                showBra = showBra
+                                            ).also { cachedLiveDeform = it }
+                                        }
 
-                                        pressed.forEach { change ->
+                                        for (pi in pressed.indices) {
+                                            val change = pressed[pi]
                                             change.consume()
                                             val pos = change.position
                                             val rawNx = (pos.x / w).coerceIn(0f, 1f)
@@ -6995,6 +7022,8 @@ fun InteractiveVulva3DCanvas(
                                             val existing = tracks[change.id]
 
                                             if (existing == null) {
+                                                val liveCam = getLiveCam()
+                                                val liveDeform = getLiveDeform()
                                                 val hitResult = BlossomTouchHitResolver.resolveTouchZone(
                                                     rawScreenNorm = rawScreen,
                                                     cam = liveCam,
@@ -7250,10 +7279,10 @@ fun InteractiveVulva3DCanvas(
                                                                 val currentSidePose = if (isLeftHand) sessionState.leftArmPose else sessionState.rightArmPose
                                                                 val targetPose = BlossomTouchHitResolver.resolveNearestArmPoseForScreenTarget(
                                                                     screenNorm = rawScreen,
-                                                                    cam = liveCam,
+                                                                    cam = getLiveCam(),
                                                                     aspect = aspectLive,
                                                                     side = if (isLeftHand) -1f else +1f,
-                                                                    deform = liveDeform,
+                                                                    deform = getLiveDeform(),
                                                                     currentPose = currentSidePose
                                                                 )
                                                                 val effectiveCurrent = if (currentSidePose == BlossomArmPose.SPREAD_LABIA_2H) {
@@ -7354,7 +7383,7 @@ fun InteractiveVulva3DCanvas(
                                                             val dragHit = hitTest3DVulva(
                                                                 nx = curLocal.x,
                                                                 ny = curLocal.y,
-                                                                deform = liveDeform,
+                                                                deform = getLiveDeform(),
                                                                 parts = latestParts
                                                             )
                                                             val dragSens = when {

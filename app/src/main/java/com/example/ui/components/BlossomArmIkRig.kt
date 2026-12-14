@@ -2085,10 +2085,14 @@ internal object BlossomArmIkRig {
         // Precompute constant per-side delta-rotation basis columns once outside the vertex loop
         val lUp0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val lUp1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val lFor0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restForearm, leftSol.poseForearm, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val lFor1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restForearm, leftSol.poseForearm, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val lHd0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val lHd1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val rUp0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val rUp1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        val rFor0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restForearm, rightSol.poseForearm, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
+        val rFor1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restForearm, rightSol.poseForearm, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val rHd0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val rHd1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         // v64.0 Precomputed elbow-flexion & shoulder-abduction volume-preservation scalars per side
@@ -2187,29 +2191,31 @@ internal object BlossomArmIkRig {
                 armNx = torsoNx; armNy = torsoNy; armNz = torsoNz
             } else if (wf > 0.0001f && wh > 0.0001f) {
                 // Volume-preserving orthonormal wrist joint blend around w0 -> wrist (ZERO wrist pinch or kink!)
-                val rf = sol.restForearm
-                val pf = sol.poseForearm
                 val angleRad = sol.wristTwistRad * hFor[k]
-                val txX: Float; val txY: Float; val txZ: Float
-                val tzX: Float; val tzY: Float; val tzZ: Float
+                val f0x: Float; val f0y: Float; val f0z: Float
+                val f1x: Float; val f1y: Float; val f1z: Float
                 if (abs(angleRad) < 1e-5f) {
-                    txX = pf.axisX.x; txY = pf.axisX.y; txZ = pf.axisX.z
-                    tzX = pf.axisZ.x; tzY = pf.axisZ.y; tzZ = pf.axisZ.z
+                    val f0 = if (isLeft) lFor0 else rFor0
+                    val f1 = if (isLeft) lFor1 else rFor1
+                    f0x = f0.x; f0y = f0.y; f0z = f0.z
+                    f1x = f1.x; f1y = f1.y; f1z = f1.z
                 } else {
+                    val rf = sol.restForearm
+                    val pf = sol.poseForearm
                     val c = cos(angleRad); val s = sin(angleRad)
-                    txX = pf.axisX.x * c + pf.axisZ.x * s
-                    txY = pf.axisX.y * c + pf.axisZ.y * s
-                    txZ = pf.axisX.z * c + pf.axisZ.z * s
-                    tzX = pf.axisZ.x * c - pf.axisX.x * s
-                    tzY = pf.axisZ.y * c - pf.axisX.y * s
-                    tzZ = pf.axisZ.z * c - pf.axisX.z * s
+                    val txX = pf.axisX.x * c + pf.axisZ.x * s
+                    val txY = pf.axisX.y * c + pf.axisZ.y * s
+                    val txZ = pf.axisX.z * c + pf.axisZ.z * s
+                    val tzX = pf.axisZ.x * c - pf.axisX.x * s
+                    val tzY = pf.axisZ.y * c - pf.axisX.y * s
+                    val tzZ = pf.axisZ.z * c - pf.axisX.z * s
+                    f0x = txX * rf.axisX.x + pf.axisY.x * rf.axisY.x + tzX * rf.axisZ.x
+                    f0y = txY * rf.axisX.x + pf.axisY.y * rf.axisY.x + tzY * rf.axisZ.x
+                    f0z = txZ * rf.axisX.x + pf.axisY.z * rf.axisY.x + tzZ * rf.axisZ.x
+                    f1x = txX * rf.axisX.y + pf.axisY.x * rf.axisY.y + tzX * rf.axisZ.y
+                    f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
+                    f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
                 }
-                val f0x = txX * rf.axisX.x + pf.axisY.x * rf.axisY.x + tzX * rf.axisZ.x
-                val f0y = txY * rf.axisX.x + pf.axisY.y * rf.axisY.x + tzY * rf.axisZ.x
-                val f0z = txZ * rf.axisX.x + pf.axisY.z * rf.axisY.x + tzZ * rf.axisZ.x
-                val f1x = txX * rf.axisX.y + pf.axisY.x * rf.axisY.y + tzX * rf.axisZ.y
-                val f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
-                val f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
                 val hd0 = if (isLeft) lHd0 else rHd0
                 val hd1 = if (isLeft) lHd1 else rHd1
                 val tBlend = wh / (wf + wh)
@@ -2225,29 +2231,31 @@ internal object BlossomArmIkRig {
                 armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
             } else if (wu > 0.0001f && wf > 0.0001f) {
                 // Volume-preserving orthonormal elbow joint blend around e0 -> elbow (ZERO elbow collapse!)
-                val rf = sol.restForearm
-                val pf = sol.poseForearm
                 val angleRad = sol.wristTwistRad * hFor[k]
-                val txX: Float; val txY: Float; val txZ: Float
-                val tzX: Float; val tzY: Float; val tzZ: Float
+                val f0x: Float; val f0y: Float; val f0z: Float
+                val f1x: Float; val f1y: Float; val f1z: Float
                 if (abs(angleRad) < 1e-5f) {
-                    txX = pf.axisX.x; txY = pf.axisX.y; txZ = pf.axisX.z
-                    tzX = pf.axisZ.x; tzY = pf.axisZ.y; tzZ = pf.axisZ.z
+                    val f0 = if (isLeft) lFor0 else rFor0
+                    val f1 = if (isLeft) lFor1 else rFor1
+                    f0x = f0.x; f0y = f0.y; f0z = f0.z
+                    f1x = f1.x; f1y = f1.y; f1z = f1.z
                 } else {
+                    val rf = sol.restForearm
+                    val pf = sol.poseForearm
                     val c = cos(angleRad); val s = sin(angleRad)
-                    txX = pf.axisX.x * c + pf.axisZ.x * s
-                    txY = pf.axisX.y * c + pf.axisZ.y * s
-                    txZ = pf.axisX.z * c + pf.axisZ.z * s
-                    tzX = pf.axisZ.x * c - pf.axisX.x * s
-                    tzY = pf.axisZ.y * c - pf.axisX.y * s
-                    tzZ = pf.axisZ.z * c - pf.axisX.z * s
+                    val txX = pf.axisX.x * c + pf.axisZ.x * s
+                    val txY = pf.axisX.y * c + pf.axisZ.y * s
+                    val txZ = pf.axisX.z * c + pf.axisZ.z * s
+                    val tzX = pf.axisZ.x * c - pf.axisX.x * s
+                    val tzY = pf.axisZ.y * c - pf.axisX.y * s
+                    val tzZ = pf.axisZ.z * c - pf.axisX.z * s
+                    f0x = txX * rf.axisX.x + pf.axisY.x * rf.axisY.x + tzX * rf.axisZ.x
+                    f0y = txY * rf.axisX.x + pf.axisY.y * rf.axisY.x + tzY * rf.axisZ.x
+                    f0z = txZ * rf.axisX.x + pf.axisY.z * rf.axisY.x + tzZ * rf.axisZ.x
+                    f1x = txX * rf.axisX.y + pf.axisY.x * rf.axisY.y + tzX * rf.axisZ.y
+                    f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
+                    f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
                 }
-                val f0x = txX * rf.axisX.x + pf.axisY.x * rf.axisY.x + tzX * rf.axisZ.x
-                val f0y = txY * rf.axisX.x + pf.axisY.y * rf.axisY.x + tzY * rf.axisZ.x
-                val f0z = txZ * rf.axisX.x + pf.axisY.z * rf.axisY.x + tzZ * rf.axisZ.x
-                val f1x = txX * rf.axisX.y + pf.axisY.x * rf.axisY.y + tzX * rf.axisZ.y
-                val f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
-                val f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
                 val up0 = if (isLeft) lUp0 else rUp0
                 val up1 = if (isLeft) lUp1 else rUp1
                 val tBlend = wf / (wu + wf)
@@ -2359,10 +2367,10 @@ internal object BlossomArmIkRig {
                 }
             }
 
-            val nLen = sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
+            val invNLen = 1f / sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
             val dst = bIdx[k] * stride
             bData[dst] = outPx; bData[dst + 1] = outPy; bData[dst + 2] = outPz
-            bData[dst + 3] = outNx / nLen; bData[dst + 4] = outNy / nLen; bData[dst + 5] = outNz / nLen
+            bData[dst + 3] = outNx * invNLen; bData[dst + 4] = outNy * invNLen; bData[dst + 5] = outNz * invNLen
         }
         if (commitBody) {
             bodyMesh.commitVertices()
@@ -2481,7 +2489,8 @@ internal object BlossomArmIkRig {
         var axz = a0z + (b0z - a0z) * t
         val axLen = sqrt(axx * axx + axy * axy + axz * axz)
         if (axLen > 1e-6f) {
-            axx /= axLen; axy /= axLen; axz /= axLen
+            val invAx = 1f / axLen
+            axx *= invAx; axy *= invAx; axz *= invAx
         } else {
             axx = 0f; axy = 1f; axz = 0f
         }
@@ -2495,7 +2504,8 @@ internal object BlossomArmIkRig {
         var ayz = ayRawZ - axz * dot
         val ayLen = sqrt(ayx * ayx + ayy * ayy + ayz * ayz)
         if (ayLen > 1e-6f) {
-            ayx /= ayLen; ayy /= ayLen; ayz /= ayLen
+            val invAy = 1f / ayLen
+            ayx *= invAy; ayy *= invAy; ayz *= invAy
         } else {
             ayx = 0f; ayy = 1f; ayz = 0f
         }
@@ -2505,7 +2515,8 @@ internal object BlossomArmIkRig {
         var azz = axx * ayy - axy * ayx
         val azLen = sqrt(azx * azx + azy * azy + azz * azz)
         if (azLen > 1e-6f) {
-            azx /= azLen; azy /= azLen; azz /= azLen
+            val invAz = 1f / azLen
+            azx *= invAz; azy *= invAz; azz *= invAz
         } else {
             azx = 0f; azy = 1f; azz = 0f
         }
