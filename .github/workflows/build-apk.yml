@@ -7,6 +7,7 @@ on:
       - main
       - feature/audio-clitrub-buttplug
       - claude
+      - 6.3-Astra
 
 jobs:
   build:
