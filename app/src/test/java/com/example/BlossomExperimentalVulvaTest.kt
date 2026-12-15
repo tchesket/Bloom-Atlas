@@ -4,6 +4,7 @@ import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.vulvaTissueReleaseDampingRatio
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -154,5 +155,48 @@ class BlossomExperimentalVulvaTest {
         val rimOff = minoraRimOverOuter(scene, spread.copy(betaVulvaExperimental = false))
         val rimOn = minoraRimOverOuter(scene, spread)
         assertTrue("inner labia stand clear of the outer labia: off=$rimOff on=$rimOn", rimOn >= rimOff + 0.010f)
+    }
+
+    /** Highest inner-labia crest over the mid-labia arch row (right side). */
+    private fun minoraCrestZ(scene: VulvaAnatomySceneMesh): Float {
+        val a = scene.labiaHoodArchMesh.vertexData
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val r = ((scene.archRows - 1) * 0.75f).toInt()
+        var top = -9f
+        for (c in 0 until scene.archCols) top = maxOf(top, a[(r * scene.archCols + c) * n + 2])
+        return top
+    }
+
+    @Test
+    fun arousalSwellsTheLabiaAndTracksLiveEngorgement() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(hoodState.copy(clitoralEngorgement = 0f), includeLithotomyBody = true)
+        val calm = minoraCrestZ(scene)
+        // engorgement alone changing must still reshape the labia (not just the glans)
+        scene.update(hoodState.copy(clitoralEngorgement = 0.5f), includeLithotomyBody = true)
+        val aroused = minoraCrestZ(scene)
+        assertTrue("labia must swell with arousal: calm=$calm aroused=$aroused", aroused > calm + 0.004f)
+
+        scene.update(hoodState.copy(betaVulvaExperimental = false, clitoralEngorgement = 0f), includeLithotomyBody = true)
+        val offCalm = minoraCrestZ(scene)
+        scene.update(hoodState.copy(betaVulvaExperimental = false, clitoralEngorgement = 0.5f), includeLithotomyBody = true)
+        assertEquals("flag off: labia unchanged by engorgement", offCalm, minoraCrestZ(scene), 0f)
+    }
+
+    /** Peak overshoot of a unit release simulated with the given damping ratio (unit stiffness). */
+    private fun simulatedOvershoot(zeta: Float): Float {
+        var x = 1.0; var v = 0.0; var minX = 1.0
+        val k = 1.0; val c = 2.0 * zeta; val dt = 0.001
+        repeat(20000) { v += (-k * x - c * v) * dt; x += v * dt; if (x < minX) minX = x }
+        return (-minX).toFloat().coerceAtLeast(0f)
+    }
+
+    @Test
+    fun releaseSpringFollowsThroughWithFlagOn() {
+        val norm = 0.57f / 0.40f // default resistance over the curve reference
+        val off = simulatedOvershoot(vulvaTissueReleaseDampingRatio(norm, experimental = false))
+        val on = simulatedOvershoot(vulvaTissueReleaseDampingRatio(norm, experimental = true))
+        assertEquals("flag off keeps the shipped damping", 0.76f + 0.06f * 1.425f, vulvaTissueReleaseDampingRatio(norm, false), 1e-6f)
+        assertTrue("flag on must visibly follow through: off=$off on=$on", on >= 0.08f && on > 2f * off)
     }
 }

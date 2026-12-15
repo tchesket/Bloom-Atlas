@@ -1569,6 +1569,7 @@ fun InteractiveVulva3DCanvas(
     val latestBetaLife2GazeAnticipation by rememberUpdatedState(betaLife2GazeAnticipation)
     val latestBetaLife2PosturalSettling by rememberUpdatedState(betaLife2PosturalSettling)
     val latestBetaVulvaElasticity by rememberUpdatedState(activeVulvaElasticity)
+    val latestBetaVulvaExperimental by rememberUpdatedState(betaVulvaExperimental)
     val latestBetaBreastSizeBoost by rememberUpdatedState(activeBreastSizeBoost)
     val latestPeakPreEventActive by rememberUpdatedState(peakPreEventActive)
     val latestPeakEpisodeActive by rememberUpdatedState(peakEpisodeActive)
@@ -1687,7 +1688,7 @@ fun InteractiveVulva3DCanvas(
         val elasticRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
         val activeMaxSpread = vulvaElasticMaxSpread(elasticRes)
         val tissueSpring = spring<Float>(
-            dampingRatio = 0.76f + 0.06f * (elasticRes / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.5f),
+            dampingRatio = vulvaTissueReleaseDampingRatio(elasticRes / VULVA_ELASTIC_CURVE_REF, latestBetaVulvaExperimental),
             stiffness = vulvaElasticSpringStiffness(elasticRes)
         )
         val breastSpring = spring<Float>(

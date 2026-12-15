@@ -618,6 +618,8 @@ class VulvaAnatomySceneMesh {
     private var v84OrigHairWispsMesh: DynamicGlMesh? = null
     private var lastGlansArousalSwell = Float.NaN
     private var lastGlansEngorgement = Float.NaN
+    // Engorgement the labia/hood arch was last built with (experimental vulva swells the arch with arousal).
+    private var lastArchEngorgement = Float.NaN
     private var lastAppliedBetaRealismRelaxedHands: Boolean? = null
     private var lastAppliedBetaRealismSoftRestingEyes: Boolean? = null
     private val blossomBreastsCache: BlossomUpperBodyBuilder.BlossomBreastsCache
@@ -1866,9 +1868,15 @@ class VulvaAnatomySceneMesh {
                 markVulvaClean(state, includeLithotomy = true)
                 lastGlansArousalSwell = state.arousalWetness
                 lastGlansEngorgement = effectiveEngorgement
+                lastArchEngorgement = effectiveEngorgement
             } else if (state.arousalWetness != lastGlansArousalSwell || effectiveEngorgement != lastGlansEngorgement) {
                 // Lightweight glans-only update for smooth HR-linked & 50% peak clitoral engorgement
                 updateClitoralGlans(state, includeLithotomy = true)
+                if (state.betaVulvaExperimental && !(abs(effectiveEngorgement - lastArchEngorgement) <= 0.01f)) {
+                    // Throttled: rebuild the swelling labia/hood only on a visible engorgement step.
+                    updateContinuousLabiaHoodArch(state, includeLithotomy = true)
+                    lastArchEngorgement = effectiveEngorgement
+                }
                 lastGlansArousalSwell = state.arousalWetness
                 lastGlansEngorgement = effectiveEngorgement
             }
@@ -2724,8 +2732,14 @@ class VulvaAnatomySceneMesh {
                 markVulvaClean(state, includeLithotomy = false)
                 lastGlansArousalSwell = state.arousalWetness
                 lastGlansEngorgement = effectiveEngorgement
+                lastArchEngorgement = effectiveEngorgement
             } else if (state.arousalWetness != lastGlansArousalSwell || effectiveEngorgement != lastGlansEngorgement) {
                 updateClitoralGlans(state, includeLithotomy = false)
+                if (state.betaVulvaExperimental && !(abs(effectiveEngorgement - lastArchEngorgement) <= 0.01f)) {
+                    // Throttled: rebuild the swelling labia/hood only on a visible engorgement step.
+                    updateContinuousLabiaHoodArch(state, includeLithotomy = false)
+                    lastArchEngorgement = effectiveEngorgement
+                }
                 lastGlansArousalSwell = state.arousalWetness
                 lastGlansEngorgement = effectiveEngorgement
             }
@@ -4137,6 +4151,8 @@ class VulvaAnatomySceneMesh {
         buildArchCenterlineAndNormals(s, asymS, foldS)
 
         val expV = s.betaVulvaExperimental
+        // Experimental: aroused labia fill with blood, thicken and darken a little.
+        val labiaSwell = if (expV) (resolveClitoralEngorgement(s) / 0.5f).coerceIn(0f, 1f) else 0f
         val glansCenterY = glansCenterYFor(s)
         val glansBaseZ = if (s.betaV2NonInvertingLabiaFold || expV) sampleBodySurfaceZ(0f, glansCenterY, s, includeLithotomy) - glansSinkFor(s) else 0f
         // Experimental: clear the swollen glans too, so it never pokes through the hood at peak arousal.
@@ -4211,7 +4227,7 @@ class VulvaAnatomySceneMesh {
             val labiaCrestHeightBase0 = (0.055f + 0.020f * innerOpen) * (0.28f + 0.72f * labiaMidArch) * upperLobeFullness * sideHeightAsym +
                 labiaLobes * (0.72f + surfS * 0.14f)
             // Experimental: spread inner labia are pulled taut and stand up as a distinct fold.
-            val labiaCrestHeightBase = if (expV) labiaCrestHeightBase0 * (1f + 0.60f * innerOpen) else labiaCrestHeightBase0
+            val labiaCrestHeightBase = if (expV) labiaCrestHeightBase0 * (1f + 0.60f * innerOpen) * (1f + 0.22f * labiaSwell) else labiaCrestHeightBase0
             val labiaCrestFloor = if (asymS > 1e-5f || surfS > 1e-5f || foldS > 1e-5f) 0.016f * (0.28f + 0.72f * labiaMidArch) else Float.NEGATIVE_INFINITY
             val totalHeight = (hoodCrestHeight + max(labiaCrestHeightBase, labiaCrestFloor) * labiaMask * fourchetteTaper).coerceAtLeast(0.001f)
 
@@ -4406,7 +4422,7 @@ class VulvaAnatomySceneMesh {
                 val archPigment0 = (rawArchPigment * (1f - combinedHoodColorW * 0.88f)).coerceIn(0f, 1f)
                 // Experimental: a darker, pigmented free edge fading to a lighter, pinker base.
                 val archPigment = if (expV) {
-                    (archPigment0 + (0.32f * freeEdgeRim * rimOrganicMod - 0.10f * (1f - heightFrac) * innerFaceMask) * labiaMask)
+                    (archPigment0 + (0.32f * freeEdgeRim * rimOrganicMod - 0.10f * (1f - heightFrac) * innerFaceMask + 0.10f * labiaSwell) * labiaMask)
                         .coerceIn(0f, 1f)
                 } else archPigment0
 
