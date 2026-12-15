@@ -46,7 +46,28 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      # Both Robolectric test classes use SDK 36. Keep this in sync with libs.robolectric.
+      - name: Prepare Robolectric Android 36 runtime
+        run: |
+          set -euo pipefail
+          version=16-robolectric-13921718-i7
+          jar="android-all-instrumented-$version.jar"
+          path="org/robolectric/android-all-instrumented/$version/$jar"
+          sha256=16f1f751643d1d3d5592008846bbdfc1e57cff15e6ec303d26584de3b6ac25ec
+          mkdir -p "$RUNNER_TEMP/robolectric"
+          cd "$RUNNER_TEMP/robolectric"
+          for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl -fsSL --retry 2 --connect-timeout 15 --max-time 120 "$repo/$path" -o "$jar" &&
+               echo "$sha256  $jar" | sha256sum --check; then
+              exit 0
+            fi
+          done
+          echo "::error::Could not download and verify $jar from either Maven Central mirror"
+          exit 1
+
       - name: Run Unit Tests & Build APK
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric
         run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Upload APK
