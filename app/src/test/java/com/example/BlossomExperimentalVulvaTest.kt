@@ -294,6 +294,67 @@ class BlossomExperimentalVulvaTest {
     }
 
     /** Highest arch z per row (the inner labia's free edge) for rows of one side within |arcS| in [0.30, 0.80]. */
+    private fun crestProfile(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState, left: Boolean): FloatArray {
+        scene.update(st, includeLithotomyBody = true)
+        val a = scene.labiaHoodArchMesh.vertexData
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val out = ArrayList<Float>()
+        for (r in 0 until scene.archRows) {
+            val arcS = r.toFloat() / (scene.archRows - 1) * 2f - 1f
+            if ((arcS < 0f) != left || kotlin.math.abs(arcS) !in 0.30f..0.80f) continue
+            // The free edge lies in the inner half of the row; further out the row climbs onto the outer labia.
+            var top = -9f
+            for (c in 0 until scene.archCols / 2) top = maxOf(top, a[(r * scene.archCols + c) * n + 2])
+            out.add(top)
+        }
+        if (left) out.reverse() // both sides ordered from the top of the labium downward
+        return out.toFloatArray()
+    }
+
+    private fun roughness(z: FloatArray): Float {
+        var sum = 0f
+        for (i in 1 until z.size - 1) sum += kotlin.math.abs(z[i + 1] - 2f * z[i] + z[i - 1])
+        return sum / (z.size - 2)
+    }
+
+    @Test
+    fun innerLabiaFreeEdgesAreRuffledAndUneven() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = hoodState.copy(betaVulvaExperimental = false)
+        val roughOff = roughness(crestProfile(scene, off, left = true))
+        val lOn = crestProfile(scene, hoodState, left = true)
+        val rOn = crestProfile(scene, hoodState, left = false)
+        assertTrue("ruffled free edge: off=$roughOff on=${roughness(lOn)}", roughness(lOn) > 1.6f * roughOff)
+        val lOff = crestProfile(scene, off, left = true)
+        val rOff = crestProfile(scene, off, left = false)
+        fun meanDiff(a: FloatArray, b: FloatArray): Float {
+            val m = minOf(a.size, b.size); var d = 0f
+            for (i in 0 until m) d += kotlin.math.abs(a[i] - b[i]); return d / m
+        }
+        // Each side gets its own ruffle, not a mirror copy of the other's.
+        val m = minOf(lOn.size, rOn.size, lOff.size, rOff.size)
+        val addedL = FloatArray(m) { lOn[it] - lOff[it] }
+        val addedR = FloatArray(m) { rOn[it] - rOff[it] }
+        assertTrue("each side's edge detail is its own: ${meanDiff(addedL, addedR)}", meanDiff(addedL, addedR) > 0.002f)
+    }
+
+    @Test
+    fun smallFoldsRunFromUnderTheClitorisIntoTheInnerLabia() {
+        val scene = VulvaAnatomySceneMesh()
+        fun prominence(st: VulvaDeformationState, x: Float): Float {
+            val y = 0.18f
+            val c = scene.evaluateVulvaDetailForTest(x, y, st)[0]
+            return c - 0.5f * (scene.evaluateVulvaDetailForTest(x - 0.014f, y, st)[0] + scene.evaluateVulvaDetailForTest(x + 0.014f, y, st)[0])
+        }
+        val off = hoodState.copy(betaVulvaExperimental = false)
+        for (x in floatArrayOf(-0.0315f, 0.0315f)) {
+            val pOn = prominence(hoodState, x)
+            val pOff = prominence(off, x)
+            assertTrue("fold ridge at x=$x: off=$pOff on=$pOn", pOn > 0.0015f && pOn > pOff + 0.0015f)
+        }
+    }
+
+    /** Inner face of an arch row: (rise from the root to the free edge, steepest rise per unit run). */
     private fun innerFace(scene: VulvaAnatomySceneMesh, arcS: Float): FloatArray {
         val a = scene.labiaHoodArchMesh.vertexData
         val n = DynamicGlMesh.FLOATS_PER_VERTEX

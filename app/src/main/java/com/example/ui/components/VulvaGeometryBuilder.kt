@@ -3630,7 +3630,28 @@ class VulvaAnatomySceneMesh {
             }
         }
         dz += vestExtra * (1f - introEnvelope)
+        if (s.betaVulvaExperimental && y > FRENULUM_END_Y - 0.03f && y < FRENULUM_START_Y + 0.03f) dz += frenulumFoldsDz(x, y)
         return dz
+    }
+
+    /**
+     * Experimental: the frenula, one small fold on each side running from the underside of the glans down and out into
+     * the upper inner labium, where each inner labium branches (over the clitoris it becomes the hood, under it these).
+     */
+    private fun frenulumFoldsDz(x: Float, y: Float): Float {
+        val ax = abs(x)
+        val dx = FRENULUM_END_X - FRENULUM_START_X
+        val dy = FRENULUM_END_Y - FRENULUM_START_Y
+        val len2 = dx * dx + dy * dy
+        val t = (((ax - FRENULUM_START_X) * dx + (y - FRENULUM_START_Y) * dy) / len2).coerceIn(0f, 1f)
+        val ex = ax - (FRENULUM_START_X + dx * t)
+        val ey = y - (FRENULUM_START_Y + dy * t)
+        val d2 = (ex * ex + ey * ey) * (1f / (FRENULUM_WIDTH * FRENULUM_WIDTH))
+        if (d2 >= 9f) return 0f
+        // Fullest a little above the middle, tapering into the glans and into the labium; the two sides differ.
+        val along = fastSin(PI.toFloat() * t).coerceAtLeast(0f).let { it * (0.75f + 0.25f * (1f - t)) }
+        val side = if (x < 0f) 1.0f else 0.86f
+        return FRENULUM_HEIGHT * side * along * fastExpNeg(d2)
     }
 
     private fun evalPerineumAndAnusDz(
@@ -4324,6 +4345,20 @@ class VulvaAnatomySceneMesh {
             val hoodDorsalArcGain = if (hoodMask > 1e-5f) (0.0085f + surfS * 0.0022f) * exp(-((arcS / 0.085f).let { it * it })) * hoodMask else 0f
             val rimOrganicMod = 0.86f + 0.14f * sin(absS * 14.2f + asymPhase)
             val crestU = if (isLeft) 0.37f else 0.35f
+            // Experimental free-edge detail: an uneven, ruffled edge (one slow lobe plus faster ripples, each side
+            // with its own phases), fine wrinkles running from the edge toward the base, a slightly rolled rim and a
+            // faint crease on the outer face.
+            val edgeDetailScale = if (expV) labiaMidArch * labiaMask else 0f
+            val edgePhase = if (isLeft) 0.7f else 3.9f
+            val ruffleRow = if (edgeDetailScale > 1e-5f) {
+                val rWarp = 0.9f * sin(absS * 6.1f + edgePhase)
+                (EXP_EDGE_LOBE * sin(absS * 13.0f + (if (isLeft) 5.14f else 2.0f)) +
+                    0.0032f * sin(absS * 41.0f + edgePhase + rWarp) +
+                    0.0021f * sin(absS * 73.0f - edgePhase * 1.3f + rWarp * 0.6f) +
+                    EXP_EDGE_CRINKLE * sin(absS * 118.0f + edgePhase * 2.2f)) * edgeDetailScale
+            } else 0f
+            val wrinklePhase = absS * 97.0f + edgePhase * 1.4f
+            val outerCreaseRow = if (edgeDetailScale > 1e-5f) 0.0015f * (0.55f + 0.45f * sin(absS * 23.0f + edgePhase)) * edgeDetailScale else 0f
             val rolledShoulderGain = (if (isLeft) 0.0122f else 0.0102f) * labiaMask * labiaMidArch
 
             val medialBorderWave = if (foldS > 1e-5f) {
@@ -4472,7 +4507,16 @@ class VulvaAnatomySceneMesh {
                     hoodMask * hoodMask * (1f - 0.7f * s.hoodRetract) * smoothStep(0f, 0.35f, u * invCrestU)
                 } else 0f
                 val heightFracH = if (hoodFill > 0f) heightFrac + (max(heightFrac, 0.85f) - heightFrac) * hoodFill else heightFrac
-                var pz = groundZ + totalHeight * heightFracH + labiaFold + innerTangleZ + hoodRelief + innerTuck + archOuterTuck[c] + tipSink
+                val edgeDetailZ = if (edgeDetailScale > 1e-5f) {
+                    val hf2 = heightFrac * heightFrac
+                    val rimD = (u - crestU) * (1f / 0.045f)
+                    val creaseD = (u - crestU - 0.22f) * (1f / 0.035f)
+                    ruffleRow * hf2 +
+                        0.0011f * edgeDetailScale * fastSin(wrinklePhase + u * 9.0f) * hf2 +
+                        EXP_RIM_BEAD * edgeDetailScale * fastExpNeg(rimD * rimD) -
+                        outerCreaseRow * fastExpNeg(creaseD * creaseD)
+                } else 0f
+                var pz = groundZ + totalHeight * heightFracH + labiaFold + innerTangleZ + hoodRelief + innerTuck + archOuterTuck[c] + tipSink + edgeDetailZ
 
                 if (glansHoodSmooth > 0f) {
                     val gU = px * glansInvRx
@@ -4808,6 +4852,15 @@ class VulvaAnatomySceneMesh {
         /** Experimental change in how far in the inner labia root (negative = nearer the crest). */
         private const val EXP_INNER_FACE_ROOT_WIDEN = -0.60f
         private const val EXP_VEST_WALL_WANDER = 0.10f
+        private const val EXP_EDGE_LOBE = 0.0045f
+        private const val FRENULUM_START_X = 0.008f
+        private const val FRENULUM_START_Y = 0.235f
+        private const val FRENULUM_END_X = 0.055f
+        private const val FRENULUM_END_Y = 0.125f
+        private const val FRENULUM_WIDTH = 0.012f
+        private const val FRENULUM_HEIGHT = 0.0115f
+        private const val EXP_EDGE_CRINKLE = 0.0024f
+        private const val EXP_RIM_BEAD = 0.0025f
         private const val EXP_VEST_WALL_START = 0.05f
         private const val EXP_VEST_WALL_END = 1.65f
         /** Experimental local pull falloff: along the labium, and where the skin stays attached. */
