@@ -765,6 +765,8 @@ class VulvaAnatomySceneMesh {
     private val archGroundZ = FloatArray(archCols * archRows)
     private val archHeightFracL = FloatArray(archCols)
     private val archHeightFracR = FloatArray(archCols)
+    private val archHeightFracExpL = FloatArray(archCols)
+    private val archHeightFracExpR = FloatArray(archCols)
     private var lastArchHeightFracAsymS = Float.NaN
     private val archLutMatScratch = FloatArray(2)
     private var archIndicesInitialized = false
@@ -3192,7 +3194,14 @@ class VulvaAnatomySceneMesh {
         val vestRightEdge = (0.044f + s.rightInner * 0.155f + s.rightOuter * 0.058f + rightBorderWave).coerceAtLeast(0.028f)
         val vestCenter = (vestLeftEdge + vestRightEdge) * 0.5f
         val vestHalfW = ((vestRightEdge - vestLeftEdge) * 0.5f).coerceAtLeast(0.038f)
-        val normVestX = (x - vestCenter) / vestHalfW
+        val expV = s.betaVulvaExperimental
+        // Experimental: each vestibule wall wanders in and out along its length (its own phase per side) instead
+        // of running as one machined straight channel.
+        val wallHalfW = if (expV) {
+            val side = if (x < vestCenter) 0f else 2.1f
+            vestHalfW * (1f + EXP_VEST_WALL_WANDER * (fastSin(y * 12.7f + 0.4f + side) + 0.55f * fastSin(y * 27.9f + 1.9f - side * 1.3f)))
+        } else vestHalfW
+        val normVestX = (x - vestCenter) / wallHalfW
         val normVestY = (y - (-0.04f)) / 0.41f
         val vestEllipse = normVestX * normVestX + normVestY * normVestY
         w.vestLeftEdge = vestLeftEdge
@@ -3200,7 +3209,10 @@ class VulvaAnatomySceneMesh {
         w.vestCenter = vestCenter
         w.vestHalfW = vestHalfW
         w.vestEllipse = vestEllipse
-        w.insideVestibule = (1f - smoothStep(0.38f, 1.06f, vestEllipse)).coerceIn(0f, 1f)
+        // Experimental: the wall falls over a wider band, so the inner labia slope down into the vestibule.
+        w.insideVestibule = if (expV) {
+            (1f - smoothStep(EXP_VEST_WALL_START, EXP_VEST_WALL_END, vestEllipse)).coerceIn(0f, 1f)
+        } else (1f - smoothStep(0.38f, 1.06f, vestEllipse)).coerceIn(0f, 1f)
 
         var dz = evalMajoraAndGroinDz(x, y, s, p, w)
         dz += evalVestibuleAndIntroitusDz(x, y, s, p, w)
@@ -4240,6 +4252,10 @@ class VulvaAnatomySceneMesh {
                 } else {
                     Math.pow(cos(((u - 0.35f) / (1f - 0.35f)) * (PI.toFloat() * 0.5f)).coerceAtLeast(0f).toDouble(), 2.65).toFloat()
                 }
+                // Experimental: both inner faces follow the plain S-curve (exponent 1) instead of shooting up from the
+                // root; the left's 0.74 exponent made its inner face a sheer wall.
+                archHeightFracExpL[c] = if (u <= 0.37f) archSCurveL[c].coerceAtLeast(0f) else archHeightFracL[c]
+                archHeightFracExpR[c] = if (u <= 0.35f) archSCurveR[c].coerceAtLeast(0f) else archHeightFracR[c]
             }
             lastArchHeightFracAsymS = asymS
         }
@@ -4271,7 +4287,11 @@ class VulvaAnatomySceneMesh {
 
             val wrinkleTension = (1f - innerOpen * 0.40f).coerceIn(0.42f, 1f)
             val asymPhase = if (isLeft) 0.62f else 2.84f
-            val sideHeightAsym = if (isLeft) (1.055f + asymS * 0.075f).coerceAtMost(1.32f) else (0.945f - asymS * 0.065f).coerceAtLeast(0.70f)
+            val sideHeightAsym = if (expV) {
+                // Experimental: a gentler left/right height difference (the shipped 1.055 / 0.945 plus the left's
+                // fuller profile left one inner labium about 20% taller than the other).
+                if (isLeft) (1.0f + asymS * 0.03f).coerceAtMost(1.15f) else (1.0f - asymS * 0.03f).coerceAtLeast(0.85f)
+            } else if (isLeft) (1.055f + asymS * 0.075f).coerceAtMost(1.32f) else (0.945f - asymS * 0.065f).coerceAtLeast(0.70f)
 
             val phaseWarp = 0.55f * sin(absS * 7.3f + asymPhase * 0.8f)
             val extraScallop = if (foldS > 1e-5f) {
@@ -4315,9 +4335,13 @@ class VulvaAnatomySceneMesh {
             } else 0f
             val innerInsetWidth0 = (0.024f * labiaMidArch * labiaMask + 0.020f * hoodMask + medialBorderWave)
                 .coerceAtLeast(0.010f * labiaMidArch * labiaMask + 0.018f * hoodMask)
-            val innerInsetWidth = if (expV) innerInsetWidth0 + hoodDrop * hoodMask else innerInsetWidth0
+            // Experimental: the inner face roots a little nearer its crest, out of the vestibule's steepest dip.
+            val innerInsetWidth = if (expV) innerInsetWidth0 * (1f + EXP_INNER_FACE_ROOT_WIDEN * labiaMask) + hoodDrop * hoodMask else innerInsetWidth0
             val rawCrestPos = crestOutwardShift + crestWave
-            val effectiveCrestPos = if (nonInv) max(rawCrestPos, -innerInsetWidth * 0.52f) else rawCrestPos
+            val effectiveCrestPos0 = if (nonInv) max(rawCrestPos, -innerInsetWidth * 0.52f) else rawCrestPos
+            // Experimental: the crest wave may not tuck the crest back toward the root (that stood the face up as a
+            // wall); it still bows outward freely.
+            val effectiveCrestPos = if (expV) max(effectiveCrestPos0, crestOutwardShift) else effectiveCrestPos0
             val baseOuterSkirtWidth = ((0.072f + 0.038f * labiaMidArch) * (0.35f + 0.65f * fourchetteTaper)) * labiaMask +
                 (0.132f - s.hoodRetract * 0.025f) * hoodMask
             val outerSkirtWidth = if (nonInv) {
@@ -4328,7 +4352,9 @@ class VulvaAnatomySceneMesh {
             val oxAbs = abs(ox[r])
             val maxNegLatX = if (nonInv && oxAbs > 1e-4f) (abs(cx[r]) * 0.82f) / oxAbs else Float.POSITIVE_INFINITY
 
-            val heightFracArr = if (isLeft) archHeightFracL else archHeightFracR
+            val heightFracArr = if (expV) {
+                if (isLeft) archHeightFracExpL else archHeightFracExpR
+            } else if (isLeft) archHeightFracL else archHeightFracR
             val sCurveArr = if (isLeft) archSCurveL else archSCurveR
             val easeArr = if (isLeft) archEaseL else archEaseR
             val shoulderArr = if (isLeft) archShoulderSinL else archShoulderSinR
@@ -4779,6 +4805,11 @@ class VulvaAnatomySceneMesh {
         private const val HOOD_ROUND_S = 0.16f
         /** Experimental press: how much harder pressed spread moves the outer labia's crests toward the midline. */
         private const val VULVA_PRESS_CREST_GAIN = 2.4f
+        /** Experimental change in how far in the inner labia root (negative = nearer the crest). */
+        private const val EXP_INNER_FACE_ROOT_WIDEN = -0.60f
+        private const val EXP_VEST_WALL_WANDER = 0.10f
+        private const val EXP_VEST_WALL_START = 0.05f
+        private const val EXP_VEST_WALL_END = 1.65f
         /** Experimental local pull falloff: along the labium, and where the skin stays attached. */
         private const val LABIA_PULL_SIGMA_Y = 0.17f
         private const val LABIA_PULL_TOP_Y = 0.30f

@@ -292,4 +292,67 @@ class BlossomExperimentalVulvaTest {
         assertTrue("touch near the top anchors high", vulvaPullAnchorY(0.25f) > vulvaPullAnchorY(0.70f))
         assertEquals(0.22f, vulvaPullAnchorY(0.08f), 0f)
     }
+
+    /** Highest arch z per row (the inner labia's free edge) for rows of one side within |arcS| in [0.30, 0.80]. */
+    private fun innerFace(scene: VulvaAnatomySceneMesh, arcS: Float): FloatArray {
+        val a = scene.labiaHoodArchMesh.vertexData
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val r = ((arcS + 1f) * 0.5f * (scene.archRows - 1)).toInt()
+        var crest = 0
+        for (c in 0 until scene.archCols) if (a[(r * scene.archCols + c) * n + 2] > a[(r * scene.archCols + crest) * n + 2]) crest = c
+        var steepest = 0f
+        for (c in 0 until crest) {
+            val i = (r * scene.archCols + c) * n; val j = i + n
+            val run = kotlin.math.abs(kotlin.math.abs(a[j]) - kotlin.math.abs(a[i])).coerceAtLeast(1e-5f)
+            steepest = maxOf(steepest, (a[j + 2] - a[i + 2]) / run)
+        }
+        return floatArrayOf(a[(r * scene.archCols + crest) * n + 2] - a[r * scene.archCols * n + 2], steepest)
+    }
+
+    @Test
+    fun innerLabiaInnerFacesRiseAsSlopesNotCliffs() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(hoodState, includeLithotomyBody = true)
+        for (s in floatArrayOf(0.35f, 0.55f)) {
+            val l = innerFace(scene, -s)
+            val r = innerFace(scene, s)
+            assertTrue("left inner face at |s|=$s too steep: ${l[1]}", l[1] <= 3.2f)
+            assertTrue("right inner face at |s|=$s too steep: ${r[1]}", r[1] <= 3.2f)
+            assertTrue("left/right height mismatch at |s|=$s: ${l[0]} vs ${r[0]}", l[0] / r[0] in 0.90f..1.12f)
+        }
+    }
+
+    /** Steepest drop of the vestibule wall, and where it is steepest, on one side of one horizontal patch row. */
+    private fun vestibuleWall(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState, y: Float, left: Boolean): FloatArray {
+        val sign = if (left) -1f else 1f
+        var steepest = 0f
+        var at = 0f
+        var x = 0.012f
+        while (x < 0.064f) {
+            val a = scene.evaluateVulvaDetailForTest(sign * x, y, st)[0]
+            val b = scene.evaluateVulvaDetailForTest(sign * (x + 0.002f), y, st)[0]
+            val slope = (b - a) / 0.002f
+            if (slope > steepest) { steepest = slope; at = x }
+            x += 0.002f
+        }
+        return floatArrayOf(steepest, at)
+    }
+
+    @Test
+    fun vestibuleWallsSlopeAndWanderInsteadOfFormingAStraightCliff() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = hoodState.copy(betaVulvaExperimental = false)
+        // Rows run from under the clitoris down to just above the vaginal opening, whose rim is its own feature.
+        val ys = floatArrayOf(0.10f, 0.05f, 0.0f, -0.05f, -0.08f)
+        for (left in listOf(true, false)) {
+            val onWalls = ys.map { vestibuleWall(scene, hoodState, it, left) }
+            val offWalls = ys.map { vestibuleWall(scene, off, it, left) }
+            val onSteep = onWalls.maxOf { it[0] }
+            val offSteep = offWalls.maxOf { it[0] }
+            val onWander = onWalls.maxOf { it[1] } - onWalls.minOf { it[1] }
+            val offWander = offWalls.maxOf { it[1] } - offWalls.minOf { it[1] }
+            assertTrue("left=$left wall steepness off=$offSteep on=$onSteep", onSteep <= 0.70f * offSteep)
+            assertTrue("left=$left wall wander off=$offWander on=$onWander", onWander >= offWander + 0.004f)
+        }
+    }
 }
