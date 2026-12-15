@@ -887,6 +887,8 @@ class VulvaAnatomySceneMesh {
         var avgOuter = 0f
         var avgInner = 0f
         var cavityOpen = 0f
+        /** How far the vaginal opening itself parts: [cavityOpen], or a small share of it with "Closed vaginal opening". */
+        var introGape = 0f
         var leftSpread = 0f
         var rightSpread = 0f
         var contBase = 0f
@@ -3049,6 +3051,9 @@ class VulvaAnatomySceneMesh {
         p.avgOuter = avgOuter
         p.avgInner = avgInner
         p.cavityOpen = (avgInner * 0.72f + avgOuter * 0.28f).coerceIn(0f, 1f)
+        // Closed vaginal opening: the vagina is a potential space, so spreading the labia exposes the vestibule but the
+        // opening stays a closed slit, widening only a little.
+        p.introGape = if (s.vulvaRealism.closedOpening) p.cavityOpen * CLOSED_OPENING_GAPE else p.cavityOpen
         p.leftSpread = s.leftOuter * 0.22f + s.leftInner * 0.048f
         p.rightSpread = s.rightOuter * 0.22f + s.rightInner * 0.048f
         if (s.vulvaRealism.pressTogether) {
@@ -3101,8 +3106,8 @@ class VulvaAnatomySceneMesh {
         p.concavityActive = s.betaV2AdjustableVestibularConcavity && p.concavityReduce > 1e-6f
         p.concavityDepthScale = 0.22f + 0.78f * cVal
         p.useUpperFloorTaper = s.betaV2BalancedUpperVulvaDepth || s.betaV2BalancedUpperVulvaDepthWithCrest
-        p.baseIntroRx = 0.024f + p.cavityOpen * 0.068f
-        p.baseIntroRy = 0.118f + p.cavityOpen * 0.056f
+        p.baseIntroRx = 0.024f + p.introGape * 0.068f
+        p.baseIntroRy = 0.118f + p.introGape * 0.056f
         p.introGeoR = sqrt(p.baseIntroRx * p.baseIntroRy) * 1.03f
         p.introRoundBase = s.betaV3IntroitusRoundness.coerceIn(0f, 1f)
         p.apexY = hoodApexYFor(s)
@@ -3510,6 +3515,7 @@ class VulvaAnatomySceneMesh {
         w: VulvaDetailWork
     ): Float {
         val cavityOpen = p.cavityOpen
+        val introGape = p.introGape
         val vestEllipse = w.vestEllipse
         val insideVestibule = w.insideVestibule
         val vestCenter = w.vestCenter
@@ -3655,7 +3661,7 @@ class VulvaAnatomySceneMesh {
                 1f - 0.10f * (introitusTags(iAngle) - 0.30f)
             } else 1f + 0.12f * fastSin(iAngle * 5f + 0.5f) + 0.06f * fastCos(iAngle * 9f - 0.4f)
             introEnvelope = fastExpNeg((iR2 / (coronaWave * coronaWave)) * 1.75f)
-            dz -= ((0.135f + 0.24f * cavityOpen) + savedBasinDepthForIntroitus) * introEnvelope
+            dz -= ((0.135f + 0.24f * introGape) + savedBasinDepthForIntroitus) * introEnvelope
             if (insideVestibule > 1e-6f) {
                 val iR = sqrt(iR2)
                 val tissueV = s.vulvaRealism.lifelikeTissue
@@ -3668,7 +3674,7 @@ class VulvaAnatomySceneMesh {
                     val rimRelief = if (detailV) {
                         0.020f + INTRO_TAG_HEIGHT * (introitusTags(iAngle) - 0.30f)
                     } else (if (tissueV) 0.025f else 0.018f) + 0.010f * fastSin(iAngle * 6f + 0.3f)
-                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (detailV) 0.55f + 0.45f * cavityOpen else 0.40f + 0.60f * cavityOpen)
+                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (detailV) 0.55f + 0.45f * introGape else 0.40f + 0.60f * introGape)
                 }
             }
             if (iR2 < 0.88f) {
@@ -3676,7 +3682,7 @@ class VulvaAnatomySceneMesh {
                 val inner = if (s.vulvaRealism.openingDetail) {
                     0.007f * fastSin(iDy * 7.5f + 1.2f * fastSin(iDx * 3.1f + iDy * 1.7f) + 0.4f * fastSin(iDy * 17f))
                 } else 0.008f * fastSin(y * 62f + x * 12f)
-                dz += inner * (1f - iR2) * (0.35f + 0.65f * cavityOpen)
+                dz += inner * (1f - iR2) * (0.35f + 0.65f * introGape)
             }
         }
 
@@ -4965,6 +4971,8 @@ class VulvaAnatomySceneMesh {
         private const val FOSSA_DEPTH = 0.022f
         private const val FOURCHETTE_Y = -0.445f
         private const val LABIA_PULL_SOLVE_STEPS = 12
+        /** Share of the spread that reaches the vaginal opening with "Closed vaginal opening" on. */
+        private const val CLOSED_OPENING_GAPE = 0.12f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
         private const val FRENULUM_END_X = 0.055f

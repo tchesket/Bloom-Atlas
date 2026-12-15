@@ -132,7 +132,8 @@ class BlossomExperimentalVulvaTest {
             Triple("pull under the finger", VulvaRealism(pullUnderFinger = true), hoodBase.copy(leftPullX = -0.04f, leftPullAnchorY = 0.05f)),
             Triple("smoother inner labia", VulvaRealism(smoothInnerLabia = true), hoodBase),
             Triple("ruffled edges", VulvaRealism(ruffledEdges = true), hoodBase),
-            Triple("opening detail", VulvaRealism(openingDetail = true), hoodBase)
+            Triple("opening detail", VulvaRealism(openingDetail = true), hoodBase),
+            Triple("closed opening", VulvaRealism(closedOpening = true), spread)
         )
         for ((name, r, st) in cases) {
             val off = meshFingerprint(scene, st)
@@ -694,5 +695,74 @@ class BlossomExperimentalVulvaTest {
         val stiff = vulvaPullReach(0.57f)
         for (i in 0..2) assertTrue("stiffer tissue reaches less (${stiff[i]} vs ${soft[i]})", stiff[i] < soft[i])
         assertEquals("letting go back toward rest is not resisted", -0.015f, vulvaPullStep(-0.02f, 0f, 0.005f, 0f, 0.57f, -1f)[0], 1e-6f)
+    }
+
+    /** Depth of the vaginal opening below its rim, and its width at half that depth, across y = -0.21. */
+    private fun openingProfile(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState): FloatArray {
+        val n = 241
+        val dz = FloatArray(n) { i -> scene.evaluateVulvaDetailForTest(-0.12f + 0.24f * i / (n - 1), -0.21f, st)[0] }
+        var deepest = 0
+        for (i in 1 until n) if (dz[i] < dz[deepest]) deepest = i
+        // The rim: walking out from the deepest point, the first local high on each side.
+        var a = deepest; while (a > 0 && dz[a - 1] >= dz[a]) a--
+        var b = deepest; while (b < n - 1 && dz[b + 1] >= dz[b]) b++
+        val depth = minOf(dz[a], dz[b]) - dz[deepest]
+        val half = dz[deepest] + depth * 0.5f
+        var l = deepest; while (l > 0 && dz[l - 1] < half) l--
+        var r = deepest; while (r < n - 1 && dz[r + 1] < half) r++
+        return floatArrayOf(depth, (r - l + 1) * 0.24f / (n - 1))
+    }
+
+    private fun spreadFully(st: VulvaDeformationState) = st.copy(leftOuter = 1f, rightOuter = 1f, leftInner = 1f, rightInner = 1f)
+
+    @Test
+    fun aClosedOpeningBarelyOpensWhenSpread() {
+        val scene = VulvaAnatomySceneMesh()
+        for (others in listOf(VulvaRealism(), VulvaRealism.ALL)) {
+            val closed = hoodWith(others.copy(closedOpening = true))
+            val rest = openingProfile(scene, closed)
+            val open = openingProfile(scene, spreadFully(closed))
+            assertTrue("closed opening widens ${open[1] / rest[1]}x (rest ${rest[1]}, spread ${open[1]})", open[1] <= 1.40f * rest[1])
+            assertTrue("closed opening deepens ${open[0] / rest[0]}x (rest ${rest[0]}, spread ${open[0]})", open[0] <= 1.25f * rest[0])
+            val gaping = hoodWith(others.copy(closedOpening = false))
+            val gRest = openingProfile(scene, gaping)
+            val gOpen = openingProfile(scene, spreadFully(gaping))
+            assertTrue("without the switch the opening still gapes: ${gOpen[1] / gRest[1]}x", gOpen[1] >= 2f * gRest[1])
+        }
+    }
+
+    @Test
+    fun aClosedOpeningStillLetsTheLabiaPart() {
+        val scene = VulvaAnatomySceneMesh()
+        val on = spreadFully(hoodWith(VulvaRealism(closedOpening = true)))
+        val off = spreadFully(hoodWith(VulvaRealism()))
+        // Where the labia part, each row's free edge (highest vertex in the inner half) is where it was.
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        scene.update(on, includeLithotomyBody = true)
+        val a = scene.labiaHoodArchMesh.vertexData.copyOf()
+        scene.update(off, includeLithotomyBody = true)
+        val b = scene.labiaHoodArchMesh.vertexData
+        var rows = 0
+        for (r in 0 until scene.archRows) {
+            val arcS = r.toFloat() / (scene.archRows - 1) * 2f - 1f
+            // Mid-length only: toward the fourchette the labia's roots sit on the (now shallower) opening.
+            if (kotlin.math.abs(arcS) !in 0.30f..0.70f) continue
+            var ca = 0
+            var cb = 0
+            for (c in 0 until scene.archCols / 2) {
+                if (a[(r * scene.archCols + c) * n + 2] > a[(r * scene.archCols + ca) * n + 2]) ca = c
+                if (b[(r * scene.archCols + c) * n + 2] > b[(r * scene.archCols + cb) * n + 2]) cb = c
+            }
+            val ia = (r * scene.archCols + ca) * n
+            val ib = (r * scene.archCols + cb) * n
+            assertEquals("row $r free edge x", b[ib], a[ia], 1e-4f)
+            assertEquals("row $r free edge z", b[ib + 2], a[ia + 2], 1e-4f)
+            rows++
+        }
+        assertTrue(rows > 20)
+        // And the outer skin beside the vestibule (beyond the reach of even the gaping opening) spreads the same.
+        for (x in floatArrayOf(-0.36f, -0.30f, 0.30f, 0.36f)) {
+            assertEquals(scene.evaluateVulvaDetailForTest(x, -0.05f, off)[0], scene.evaluateVulvaDetailForTest(x, -0.05f, on)[0], 1e-4f)
+        }
     }
 }
