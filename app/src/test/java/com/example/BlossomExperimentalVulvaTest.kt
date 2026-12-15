@@ -416,4 +416,64 @@ class BlossomExperimentalVulvaTest {
             assertTrue("left=$left wall wander off=$offWander on=$onWander", onWander >= offWander + 0.004f)
         }
     }
+
+    /**
+     * Relief of the rim around the vaginal opening (a vertical slit, half-axes 0.024 x 0.118 at rest, centred at
+     * y = -0.21) along [n] directions: the ring's height at 1.04 of the slit's radius above the mean of the surface
+     * just inside (0.84) and just outside (1.24) it, so the slope the opening sits on cancels out.
+     */
+    private fun introitusRim(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState, n: Int): FloatArray = FloatArray(n) { k ->
+        val a = (2.0 * Math.PI * k / n).toFloat()
+        val ca = kotlin.math.cos(a); val sa = kotlin.math.sin(a)
+        fun z(r: Float) = scene.evaluateVulvaDetailForTest(0.024f * r * ca, -0.21f + 0.118f * r * sa, st)[0]
+        z(1.04f) - 0.5f * (z(0.84f) + z(1.24f))
+    }
+
+    /** Share of the rim's height variation carried by its [h]-lobe harmonic (1 = one pure sine). */
+    private fun harmonicShare(z: FloatArray, h: Int): Float {
+        val n = z.size
+        val mean = z.average()
+        var total = 0.0
+        for (v in z) total += (v - mean) * (v - mean)
+        var c = 0.0; var s = 0.0
+        for (k in 0 until n) { val a = 2.0 * Math.PI * h * k / n; c += (z[k] - mean) * Math.cos(a); s += (z[k] - mean) * Math.sin(a) }
+        return (2.0 * (c * c + s * s) / n / total).toFloat()
+    }
+
+    private fun strongestHarmonicShare(z: FloatArray): Float = (1 until z.size / 2).maxOf { harmonicShare(z, it) }
+
+    @Test
+    fun theRimAroundTheOpeningIsIrregularTissueNotOneEvenWave() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = hoodState.copy(betaVulvaExperimental = false)
+        val rimOn = introitusRim(scene, hoodState, 48)
+        val rimOff = introitusRim(scene, off, 48)
+        fun spread(z: FloatArray) = z.max() - z.min()
+        // Off, one 6-lobe wave carries about half the rim's variation; on, no single wave should dominate.
+        assertTrue("on rim is irregular: strongest ${strongestHarmonicShare(rimOn)}, 6-lobe ${harmonicShare(rimOn, 6)}",
+            strongestHarmonicShare(rimOn) < 0.45f && harmonicShare(rimOn, 6) < 0.25f)
+        assertTrue("on rim still has relief: ${spread(rimOn)}", spread(rimOn) > 0.6f * spread(rimOff))
+    }
+
+    @Test
+    fun aHollowSitsBetweenTheOpeningAndTheFourchette() {
+        val scene = VulvaAnatomySceneMesh()
+        // The surface climbs from the opening's lower rim (y = -0.335) to the fourchette (y = -0.445); the hollow is
+        // how far the midline dips below the straight line between them.
+        fun hollowDepth(st: VulvaDeformationState): Float {
+            val zTop = scene.evaluateVulvaDetailForTest(0f, -0.335f, st)[0]
+            val zBottom = scene.evaluateVulvaDetailForTest(0f, -0.445f, st)[0]
+            var deepest = 0f
+            var y = -0.345f
+            while (y > -0.44f) {
+                val chord = zTop + (zBottom - zTop) * ((-0.335f - y) / 0.11f)
+                deepest = maxOf(deepest, chord - scene.evaluateVulvaDetailForTest(0f, y, st)[0])
+                y -= 0.005f
+            }
+            return deepest
+        }
+        val dOn = hollowDepth(hoodState)
+        val dOff = hollowDepth(hoodState.copy(betaVulvaExperimental = false))
+        assertTrue("hollow below the opening: off=$dOff on=$dOn", dOn > 0.006f && dOn > dOff + 0.004f)
+    }
 }

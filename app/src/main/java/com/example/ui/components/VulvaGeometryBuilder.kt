@@ -3546,9 +3546,20 @@ class VulvaAnatomySceneMesh {
                 val fd = (abs(x) - (frenXTarget + frenAsymX)) / 0.014f
                 dz += fastExpNeg(fd * fd) * frenSpan * insideVestibule * (0.017f + surfS * 0.0035f)
             }
-            val fossaDx = x / 0.065f
-            val fossaDy = (y - (-0.40f)) / 0.044f
-            dz -= 0.015f * fastExpNeg(fossaDx * fossaDx + fossaDy * fossaDy) * insideVestibule
+            if (s.betaVulvaExperimental) {
+                // Experimental: the fossa navicularis, a shallow hollow just below the opening, closed off below by
+                // the soft transverse fold of the fourchette.
+                val fossaDx = x / 0.050f
+                val fossaDy = (y - FOSSA_Y) / 0.026f
+                dz -= FOSSA_DEPTH * fastExpNeg(fossaDx * fossaDx + fossaDy * fossaDy) * insideVestibule
+                val fourDx = x / 0.060f
+                val fourDy = (y - FOURCHETTE_Y) / 0.020f
+                dz += 0.006f * fastExpNeg(fourDx * fourDx + fourDy * fourDy) * insideVestibule
+            } else {
+                val fossaDx = x / 0.065f
+                val fossaDy = (y - (-0.40f)) / 0.044f
+                dz -= 0.015f * fastExpNeg(fossaDx * fossaDx + fossaDy * fossaDy) * insideVestibule
+            }
         }
 
         val uDx = (x - vestCenter * 0.35f) / 0.026f
@@ -3589,21 +3600,30 @@ class VulvaAnatomySceneMesh {
         var introEnvelope = 0f
         if (iR2 < 16f) {
             val iAngle = fastAtan2(iDy, iDx)
-            val coronaWave = 1f + 0.12f * fastSin(iAngle * 5f + 0.5f) + 0.06f * fastCos(iAngle * 9f - 0.4f)
+            // Experimental: the opening's outline follows the same uneven tags as its rim, not an even star.
+            val coronaWave = if (s.betaVulvaExperimental) {
+                1f - 0.10f * (introitusTags(iAngle) - 0.30f)
+            } else 1f + 0.12f * fastSin(iAngle * 5f + 0.5f) + 0.06f * fastCos(iAngle * 9f - 0.4f)
             introEnvelope = fastExpNeg((iR2 / (coronaWave * coronaWave)) * 1.75f)
             dz -= ((0.135f + 0.24f * cavityOpen) + savedBasinDepthForIntroitus) * introEnvelope
             if (insideVestibule > 1e-6f) {
                 val iR = sqrt(iR2)
                 val expV = s.betaVulvaExperimental
-                // Experimental: a fuller, softer rim (hymenal remnant) around the vaginal opening.
-                val cRimD = (iR - 1.04f) * (1f / (if (expV) 0.16f else 0.19f))
+                // Experimental: a fuller, softer rim (hymenal remnant) around the vaginal opening, broken into uneven
+                // tags (carunculae) of different sizes at irregular places, and not quite the same distance out.
+                val rimR = if (expV) 1.04f + 0.06f * fastSin(iAngle * 2f + 0.9f) + 0.035f * fastSin(iAngle * 5f - 1.7f) else 1.04f
+                val cRimD = (iR - rimR) * (1f / (if (expV) 0.16f else 0.19f))
                 if (cRimD * cRimD < 16f) {
-                    dz += fastExpNeg(cRimD * cRimD) * ((if (expV) 0.025f else 0.018f) + 0.010f * fastSin(iAngle * 6f + 0.3f)) *
-                        insideVestibule * (0.40f + 0.60f * cavityOpen)
+                    val rimRelief = if (expV) 0.020f + INTRO_TAG_HEIGHT * (introitusTags(iAngle) - 0.30f) else 0.018f + 0.010f * fastSin(iAngle * 6f + 0.3f)
+                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (expV) 0.55f + 0.45f * cavityOpen else 0.40f + 0.60f * cavityOpen)
                 }
             }
             if (iR2 < 0.88f) {
-                dz += 0.008f * fastSin(y * 62f + x * 12f) * (1f - iR2) * (0.35f + 0.65f * cavityOpen)
+                // Experimental: soft transverse folds (rugae) just inside, wavy and uneven, instead of straight stripes.
+                val inner = if (s.betaVulvaExperimental) {
+                    0.007f * fastSin(iDy * 7.5f + 1.2f * fastSin(iDx * 3.1f + iDy * 1.7f) + 0.4f * fastSin(iDy * 17f))
+                } else 0.008f * fastSin(y * 62f + x * 12f)
+                dz += inner * (1f - iR2) * (0.35f + 0.65f * cavityOpen)
             }
         }
 
@@ -3632,6 +3652,18 @@ class VulvaAnatomySceneMesh {
         dz += vestExtra * (1f - introEnvelope)
         if (s.betaVulvaExperimental && y > FRENULUM_END_Y - 0.03f && y < FRENULUM_START_Y + 0.03f) dz += frenulumFoldsDz(x, y)
         return dz
+    }
+
+    /** Experimental: uneven tags around the vaginal opening, 0..1 by angle (radians from fastAtan2). */
+    private fun introitusTags(angle: Float): Float {
+        var t = 0f
+        for (k in INTRO_TAG_ANGLE.indices) {
+            var d = angle - INTRO_TAG_ANGLE[k]
+            if (d > PI_F) d -= TWO_PI_F else if (d < -PI_F) d += TWO_PI_F
+            val q = d / INTRO_TAG_WIDTH[k]
+            t += INTRO_TAG_SIZE[k] * fastExpNeg(q * q)
+        }
+        return t
     }
 
     /**
@@ -3824,7 +3856,17 @@ class VulvaAnatomySceneMesh {
         var mucosa = (effVestMask * 1.05f + warmInnerLabiaMajora * 0.16f + w.anusMucosaHint).coerceIn(0f, 1f)
         val uWet = if (effVestMask > 1e-6f && w.uR2 < 9f) fastExpNeg(w.uR2 * 1.8f) * 0.28f * effVestMask else 0f
         val iWet = if (w.iR2 < 15.2f) fastExpNeg(w.iR2 * 1.05f) * 0.34f else 0f
-        val wetness = (effVestMask * (0.34f + 0.28f * p.cavityOpen) + uWet + iWet + w.anusWetnessHint).coerceIn(0f, 0.86f)
+        val wetness0 = (effVestMask * (0.34f + 0.28f * p.cavityOpen) + uWet + iWet + w.anusWetnessHint).coerceIn(0f, 0.86f)
+        // Experimental: pinker mucosa around the opening deepening toward the labia, and moisture pooling at the
+        // opening and in the hollow just below it.
+        val expV = s.betaVulvaExperimental
+        val introNear = if (expV && w.iR2 < 12f) fastExpNeg(w.iR2 * 0.45f) * effVestMask else 0f
+        if (introNear > 0f) mucosa = (mucosa + 0.12f * introNear).coerceIn(0f, 1f)
+        val wetness = if (expV) {
+            val pool = if (w.iR2 < 14f) fastExpNeg((w.iR2 - 0.8f).coerceAtLeast(0f) * 0.6f) * (if (y < -0.21f) 1f else 0.6f) else 0f
+            val fy = (y - FOSSA_Y) / 0.04f
+            (wetness0 + 0.16f * pool * effVestMask + 0.10f * fastExpNeg(x * x * 400f + fy * fy) * effVestMask).coerceIn(0f, 0.90f)
+        } else wetness0
 
         val closedCleftDarkening = (1f - p.cavityOpen * 0.72f) * effVestMask * 0.42f
         // Experimental: the opening's darkness stays inside the opening (lit rim) and the meatus shadow is a slit.
@@ -4853,6 +4895,15 @@ class VulvaAnatomySceneMesh {
         private const val EXP_INNER_FACE_ROOT_WIDEN = -0.60f
         private const val EXP_VEST_WALL_WANDER = 0.10f
         private const val EXP_EDGE_LOBE = 0.0045f
+        private const val PI_F = PI.toFloat()
+        private const val TWO_PI_F = (2.0 * PI).toFloat()
+        private val INTRO_TAG_ANGLE = floatArrayOf(-2.75f, -2.05f, -1.35f, -0.55f, 0.35f, 1.15f, 1.75f, 2.55f)
+        private val INTRO_TAG_SIZE = floatArrayOf(0.85f, 0.55f, 1.0f, 0.45f, 0.75f, 0.35f, 0.9f, 0.6f)
+        private val INTRO_TAG_WIDTH = floatArrayOf(0.26f, 0.17f, 0.30f, 0.15f, 0.22f, 0.18f, 0.24f, 0.16f)
+        private const val INTRO_TAG_HEIGHT = 0.020f
+        private const val FOSSA_Y = -0.385f
+        private const val FOSSA_DEPTH = 0.022f
+        private const val FOURCHETTE_Y = -0.445f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
         private const val FRENULUM_END_X = 0.055f
