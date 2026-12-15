@@ -163,7 +163,8 @@ internal object BlossomArmIkRig {
         val dualUpperChestBlend: Float = 0f,
         val clitoralContactTarget: Vec3? = null,
         val clitoralRubAngleRad: Float = 0f,
-        val clitoralRubRadiusScale: Float = 0f
+        val clitoralRubRadiusScale: Float = 0f,
+        val breastAsymmetry: Boolean = false
     )
 
     internal data class SideArmIkSolution(
@@ -249,6 +250,8 @@ internal object BlossomArmIkRig {
         val wAxillaBuf = FloatArray(nVerts)
         var count = 0
 
+        val elbowSlope = 0.5f * ((ELBOW_AX - SHOULDER_AX) / (SHOULDER_Y - ELBOW_Y) +
+            (WRIST_AX - ELBOW_AX) / (ELBOW_Y - WRIST_Y))
         for (i in 0 until nVerts) {
             val base = i * stride
             val x = bData[base]
@@ -299,8 +302,11 @@ internal object BlossomArmIkRig {
             )
 
             // Smooth multi-bone weights along the Shoulder -> Elbow -> Wrist -> Palm chain
-            // Elbow transition centered around ELBOW_Y (blended over +-0.34, strictly disjoint from shoulder)
-            val toForearm = smoothStep(ELBOW_Y + 0.34f, ELBOW_Y - 0.34f, y)
+            // Follow the bisector of the two shafts across the elbow. Spread
+            // rotation over the extensor surface while retaining the inner fold.
+            val elbowAxis = y - ELBOW_Y - elbowSlope * (ax - ELBOW_AX)
+            val blendSpan = 0.38f + 0.12f * smoothStep(0.18f, -0.24f, z - ELBOW_Z)
+            val toForearm = smoothStep(blendSpan, -blendSpan, elbowAxis)
             // Wrist transition centered around WRIST_Y (blended over +-0.28 for silky volume-preserving bend)
             val toHand = smoothStep(WRIST_Y + 0.28f, WRIST_Y - 0.28f, y)
 
@@ -663,6 +669,7 @@ internal object BlossomArmIkRig {
             side = side,
             breastSize = ctx.breastSize,
             breastBoost = ctx.breastBoost,
+            asymmetry = ctx.breastAsymmetry,
             shiftX = ctx.breastShiftX,
             shiftY = ctx.breastShiftY
         )
@@ -1217,6 +1224,7 @@ internal object BlossomArmIkRig {
             side = side,
             breastSize = ctx.breastSize,
             breastBoost = ctx.breastBoost,
+            asymmetry = ctx.breastAsymmetry,
             shiftX = ctx.breastShiftX,
             shiftY = ctx.breastShiftY
         )
@@ -1953,7 +1961,8 @@ internal object BlossomArmIkRig {
         commitNails: Boolean = true,
         leftContactTarget: Vec3? = null,
         rightContactTarget: Vec3? = null,
-        useJointVolumePreservation: Boolean = false
+        useJointVolumePreservation: Boolean = false,
+        astraHands: Boolean = false
     ) {
         val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
         val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
@@ -1966,6 +1975,7 @@ internal object BlossomArmIkRig {
             leftSol = leftSol,
             rightSol = rightSol,
             relaxedHands = relaxedHands,
+            astraHands = astraHands,
             commitBody = commitBody,
             commitNails = commitNails,
             useJointVolumePreservation = useJointVolumePreservation
@@ -1999,7 +2009,8 @@ internal object BlossomArmIkRig {
         leftFromPose: BlossomArmPose = BlossomArmPose.REST,
         leftTransition: Float = 1f,
         rightFromPose: BlossomArmPose = BlossomArmPose.REST,
-        rightTransition: Float = 1f
+        rightTransition: Float = 1f,
+        astraHands: Boolean = false
     ) {
         val dualMouthBlend = if (leftPose == BlossomArmPose.HAND_OVER_MOUTH && rightPose == BlossomArmPose.HAND_OVER_MOUTH) {
             val lEff = if (leftFromPose != BlossomArmPose.REST && leftFromPose != leftPose) leftTransition else leftProgress
@@ -2044,6 +2055,7 @@ internal object BlossomArmIkRig {
             leftSol = leftSol,
             rightSol = rightSol,
             relaxedHands = relaxedHands,
+            astraHands = astraHands,
             commitBody = commitBody,
             commitNails = commitNails,
             useJointVolumePreservation = useJointVolumePreservation
@@ -2061,7 +2073,8 @@ internal object BlossomArmIkRig {
         relaxedHands: Boolean,
         commitBody: Boolean,
         commitNails: Boolean,
-        useJointVolumePreservation: Boolean = false
+        useJointVolumePreservation: Boolean = false,
+        astraHands: Boolean = false
     ) {
 
         cache.lastLeftElbowPos = leftSol.elbow
@@ -2381,7 +2394,8 @@ internal object BlossomArmIkRig {
             palmsMesh = palmsMesh,
             leftSol = leftSol,
             rightSol = rightSol,
-            relaxedHands = relaxedHands
+            relaxedHands = relaxedHands,
+            astraHands = astraHands
         )
         BlossomUpperBodyBuilder.updateArticulatedHandsAndFingernails(
             handsMesh = handsMesh,
@@ -2389,6 +2403,7 @@ internal object BlossomArmIkRig {
             leftSol = leftSol,
             rightSol = rightSol,
             relaxedHands = relaxedHands,
+            astraHands = astraHands,
             commitNails = commitNails
         )
     }
@@ -2691,6 +2706,7 @@ internal object BlossomArmIkRig {
         liveOuterSpread = if (s < 0f) deform.leftOuter else deform.rightOuter,
         breastSize = deform.breastSize,
         breastBoost = deform.betaBreastSizeBoost,
+        breastAsymmetry = deform.astra.asymmetry,
         breastShiftX = if (s < 0f) deform.leftBreastX else deform.rightBreastX,
         breastShiftY = if (s < 0f) deform.leftBreastY else deform.rightBreastY,
         headTurn = deform.headTurn,

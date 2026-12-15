@@ -2,6 +2,7 @@ package com.example
 
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomCraniofacialV84Builder
+import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.components.DynamicGlMesh
@@ -432,6 +433,26 @@ class BlossomV84CraniofacialGeometryTest {
         val (restGap, restNormDot) = measureSeamGapAndNormalAlignment(headData, bodyData)
         assertTrue("Rest head-to-body neck seam gap ($restGap) must be < 0.002f", restGap < 0.002f)
         assertTrue("Rest head-to-body neck seam normals ($restNormDot) must align closely (> 0.985)", restNormDot > 0.985f)
+
+        // Shader bind coordinates must describe the cut contour, not the old dome.
+        val bind = scene.blossomBodyBindHoleData
+        for ((v, _) in bodyNeckEdges) {
+            val offset = v * stride
+            assertEquals(bodyData[offset], bind[4 * v] * BlossomSdfBodyBuilder.PATCH_RX, 1e-5f)
+            assertEquals(bodyData[offset + 1], bind[4 * v + 1] * BlossomSdfBodyBuilder.PATCH_RY +
+                BlossomSdfBodyBuilder.PATCH_CENTER_Y, 1e-5f)
+            assertEquals(bodyData[offset + 2], bind[4 * v + 2], 1e-5f)
+        }
+
+        // With the skull at rest, the swallow wave only updates the lower mesh.
+        for (phase in listOf(0.16f, 0.46f, 0.62f, 0f)) {
+            scene.update(v84State().copy(swallowPhase = phase), includeLithotomyBody = true)
+            val (gap, alignment) = measureSeamGapAndNormalAlignment(
+                extractFloatSnapshot(scene.blossomHeadMesh), extractFloatSnapshot(scene.blossomBodyMesh)
+            )
+            assertTrue("Swallow at $phase opened the seam ($gap)", gap < 0.002f)
+            assertTrue("Swallow at $phase changed seam normals ($alignment)", alignment > 0.985f)
+        }
 
         // Live animation check: strong headTurn + backward/forward pitch must NOT crack the neck stitch!
         for ((turn, pitch) in listOf(0.65f to -0.35f, -0.75f to 0.40f)) {
