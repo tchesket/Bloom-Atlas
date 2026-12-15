@@ -280,8 +280,19 @@ data class VulvaDeformationState(
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
     val clitoralRubAngleRad: Float = 0f,
-    val clitoralRubRadiusScale: Float = 0f
+    val clitoralRubRadiusScale: Float = 0f,
+    val astra: AstraOptions = AstraOptions()
 )
+
+data class AstraOptions(
+    val hands: Boolean = false,
+    val feet: Boolean = false,
+    val asymmetry: Boolean = false,
+    val face: Boolean = false
+) {
+    val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
+        (if (asymmetry) 1 else 0) + (if (face) 1 else 0)
+}
 
 class DynamicGlMesh(
     val vertexCount: Int,
@@ -597,6 +608,10 @@ class VulvaAnatomySceneMesh {
     private var v84HeadRestVertexData: FloatArray? = null
     // Recoverable pre-refinement Refined v84 baseline caches
     private var lastBetaV84RefinedBaseline = false
+    private var lastAstraFace = false
+    private var lastAstraHands = false
+    private var lastAstraAsymmetry = false
+    private var footContours: AstraFootContours? = null
     private var v84BaseHeadResult: BlossomCraniofacialV84Builder.HeadV84Result? = null
     private var v84BaseHeadRestVertexData: FloatArray? = null
     private var v84BaseEyelidWaterlineMesh: DynamicGlMesh? = null
@@ -1227,7 +1242,10 @@ class VulvaAnatomySceneMesh {
                 !useMakeHuman && state.betaV84RefinedBaseline
             val lastUsedV84RefinedBaseline = lastBetaV84CraniofacialSdf && !lastBetaV5PortraitFace && !lastBetaV84Original &&
                 !lastUsedMakeHuman && lastBetaV84RefinedBaseline
-            val v4HeadMeshChanged = state.betaV4FacialStructure != lastBetaV4FacialStructure ||
+            val astraFace = state.astra.face && state.betaV84CraniofacialSdf && !state.betaV5PortraitFace &&
+                !state.betaV84Original && !useMakeHuman && !useV84RefinedBaseline
+            val v4HeadMeshChanged = astraFace != lastAstraFace ||
+                state.betaV4FacialStructure != lastBetaV4FacialStructure ||
                 state.betaV4EyesAndEyelids != lastBetaV4EyesAndEyelids ||
                 state.betaV4MouthAndJaw != lastBetaV4MouthAndJaw ||
                 state.betaV5PortraitFace != lastBetaV5PortraitFace ||
@@ -1403,6 +1421,8 @@ class VulvaAnatomySceneMesh {
                                 System.arraycopy(v84HeadRestVertexData!!, 0, cachedMesh.vertexData, 0, cachedMesh.vertexData.size)
                                 cachedMesh.commitVertices()
                             }
+                            // Always work from the untouched cache so switches cannot accumulate offsets.
+                            if (astraFace) BlossomUpperBodyBuilder.applyAstraFace(v84HeadResult!!.mesh)
                             v84HeadResult!!.mesh
                         }
                         BlossomCraniofacialV84Builder.applyBodyNeckStitch(
@@ -1778,6 +1798,7 @@ class VulvaAnatomySceneMesh {
                 lastBetaV84CraniofacialSdf = state.betaV84CraniofacialSdf
                 lastBetaV84Original = state.betaV84Original
                 lastBetaV84RefinedBaseline = state.betaV84RefinedBaseline
+                lastAstraFace = astraFace
                 lastUsedMakeHuman = useMakeHuman
                 lastAppliedHeadTurn = Float.NaN
             }
@@ -1886,7 +1907,9 @@ class VulvaAnatomySceneMesh {
                 lastGlansEngorgement = effectiveEngorgement
             }
 
-            val breastsChanged = state.leftBreastX != lastAppliedBreastLeftX ||
+            val asymmetryChanged = state.astra.asymmetry != lastAstraAsymmetry
+            val breastsChanged = asymmetryChanged ||
+                state.leftBreastX != lastAppliedBreastLeftX ||
                 state.leftBreastY != lastAppliedBreastLeftY ||
                 state.rightBreastX != lastAppliedBreastRightX ||
                 state.rightBreastY != lastAppliedBreastRightY ||
@@ -1894,6 +1917,7 @@ class VulvaAnatomySceneMesh {
                 state.betaBreastSizeBoost != lastAppliedBreastSizeBoost
             if (breastsChanged) {
                 updateBlossomBreasts(state)
+                lastAstraAsymmetry = state.astra.asymmetry
                 lastAppliedBreastLeftX = state.leftBreastX
                 lastAppliedBreastLeftY = state.leftBreastY
                 lastAppliedBreastRightX = state.rightBreastX
@@ -1905,7 +1929,16 @@ class VulvaAnatomySceneMesh {
                 state.rightLegSpread != lastAppliedRightLegSpread
             val kneeShiftChanged = state.leftKneeShift != lastAppliedLeftKneeShift ||
                 state.rightKneeShift != lastAppliedRightKneeShift
-            val toesChanged = state.leftToeWiggle != lastAppliedLeftToeWiggle ||
+            val feetChanged = state.astra.feet != (footContours != null)
+            if (feetChanged) {
+                if (state.astra.feet) {
+                    footContours = AstraFootContours(blossomLegSkinCache)
+                } else {
+                    footContours?.restore(blossomLegSkinCache)
+                    footContours = null
+                }
+            }
+            val toesChanged = feetChanged || state.leftToeWiggle != lastAppliedLeftToeWiggle ||
                 state.rightToeWiggle != lastAppliedRightToeWiggle
             val hipThighSwingChanged = state.betaRealismHipThighSwing != lastAppliedBetaRealismHipThighSwing
             val upperThighPivotChanged = state.betaRealismUpperThighPivot != lastAppliedBetaRealismUpperThighPivot
@@ -2259,7 +2292,8 @@ class VulvaAnatomySceneMesh {
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
-            val armPoseNeedsUpdate = state.selfSpreadPose != lastAppliedSelfSpreadPose ||
+            val armPoseNeedsUpdate = state.astra.hands != lastAstraHands || asymmetryChanged ||
+                state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
                 state.leftArmFromPose != lastAppliedLeftArmFromPose ||
@@ -2317,6 +2351,7 @@ class VulvaAnatomySceneMesh {
                         rightArmMicroShift = state.rightArmShift,
                         leftFingerMicroCurl = state.leftFingerCurl,
                         rightFingerMicroCurl = state.rightFingerCurl,
+                        astraHands = state.astra.hands,
                         relaxedHands = state.betaRealismRelaxedHands,
                         commitBody = false,
                         commitNails = false,
@@ -2332,6 +2367,7 @@ class VulvaAnatomySceneMesh {
                         rightContactTarget = rightContact,
                         breastSize = state.breastSize,
                         breastBoost = state.betaBreastSizeBoost,
+                        breastAsymmetry = state.astra.asymmetry,
                         breastShiftX = state.leftBreastX,
                         breastShiftY = state.leftBreastY,
                         headTurn = state.headTurn,
@@ -2348,6 +2384,7 @@ class VulvaAnatomySceneMesh {
                         rightContactTarget = rightContact,
                         breastSize = state.breastSize,
                         breastBoost = state.betaBreastSizeBoost,
+                        breastAsymmetry = state.astra.asymmetry,
                         breastShiftX = state.rightBreastX,
                         breastShiftY = state.rightBreastY,
                         headTurn = state.headTurn,
@@ -2373,6 +2410,7 @@ class VulvaAnatomySceneMesh {
                         rightArmMicroShift = state.rightArmShift,
                         leftFingerMicroCurl = state.leftFingerCurl,
                         rightFingerMicroCurl = state.rightFingerCurl,
+                        astraHands = state.astra.hands,
                         relaxedHands = state.betaRealismRelaxedHands,
                         commitBody = false,
                         commitNails = false,
@@ -2400,6 +2438,7 @@ class VulvaAnatomySceneMesh {
                 lastAppliedRightArmShift = state.rightArmShift
                 lastAppliedLeftFingerCurl = state.leftFingerCurl
                 lastAppliedRightFingerCurl = state.rightFingerCurl
+                lastAstraHands = state.astra.hands
                 lastAppliedBetaRealismRelaxedHands = state.betaRealismRelaxedHands
                 lastAppliedArmJointVolumePreservation = state.betaRealismJointVolumePreservation
                 lastAppliedArmBreastSize = state.breastSize

@@ -1989,6 +1989,9 @@ internal object BlossomSdfBodyBuilder {
         return mesh
     }
 
+    internal const val TOE_COLS = 16
+    internal const val TOE_ROWS = 14
+
     internal data class BlossomToeSpec(
         val rootAx: Float,
         val rootY: Float,
@@ -2055,8 +2058,8 @@ internal object BlossomSdfBodyBuilder {
     fun buildBlossomToesMesh(): DynamicGlMesh {
         val toeSpecs = BLOSSOM_TOE_SPECS
 
-        val cols = 16
-        val rows = 14
+        val cols = TOE_COLS
+        val rows = TOE_ROWS
         val vertsPerToe = cols * rows
         val trisPerToe = (cols - 1) * (rows - 1) * 6
         val totalToes = toeSpecs.size * 2

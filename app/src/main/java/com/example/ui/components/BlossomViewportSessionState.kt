@@ -12,6 +12,7 @@ import kotlin.math.max
 
 /** Beta panel tab index of the Heads tab (shown in both the compact and the extended panel). */
 internal const val BETA_TAB_HEADS = 3
+internal const val BETA_TAB_ASTRA = 4
 
 /**
  * Scroll- and navigation-persistent session state for Blossom's 3D viewport (`InteractiveVulva3DCanvas`).
@@ -266,8 +267,9 @@ class BlossomViewportSessionState {
     internal val showBetaMenuState = mutableStateOf(false)
     var showBetaMenu: Boolean by showBetaMenuState
 
-    internal val betaMenuTabState = mutableIntStateOf(0) // 0 = Vulva, 1 = Life, 2 = Life+, 3 = Heads (BETA_TAB_HEADS)
+    internal val betaMenuTabState = mutableIntStateOf(0) // 0 = Vulva, 1 = Life, 2 = Life+, 3 = Heads, 4 = Astra
     var betaMenuTab: Int by betaMenuTabState
+    var astra by mutableStateOf(AstraOptions())
 
     // --- Tab 0 (Vulva): v33.0 promotes all current toggles ON by default; new independent sliders start at 0% ---
     // Each slider value is preserved when its toggle is turned OFF and restored when turned back ON.
@@ -627,6 +629,7 @@ class BlossomViewportSessionState {
      * preserving toggle-gated strength slider values so re-enabling any toggle restores the user's prior tuning.
      */
     fun disableAllBetaToggles() {
+        astra = AstraOptions()
         betaV3OrganicContinuity = false
         betaV3SoftPigmentation = false
         betaV3AnatomicalAsymmetry = false

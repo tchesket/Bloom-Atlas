@@ -163,7 +163,8 @@ internal object BlossomArmIkRig {
         val dualUpperChestBlend: Float = 0f,
         val clitoralContactTarget: Vec3? = null,
         val clitoralRubAngleRad: Float = 0f,
-        val clitoralRubRadiusScale: Float = 0f
+        val clitoralRubRadiusScale: Float = 0f,
+        val breastAsymmetry: Boolean = false
     )
 
     internal data class SideArmIkSolution(
@@ -668,6 +669,7 @@ internal object BlossomArmIkRig {
             side = side,
             breastSize = ctx.breastSize,
             breastBoost = ctx.breastBoost,
+            asymmetry = ctx.breastAsymmetry,
             shiftX = ctx.breastShiftX,
             shiftY = ctx.breastShiftY
         )
@@ -1222,6 +1224,7 @@ internal object BlossomArmIkRig {
             side = side,
             breastSize = ctx.breastSize,
             breastBoost = ctx.breastBoost,
+            asymmetry = ctx.breastAsymmetry,
             shiftX = ctx.breastShiftX,
             shiftY = ctx.breastShiftY
         )
@@ -1958,7 +1961,8 @@ internal object BlossomArmIkRig {
         commitNails: Boolean = true,
         leftContactTarget: Vec3? = null,
         rightContactTarget: Vec3? = null,
-        useJointVolumePreservation: Boolean = false
+        useJointVolumePreservation: Boolean = false,
+        astraHands: Boolean = false
     ) {
         val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
         val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
@@ -1971,6 +1975,7 @@ internal object BlossomArmIkRig {
             leftSol = leftSol,
             rightSol = rightSol,
             relaxedHands = relaxedHands,
+            astraHands = astraHands,
             commitBody = commitBody,
             commitNails = commitNails,
             useJointVolumePreservation = useJointVolumePreservation
@@ -2004,7 +2009,8 @@ internal object BlossomArmIkRig {
         leftFromPose: BlossomArmPose = BlossomArmPose.REST,
         leftTransition: Float = 1f,
         rightFromPose: BlossomArmPose = BlossomArmPose.REST,
-        rightTransition: Float = 1f
+        rightTransition: Float = 1f,
+        astraHands: Boolean = false
     ) {
         val dualMouthBlend = if (leftPose == BlossomArmPose.HAND_OVER_MOUTH && rightPose == BlossomArmPose.HAND_OVER_MOUTH) {
             val lEff = if (leftFromPose != BlossomArmPose.REST && leftFromPose != leftPose) leftTransition else leftProgress
@@ -2049,6 +2055,7 @@ internal object BlossomArmIkRig {
             leftSol = leftSol,
             rightSol = rightSol,
             relaxedHands = relaxedHands,
+            astraHands = astraHands,
             commitBody = commitBody,
             commitNails = commitNails,
             useJointVolumePreservation = useJointVolumePreservation
@@ -2066,7 +2073,8 @@ internal object BlossomArmIkRig {
         relaxedHands: Boolean,
         commitBody: Boolean,
         commitNails: Boolean,
-        useJointVolumePreservation: Boolean = false
+        useJointVolumePreservation: Boolean = false,
+        astraHands: Boolean = false
     ) {
 
         cache.lastLeftElbowPos = leftSol.elbow
@@ -2386,7 +2394,8 @@ internal object BlossomArmIkRig {
             palmsMesh = palmsMesh,
             leftSol = leftSol,
             rightSol = rightSol,
-            relaxedHands = relaxedHands
+            relaxedHands = relaxedHands,
+            astraHands = astraHands
         )
         BlossomUpperBodyBuilder.updateArticulatedHandsAndFingernails(
             handsMesh = handsMesh,
@@ -2394,6 +2403,7 @@ internal object BlossomArmIkRig {
             leftSol = leftSol,
             rightSol = rightSol,
             relaxedHands = relaxedHands,
+            astraHands = astraHands,
             commitNails = commitNails
         )
     }
@@ -2696,6 +2706,7 @@ internal object BlossomArmIkRig {
         liveOuterSpread = if (s < 0f) deform.leftOuter else deform.rightOuter,
         breastSize = deform.breastSize,
         breastBoost = deform.betaBreastSizeBoost,
+        breastAsymmetry = deform.astra.asymmetry,
         breastShiftX = if (s < 0f) deform.leftBreastX else deform.rightBreastX,
         breastShiftY = if (s < 0f) deform.leftBreastY else deform.rightBreastY,
         headTurn = deform.headTurn,

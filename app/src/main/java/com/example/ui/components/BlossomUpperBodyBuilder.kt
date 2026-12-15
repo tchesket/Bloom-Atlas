@@ -78,6 +78,47 @@ internal object BlossomUpperBodyBuilder {
         return floatArrayOf(wx / V84_HEAD_SCALE, sy / V84_HEAD_SCALE, sz / V84_HEAD_SCALE)
     }
 
+    /** One-time adjustment to the restored Refined mesh, before the face rig is captured. */
+    internal fun applyAstraFace(mesh: DynamicGlMesh) {
+        val data = mesh.vertexData
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        for (i in data.indices step stride) {
+            val side = if (data[i] < 0f) -1f else 1f
+            val ax = abs(data[i]) / V84_HEAD_SCALE
+            if (ax !in 0.12f..0.60f) continue
+            val dy = data[i + 1] - V84_HEAD_CENTER_Y
+            val dz = data[i + 2] - V84_HEAD_CENTER_Z
+            val y = (dy * COS_PITCH + dz * SIN_PITCH) / V84_HEAD_SCALE
+            val z = (dz * COS_PITCH - dy * SIN_PITCH) / V84_HEAD_SCALE
+            if (y !in -0.68f..-0.04f || z < 0.18f) continue
+
+            // Keep the nose, lip seal, sockets and neck fixed. A broad cheek
+            // highlight comes from the new surface slope, with no added blush.
+            val front = smoothStep(0.18f, 0.54f, z) * smoothStep(0.12f, 0.23f, ax) *
+                (1f - smoothStep(0.46f, 0.60f, ax))
+            val xBell = (ax - 0.294f) / 0.144f
+            val yBell = (y + 0.192f) / 0.111f
+            val cheek = 0.016f * exp(-xBell * xBell - yBell * yBell) * front *
+                smoothStep(-0.37f, -0.29f, y) * (1f - smoothStep(-0.10f, -0.04f, y))
+            val jaw = 0.009f * smoothBell(y, -0.54f, -0.38f, 0.12f) *
+                smoothStep(0.23f, 0.41f, ax) * smoothStep(0.18f, 0.40f, z)
+            if (cheek == 0f && jaw == 0f) continue
+            data[i] -= side * jaw * V84_HEAD_SCALE
+            data[i + 1] -= cheek * V84_HEAD_SCALE * SIN_PITCH
+            data[i + 2] += cheek * V84_HEAD_SCALE * COS_PITCH
+            val normalZ = data[i + 5] * COS_PITCH - data[i + 4] * SIN_PITCH
+            val nx = data[i + 3] + side * normalZ * 2f * cheek * xBell / 0.144f
+            val slope = normalZ * 2f * cheek * yBell / 0.111f
+            val ny = data[i + 4] + slope * COS_PITCH
+            val nz = data[i + 5] + slope * SIN_PITCH
+            val inv = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+            data[i + 3] = nx * inv
+            data[i + 4] = ny * inv
+            data[i + 5] = nz * inv
+        }
+        mesh.commitVertices()
+    }
+
     internal fun headNormalToWorld(nx: Float, ny: Float, nz: Float): FloatArray {
         val wy = ny * COS_PITCH - nz * SIN_PITCH
         val wz = ny * SIN_PITCH + nz * COS_PITCH
@@ -249,6 +290,7 @@ internal object BlossomUpperBodyBuilder {
         val fingerRestData = FloatArray(totalFingers * fingerStrideFloats)
         val nailRestData = FloatArray(totalFingers * nailStrideFloats)
         val fingerValid = BooleanArray(totalFingers)
+        val astraFinger = BooleanArray(totalFingers)
         val nailValid = BooleanArray(totalFingers)
         val lastFingerFlex = arrayOfNulls<BlossomArmIkRig.FingerFlexPose>(totalFingers)
         val lastFingerFloorClampW = FloatArray(totalFingers) { Float.NaN }
@@ -461,7 +503,10 @@ internal object BlossomUpperBodyBuilder {
     private val palmRestCache: PalmRestCache by lazy { buildPalmRestCache(relaxedKnuckleOutline = false) }
     private val palmRestCacheRelaxed: PalmRestCache by lazy { buildPalmRestCache(relaxedKnuckleOutline = true) }
 
-    private fun buildPalmRestCache(relaxedKnuckleOutline: Boolean = false): PalmRestCache {
+    private val astraPalm by lazy { buildPalmRestCache(astra = true) }
+    private val astraRelaxedPalm by lazy { buildPalmRestCache(relaxedKnuckleOutline = true, astra = true) }
+
+    private fun buildPalmRestCache(relaxedKnuckleOutline: Boolean = false, astra: Boolean = false): PalmRestCache {
         val cols = PALM_COLS
         val rows = PALM_ROWS
         val vertsPerPalm = cols * rows
@@ -602,7 +647,15 @@ internal object BlossomUpperBodyBuilder {
                     localZ += (0.0022f * thenarCrease + 0.0018f * headCrease + 0.0018f * heartCrease)
 
                     val px = side * (cxAx + localLat)
-                    val py = cyBase + knuckleSlantY + 0.039f * webInset
+                    var py = cyBase + knuckleSlantY + 0.039f * webInset
+                    if (astra) {
+                        // Taper the palm before the finger shafts emerge. Keep the
+                        // webs proximal to the knuckles and arch the little-finger edge.
+                        val taper = smoothStep(0.68f, 0.91f, s)
+                        localZ *= 1f - 0.235f * taper
+                        py += taper * (0.016f + 0.012f * smoothStep(0.1f, 0.85f, cosPhi))
+                        py += 0.012f * webInset
+                    }
                     var pz = czBase + localZ
                     if (pz < floorZ) pz = floorZ
 
@@ -677,6 +730,13 @@ internal object BlossomUpperBodyBuilder {
                     sideBuf[lIdx + 3] = nx
                     sideBuf[lIdx + 4] = ny
                     sideBuf[lIdx + 5] = nz
+                    if (astra) {
+                        // The closing rows curve back inside the finger bases.
+                        // Retain their own normals as the palm turns under.
+                        val under = smoothStep(0.87f, 0.94f, s) *
+                            smoothStep(zPalm + 0.04f, zPalm, sideBuf[lIdx + 2])
+                        blendAstraPalm(sideBuf, lIdx, 1f - under)
+                    }
                 }
             }
 
@@ -684,6 +744,30 @@ internal object BlossomUpperBodyBuilder {
         }
 
         return PalmRestCache(restData = restData, sides = sideArr, wristBlend = wristBlendArr)
+    }
+
+    // Sample the same knuckle slopes on the palm and the overlapping digit
+    // rings in hand-local space. Keep the sides of each web and the tips free.
+    private fun blendAstraPalm(data: FloatArray, i: Int, weight: Float = 1f) {
+        val x = abs(data[i])
+        val y = data[i + 1]
+        val thumb = x < 2.18f && y > -0.24f
+        val littleFinger = smoothStep(2.49f, 2.66f, x)
+        val band = if (thumb) smoothBell(y, -0.065f, 0.07f, 0.11f)
+            else smoothBell(y, -0.58f, -0.32f + 0.078f * littleFinger, 0.095f)
+        if (band == 0f) return
+        val h = (data[i + 2] - BLOSSOM_FINGER_SPECS[2].rootZ) / 0.068f
+        val w = band * weight * smoothStep(0.04f, 0.53f, abs(h))
+        if (w == 0f) return
+        val side = if (data[i] < 0f) -1f else 1f
+        var across = 0f
+        for (k in 1..4) {
+            val d = (x - BLOSSOM_FINGER_SPECS[k].rootAx) / 0.065f
+            across += d * exp(-d * d)
+        }
+        val slopeX = if (thumb) -0.48f else 0.47f * across + (x - 2.44f) * 0.72f
+        val slopeY = if (thumb) 0.02f else -0.26f
+        blendDigitNormal(data, i, side * slopeX, slopeY, h, w)
     }
 
     fun buildBlossomPalmsMesh(): DynamicGlMesh {
@@ -728,9 +812,15 @@ internal object BlossomUpperBodyBuilder {
         palmsMesh: DynamicGlMesh,
         leftSol: BlossomArmIkRig.SideArmIkSolution,
         rightSol: BlossomArmIkRig.SideArmIkSolution,
-        relaxedHands: Boolean = false
+        relaxedHands: Boolean = false,
+        astraHands: Boolean = false
     ) {
-        val cache = if (relaxedHands) palmRestCacheRelaxed else palmRestCache
+        val cache = when {
+            astraHands && relaxedHands -> astraRelaxedPalm
+            astraHands -> astraPalm
+            relaxedHands -> palmRestCacheRelaxed
+            else -> palmRestCache
+        }
         val src = cache.restData
         val dst = palmsMesh.vertexData
         val sides = cache.sides
@@ -859,7 +949,8 @@ internal object BlossomUpperBodyBuilder {
         leftSol: BlossomArmIkRig.SideArmIkSolution,
         rightSol: BlossomArmIkRig.SideArmIkSolution,
         relaxedHands: Boolean = false,
-        commitNails: Boolean = true
+        commitNails: Boolean = true,
+        astraHands: Boolean = false
     ) {
         val cache = handRestCacheLocal.get()!!
         val fingerSpecs = BLOSSOM_FINGER_SPECS
@@ -872,7 +963,7 @@ internal object BlossomUpperBodyBuilder {
                 flexArr[idx++] = BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
             }
         }
-        updateArticulatedHandsInternal(handsMesh, leftSol, rightSol, relaxedHands, flexArr)
+        updateArticulatedHandsInternal(handsMesh, leftSol, rightSol, relaxedHands, flexArr, astraHands)
         updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands, commitNails, flexArr)
     }
 
@@ -881,7 +972,8 @@ internal object BlossomUpperBodyBuilder {
         leftSol: BlossomArmIkRig.SideArmIkSolution,
         rightSol: BlossomArmIkRig.SideArmIkSolution,
         relaxedHands: Boolean = false,
-        preResolvedFlex: Array<BlossomArmIkRig.FingerFlexPose?>? = null
+        preResolvedFlex: Array<BlossomArmIkRig.FingerFlexPose?>? = null,
+        astraHands: Boolean = false
     ) {
         val floorZ = BlossomBodyBuilder.MATTRESS_TOP_Z + 0.015f
         val fingerSpecs = BLOSSOM_FINGER_SPECS
@@ -909,6 +1001,7 @@ internal object BlossomUpperBodyBuilder {
                 val digitBaseFloat = fingerIdx * digitFloats
 
                 val needRebuildRest = !cache.fingerValid[fingerIdx] ||
+                    cache.astraFinger[fingerIdx] != astraHands ||
                     cache.lastFingerFlex[fingerIdx] != flex ||
                     cache.lastFingerFloorClampW[fingerIdx] != floorClampW
 
@@ -923,7 +1016,9 @@ internal object BlossomUpperBodyBuilder {
                         val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
                         val radialW = cos(tipAngle)
                         val fwdW = sin(tipAngle)
-                        val rootBlend = 1f - smoothStep(0f, 0.24f, s)
+                        val rootBlend = if (astraHands) 1f - smoothStep(0.11f, 0.41f, s)
+                            else 1f - smoothStep(0f, 0.24f, s)
+                        val rootPad = if (astraHands) smoothStep(0f, 0.09f, s) * rootBlend else 0f
 
                         // v71.0 Sculpted anatomical dorsal knuckle contours + double-band skin wrinkle creases aligned to exact rigid hinges
                         val pipCrease = if (spec.isThumb) {
@@ -983,7 +1078,7 @@ internal object BlossomUpperBodyBuilder {
                             val sqCos = FINGER_SQ_COS_PHI[c]
                             val shapedCos = cosPhi * rowOneMinusLatBlend + sqCos * rowLatBlend
 
-                            val localLat = latRad * shapedCos
+                            val localLat = latRad * shapedCos * (1f + 0.055f * rootPad)
                             var localDors = dorsRad * sinPhi + nailIndent
                             if (sinPhi < 0f) {
                                 // Softer fleshy pad on distal fingertip + crisp palmar PIP/DIP flexion creases
@@ -1000,6 +1095,11 @@ internal object BlossomUpperBodyBuilder {
                                     knuckleCreaseDip
                             }
 
+                            // Continue each metacarpal onto its proximal phalanx.
+                            // All offsets vanish before the first bending joint.
+                            if (rootPad > 0f) {
+                                localDors += rootPad * sinPhi * (if (spec.isThumb) 0.012f else 0.016f)
+                            }
                             val px = spine.cx + spine.latX * localLat + spine.dorsX * localDors
                             val py = spine.cy + spine.latY * localLat + spine.dorsY * localDors
                             var pz = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors
@@ -1016,7 +1116,7 @@ internal object BlossomUpperBodyBuilder {
                             nx *= invNLen; ny *= invNLen; nz *= invNLen
 
                             // Seamless normal fusion into unified SDF palm at knuckle root
-                            if (rootBlend > 0.001f) {
+                            if (!astraHands && rootBlend > 0.001f) {
                                 val sdfNorm = BlossomSdfBodyBuilder.evaluateBodyNormal(px, py, pz, eps = 0.016f)
                                 val invRoot = 1f - rootBlend
                                 val mx = nx * invRoot + sdfNorm[0] * rootBlend
@@ -1026,7 +1126,7 @@ internal object BlossomUpperBodyBuilder {
                                 nx = mx * invMLen; ny = my * invMLen; nz = mz * invMLen
                             }
 
-                            val interdigitalAo = 1f - absCosPhi * rowInterAoScale
+                            val interdigitalAo = 1f - absCosPhi * rowInterAoScale * (1f - 0.5f * rootPad)
                             val padAo = 1f - smoothStep(0.10f, 0.85f, -sinPhi) * 0.22f
                             val knuckleAo = 1f - rowKnuckleDorsAo * smoothStep(0.22f, 0.90f, sinPhi) -
                                 rowKnucklePalmAo * smoothStep(0.20f, 0.85f, -sinPhi) -
@@ -1042,9 +1142,11 @@ internal object BlossomUpperBodyBuilder {
                             restData[rIdx + 7] = 0.054f
                             restData[rIdx + 8] = ao
                             restData[rIdx + 9] = pigment
+                            if (astraHands && rootBlend > 0f) blendAstraPalm(restData, rIdx, rootBlend)
                         }
                     }
                     cache.fingerValid[fingerIdx] = true
+                    cache.astraFinger[fingerIdx] = astraHands
                     cache.lastFingerFlex[fingerIdx] = flex
                     cache.lastFingerFloorClampW[fingerIdx] = floorClampW
                 }
@@ -1374,6 +1476,7 @@ internal object BlossomUpperBodyBuilder {
         internal var lastRenderedSizeNorm = Float.NaN
         internal var lastRenderedBoostFrac = Float.NaN
         internal var lastRenderedArmSqueeze = Float.NaN
+        internal var lastAsymmetry = false
     }
 
     class BlossomBreastsCache(
@@ -1538,7 +1641,8 @@ internal object BlossomUpperBodyBuilder {
                 sideCache.lastRenderedShiftY == shiftY &&
                 sideCache.lastRenderedSizeNorm == sizeNorm &&
                 sideCache.lastRenderedBoostFrac == boostFrac &&
-                sideCache.lastRenderedArmSqueeze == armSqueeze
+                sideCache.lastRenderedArmSqueeze == armSqueeze &&
+                sideCache.lastAsymmetry == state.astra.asymmetry
             ) {
                 return
             }
@@ -1548,6 +1652,7 @@ internal object BlossomUpperBodyBuilder {
             sideCache.lastRenderedSizeNorm = sizeNorm
             sideCache.lastRenderedBoostFrac = boostFrac
             sideCache.lastRenderedArmSqueeze = armSqueeze
+            sideCache.lastAsymmetry = state.astra.asymmetry
 
             if (!sideCache.staticEdgeTablesReady) {
                 val eArr = sideCache.edgeR
@@ -1588,8 +1693,13 @@ internal object BlossomUpperBodyBuilder {
             val manualMedialT = (medialGather / 0.22f).coerceIn(0f, 1f)
 
             // Natural closer-set sit with realistic lateral supine settle as size increases
+            // Keep the footprint fixed. Offset the mound and its landmarks
+            // together, in local coordinates, before gravity and interaction.
+            val bias = if (state.astra.asymmetry) side else 0f
             val apexEx = side * (-0.018f + 0.148f * gravityMobility - 0.062f * armSqueeze - 0.065f * manualMedialT)
-            val apexEy = -(0.085f + 0.055f * sizeNorm)
+            val apexEy = -(0.085f + 0.055f * sizeNorm) - 0.018f * bias
+            val areolaX = 0.98f - 0.035f * bias
+            val areolaY = 1.02f - 0.016f * bias
             val latBlendApex = smoothStep(-0.35f, 0.35f, apexEx * side)
             val rxWorldAtApex = BREAST_MEDIAL_R * (1f - latBlendApex) + BREAST_LATERAL_R * latBlendApex
             val areolaLatComp = 1f / (1f + 0.06f * gravityMobility * largeT)
@@ -1599,7 +1709,7 @@ internal object BlossomUpperBodyBuilder {
             val lateralSpread = (0.90f + 0.14f * gravityMobility - 0.09f * armSqueeze) * footprintScaleX
             val upperSpread = (1.14f + 0.10f * sizeNorm) * footprintScaleY
             val lowerSpread = (0.86f + 0.14f * sizeNorm) * footprintScaleY
-            val moundBaseAmp = 0.485f * moundZScale + medialGather * 0.16f + liftFullness
+            val moundBaseAmp = 0.485f * moundZScale * (1f + 0.021f * bias) + medialGather * 0.16f + liftFullness
             val latDrapeNorm = (0.035f + 0.085f * gravityMobility - 0.075f * armSqueeze - 0.07f * manualMedialT).coerceIn(-0.04f, 0.15f)
             val sideLatDrape = side * latDrapeNorm
             val nySizeTerm = 0.006f + 0.014f * sizeNorm
@@ -1694,7 +1804,7 @@ internal object BlossomUpperBodyBuilder {
                         val ang = kotlin.math.atan2(relWy, relWx)
                         val organicEdge = 1f + 0.032f * sin(ang * 3f + side * 1.1f) +
                             0.018f * cos(ang * 5f - side * 0.7f)
-                        val distOrg = sqrt((relWx * 0.98f).let { it * it } + (relWy * 1.02f).let { it * it }) / organicEdge
+                        val distOrg = sqrt((relWx * areolaX).let { it * it } + (relWy * areolaY).let { it * it }) / organicEdge
 
                         areolaMask = (1f - smoothStep(areolaInnerR, areolaOuterR, distOrg)) * collarFade
                         areolaCushion = 0.0052f * (1f - smoothStep(0.024f, areolaCushionOuterR, distOrg)) * collarFade
@@ -1837,7 +1947,8 @@ internal object BlossomUpperBodyBuilder {
         breastSize: Float = 0.50f,
         breastBoost: Float = 0f,
         shiftX: Float = 0f,
-        shiftY: Float = 0f
+        shiftY: Float = 0f,
+        asymmetry: Boolean = false
     ): BreastDomeSurfaceTarget {
         val sizeNorm = breastSize.coerceIn(0f, 1f)
         val epsY = 0.05f
@@ -1860,13 +1971,14 @@ internal object BlossomUpperBodyBuilder {
         val liftFullness = (sy * 0.15f).coerceIn(-0.04f, 0.05f)
 
         val apexEx = side * (-0.018f + 0.148f * gravityMobility)
-        val apexEy = -(0.085f + 0.055f * sizeNorm)
+        val bias = if (asymmetry) side else 0f
+        val apexEy = -(0.085f + 0.055f * sizeNorm) - 0.018f * bias
         val latBlendApex = smoothStep(-0.35f, 0.35f, apexEx * side)
         val rxWorld = BREAST_MEDIAL_R * (1f - latBlendApex) + BREAST_LATERAL_R * latBlendApex
         val baseX = side * BREAST_CENTER_AX + apexEx * rxWorld
         val baseY = BREAST_CENTER_Y + apexEy * BREAST_VERTICAL_R
         val wall = BlossomSdfBodyBuilder.sampleTorsoChestWallWrapped(baseX, baseY)
-        val moundH = (0.485f * moundZScale + medialGather * 0.16f + liftFullness + 0.032f).coerceAtLeast(0.16f)
+        val moundH = (0.485f * moundZScale * (1f + 0.021f * bias) + medialGather * 0.16f + liftFullness + 0.032f).coerceAtLeast(0.16f)
         val supineLatShiftX = side * (0.006f + 0.076f * gravityMobility) * 0.65f
         val lowerGravY = -(0.018f + 0.026f * sizeNorm) * 0.55f
 

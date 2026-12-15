@@ -4537,7 +4537,8 @@ fun InteractiveVulva3DCanvas(
                 (if (betaRealismDynamicCreases) 1 else 0) +
                 (if (betaEventGesturesEnabled) 1 else 0)
         }
-        val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount + displayedLifelike2BetaCount
+        val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount +
+            displayedLifelike2BetaCount + sessionState.astra.activeCount
 
         // Floating Hamburger Button anchored top-right over the 3D viewport (48dp touch target)
         Box(
@@ -4612,7 +4613,7 @@ fun InteractiveVulva3DCanvas(
                 .align(Alignment.TopEnd)
                 .padding(top = 58.dp, end = 8.dp, start = 12.dp, bottom = 8.dp)
         ) {
-            val panelScroll = rememberScrollState()
+            val panelScroll = androidx.compose.runtime.key(betaMenuTab) { rememberScrollState() }
             // Lock vertical scroll & fling strictly inside the Beta Lab panel so hitting top or
             // bottom stops cleanly and never scrolls the parent AnatomyScreen LazyColumn.
             val betaPanelScrollBlocker = remember {
@@ -4711,7 +4712,7 @@ fun InteractiveVulva3DCanvas(
                             }
                         }
 
-                        // Tab selector: Vulva | Life | Life+ (Extra Beta Options in Settings) plus Heads (always)
+                        // Tab selector: Vulva | Life | Life+ (Extra Beta Options in Settings) plus Heads and Astra (always)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -4743,7 +4744,7 @@ fun InteractiveVulva3DCanvas(
                             } else {
                                 BetaMenuTabPill(
                                     label = "Toggles",
-                                    selected = betaMenuTab != BETA_TAB_HEADS,
+                                    selected = betaMenuTab != BETA_TAB_HEADS && betaMenuTab != BETA_TAB_ASTRA,
                                     tag = "beta_tab_toggles",
                                     onClick = { betaMenuTab = 0 },
                                     modifier = Modifier.weight(1f)
@@ -4754,6 +4755,13 @@ fun InteractiveVulva3DCanvas(
                                 selected = betaMenuTab == BETA_TAB_HEADS,
                                 tag = "beta_tab_heads",
                                 onClick = { betaMenuTab = BETA_TAB_HEADS },
+                                modifier = Modifier.weight(1f)
+                            )
+                            BetaMenuTabPill(
+                                label = "Astra",
+                                selected = betaMenuTab == BETA_TAB_ASTRA,
+                                tag = "beta_tab_astra",
+                                onClick = { betaMenuTab = BETA_TAB_ASTRA },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -4768,7 +4776,12 @@ fun InteractiveVulva3DCanvas(
                             .fillMaxWidth()
                             .verticalScroll(panelScroll)
                     ) {
-                        if (betaMenuTab == BETA_TAB_HEADS) {
+                        if (betaMenuTab == BETA_TAB_ASTRA) {
+                            AstraBetaPanel(sessionState.astra) {
+                                sessionState.astra = it
+                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                            }
+                        } else if (betaMenuTab == BETA_TAB_HEADS) {
                             HeadVariantPicker(
                                 selected = headVariantFor(
                                     betaV84CraniofacialSdf,
@@ -8932,6 +8945,26 @@ fun InteractiveVulva3DCanvas(
 }
 
 @Composable
+private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit) {
+    VulvaBetaToggleRow(
+        "Hands", "Blend the finger bases and thumb into the palm",
+        options.hands, "beta_astra_hands", compact = true
+    ) { update(options.copy(hands = !options.hands)) }
+    VulvaBetaToggleRow(
+        "Feet", "Blend the toe joints into the ball of the foot",
+        options.feet, "beta_astra_feet", compact = true
+    ) { update(options.copy(feet = !options.feet)) }
+    VulvaBetaToggleRow(
+        "Breast asymmetry", "Slight differences in fullness, height and areola shape",
+        options.asymmetry, "beta_astra_asymmetry", compact = true
+    ) { update(options.copy(asymmetry = !options.asymmetry)) }
+    VulvaBetaToggleRow(
+        "Softer face", "Gently lift the cheeks and soften the jaw on the Refined head",
+        options.face, "beta_astra_face", compact = true
+    ) { update(options.copy(face = !options.face)) }
+}
+
+@Composable
 private fun BetaMenuTabPill(
     label: String,
     selected: Boolean,
@@ -9730,6 +9763,7 @@ private fun BlossomGlViewportSync(
         betaV3IntroitusRoundness = sessionState.betaV3IntroitusRoundness,
         betaV3PeakWetnessIntensity = sessionState.betaV3PeakWetnessIntensity,
         betaV3MucosalPinkness = sessionState.effectiveMucosalPinkness,
+        astra = sessionState.astra,
         betaRealismRelaxedHands = sessionState.betaRealismRelaxedHands,
         betaRealismSoftRestingEyes = sessionState.betaRealismSoftRestingEyes,
         betaV4SculptedHair = sessionState.betaV4SculptedHair,
