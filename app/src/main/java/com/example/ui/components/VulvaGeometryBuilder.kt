@@ -771,6 +771,7 @@ class VulvaAnatomySceneMesh {
     private val archLutMatScratch = FloatArray(2)
     private var archIndicesInitialized = false
     private var activePatchEvalState = VulvaDeformationState()
+    private val pullSourceScratch = FloatArray(2)
     private val reusablePatchEvaluator = BlossomSdfBodyBuilder.VulvaDetailEvaluator { x, y ->
         evaluateVulvaDetailDirect(x, y, activePatchEvalState, detailFrameParams, scratchDetailSample, true)
     }
@@ -3014,6 +3015,21 @@ class VulvaAnatomySceneMesh {
         return floatArrayOf(sample.dz, sample.mucosa, sample.wetness, sample.ao, sample.pigment)
     }
 
+    /** The skin position the experimental local pull shows at (x, y). */
+    internal fun labiaPullSourceForTest(x: Float, y: Float, s: VulvaDeformationState): FloatArray {
+        val out = FloatArray(2)
+        labiaPullSource(x, y, syncDetailFrameParams(s), out)
+        return out
+    }
+
+    /** Where the experimental local pull carries the skin at (x0, y0). */
+    internal fun labiaPullForwardForTest(x0: Float, y0: Float, s: VulvaDeformationState): FloatArray {
+        syncDetailFrameParams(s)
+        val p = detailFrameParams
+        val g = labiaPullWeight(x0, y0, p)
+        return floatArrayOf(x0 + (if (x0 < 0f) p.pullLX else p.pullRX) * g, y0 + (if (x0 < 0f) p.pullLY else p.pullRY) * g)
+    }
+
     internal fun getVulvaPatchEdgeRForTest(): FloatArray = baselineVulvaPatchCache.edgeR.copyOf()
 
     // -------------------------------------------------------------------------
@@ -3126,11 +3142,10 @@ class VulvaAnatomySceneMesh {
         var y = yIn - p.rubDragY * dragG
         if (p.pullActive) {
             // Experimental local pull: show the skin from where the finger dragged it from.
-            val g = labiaPullWeight(xIn, yIn, p)
-            if (g > 0f) {
-                x -= (if (xIn < 0f) p.pullLX else p.pullRX) * g
-                y -= (if (xIn < 0f) p.pullLY else p.pullRY) * g
-            }
+            val src = pullSourceScratch
+            labiaPullSource(xIn, yIn, p, src)
+            x += src[0] - xIn
+            y += src[1] - yIn
         }
 
         val tArch = ((y + 0.54f) * (1f / 1.06f)).coerceIn(0f, 1f)
@@ -3417,6 +3432,32 @@ class VulvaAnatomySceneMesh {
      * the finger's height, fading along its length, and zero at the attached top (clitoris) and bottom (fourchette),
      * at the midline of the vestibule floor and out on the thigh.
      */
+    /**
+     * The skin the experimental local pull carries to (x, y): solves source = (x, y) - pull * weight(source) for the
+     * weight by bisection along the pull. (Using the weight at (x, y) itself instead stops being an inverse once the
+     * pull is stronger than the weight's slope allows, about 0.03, and smears the vestibule.)
+     */
+    private fun labiaPullSource(x: Float, y: Float, p: VulvaDetailFrameParams, out: FloatArray) {
+        out[0] = x; out[1] = y
+        val reach = VULVA_LABIA_PULL_MAX
+        if (abs(x) > LABIA_PULL_OUTER_X + reach || y > LABIA_PULL_TOP_Y + reach || y < LABIA_PULL_BOTTOM_Y - reach) return
+        val px = if (x < 0f) p.pullLX else p.pullRX
+        val py = if (x < 0f) p.pullLY else p.pullRY
+        if (px == 0f && py == 0f) return
+        var lo = 0f
+        var hi = 1f
+        repeat(LABIA_PULL_SOLVE_STEPS) {
+            val mid = (lo + hi) * 0.5f
+            val sx = x - px * mid
+            // Each side's pull only carries that side's skin: a source across the midline gets no weight.
+            val g = if (sx * x > 0f) labiaPullWeight(sx, y - py * mid, p) else 0f
+            if (mid < g) lo = mid else hi = mid
+        }
+        val g = (lo + hi) * 0.5f
+        out[0] = x - px * g
+        out[1] = y - py * g
+    }
+
     private fun labiaPullWeight(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
         val ax = abs(x)
         if (ax > LABIA_PULL_OUTER_X || y > LABIA_PULL_TOP_Y || y < LABIA_PULL_BOTTOM_Y) return 0f
@@ -4904,6 +4945,7 @@ class VulvaAnatomySceneMesh {
         private const val FOSSA_Y = -0.385f
         private const val FOSSA_DEPTH = 0.022f
         private const val FOURCHETTE_Y = -0.445f
+        private const val LABIA_PULL_SOLVE_STEPS = 12
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
         private const val FRENULUM_END_X = 0.055f

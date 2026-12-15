@@ -476,4 +476,22 @@ class BlossomExperimentalVulvaTest {
         val dOff = hollowDepth(hoodState.copy(betaVulvaExperimental = false))
         assertTrue("hollow below the opening: off=$dOff on=$dOn", dOn > 0.006f && dOn > dOff + 0.004f)
     }
+
+    @Test
+    fun aHardSidewaysPullStretchesTheVestibuleEvenlyInsteadOfSmearingIt() {
+        val scene = VulvaAnatomySceneMesh()
+        val pulled = hoodState.copy(leftPullX = -0.085f, leftPullY = 0f, leftPullAnchorY = 0.05f)
+        // Walking out from the midline, the skin shown must come from further and further out (never doubling back),
+        // and must be the skin that the pull actually carries to that spot.
+        var last = Float.POSITIVE_INFINITY
+        var x = -0.002f
+        while (x > -0.12f) {
+            val src = scene.labiaPullSourceForTest(x, 0.05f, pulled)
+            assertTrue("source doubles back at x=$x: ${src[0]} after $last", src[0] < last)
+            val back = scene.labiaPullForwardForTest(src[0], src[1], pulled)
+            assertTrue("x=$x: source ${src[0]} is carried to ${back[0]}", kotlin.math.abs(back[0] - x) < 0.0015f && kotlin.math.abs(back[1] - 0.05f) < 0.0015f)
+            last = src[0]
+            x -= 0.003f
+        }
+    }
 }
