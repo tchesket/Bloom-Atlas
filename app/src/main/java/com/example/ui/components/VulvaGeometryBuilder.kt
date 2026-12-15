@@ -164,6 +164,16 @@ data class VulvaDeformationState(
     val betaV3HoodMonsUpperStrength: Float = 0.75f,
     /** Experimental vulva pass (Beta Lab). OFF = the shipped vulva, bit for bit. */
     val betaVulvaExperimental: Boolean = false,
+    /**
+     * Experimental vulva: local pull of each side's labia under the finger, in model units (x outward is negative
+     * on the left, y up), centred on the model height where the finger first touched. Ignored when the switch is off.
+     */
+    val leftPullX: Float = 0f,
+    val leftPullY: Float = 0f,
+    val leftPullAnchorY: Float = 0f,
+    val rightPullX: Float = 0f,
+    val rightPullY: Float = 0f,
+    val rightPullAnchorY: Float = 0f,
     // v27.0–v30.0 Photorealistic Visual Realism Beta toggles (all default false so baseline stays bit-identical)
     val betaRealismLayeredHair: Boolean = false,
     val betaRealismEyesAndLashes: Boolean = false,
@@ -550,6 +560,7 @@ class VulvaAnatomySceneMesh {
     private var lastVulvaBetaV3HoodMonsUpperBlend = false
     private var lastVulvaBetaV3HoodMonsUpperStrength = Float.NaN
     private var lastVulvaExperimental = false
+    private val lastLabiaPull = FloatArray(6)
     private var lastVulvaBetaV3IntroitusRoundness = Float.NaN
     private var lastVulvaSelfSpreadPose = Float.NaN
     private var lastVulvaRubW = 0f
@@ -890,6 +901,14 @@ class VulvaAnatomySceneMesh {
         var rubTy = 1f
         var rubDragX = 0f
         var rubDragY = 0f
+        // Experimental local labia pull (copied from the state when the switch is on and a pull is active)
+        var pullActive = false
+        var pullLX = 0f
+        var pullLY = 0f
+        var pullLA = 0f
+        var pullRX = 0f
+        var pullRY = 0f
+        var pullRA = 0f
         var leftPadX = 0f
         var rightPadX = 0f
         var concavityActive = false
@@ -1847,6 +1866,7 @@ class VulvaAnatomySceneMesh {
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaVulvaExperimental != lastVulvaExperimental ||
+                labiaPullChanged(state) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
                 (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw) ||
@@ -2721,6 +2741,7 @@ class VulvaAnatomySceneMesh {
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
                 state.betaVulvaExperimental != lastVulvaExperimental ||
+                labiaPullChanged(state) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
                 (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw)
@@ -2818,6 +2839,8 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3HoodMonsUpperBlend = state.betaV3HoodMonsUpperBlend
         lastVulvaBetaV3HoodMonsUpperStrength = state.betaV3HoodMonsUpperStrength
         lastVulvaExperimental = state.betaVulvaExperimental
+        lastLabiaPull[0] = state.leftPullX; lastLabiaPull[1] = state.leftPullY; lastLabiaPull[2] = state.leftPullAnchorY
+        lastLabiaPull[3] = state.rightPullX; lastLabiaPull[4] = state.rightPullY; lastLabiaPull[5] = state.rightPullAnchorY
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
         lastVulvaButtPlugShow = state.showButtPlug
         lastVulvaButtPlugWithdraw = state.buttPlugWithdraw
@@ -3006,6 +3029,12 @@ class VulvaAnatomySceneMesh {
         p.cavityOpen = (avgInner * 0.72f + avgOuter * 0.28f).coerceIn(0f, 1f)
         p.leftSpread = s.leftOuter * 0.22f + s.leftInner * 0.048f
         p.rightSpread = s.rightOuter * 0.22f + s.rightInner * 0.048f
+        if (s.betaVulvaExperimental) {
+            // Experimental press: pressed (negative) spread pushes the outer labia's crests together harder,
+            // so they meet over the vestibule instead of barely moving.
+            if (p.leftSpread < 0f) p.leftSpread *= VULVA_PRESS_CREST_GAIN
+            if (p.rightSpread < 0f) p.rightSpread *= VULVA_PRESS_CREST_GAIN
+        }
         p.contBase = if (s.betaV3OrganicContinuity) s.betaV3ContinuityStrength.coerceIn(0f, 1f) * 3.0f else 0f
         p.asymBase = if (s.betaV3AnatomicalAsymmetry) s.betaV3AsymmetryStrength.coerceIn(0f, 1f) * 3.0f else 0f
         p.surfBase = if (s.betaV3RegionalSurfaceDetail) s.betaV3SurfaceStrength.coerceIn(0f, 1f) * 3.0f else 0f
@@ -3040,6 +3069,10 @@ class VulvaAnatomySceneMesh {
             p.rubDragX = p.rubX * RUB_DRAG_GAIN
             p.rubDragY = (p.rubY - 0.278f) * RUB_DRAG_GAIN
         }
+        p.pullActive = s.betaVulvaExperimental &&
+            (abs(s.leftPullX) + abs(s.leftPullY) + abs(s.rightPullX) + abs(s.rightPullY)) > 1e-6f
+        p.pullLX = s.leftPullX; p.pullLY = s.leftPullY; p.pullLA = s.leftPullAnchorY
+        p.pullRX = s.rightPullX; p.pullRY = s.rightPullY; p.pullRA = s.rightPullAnchorY
         val cVal = if (s.betaV2AdjustableVestibularConcavity) s.betaV2VestibularConcavity.coerceIn(0f, 1f) else 1f
         p.concavityC = cVal
         p.concavityReduce = 1f - cVal
@@ -3087,8 +3120,16 @@ class VulvaAnatomySceneMesh {
         w.rubTrueX = xIn
         w.rubTrueY = yIn
         val dragG = if (p.rubW > 1e-5f) rubDragWeight(xIn, yIn, p) else 0f
-        val x = xIn - p.rubDragX * dragG
-        val y = yIn - p.rubDragY * dragG
+        var x = xIn - p.rubDragX * dragG
+        var y = yIn - p.rubDragY * dragG
+        if (p.pullActive) {
+            // Experimental local pull: show the skin from where the finger dragged it from.
+            val g = labiaPullWeight(xIn, yIn, p)
+            if (g > 0f) {
+                x -= (if (xIn < 0f) p.pullLX else p.pullRX) * g
+                y -= (if (xIn < 0f) p.pullLY else p.pullRY) * g
+            }
+        }
 
         val tArch = ((y + 0.54f) * (1f / 1.06f)).coerceIn(0f, 1f)
         val almondCurve = fastAlmondCurve(tArch)
@@ -3255,8 +3296,9 @@ class VulvaAnatomySceneMesh {
         val expV = s.betaVulvaExperimental
         val suppressL = if (expV) max(vestibuleSuppress, 1f - smoothStep(0f, 1.4f, lDist)) else vestibuleSuppress
         val suppressR = if (expV) max(vestibuleSuppress, 1f - smoothStep(0f, 1.4f, rDist)) else vestibuleSuppress
-        val keepL = if (expV) 1f + 0.55f * s.leftOuter else 1f
-        val keepR = if (expV) 1f + 0.55f * s.rightOuter else 1f
+        // Pulled outer labia keep their volume; pressed ones (negative spread) bulge as they squeeze together.
+        val keepL = if (expV) 1f + 0.55f * s.leftOuter.coerceAtLeast(0f) + 1.30f * (-s.leftOuter).coerceAtLeast(0f) else 1f
+        val keepR = if (expV) 1f + 0.55f * s.rightOuter.coerceAtLeast(0f) + 1.30f * (-s.rightOuter).coerceAtLeast(0f) else 1f
         if (fullnessL > 1e-6f && lDist < 4.3f) {
             dz += fastCushionProfile(lDist) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
             if (lDist2 < 11f) {
@@ -3354,6 +3396,26 @@ class VulvaAnatomySceneMesh {
      * a soft dent under each pad, and the skin pushed ahead of the stroke bunching into a low ridge.
      */
     /** How much of the fingers' offset the skin at (x, y) follows: most on the hood, a little at the labia tops. */
+    private fun labiaPullChanged(s: VulvaDeformationState): Boolean =
+        s.leftPullX != lastLabiaPull[0] || s.leftPullY != lastLabiaPull[1] || s.leftPullAnchorY != lastLabiaPull[2] ||
+            s.rightPullX != lastLabiaPull[3] || s.rightPullY != lastLabiaPull[4] || s.rightPullAnchorY != lastLabiaPull[5]
+
+    /**
+     * Experimental local pull: how much of a side's pull the skin at (x, y) follows. Strongest along the labium at
+     * the finger's height, fading along its length, and zero at the attached top (clitoris) and bottom (fourchette),
+     * at the midline of the vestibule floor and out on the thigh.
+     */
+    private fun labiaPullWeight(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
+        val ax = abs(x)
+        if (ax > LABIA_PULL_OUTER_X || y > LABIA_PULL_TOP_Y || y < LABIA_PULL_BOTTOM_Y) return 0f
+        val anchor = if (x < 0f) p.pullLA else p.pullRA
+        val t = (y - anchor) / LABIA_PULL_SIGMA_Y
+        val along = fastExpNeg(t * t)
+        val attached = smoothStep(LABIA_PULL_TOP_Y, LABIA_PULL_TOP_Y - 0.12f, y) * smoothStep(LABIA_PULL_BOTTOM_Y, LABIA_PULL_BOTTOM_Y + 0.12f, y)
+        val lateral = smoothStep(0f, 0.045f, ax) * smoothStep(LABIA_PULL_OUTER_X, LABIA_PULL_OUTER_X - 0.16f, ax)
+        return along * attached * lateral
+    }
+
     private fun rubDragWeight(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
         val gx = x / RUB_DRAG_SIGMA_X
         val gy = (y - RUB_DRAG_CENTRE_Y) / RUB_DRAG_SIGMA_Y
@@ -4348,8 +4410,13 @@ class VulvaAnatomySceneMesh {
                 val lateralOffsetX = if (nonInv && lateralOffset < 0f && maxNegLatX.isFinite()) {
                     if (maxNegLatX > 1e-6f) (maxNegLatX * lateralOffset) / (maxNegLatX - lateralOffset) else 0f
                 } else lateralOffset
-                val px = rowCx + rowOx * lateralOffsetX
-                val py = rowCy + rowOy * lateralOffset
+                val px0 = rowCx + rowOx * lateralOffsetX
+                val py0 = rowCy + rowOy * lateralOffset
+                // Experimental local pull: the inner labia travel with the skin under the finger (same falloff as the
+                // patch, so the ground sampled under the moved vertex is the skin that moved with it).
+                val pullG = if (detailParams.pullActive) labiaPullWeight(px0, py0, detailParams) else 0f
+                val px = if (pullG > 0f) px0 + (if (px0 < 0f) detailParams.pullLX else detailParams.pullRX) * pullG else px0
+                val py = if (pullG > 0f) py0 + (if (px0 < 0f) detailParams.pullLY else detailParams.pullRY) * pullG else py0
 
                 val seamBlend = smoothStep(seamStart, seamEnd, u)
                 val innerBaseBlend = if (hasBlendS && u < crestU) {
@@ -4710,6 +4777,13 @@ class VulvaAnatomySceneMesh {
     companion object {
         /** Experimental hood: arc-length fraction (each side of the apex) rounded into a cowl. */
         private const val HOOD_ROUND_S = 0.16f
+        /** Experimental press: how much harder pressed spread moves the outer labia's crests toward the midline. */
+        private const val VULVA_PRESS_CREST_GAIN = 2.4f
+        /** Experimental local pull falloff: along the labium, and where the skin stays attached. */
+        private const val LABIA_PULL_SIGMA_Y = 0.17f
+        private const val LABIA_PULL_TOP_Y = 0.30f
+        private const val LABIA_PULL_BOTTOM_Y = -0.52f
+        private const val LABIA_PULL_OUTER_X = 0.46f
         private const val INV_PATCH_RX = 1f / BlossomSdfBodyBuilder.PATCH_RX
         private const val INV_PATCH_RY = 1f / BlossomSdfBodyBuilder.PATCH_RY
         // High-precision 512-step LUTs replacing ~86,000 Math.pow() calls per labia-spread frame (max error < 3e-6)

@@ -5,6 +5,11 @@ import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.vulvaTissueReleaseDampingRatio
+import com.example.ui.components.vulvaElasticStep
+import com.example.ui.components.vulvaPressMin
+import com.example.ui.components.vulvaPullStep
+import com.example.ui.components.vulvaPullAnchorY
+import com.example.ui.components.VULVA_LABIA_PULL_MAX
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -198,5 +203,93 @@ class BlossomExperimentalVulvaTest {
         val on = simulatedOvershoot(vulvaTissueReleaseDampingRatio(norm, experimental = true))
         assertEquals("flag off keeps the shipped damping", 0.76f + 0.06f * 1.425f, vulvaTissueReleaseDampingRatio(norm, false), 1e-6f)
         assertTrue("flag on must visibly follow through: off=$off on=$on", on >= 0.08f && on > 2f * off)
+    }
+
+    @Test
+    fun pressFloorIsExperimentalOnlyAndClamps() {
+        assertEquals(0f, vulvaPressMin(0.43f, experimental = false), 0f)
+        val floor = vulvaPressMin(0.43f, experimental = true)
+        assertEquals(-0.1075f, floor, 1e-6f)
+        assertEquals("shipped drag stops at closed", 0f, vulvaElasticStep(0.02f, -1f, 0.43f, 0.57f), 0f)
+        assertEquals("experimental drag stops at the press floor", floor, vulvaElasticStep(0.02f, -1f, 0.43f, 0.57f, floor), 1e-6f)
+    }
+
+    @Test
+    fun pressedLabiaBulgeWithoutCrossing() {
+        val scene = VulvaAnatomySceneMesh()
+        val p = vulvaPressMin(0.43f, experimental = true)
+        val pressed = hoodState.copy(leftOuter = p, rightOuter = p, leftInner = p, rightInner = p)
+        val rest = majora(scene, hoodState)
+        val squeezed = majora(scene, pressed)
+        assertTrue("pressed outer labia bulge: rest=${rest[0]} pressed=${squeezed[0]}", squeezed[0] > rest[0] + 0.006f)
+        scene.update(pressed, includeLithotomyBody = true)
+        val a = scene.labiaHoodArchMesh.vertexData
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        for (r in 0 until scene.archRows) {
+            val arcS = r.toFloat() / (scene.archRows - 1) * 2f - 1f
+            if (kotlin.math.abs(arcS) !in 0.30f..0.85f) continue
+            for (c in 0 until scene.archCols) {
+                val x = a[(r * scene.archCols + c) * n]
+                assertTrue("row $r col $c crossed the midline: x=$x", if (arcS < 0f) x <= 0.001f else x >= -0.001f)
+                assertFalse("NaN at row $r col $c", x.isNaN() || a[(r * scene.archCols + c) * n + 2].isNaN())
+            }
+        }
+    }
+
+    @Test
+    fun localPullMovesTheTissueUnderTheFingerMost() {
+        val scene = VulvaAnatomySceneMesh()
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val anchor = -0.10f
+        scene.update(hoodState, includeLithotomyBody = true)
+        val rest = scene.labiaHoodArchMesh.vertexData.copyOf()
+        val pulled = hoodState.copy(leftPullX = -0.03f, leftPullY = -0.06f, leftPullAnchorY = anchor)
+        scene.update(pulled, includeLithotomyBody = true)
+        val a = scene.labiaHoodArchMesh.vertexData
+        val crestCol = (scene.archCols * 0.30f).toInt()
+        var nearSum = 0f; var nearN = 0; var endMax = 0f; var rightMax = 0f
+        for (r in 0 until scene.archRows) {
+            val arcS = r.toFloat() / (scene.archRows - 1) * 2f - 1f
+            val i = (r * scene.archCols + crestCol) * n
+            val y0 = rest[i + 1]
+            val dy = a[i + 1] - y0
+            if (arcS < 0f) {
+                if (kotlin.math.abs(y0 - anchor) < 0.04f) { nearSum += dy; nearN++ }
+                if (y0 > 0.24f || y0 < -0.42f) endMax = maxOf(endMax, kotlin.math.abs(dy))
+            } else {
+                for (c in 0 until scene.archCols) {
+                    val j = (r * scene.archCols + c) * n
+                    rightMax = maxOf(rightMax, kotlin.math.abs(a[j] - rest[j]), kotlin.math.abs(a[j + 1] - rest[j + 1]))
+                }
+            }
+        }
+        val near = nearSum / nearN.coerceAtLeast(1)
+        assertTrue("tissue at the finger moves down: mean dy=$near over $nearN rows", nearN > 0 && near < -0.03f)
+        assertTrue("attached ends stay put: max |dy|=$endMax", endMax < 0.010f)
+        assertEquals("other side untouched", 0f, rightMax, 1e-6f)
+        val restL = scene.evaluateVulvaDetailForTest(-0.18f, anchor, hoodState)[0]
+        val pullL = scene.evaluateVulvaDetailForTest(-0.18f, anchor, pulled)[0]
+        assertTrue("outer skin under the finger moves too: rest=$restL pulled=$pullL", kotlin.math.abs(pullL - restL) > 1e-3f)
+        assertEquals("outer skin far from the finger stays",
+            scene.evaluateVulvaDetailForTest(0.18f, anchor, hoodState)[0], scene.evaluateVulvaDetailForTest(0.18f, anchor, pulled)[0], 0f)
+        val off = pulled.copy(betaVulvaExperimental = false)
+        scene.update(off, includeLithotomyBody = true)
+        val offArch = scene.labiaHoodArchMesh.vertexData.copyOf()
+        scene.update(hoodState.copy(betaVulvaExperimental = false), includeLithotomyBody = true)
+        assertTrue("switch off ignores the pull", offArch.contentEquals(scene.labiaHoodArchMesh.vertexData))
+    }
+
+    @Test
+    fun pullFollowsTheFingerUpToItsLimitAndAnchorsAtTheTouch() {
+        val small = vulvaPullStep(0f, 0f, -0.01f, -0.02f)
+        assertEquals(-0.01f, small[0], 1e-6f)
+        assertEquals(-0.02f, small[1], 1e-6f)
+        var p = floatArrayOf(0f, 0f)
+        repeat(200) { p = vulvaPullStep(p[0], p[1], 0f, -0.01f) }
+        assertEquals("pull stops at its limit", VULVA_LABIA_PULL_MAX, kotlin.math.hypot(p[0], p[1]), 1e-5f)
+        val back = vulvaPullStep(p[0], p[1], 0f, 0.02f)
+        assertEquals("pushing back is not resisted", p[1] + 0.02f, back[1], 1e-6f)
+        assertTrue("touch near the top anchors high", vulvaPullAnchorY(0.25f) > vulvaPullAnchorY(0.70f))
+        assertEquals(0.22f, vulvaPullAnchorY(0.08f), 0f)
     }
 }

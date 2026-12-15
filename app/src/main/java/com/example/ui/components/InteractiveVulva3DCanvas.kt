@@ -786,17 +786,6 @@ internal fun vulvaElasticSpringStiffness(resistance: Float): Float {
     return Spring.StiffnessLow * (1f + r * 1.25f)
 }
 
-internal fun vulvaElasticStep(current: Float, delta: Float, maxLimit: Float, resistance: Float): Float {
-    val r = resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
-    val resist = if (delta > 0f && r > 0.0001f) {
-        val normR = (r / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.50f)
-        val frac = (current / maxLimit.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
-        (1f - (0.32f * normR) * frac).coerceAtLeast(0.42f)
-    } else {
-        1f
-    }
-    return (current + delta * resist).coerceIn(0f, maxLimit)
-}
 
 internal data class PeakVibrationChunk(
     val timings: LongArray,
@@ -1088,6 +1077,13 @@ fun InteractiveVulva3DCanvas(
     val leftInnerOpen = remember(sessionState) { Animatable(sessionState.leftInnerOpen) }
     val rightInnerOpen = remember(sessionState) { Animatable(sessionState.rightInnerOpen) }
     val hoodRetraction = remember(sessionState) { Animatable(sessionState.hoodRetraction) }
+    // Experimental vulva: local pull of each side's labia under the finger (model units) and where it was grabbed.
+    val leftPullX = remember(sessionState) { Animatable(0f) }
+    val leftPullY = remember(sessionState) { Animatable(0f) }
+    val rightPullX = remember(sessionState) { Animatable(0f) }
+    val rightPullY = remember(sessionState) { Animatable(0f) }
+    val leftPullAnchor = remember(sessionState) { Animatable(0f) }
+    val rightPullAnchor = remember(sessionState) { Animatable(0f) }
     val leftBreastX = remember(sessionState) { Animatable(sessionState.leftBreastX) }
     val leftBreastY = remember(sessionState) { Animatable(sessionState.leftBreastY) }
     val rightBreastX = remember(sessionState) { Animatable(sessionState.rightBreastX) }
@@ -1472,6 +1468,12 @@ fun InteractiveVulva3DCanvas(
             leftInnerOpen = leftInnerOpen,
             rightInnerOpen = rightInnerOpen,
             hoodRetraction = hoodRetraction,
+            leftPullX = leftPullX,
+            leftPullY = leftPullY,
+            rightPullX = rightPullX,
+            rightPullY = rightPullY,
+            leftPullAnchor = leftPullAnchor,
+            rightPullAnchor = rightPullAnchor,
             leftBreastX = leftBreastX,
             leftBreastY = leftBreastY,
             rightBreastX = rightBreastX,
@@ -1736,6 +1738,10 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { leftInnerOpen.animateTo(innerRestTarget, tissueSpring) }
         coroutineScope.launch { rightInnerOpen.animateTo(innerRestTarget, tissueSpring) }
         coroutineScope.launch { hoodRetraction.animateTo(hoodRestTarget, tissueSpring) }
+        coroutineScope.launch { leftPullX.animateTo(0f, tissueSpring) }
+        coroutineScope.launch { leftPullY.animateTo(0f, tissueSpring) }
+        coroutineScope.launch { rightPullX.animateTo(0f, tissueSpring) }
+        coroutineScope.launch { rightPullY.animateTo(0f, tissueSpring) }
         coroutineScope.launch {
             leftBreastX.animateTo(if (leftBreastHeld) +BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG else 0f, breastSpring)
         }
@@ -5736,6 +5742,17 @@ fun InteractiveVulva3DCanvas(
                                 compact = true,
                                 onToggle = {
                                     betaVulvaExperimental = !betaVulvaExperimental
+                                    if (!betaVulvaExperimental) {
+                                        // Back to the shipped vulva: no pressed (negative) spread.
+                                        coroutineScope.launch {
+                                            leftOuterSpread.snapTo(leftOuterSpread.value.coerceAtLeast(0f))
+                                            rightOuterSpread.snapTo(rightOuterSpread.value.coerceAtLeast(0f))
+                                            leftInnerOpen.snapTo(leftInnerOpen.value.coerceAtLeast(0f))
+                                            rightInnerOpen.snapTo(rightInnerOpen.value.coerceAtLeast(0f))
+                                            leftPullX.snapTo(0f); leftPullY.snapTo(0f)
+                                            rightPullX.snapTo(0f); rightPullY.snapTo(0f)
+                                        }
+                                    }
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 }
                             )
@@ -6944,6 +6961,11 @@ fun InteractiveVulva3DCanvas(
                                         var dLeftInner = 0f
                                         var dRightInner = 0f
                                         var dHood = 0f
+                                        var dLeftPullX = 0f
+                                        var dLeftPullY = 0f
+                                        var dRightPullX = 0f
+                                        var dRightPullY = 0f
+                                        var pullAnchorNormY = -1f
                                         var dLeftBreastX = 0f
                                         var dLeftBreastY = 0f
                                         var dRightBreastX = 0f
@@ -6987,6 +7009,12 @@ fun InteractiveVulva3DCanvas(
                                                 leftInner = leftInnerOpen.value,
                                                 rightInner = rightInnerOpen.value,
                                                 hoodRetract = hoodRetraction.value,
+                                                leftPullX = leftPullX.value,
+                                                leftPullY = leftPullY.value,
+                                                leftPullAnchorY = leftPullAnchor.value,
+                                                rightPullX = rightPullX.value,
+                                                rightPullY = rightPullY.value,
+                                                rightPullAnchorY = rightPullAnchor.value,
                                                 leftBreastX = leftBreastX.value,
                                                 leftBreastY = leftBreastY.value,
                                                 rightBreastX = rightBreastX.value,
@@ -7383,6 +7411,19 @@ fun InteractiveVulva3DCanvas(
 
                                                         val inLabiaSpan = existing.startNorm.y in 0.18f..0.88f
                                                         if (inLabiaSpan) {
+                                                            if (latestBetaVulvaExperimental) {
+                                                                // Experimental: the tissue under the finger follows it in any direction
+                                                                // (model units; the frame maps screen motion onto the vulva's axes).
+                                                                val k = 1.25f * pullScale
+                                                                if (existing.startNorm.x < 0.50f) {
+                                                                    dLeftPullX += dxNorm * k
+                                                                    dLeftPullY += -dyNorm * k
+                                                                } else {
+                                                                    dRightPullX += dxNorm * k
+                                                                    dRightPullY += -dyNorm * k
+                                                                }
+                                                                pullAnchorNormY = existing.startNorm.y
+                                                            }
                                                             if (existing.startNorm.x < 0.50f) {
                                                                 val pull = -dxNorm
                                                                 val nearInner = existing.startNorm.x in 0.36f..0.50f
@@ -7428,13 +7469,15 @@ fun InteractiveVulva3DCanvas(
                                             val elasticRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
                                             val maxSpread = vulvaElasticMaxSpread(elasticRes)
                                             val maxHood = vulvaElasticHoodMax(elasticRes)
-                                            val nextLO = vulvaElasticStep(leftOuterSpread.value, dLeftOuter, maxSpread, elasticRes)
-                                            val nextRO = vulvaElasticStep(rightOuterSpread.value, dRightOuter, maxSpread, elasticRes)
-                                            val minLI = (nextLO - 0.16f).coerceAtLeast(0f) * 0.72f
-                                            val minRI = (nextRO - 0.16f).coerceAtLeast(0f) * 0.72f
-                                            val nextLI = vulvaElasticStep(leftInnerOpen.value, dLeftInner, maxSpread, elasticRes)
+                                            // Experimental vulva: the labia can be pressed together a little past closed.
+                                            val pressMin = vulvaPressMin(maxSpread, latestBetaVulvaExperimental)
+                                            val nextLO = vulvaElasticStep(leftOuterSpread.value, dLeftOuter, maxSpread, elasticRes, pressMin)
+                                            val nextRO = vulvaElasticStep(rightOuterSpread.value, dRightOuter, maxSpread, elasticRes, pressMin)
+                                            val minLI = if (nextLO > 0.16f) (nextLO - 0.16f) * 0.72f else pressMin
+                                            val minRI = if (nextRO > 0.16f) (nextRO - 0.16f) * 0.72f else pressMin
+                                            val nextLI = vulvaElasticStep(leftInnerOpen.value, dLeftInner, maxSpread, elasticRes, pressMin)
                                                 .coerceAtLeast(minLI)
-                                            val nextRI = vulvaElasticStep(rightInnerOpen.value, dRightInner, maxSpread, elasticRes)
+                                            val nextRI = vulvaElasticStep(rightInnerOpen.value, dRightInner, maxSpread, elasticRes, pressMin)
                                                 .coerceAtLeast(minRI)
                                             val nextH = vulvaElasticStep(hoodRetraction.value, dHood, maxHood, elasticRes)
 
@@ -7444,6 +7487,23 @@ fun InteractiveVulva3DCanvas(
                                                 leftInnerOpen.snapTo(nextLI)
                                                 rightInnerOpen.snapTo(nextRI)
                                                 hoodRetraction.snapTo(nextH)
+                                            }
+                                        }
+
+                                        if (dLeftPullX != 0f || dLeftPullY != 0f || dRightPullX != 0f || dRightPullY != 0f) {
+                                            val anchorY = vulvaPullAnchorY(pullAnchorNormY)
+                                            val nextL = vulvaPullStep(leftPullX.value, leftPullY.value, dLeftPullX, dLeftPullY)
+                                            val nextR = vulvaPullStep(rightPullX.value, rightPullY.value, dRightPullX, dRightPullY)
+                                            // A fresh grab (pull back near zero) re-anchors at the finger; an ongoing pull keeps its anchor.
+                                            val reLeft = dLeftPullX != 0f || dLeftPullY != 0f
+                                            val reRight = dRightPullX != 0f || dRightPullY != 0f
+                                            coroutineScope.launch {
+                                                if (reLeft && hypot(leftPullX.value, leftPullY.value) < 0.004f) leftPullAnchor.snapTo(anchorY)
+                                                if (reRight && hypot(rightPullX.value, rightPullY.value) < 0.004f) rightPullAnchor.snapTo(anchorY)
+                                                leftPullX.snapTo(nextL[0])
+                                                leftPullY.snapTo(nextL[1])
+                                                rightPullX.snapTo(nextR[0])
+                                                rightPullY.snapTo(nextR[1])
                                             }
                                         }
 
@@ -9509,6 +9569,12 @@ private class BlossomViewportAnimatables(
     val leftInnerOpen: Animatable<Float, AnimationVector1D>,
     val rightInnerOpen: Animatable<Float, AnimationVector1D>,
     val hoodRetraction: Animatable<Float, AnimationVector1D>,
+    val leftPullX: Animatable<Float, AnimationVector1D>,
+    val leftPullY: Animatable<Float, AnimationVector1D>,
+    val rightPullX: Animatable<Float, AnimationVector1D>,
+    val rightPullY: Animatable<Float, AnimationVector1D>,
+    val leftPullAnchor: Animatable<Float, AnimationVector1D>,
+    val rightPullAnchor: Animatable<Float, AnimationVector1D>,
     val leftBreastX: Animatable<Float, AnimationVector1D>,
     val leftBreastY: Animatable<Float, AnimationVector1D>,
     val rightBreastX: Animatable<Float, AnimationVector1D>,
@@ -9635,6 +9701,12 @@ private fun BlossomGlViewportSync(
         leftInner = animatables.leftInnerOpen.value,
         rightInner = animatables.rightInnerOpen.value,
         hoodRetract = animatables.hoodRetraction.value,
+        leftPullX = animatables.leftPullX.value,
+        leftPullY = animatables.leftPullY.value,
+        leftPullAnchorY = animatables.leftPullAnchor.value,
+        rightPullX = animatables.rightPullX.value,
+        rightPullY = animatables.rightPullY.value,
+        rightPullAnchorY = animatables.rightPullAnchor.value,
         leftBreastX = animatables.leftBreastX.value,
         leftBreastY = animatables.leftBreastY.value,
         rightBreastX = animatables.rightBreastX.value,
