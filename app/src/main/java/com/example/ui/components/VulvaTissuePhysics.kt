@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import kotlin.math.pow
+
 /**
  * Damping ratio for the labia/hood spring after a touch is released.
  *
@@ -37,21 +39,51 @@ internal fun vulvaElasticStep(current: Float, delta: Float, maxLimit: Float, res
 internal fun vulvaPressMin(maxSpread: Float, pressTogether: Boolean): Float =
     if (pressTogether) -0.25f * maxSpread.coerceAtLeast(0f) else 0f
 
-/** Furthest the experimental local pull moves the labia under the finger, in model units. */
-internal const val VULVA_LABIA_PULL_MAX = 0.085f
+/** Base reach of the local pull outward (away from the midline), model units; elasticity scales it (see [vulvaPullReach]). */
+internal const val VULVA_PULL_OUT_MAX = 0.05f
+/** Base reach inward, over the vestibule: the labia barely give that way. */
+internal const val VULVA_PULL_IN_MAX = 0.015f
+/** Base reach up or down: about a third of outward, as each labium is attached at both ends. */
+internal const val VULVA_PULL_VERT_MAX = 0.017f
+/** Tissue travel per unit of sideways finger travel (local vulva frame), before resistance. */
+internal const val VULVA_PULL_SIDE_GAIN = 0.5f
+/** Tissue travel per unit of up/down finger travel: less than sideways. */
+internal const val VULVA_PULL_VERT_GAIN = 0.35f
+
+private fun vulvaPullNormR(resistance: Float): Float =
+    (resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.5f)
 
 /**
- * One drag step of a side's local pull (model units). The pull follows the finger, stiffening as it nears
- * [maxLen], which it never exceeds.
+ * How far the local pull can carry the labia at this elasticity [resistance]: (outward, inward, up/down) in model
+ * units. Stiffer tissue reaches less: 1.2x the base reach with elasticity off, down to 0.6x at the stiffest setting.
+ * Even at the most, no allowed pull folds the skin over itself.
  */
-internal fun vulvaPullStep(curX: Float, curY: Float, dx: Float, dy: Float, maxLen: Float = VULVA_LABIA_PULL_MAX): FloatArray {
-    val cur = kotlin.math.hypot(curX, curY)
-    val outward = dx * curX + dy * curY > 0f
-    val resist = if (outward) (1f - 0.6f * (cur / maxLen).coerceIn(0f, 1f)) else 1f
-    var nx = curX + dx * resist
-    var ny = curY + dy * resist
-    val len = kotlin.math.hypot(nx, ny)
-    if (len > maxLen) { nx *= maxLen / len; ny *= maxLen / len }
+internal fun vulvaPullReach(resistance: Float): FloatArray {
+    val scale = (1.2f - 0.4f * vulvaPullNormR(resistance)).coerceIn(0.6f, 1.2f)
+    return floatArrayOf(VULVA_PULL_OUT_MAX * scale, VULVA_PULL_IN_MAX * scale, VULVA_PULL_VERT_MAX * scale)
+}
+
+/** Pull for one finger move ([dxNorm], [dyNorm] in the local vulva frame, y down), before resistance. */
+internal fun vulvaPullDragDelta(dxNorm: Float, dyNorm: Float, pullScale: Float): FloatArray =
+    floatArrayOf(dxNorm * VULVA_PULL_SIDE_GAIN * pullScale, -dyNorm * VULVA_PULL_VERT_GAIN * pullScale)
+
+/**
+ * One drag step of a side's local pull (model units). The limit is an ellipse with the [vulvaPullReach] radii, outward
+ * being the side's [outwardSign] (-1 left, +1 right). A move away from rest is scaled by (1 - r)^(1 + 0.8 normR), r being
+ * how far toward the limit the pull already is, so the tissue stiffens steadily (sooner when the elasticity setting is
+ * stiffer, and sooner up and down, where the limit is nearer) and never goes past the limit. Moving back toward rest is
+ * not resisted.
+ */
+internal fun vulvaPullStep(curX: Float, curY: Float, dx: Float, dy: Float, resistance: Float, outwardSign: Float): FloatArray {
+    val reach = vulvaPullReach(resistance)
+    fun radius(x: Float, y: Float): Float =
+        kotlin.math.hypot(x / (if (x * outwardSign >= 0f) reach[0] else reach[1]), y / reach[2])
+    val r = radius(curX, curY).coerceAtMost(1f)
+    val gain = if (radius(curX + dx, curY + dy) > r) (1f - r).pow(1f + 0.8f * vulvaPullNormR(resistance)) else 1f
+    var nx = curX + dx * gain
+    var ny = curY + dy * gain
+    val nr = radius(nx, ny)
+    if (nr > 1f) { nx /= nr; ny /= nr }
     return floatArrayOf(nx, ny)
 }
 

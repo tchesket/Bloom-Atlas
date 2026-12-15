@@ -11,7 +11,8 @@ import com.example.ui.components.vulvaElasticStep
 import com.example.ui.components.vulvaPressMin
 import com.example.ui.components.vulvaPullStep
 import com.example.ui.components.vulvaPullAnchorY
-import com.example.ui.components.VULVA_LABIA_PULL_MAX
+import com.example.ui.components.vulvaPullReach
+import com.example.ui.components.vulvaPullDragDelta
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -107,8 +108,9 @@ class BlossomExperimentalVulvaTest {
     @Test
     fun allSwitchesMatchTheOldExperimentalVulva() {
         val scene = VulvaAnatomySceneMesh()
-        // Recorded from the single "Experimental vulva" switch before it was split (commit e84dd44).
-        val old = doubleArrayOf(266028.70367010875, 274940.614839977, 266950.07074129203, 266318.2921546711, 269206.3206213043, 268165.00314169005)
+        // Recorded from the single "Experimental vulva" switch before it was split (commit e84dd44). The pulled state (3)
+        // was re-recorded when the pull solve became exact outside its reach (the old fixed window left a 1/8192 shift).
+        val old = doubleArrayOf(266028.70367010875, 274940.614839977, 266950.07074129203, 266318.219560127, 269206.3206213043, 268165.00314169005)
         val split = hoodWith(VulvaRealism.ALL.copy(closedOpening = false))
         characterisationStates(split).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
@@ -370,14 +372,14 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun pullFollowsTheFingerUpToItsLimitAndAnchorsAtTheTouch() {
-        val small = vulvaPullStep(0f, 0f, -0.01f, -0.02f)
+        val small = vulvaPullStep(0f, 0f, -0.01f, -0.005f, 0f, -1f)
         assertEquals(-0.01f, small[0], 1e-6f)
-        assertEquals(-0.02f, small[1], 1e-6f)
+        assertEquals(-0.005f, small[1], 1e-6f)
         var p = floatArrayOf(0f, 0f)
-        repeat(200) { p = vulvaPullStep(p[0], p[1], 0f, -0.01f) }
-        assertEquals("pull stops at its limit", VULVA_LABIA_PULL_MAX, kotlin.math.hypot(p[0], p[1]), 1e-5f)
-        val back = vulvaPullStep(p[0], p[1], 0f, 0.02f)
-        assertEquals("pushing back is not resisted", p[1] + 0.02f, back[1], 1e-6f)
+        repeat(400) { p = vulvaPullStep(p[0], p[1], 0f, -0.01f, 0f, -1f) }
+        assertEquals("pull stops at its limit", vulvaPullReach(0f)[2], -p[1], 1e-5f)
+        val back = vulvaPullStep(p[0], p[1], 0f, 0.01f, 0f, -1f)
+        assertEquals("pushing back is not resisted", p[1] + 0.01f, back[1], 1e-6f)
         assertTrue("touch near the top anchors high", vulvaPullAnchorY(0.25f) > vulvaPullAnchorY(0.70f))
         assertEquals(0.22f, vulvaPullAnchorY(0.08f), 0f)
     }
@@ -589,5 +591,108 @@ class BlossomExperimentalVulvaTest {
             last = src[0]
             x -= 0.003f
         }
+    }
+
+    /** Lowest Jacobian determinant of the pull's forward map over one side of the patch (x0 in ±[0.002, 0.5]). */
+    private fun minPullJacobian(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState, left: Boolean): Float {
+        val h = 1e-3f
+        var minDet = Float.POSITIVE_INFINITY
+        var y0 = -0.56f
+        while (y0 <= 0.34f) {
+            var ax = 0.002f
+            while (ax <= 0.5f) {
+                val x0 = if (left) -ax else ax
+                val xp = scene.labiaPullForwardForTest(x0 + h, y0, st)
+                val xm = scene.labiaPullForwardForTest(x0 - h, y0, st)
+                val yp = scene.labiaPullForwardForTest(x0, y0 + h, st)
+                val ym = scene.labiaPullForwardForTest(x0, y0 - h, st)
+                val det = ((xp[0] - xm[0]) * (yp[1] - ym[1]) - (xp[1] - xm[1]) * (yp[0] - ym[0])) / (4f * h * h)
+                if (det < minDet) minDet = det
+                ax += 0.005f
+            }
+            y0 += 0.005f
+        }
+        return minDet
+    }
+
+    @Test
+    fun noAllowedPullFoldsTheSkinOverItself() {
+        val scene = VulvaAnatomySceneMesh()
+        val base = hoodWith(VulvaRealism(pullUnderFinger = true))
+        var worst = Float.POSITIVE_INFINITY
+        var worstAt = ""
+        for (k in 0 until 24) {
+            val a = k * (2f * Math.PI.toFloat() / 24f)
+            val dx = kotlin.math.cos(a)
+            val dy = kotlin.math.sin(a)
+            // One huge drag lands exactly on the limit in that direction (elasticity off: the most reach there is).
+            val l = vulvaPullStep(0f, 0f, dx, dy, 0f, -1f)
+            val r = vulvaPullStep(0f, 0f, dx, dy, 0f, 1f)
+            for (anchor in floatArrayOf(-0.44f, -0.15f, 0.10f, 0.22f)) {
+                val detL = minPullJacobian(scene, base.copy(leftPullX = l[0], leftPullY = l[1], leftPullAnchorY = anchor), true)
+                val detR = minPullJacobian(scene, base.copy(rightPullX = r[0], rightPullY = r[1], rightPullAnchorY = anchor), false)
+                if (detL < worst) { worst = detL; worstAt = "left pull (${l[0]}, ${l[1]}) anchor $anchor" }
+                if (detR < worst) { worst = detR; worstAt = "right pull (${r[0]}, ${r[1]}) anchor $anchor" }
+            }
+        }
+        assertTrue("the skin folds over itself: min Jacobian $worst at $worstAt", worst >= 0.35f)
+    }
+
+    @Test
+    fun upAndDownPullReachesAboutAThirdOfSidewaysAndDragsStiffer() {
+        for (res in floatArrayOf(0f, 0.30f, 0.57f)) {
+            val reach = vulvaPullReach(res)
+            assertTrue("vertical reach ${reach[2]} vs outward ${reach[0]} at $res", reach[2] <= 0.4f * reach[0])
+            assertTrue("inward reach ${reach[1]} is the smallest sideways", reach[1] < reach[0])
+            // One huge drag lands exactly on the limit, and never past it.
+            assertEquals(reach[2], vulvaPullStep(0f, 0f, 0f, 1f, res, -1f)[1], 1e-6f)
+            assertEquals(-reach[0], vulvaPullStep(0f, 0f, -1f, 0f, res, -1f)[0], 1e-6f)
+            assertEquals(reach[0], vulvaPullStep(0f, 0f, 1f, 0f, res, 1f)[0], 1e-6f)
+            assertEquals(reach[1], vulvaPullStep(0f, 0f, 1f, 0f, res, -1f)[0], 1e-6f)
+        }
+        // The same finger travel moves the tissue less up/down than sideways, and it stiffens faster.
+        val side = vulvaPullDragDelta(0.01f, 0f, 1f)
+        val vert = vulvaPullDragDelta(0f, -0.01f, 1f)
+        assertTrue("finger up drags the tissue up: ${vert[1]}", vert[1] > 0f && vert[0] == 0f)
+        var s = floatArrayOf(0f, 0f)
+        var v = floatArrayOf(0f, 0f)
+        val firstS = vulvaPullStep(0f, 0f, side[0], side[1], 0f, 1f)[0]
+        val firstV = vulvaPullStep(0f, 0f, vert[0], vert[1], 0f, 1f)[1]
+        assertTrue("first vertical step $firstV vs sideways $firstS", firstV <= 0.75f * firstS)
+        var lastS = 0f
+        var lastV = 0f
+        repeat(10) {
+            val ns = vulvaPullStep(s[0], s[1], side[0], side[1], 0f, 1f)
+            val nv = vulvaPullStep(v[0], v[1], vert[0], vert[1], 0f, 1f)
+            lastS = ns[0] - s[0]; lastV = nv[1] - v[1]
+            s = ns; v = nv
+        }
+        assertTrue("vertical stiffens faster: ${lastV / firstV} vs ${lastS / firstS}", lastV / firstV < lastS / firstS)
+    }
+
+    @Test
+    fun pullStiffensSteadilyAndFollowsElasticity() {
+        for (res in floatArrayOf(0f, 0.57f)) {
+            val reach = vulvaPullReach(res)
+            val first = -vulvaPullStep(0f, 0f, -0.002f, 0f, res, -1f)[0]
+            assertEquals("the first step follows the finger", 0.002f, first, 1e-7f)
+            var p = floatArrayOf(0f, 0f)
+            var lastStep = first
+            var stepAt40 = Float.NaN
+            repeat(400) {
+                val next = vulvaPullStep(p[0], p[1], -0.002f, 0f, res, -1f)
+                val step = p[0] - next[0]
+                assertTrue("steps never grow: $step after $lastStep", step <= lastStep + 1e-7f)
+                if (stepAt40.isNaN() && -next[0] >= 0.4f * reach[0]) stepAt40 = step
+                lastStep = step
+                p = next
+            }
+            assertTrue("at 40% of the reach the step $stepAt40 is well under the first $first", stepAt40 <= 0.75f * first)
+            assertTrue("never past the reach: ${-p[0]} vs ${reach[0]}", -p[0] <= reach[0] + 1e-6f)
+        }
+        val soft = vulvaPullReach(0f)
+        val stiff = vulvaPullReach(0.57f)
+        for (i in 0..2) assertTrue("stiffer tissue reaches less (${stiff[i]} vs ${soft[i]})", stiff[i] < soft[i])
+        assertEquals("letting go back toward rest is not resisted", -0.015f, vulvaPullStep(-0.02f, 0f, 0.005f, 0f, 0.57f, -1f)[0], 1e-6f)
     }
 }

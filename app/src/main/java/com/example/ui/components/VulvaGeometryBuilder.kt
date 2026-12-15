@@ -3447,11 +3447,11 @@ class VulvaAnatomySceneMesh {
      */
     private fun labiaPullSource(x: Float, y: Float, p: VulvaDetailFrameParams, out: FloatArray) {
         out[0] = x; out[1] = y
-        val reach = VULVA_LABIA_PULL_MAX
-        if (abs(x) > LABIA_PULL_OUTER_X + reach || y > LABIA_PULL_TOP_Y + reach || y < LABIA_PULL_BOTTOM_Y - reach) return
         val px = if (x < 0f) p.pullLX else p.pullRX
         val py = if (x < 0f) p.pullLY else p.pullRY
         if (px == 0f && py == 0f) return
+        // Skin moves at most |pull| from where it starts, so points further than that outside the weight's support stay.
+        if (abs(x) > LABIA_PULL_OUTER_X + abs(px) || y > LABIA_PULL_TOP_Y + abs(py) || y < LABIA_PULL_BOTTOM_Y - abs(py)) return
         var lo = 0f
         var hi = 1f
         repeat(LABIA_PULL_SOLVE_STEPS) {

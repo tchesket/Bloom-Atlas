@@ -7417,15 +7417,15 @@ fun InteractiveVulva3DCanvas(
                                                         val inLabiaSpan = existing.startNorm.y in 0.18f..0.88f
                                                         if (inLabiaSpan) {
                                                             if (latestVulvaRealism.pullUnderFinger) {
-                                                                // Pull under the finger: the tissue under the finger follows it in any direction
-                                                                // (model units; the frame maps screen motion onto the vulva's axes).
-                                                                val k = 1.25f * pullScale
+                                                                // Pull under the finger: the tissue under the finger follows it in any direction, less
+                                                                // up and down than sideways (model units; the frame maps screen motion onto the vulva's axes).
+                                                                val d = vulvaPullDragDelta(dxNorm, dyNorm, pullScale)
                                                                 if (existing.startNorm.x < 0.50f) {
-                                                                    dLeftPullX += dxNorm * k
-                                                                    dLeftPullY += -dyNorm * k
+                                                                    dLeftPullX += d[0]
+                                                                    dLeftPullY += d[1]
                                                                 } else {
-                                                                    dRightPullX += dxNorm * k
-                                                                    dRightPullY += -dyNorm * k
+                                                                    dRightPullX += d[0]
+                                                                    dRightPullY += d[1]
                                                                 }
                                                                 pullAnchorNormY = existing.startNorm.y
                                                             }
@@ -7497,8 +7497,10 @@ fun InteractiveVulva3DCanvas(
 
                                         if (dLeftPullX != 0f || dLeftPullY != 0f || dRightPullX != 0f || dRightPullY != 0f) {
                                             val anchorY = vulvaPullAnchorY(pullAnchorNormY)
-                                            val nextL = vulvaPullStep(leftPullX.value, leftPullY.value, dLeftPullX, dLeftPullY)
-                                            val nextR = vulvaPullStep(rightPullX.value, rightPullY.value, dRightPullX, dRightPullY)
+                                            // The pull resists like tissue: it follows the Elasticity setting, and the left side's outward is -x.
+                                            val pullRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
+                                            val nextL = vulvaPullStep(leftPullX.value, leftPullY.value, dLeftPullX, dLeftPullY, pullRes, -1f)
+                                            val nextR = vulvaPullStep(rightPullX.value, rightPullY.value, dRightPullX, dRightPullY, pullRes, 1f)
                                             // A fresh grab (pull back near zero) re-anchors at the finger; an ongoing pull keeps its anchor.
                                             val reLeft = dLeftPullX != 0f || dLeftPullY != 0f
                                             val reRight = dRightPullX != 0f || dRightPullY != 0f
