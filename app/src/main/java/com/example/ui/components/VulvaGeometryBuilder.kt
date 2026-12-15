@@ -1132,6 +1132,23 @@ class VulvaAnatomySceneMesh {
         update(VulvaDeformationState(), includeLithotomyBody = true)
     }
 
+    // The full bind buffer is captured before cutting the neck. Refresh only
+    // the changed vertices when the cut is applied or reversed, never in a pose.
+    private fun syncNeckBindCoordinates(cache: BlossomCraniofacialV84Builder.BodyNeckStitchCache) {
+        val vertices = blossomBodyMesh.vertexData
+        for (v in cache.modifiedBodyVertIndices) {
+            val src = v * DynamicGlMesh.FLOATS_PER_VERTEX
+            val dst = v * 4
+            blossomBodyBindHoleData[dst] = vertices[src] / BlossomSdfBodyBuilder.PATCH_RX
+            blossomBodyBindHoleData[dst + 1] = (vertices[src + 1] - BlossomSdfBodyBuilder.PATCH_CENTER_Y) /
+                BlossomSdfBodyBuilder.PATCH_RY
+            blossomBodyBindHoleData[dst + 2] = vertices[src + 2]
+            blossomBodyBindHoleData[dst + 3] = vertices[src + 5]
+            for (j in dst until dst + 4) blossomBodyBindHoleBuffer.put(j, blossomBodyBindHoleData[j])
+        }
+        blossomBodyBindHoleVersion++
+    }
+
     private fun syncBodyBindHoleFromMesh(onlyAnteriorPelvisCollar: Boolean) {
         val bData = blossomBodyMesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -1306,6 +1323,7 @@ class VulvaAnatomySceneMesh {
                                 cache = stitchCache,
                                 enabled = false
                             )
+                            syncNeckBindCoordinates(stitchCache)
                         }
                     }
                 }
@@ -1392,6 +1410,7 @@ class VulvaAnatomySceneMesh {
                             cache = v84BodyNeckStitchCache!!,
                             enabled = true
                         )
+                        syncNeckBindCoordinates(v84BodyNeckStitchCache!!)
                         shown
                     } else {
                         BlossomUpperBodyBuilder.buildBlossomHeadMesh(

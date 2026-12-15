@@ -4480,7 +4480,11 @@ internal object BlossomUpperBodyBuilder {
                 if (tw > 0.005f) {
                     throatLocalIdxBuf[throatCount] = k
                     throatYBuf[throatCount] = nyPos
-                    throatWBuf[throatCount] = tw
+                    // Only the lower mesh receives the swallow wave. Bring it to
+                    // zero before the welded ring, even on a stationary head.
+                    throatWBuf[throatCount] = if (useV84Face && v84HeadCervicalWeights.size == headMesh.vertexCount) {
+                        tw * (1f - smoothStep(5.14f, BlossomCraniofacialV84Builder.NECK_STITCH_Y, nyPos))
+                    } else tw
                     throatCount++
                 }
             }
@@ -6245,7 +6249,13 @@ internal object BlossomUpperBodyBuilder {
                                     (extHeadH / 0.45f).coerceIn(0f, 1f) * 0.0045f
                                 if (scmDrive > 1e-4f && scmBand > 1e-3f) {
                                     val wScm = wBodyStitch + (1f - wBodyStitch) * w
-                                    val lift = scmDrive * scmBand * smoothStep(0.05f, 0.35f, wScm)
+                                    // Match the lower mesh at the stitch, then ease back to
+                                    // the existing upper-neck response before the jaw.
+                                    val baseDrive = (if (isContralateral) (yawAbsH / 0.55f).coerceIn(0f, 1f) * 0.015f else 0f) +
+                                        (extHeadH / 0.45f).coerceIn(0f, 1f) * 0.008f
+                                    val baseLift = baseDrive * smoothStep(0.02f, 0.30f, wBodyStitch)
+                                    val topLift = scmDrive * smoothStep(0.05f, 0.35f, wScm)
+                                    val lift = scmBand * (baseLift + (topLift - baseLift) * smoothStep(0f, 0.55f, w))
                                     tmp[2] += lift
                                     val nShiftX = (if (rx >= 0f) 1f else -1f) * (ax - scmX) * (-1.4f) * lift
                                     val nx = tmp[3] + nShiftX; val ny = tmp[4]; val nz = tmp[5]
