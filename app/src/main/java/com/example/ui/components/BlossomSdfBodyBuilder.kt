@@ -500,7 +500,14 @@ internal object BlossomSdfBodyBuilder {
                 val lineaAlba = 0.018f * exp(-((x / 0.085f).let { it * it })) * smoothBell(y, 1.35f, 3.05f, 0.26f)
                 // Soft lower-abdominal (hypogastric) feminine fullness + subtle semilunar oblique border + smooth iliac flow
                 val hypogastricSoft = -0.022f * exp(-((ax / 0.56f).let { it * it } + ((y - 1.32f) / 0.42f).let { it * it }))
-                val semilunarSoft = 0.016f * exp(-(((ax - 0.36f) / 0.16f).let { it * it })) * smoothBell(y, 1.55f, 2.75f, 0.25f)
+                // The rectus widens toward the costal margin. Blend its edge
+                // into the oblique plane without horizontal muscle divisions.
+                val rectusEdge = 0.33f + 0.18f * smoothStep(1.30f, 2.94f, y)
+                val rectusBand = smoothBell(y, 1.53f, 2.83f, 0.38f)
+                val semilunarSoft = rectusBand * (
+                    0.028f * exp(-((ax - rectusEdge) / 0.145f).let { it * it }) -
+                    0.020f * exp(-((ax - 0.51f * rectusEdge) / 0.205f).let { it * it })
+                )
                 val iliacCrest = -0.044f * exp(-(((ax - 1.12f) / 0.38f).let { it * it } + ((y - 1.06f) / 0.48f).let { it * it }))
                 // Anatomical costal arch (inverted-V lower rib border from xiphoid down to 10th rib) + subtle epigastric settling
                 val costalY = 3.24f - 0.52f * smoothStep(0.08f, 0.96f, ax)
@@ -652,23 +659,25 @@ internal object BlossomSdfBodyBuilder {
 
         // 3C. v67.0 Anatomically sculpted knee: shield-shaped patella (slightly wider superiorly, gently tapered
         // inferiorly with a softly flattened anterior facet — NOT a spherical balloon cap!) + patellar tendon taper
-        val patYRel = y - (ky - 0.03f)
-        val patShieldTaper = 1f + 0.13f * smoothStep(-0.16f, 0.14f, patYRel)
+        // The two shaft end caps already reach ~0.48 anteriorly. Set the
+        // patellar facet just outside that envelope so the union retains its taper.
+        val patYRel = y - ky
+        val patShieldTaper = 0.86f + 0.28f * smoothStep(-0.16f, 0.14f, patYRel)
         val dPatella = sdEllipsoid(
             px = (ax - kx) / patShieldTaper,
             py = patYRel,
-            pz = z - (kz + 0.160f),
-            rx = 0.222f,
-            ry = 0.252f,
-            rz = 0.195f
+            pz = z - (kz + 0.338f),
+            rx = 0.255f,
+            ry = 0.275f,
+            rz = 0.158f
         )
         val tdx = axJ - kx; val tdy = ayJ - ky; val tdz = azJ - kz
         val tLen2 = tdx * tdx + tdy * tdy + tdz * tdz
         val tLen = sqrt(tLen2).coerceAtLeast(1e-5f)
         val dPatellarTendon = sdCapsule(
             ax, y, z,
-            kx, ky - 0.13f, kz + 0.105f,
-            kx + (tdx / tLen) * 0.52f, ky + (tdy / tLen) * 0.52f - 0.04f, kz + (tdz / tLen) * 0.52f + 0.115f,
+            kx, ky - 0.13f, kz + 0.310f,
+            kx + (tdx / tLen) * 0.52f, ky + (tdy / tLen) * 0.52f - 0.04f, kz + (tdz / tLen) * 0.52f + 0.255f,
             0.142f, 0.124f
         )
 
@@ -714,7 +723,8 @@ internal object BlossomSdfBodyBuilder {
             val supraRecess = exp(-(((ax - kx) / 0.22f).let { it * it } + ((y - (ky + 0.26f)) / 0.18f).let { it * it }))
             val vmoTeardrop = exp(-(((ax - (kx - 0.17f)) / 0.17f).let { it * it } + ((y - (ky + 0.34f)) / 0.21f).let { it * it }))
             val medCondyle = exp(-(((ax - (kx - 0.24f)) / 0.16f).let { it * it } + ((y - (ky + 0.04f)) / 0.16f).let { it * it }))
-            dLeg += (0.020f * paraMed + 0.024f * paraLat + 0.007f * supraRecess - 0.016f * vmoTeardrop - 0.011f * medCondyle) * antMask
+            dLeg += (0.025f * paraMed + 0.029f * paraLat + 0.015f * supraRecess -
+                0.027f * vmoTeardrop - 0.021f * medCondyle) * antMask
         }
 
         // ---------------------------------------------------------------------
@@ -860,7 +870,7 @@ internal object BlossomSdfBodyBuilder {
                 val base = smoothBell(y, 4.85f, 5.09f, 0.12f) * antThroatMask
                 val insertion = exp(-((ax - (scmTargetX + 0.085f)) / 0.138f).let { it * it })
                 val throat = exp(-(ax / 0.105f).let { it * it }) * smoothStep(4.90f, 5.08f, y)
-                dNeck += scmRidge + jugularHollow - base * (0.026f * insertion + 0.015f * throat)
+                dNeck += scmRidge + jugularHollow - base * (0.038f * insertion + 0.012f * throat)
             }
             // Delicate supraclavicular hollow directly above the lateral collarbone sweeping into the trapezius slope
             val supraClav = 0.015f * exp(-(((ax - 0.62f) / 0.22f).let { it * it } + ((y - 4.92f) / 0.11f).let { it * it })) *
@@ -1197,7 +1207,7 @@ internal object BlossomSdfBodyBuilder {
             val belly = smoothBell(hUpperArm, 0.32f, 0.69f, 0.18f)
             val lateral = (uapx / rUpperArm).coerceIn(-1f, 1f)
             val front = (uapz / rUpperArm).coerceIn(-1f, 1f)
-            0.020f * deltoid * lateral + belly * (0.024f * front * front - 0.012f)
+            0.032f * deltoid * lateral + 0.024f * deltoid * front + belly * (0.024f * front * front - 0.012f)
         } else 0f
         val dUpperArm = uaDist - rUpperArm - upperPlane
 
@@ -1226,7 +1236,7 @@ internal object BlossomSdfBodyBuilder {
         // taper and oval section alone shape the transition into the wrist.
         val forearmPlane = if (hForearm > 0f && hForearm < 0.50f) {
             val radial = ((fapx + 0.38f * fapz) / rForearmBase).coerceIn(-1f, 1f)
-            0.025f * radial * smoothBell(hForearm, 0.14f, 0.36f, 0.14f)
+            0.021f * radial * smoothBell(hForearm, 0.19f, 0.34f, 0.16f)
         } else 0f
         val dForearm = faDist - rForearm - forearmPlane
 
@@ -1262,12 +1272,27 @@ internal object BlossomSdfBodyBuilder {
             smin(dForearm, dPalm, 0.090f),
             0.12f
         )
-        dArmChain = smin(dArmChain, dOlecranon, 0.14f)
-        if (y in 2.02f..2.58f && ax > 1.92f && z > zElbow + 0.06f) {
-            val cubitalDip = exp(-(((ax - 2.24f) / 0.19f).let { it * it } + ((y - 2.30f) / 0.13f).let { it * it })) *
-                smoothStep(zElbow + 0.08f, zElbow + 0.28f, z)
-            dArmChain += 0.011f * cubitalDip
+        // Round the change of direction between the shaft axes over the
+        // joint instead of leaving two intersecting spherical ends. The arc
+        // meets each axis with matching slope at either end of the band.
+        val dy = y - uay1
+        val bendSpan = 0.56f
+        if (abs(dy) < bendSpan && abs(ax - uax1) < 0.75f && abs(z - zElbow) < 0.68f) {
+            val t = (dy + bendSpan) / (2f * bendSpan)
+            val upperRun = bendSpan * t * t
+            val lowerRun = dy - upperRun
+            val dx = ax - uax1 - upperRun * (uadx / uady) - lowerRun * (fadx / fady)
+            val dz = z - zElbow - upperRun * (uadz / uady) - lowerRun * (fadz / fady)
+            val slope = t * (uadx / uady) + (1f - t) * (fadx / fady)
+            val radial = sqrt(dx * dx / (1f + slope * slope) + dz * dz)
+            val side = (abs(dx) / 0.30f).coerceAtMost(1f)
+            val epicondyle = exp(-((dy + 0.18f * dx) / 0.165f).let { it * it }) * side * side
+            val crease = exp(-((dy + 0.32f * dx) / 0.15f).let { it * it }) *
+                smoothStep(0.08f, 0.28f, dz)
+            val elbow = radial - 0.302f - 0.016f * epicondyle + 0.021f * crease
+            dArmChain += (elbow - dArmChain) * (1f - smoothStep(0.07f, bendSpan, abs(dy)))
         }
+        dArmChain = smin(dArmChain, dOlecranon, 0.14f)
         return dArmChain
     }
 
