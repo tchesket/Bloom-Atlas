@@ -43,7 +43,7 @@ data class VulvaRealism(
             openingDetail = true, closedOpening = true, fullerOuterLabia = true
         )
 
-        /** What the app starts with: every switch on except the smoother inner labia and the opening detail. */
-        val DEFAULT = ALL.copy(smoothInnerLabia = false, openingDetail = false)
+        /** What the app starts with: every switch on except the smoother inner labia. */
+        val DEFAULT = ALL.copy(smoothInnerLabia = false)
     }
 }

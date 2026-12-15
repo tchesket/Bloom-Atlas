@@ -308,6 +308,11 @@ data class AstraOptions(
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
         (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
         (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0)
+
+    companion object {
+        /** Every Astra switch on: what the app starts with (All off turns them off). */
+        val ALL = AstraOptions(hands = true, feet = true, asymmetry = true, face = true, softShoulders = true, chestBlend = true)
+    }
 }
 
 class DynamicGlMesh(

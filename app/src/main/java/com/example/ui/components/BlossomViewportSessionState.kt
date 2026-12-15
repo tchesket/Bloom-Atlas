@@ -269,7 +269,7 @@ class BlossomViewportSessionState {
 
     internal val betaMenuTabState = mutableIntStateOf(0) // 0 = Vulva, 1 = Life, 2 = Life+, 3 = Heads, 4 = Astra
     var betaMenuTab: Int by betaMenuTabState
-    var astra by mutableStateOf(AstraOptions())
+    var astra by mutableStateOf(AstraOptions.ALL)
 
     // --- Tab 0 (Vulva): v33.0 promotes all current toggles ON by default; new independent sliders start at 0% ---
     // Each slider value is preserved when its toggle is turned OFF and restored when turned back ON.
@@ -321,7 +321,7 @@ class BlossomViewportSessionState {
 
     // Vulva realism switches: one per change (hooded glans, tissue, spread, follow-through, press, pull, smoother inner
     // labia, ruffled edges, opening detail, closed opening, fuller outer labia). The app starts with every one on except the
-    // smoother inner labia and the opening detail; All off turns them all off (the shipped vulva).
+    // smoother inner labia; All off turns them all off (the shipped vulva).
     internal val vulvaRealismState = mutableStateOf(VulvaRealism.DEFAULT)
     /** Beta Lab "Vulva realism" switches (all off = the shipped vulva). */
     var vulvaRealism: VulvaRealism by vulvaRealismState

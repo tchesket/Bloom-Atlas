@@ -17,9 +17,10 @@ class BlossomAstraTest {
         softShoulders = true, chestBlend = true
     )
 
-    @Test fun astraStartsOffAndParticipatesInReset() {
+    @Test fun astraStartsOnAndParticipatesInReset() {
+        assertEquals(all, AstraOptions.ALL)
         val session = BlossomViewportSessionState()
-        assertEquals(AstraOptions(), session.astra)
+        assertEquals("the app starts with every Astra switch on", all, session.astra)
         session.astra = all
         assertEquals(6, session.astra.activeCount)
         session.disableAllBetaToggles()

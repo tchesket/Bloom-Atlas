@@ -26,12 +26,12 @@ import kotlin.math.abs
 class BlossomExperimentalVulvaTest {
 
     @Test
-    fun theAppStartsWithEverySwitchOnButTwoAndAllOffClearsThem() {
+    fun theAppStartsWithEverySwitchOnButSmootherInnerLabiaAndAllOffClearsThem() {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
         assertEquals(11, VulvaRealism.ALL.enabledCount)
-        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false, openingDetail = false), VulvaRealism.DEFAULT)
+        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
