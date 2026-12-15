@@ -117,4 +117,42 @@ class BlossomExperimentalVulvaTest {
         assertTrue("free edge must be more pigmented: off=${off[0]} on=${on[0]}", on[0] > off[0] + 0.05f)
         assertTrue("outer face must be drier: off=${off[1]} on=${on[1]}", on[1] < off[1])
     }
+
+    /** Outer labia (left) along y = 0: peak heightfield lift, and how far the crest stands above its medial side. */
+    private fun majora(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState): FloatArray {
+        var peak = -9f
+        var peakX = 0f
+        var x = -0.6f
+        while (x < -0.02f) {
+            val d = scene.evaluateVulvaDetailForTest(x, 0f, st)[0]
+            if (d > peak) { peak = d; peakX = x }
+            x += 0.005f
+        }
+        return floatArrayOf(peak, peak - scene.evaluateVulvaDetailForTest(peakX + 0.10f, 0f, st)[0])
+    }
+
+    /** Mid-labia arch row (right side): how far the inner labia's crest stands above the sheet's outer seam. */
+    private fun minoraRimOverOuter(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState): Float {
+        scene.update(st, includeLithotomyBody = true)
+        val a = scene.labiaHoodArchMesh.vertexData
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val r = ((scene.archRows - 1) * 0.75f).toInt()
+        var top = -9f
+        for (c in 0 until scene.archCols) top = maxOf(top, a[(r * scene.archCols + c) * n + 2])
+        return top - a[(r * scene.archCols + scene.archCols - 1) * n + 2]
+    }
+
+    @Test
+    fun spreadKeepsOuterLabiaVolumeAndInnerLabiaDistinct() {
+        val scene = VulvaAnatomySceneMesh()
+        val sp = 0.8f
+        val spread = hoodState.copy(leftOuter = sp, rightOuter = sp, leftInner = sp, rightInner = sp)
+        val rest = majora(scene, hoodState)
+        val open = majora(scene, spread)
+        assertTrue("outer labia keep their height: rest=${rest[0]} open=${open[0]}", open[0] >= 0.85f * rest[0])
+        assertTrue("outer labia keep a medial roll: rest=${rest[1]} open=${open[1]}", open[1] >= 0.5f * rest[1])
+        val rimOff = minoraRimOverOuter(scene, spread.copy(betaVulvaExperimental = false))
+        val rimOn = minoraRimOverOuter(scene, spread)
+        assertTrue("inner labia stand clear of the outer labia: off=$rimOff on=$rimOn", rimOn >= rimOff + 0.010f)
+    }
 }
