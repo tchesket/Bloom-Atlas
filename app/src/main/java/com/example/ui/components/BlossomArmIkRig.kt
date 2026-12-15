@@ -249,6 +249,8 @@ internal object BlossomArmIkRig {
         val wAxillaBuf = FloatArray(nVerts)
         var count = 0
 
+        val elbowSlope = 0.5f * ((ELBOW_AX - SHOULDER_AX) / (SHOULDER_Y - ELBOW_Y) +
+            (WRIST_AX - ELBOW_AX) / (ELBOW_Y - WRIST_Y))
         for (i in 0 until nVerts) {
             val base = i * stride
             val x = bData[base]
@@ -299,8 +301,11 @@ internal object BlossomArmIkRig {
             )
 
             // Smooth multi-bone weights along the Shoulder -> Elbow -> Wrist -> Palm chain
-            // Elbow transition centered around ELBOW_Y (blended over +-0.34, strictly disjoint from shoulder)
-            val toForearm = smoothStep(ELBOW_Y + 0.34f, ELBOW_Y - 0.34f, y)
+            // Follow the bisector of the two shafts across the elbow. Spread
+            // rotation over the extensor surface while retaining the inner fold.
+            val elbowAxis = y - ELBOW_Y - elbowSlope * (ax - ELBOW_AX)
+            val blendSpan = 0.38f + 0.12f * smoothStep(0.18f, -0.24f, z - ELBOW_Z)
+            val toForearm = smoothStep(blendSpan, -blendSpan, elbowAxis)
             // Wrist transition centered around WRIST_Y (blended over +-0.28 for silky volume-preserving bend)
             val toHand = smoothStep(WRIST_Y + 0.28f, WRIST_Y - 0.28f, y)
 

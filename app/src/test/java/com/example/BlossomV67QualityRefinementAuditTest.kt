@@ -208,8 +208,33 @@ class BlossomV67QualityRefinementAuditTest {
         val infW = halfWidthAt(ky - 0.16f, apexZ - 0.06f)
 
         println("V67_KNEE apexZ=%.4f medHollow=%.4f latHollow=%.4f supra=%.4f supW=%.4f infW=%.4f".format(apexZ, medHollowZ, latHollowZ, supraZ, supW, infW))
+        // A spherical union can pass the width test even with the patella buried inside.
+        assertTrue("Facet should clear the shaft caps without a large bulge", apexZ - kz in 0.492f..0.53f)
         assertTrue("Patella apex must sit forward of medial/lateral parapatellar hollows", apexZ > medHollowZ + 0.03f && apexZ > latHollowZ + 0.03f)
         assertTrue("Shield-shaped patella should be slightly wider superiorly than at inferior apex ($supW > $infW)", supW > infW)
+    }
+
+    @Test
+    fun elbowFollowsTheBendWithoutAnOuterCorner() {
+        val x = BlossomArmIkRig.ELBOW_AX
+        val y = BlossomArmIkRig.ELBOW_Y
+        val z = BlossomArmIkRig.ELBOW_Z
+        for (side in listOf(-1f, 1f)) {
+            fun outerEdge(dy: Float): Float {
+                var lo = x
+                var hi = x + 0.48f
+                repeat(12) {
+                    val mid = (lo + hi) * 0.5f
+                    if (BlossomSdfBodyBuilder.evaluateBodySdf(side * mid, y + dy, z) < 0f) lo = mid
+                    else hi = mid
+                }
+                return lo
+            }
+            val middle = outerEdge(0f)
+            val chord = (outerEdge(-0.22f) + outerEdge(0.22f)) * 0.5f
+            assertTrue("Elbow must retain soft tissue over the joint", middle - x in 0.24f..0.32f)
+            assertTrue("Outer elbow corner protrudes by ${middle - chord}", abs(middle - chord) < 0.035f)
+        }
     }
 
     @Test
