@@ -288,10 +288,13 @@ data class AstraOptions(
     val hands: Boolean = false,
     val feet: Boolean = false,
     val asymmetry: Boolean = false,
-    val face: Boolean = false
+    val face: Boolean = false,
+    val softShoulders: Boolean = false,
+    val chestBlend: Boolean = false
 ) {
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
-        (if (asymmetry) 1 else 0) + (if (face) 1 else 0)
+        (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
+        (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0)
 }
 
 class DynamicGlMesh(
@@ -611,6 +614,9 @@ class VulvaAnatomySceneMesh {
     private var lastAstraFace = false
     private var lastAstraHands = false
     private var lastAstraAsymmetry = false
+    private var lastChestBlend = false
+    private var lastSoftShoulders = false
+    private val shoulders by lazy { AstraShoulders(blossomBodyMesh, blossomBodyBindHoleData) }
     private var footContours: AstraFootContours? = null
     private var v84BaseHeadResult: BlossomCraniofacialV84Builder.HeadV84Result? = null
     private var v84BaseHeadRestVertexData: FloatArray? = null
@@ -1202,6 +1208,7 @@ class VulvaAnatomySceneMesh {
 
     fun update(state: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
         if (includeLithotomyBody) {
+            val initialBodyVersion = blossomBodyMesh.vertexVersion
             val betaChanged = state.betaShortPerineum != lastBetaShortPerineum ||
                 state.betaSoftButtockTable != lastBetaSoftButtockTable ||
                 state.betaSmoothVulvaSeam != lastBetaSmoothVulvaSeam ||
@@ -1908,7 +1915,8 @@ class VulvaAnatomySceneMesh {
             }
 
             val asymmetryChanged = state.astra.asymmetry != lastAstraAsymmetry
-            val breastsChanged = asymmetryChanged ||
+            val breastsChanged = asymmetryChanged || state.astra.chestBlend != lastChestBlend ||
+                (state.astra.chestBlend && state.selfSpreadPose != lastAppliedSelfSpreadPose) ||
                 state.leftBreastX != lastAppliedBreastLeftX ||
                 state.leftBreastY != lastAppliedBreastLeftY ||
                 state.rightBreastX != lastAppliedBreastRightX ||
@@ -1918,6 +1926,7 @@ class VulvaAnatomySceneMesh {
             if (breastsChanged) {
                 updateBlossomBreasts(state)
                 lastAstraAsymmetry = state.astra.asymmetry
+                lastChestBlend = state.astra.chestBlend
                 lastAppliedBreastLeftX = state.leftBreastX
                 lastAppliedBreastLeftY = state.leftBreastY
                 lastAppliedBreastRightX = state.rightBreastX
@@ -2667,8 +2676,13 @@ class VulvaAnatomySceneMesh {
                 lastAppliedDiagWeightHeatmap = diagHeatmapActive
                 lastAppliedDiagWeightMode = if (diagHeatmapActive) diagMode else -1
             }
-            if (bodyMeshDirty) {
-                blossomBodyMesh.commitVertices()
+            // A head swap can also commit the torso directly when restoring the seam.
+            if (bodyMeshDirty || state.astra.softShoulders != lastSoftShoulders ||
+                (state.astra.softShoulders && initialBodyVersion != blossomBodyMesh.vertexVersion)
+            ) {
+                if (state.astra.softShoulders) shoulders.commit(blossomBodyMesh)
+                else blossomBodyMesh.commitVertices()
+                lastSoftShoulders = state.astra.softShoulders
             }
             if (nailsMeshDirty) {
                 blossomNailsMesh.commitVertices()

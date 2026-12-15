@@ -295,6 +295,7 @@ class VulvaGlTextureView(
     private var uHandBreathOffsetRLoc = -1
     private var uLeftWristPosLoc = -1
     private var uRightWristPosLoc = -1
+    private var uSoftShouldersLoc = -1
     private var uBetaSmoothNeckSeamLoc = -1
     private var uBetaSoftHairLoc = -1
     private var uBetaSmoothBodyHoleLoc = -1
@@ -721,6 +722,7 @@ class VulvaGlTextureView(
         uHandBreathOffsetRLoc = GLES20.glGetUniformLocation(program, "uHandBreathOffsetR")
         uLeftWristPosLoc = GLES20.glGetUniformLocation(program, "uLeftWristPos")
         uRightWristPosLoc = GLES20.glGetUniformLocation(program, "uRightWristPos")
+        uSoftShouldersLoc = GLES20.glGetUniformLocation(program, "uSoftShoulders")
         uBetaSmoothNeckSeamLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothNeckSeam")
         uBetaSoftHairLoc = GLES20.glGetUniformLocation(program, "uBetaSoftHair")
         uBetaSmoothBodyHoleLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothBodyHole")
@@ -829,6 +831,7 @@ class VulvaGlTextureView(
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
         GLES20.glUniform1f(uStretchLoc, avgStretch)
         GLES20.glUniform1f(uLightModeLoc, if (dramaticSideLight) 1.0f else 0.0f)
+        GLES20.glUniform1f(uSoftShouldersLoc, if (legsMode && currentDeform.astra.softShoulders) 1f else 0f)
         GLES20.glUniform1f(uBetaSmoothNeckSeamLoc, if (currentDeform.betaSmoothNeckSeam) 1.0f else 0.0f)
         GLES20.glUniform1f(uBetaSoftHairLoc, if (currentDeform.betaSoftHair) 1.0f else 0.0f)
         val useV63OrV64Seam = currentDeform.betaRealismInferiorGlutealReconcile ||
@@ -3188,6 +3191,7 @@ class VulvaGlTextureView(
             uniform vec3 uEyeLimbal;
             uniform float uPubicHair;
             uniform float uAllowPubicHair;
+            uniform float uSoftShoulders;
             uniform float uBetaSmoothNeckSeam;
             uniform float uBetaSoftHair;
             uniform float uBetaSmoothBodyHole;
@@ -5115,7 +5119,9 @@ class VulvaGlTextureView(
                         // Turning head right (+hTurn) tenses left SCM (-sideSignN); resting pose keeps delicate baseline relief
                         float scmTension = clamp(0.28 + max(0.0, -sideSignN * hTurn) * 0.95, 0.15, 1.25);
                         float dScm = (axL - scmCenterX) / 0.068;
-                        float scmRidge = exp(-dScm * dScm) * neckZone * scmTension;
+                        // Ease the resting ridge but retain tension during a head turn.
+                        float scmRidge = exp(-dScm * dScm) * neckZone * scmTension *
+                            (1.0 - uSoftShoulders * (0.55 - 0.28 * abs(hTurn)));
                         float scmSlope = (-2.0 * dScm) * scmRidge * sideSignN;
                         vec3 scmDir = normalize(vec3(1.0, -0.24 * sideSignN, 0.0));
                         microGrad += (scmDir - N * dot(scmDir, N)) * (scmSlope * 0.075 * dynCreaseStr);
@@ -5134,10 +5140,11 @@ class VulvaGlTextureView(
                         float collarY = 4.755 - 0.092 * smoothstep(0.17, 0.83, axL) + 0.062 * smoothstep(0.81, 1.24, axL);
                         float clavLineY = mix(4.68 + 0.11 * smoothstep(0.15, 1.25, axL), collarY, bodySkin);
                         float dClav = (yL - clavLineY) / mix(0.085, 0.095, bodySkin);
-                        float ridge = exp(-dClav * dClav) * clavBand * dynCreaseStr;
+                        float collarDetail = dynCreaseStr * (1.0 - 0.46 * uSoftShoulders);
+                        float ridge = exp(-dClav * dClav) * clavBand * collarDetail;
                         float hollow = exp(-sq((yL - (clavLineY + 0.09)) / 0.08)) * clavBand;
                         microGrad.y += dClav * ridge * mix(-0.065, 0.18, bodySkin);
-                        dynamicLandmarkAo *= 1.0 - hollow * (0.10 + 0.07 * bodySkin) * dynCreaseStr;
+                        dynamicLandmarkAo *= 1.0 - hollow * (0.10 + 0.07 * bodySkin) * collarDetail;
                         collarCrest = ridge * bodySkin;
                     }
 

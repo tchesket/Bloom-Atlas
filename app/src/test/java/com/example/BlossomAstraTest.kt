@@ -12,15 +12,36 @@ import org.junit.Test
 import kotlin.math.abs
 
 class BlossomAstraTest {
-    private val all = AstraOptions(hands = true, feet = true, asymmetry = true, face = true)
+    private val all = AstraOptions(
+        hands = true, feet = true, asymmetry = true, face = true,
+        softShoulders = true, chestBlend = true
+    )
 
     @Test fun astraStartsOffAndParticipatesInReset() {
         val session = BlossomViewportSessionState()
         assertEquals(AstraOptions(), session.astra)
         session.astra = all
-        assertEquals(4, session.astra.activeCount)
+        assertEquals(6, session.astra.activeCount)
         session.disableAllBetaToggles()
         assertEquals(AstraOptions(), session.astra)
+    }
+
+    @Test fun chestBlendFollowsArmPressureAndReusesStationaryMesh() {
+        val scene = VulvaAnatomySceneMesh()
+        val rest = VulvaDeformationState(
+            breastSize = 0.8f, astra = AstraOptions(chestBlend = true, asymmetry = true)
+        )
+        val chest = scene.blossomBreastsMesh
+        scene.update(rest, includeLithotomyBody = true)
+        val original = chest.vertexData.copyOf()
+        val pose = rest.copy(selfSpreadPose = 0.7f)
+        scene.update(pose, includeLithotomyBody = true)
+        assertTrue(!original.contentEquals(chest.vertexData))
+        val version = chest.vertexVersion
+        scene.update(pose, includeLithotomyBody = true)
+        assertEquals(version, chest.vertexVersion)
+        scene.update(rest, includeLithotomyBody = true)
+        assertTrue(original.contentEquals(chest.vertexData))
     }
 
     @Test fun switchesAreIndependentAndRestoreTheSamePose() {
@@ -32,7 +53,12 @@ class BlossomAstraTest {
                 "body" to blossomBodyMesh, "toes" to blossomToesMesh, "hands" to blossomHandsMesh,
                 "palms" to blossomPalmsMesh, "nails" to blossomNailsMesh, "chest" to blossomBreastsMesh,
                 "head" to blossomHeadMesh, "eyes" to blossomEyesMesh, "hair" to blossomHairMesh
-            ).mapValues { it.value.vertexData.copyOf() }
+            ).mapValues { (_, mesh) ->
+                // Read what is actually uploaded, including render-only corrections.
+                FloatArray(mesh.vertexData.size).also { values ->
+                    mesh.vertexBuffer.duplicate().apply { position(0) }.get(values)
+                }
+            }
         }
         val baseline = snapshot(rest)
         fun checkSwitch(options: AstraOptions, vararg changed: String) {
@@ -43,6 +69,8 @@ class BlossomAstraTest {
         checkSwitch(AstraOptions(feet = true), "body", "toes")
         checkSwitch(AstraOptions(asymmetry = true), "chest")
         checkSwitch(AstraOptions(face = true), "head")
+        checkSwitch(AstraOptions(softShoulders = true), "body")
+        checkSwitch(AstraOptions(chestBlend = true), "chest")
         checkSwitch(AstraOptions())
 
         val pose = rest.copy(

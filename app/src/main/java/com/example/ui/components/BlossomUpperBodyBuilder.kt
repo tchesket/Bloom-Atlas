@@ -1477,6 +1477,7 @@ internal object BlossomUpperBodyBuilder {
         internal var lastRenderedBoostFrac = Float.NaN
         internal var lastRenderedArmSqueeze = Float.NaN
         internal var lastAsymmetry = false
+        internal var lastChestBlend = false
     }
 
     class BlossomBreastsCache(
@@ -1606,7 +1607,7 @@ internal object BlossomUpperBodyBuilder {
         val footprintScaleY = (0.72f + sizeNorm * 0.48f) * (0.95f + 0.05f * supineBroaden) * boostXY
         val moundZScale = (0.60f + sizeNorm * 0.52f) * supineFlattenZ * boostZ
 
-        // Gentle outer seam-guarantee collar envelope (reaches exact zero cleanly by edgeR <= 0.925)
+        // Default outer seam-guarantee collar envelope (reaches exact zero cleanly by edgeR <= 0.925)
         // while letting the continuous cos^p teardrop dome govern the entire organic side profile!
         val collarStart = (0.50f + 0.18f * sizeNorm + effectiveBoost * 0.14f).coerceAtMost(0.75f)
         val collarEnd = (0.84f + 0.06f * sizeNorm + effectiveBoost * 0.06f).coerceAtMost(0.925f)
@@ -1642,7 +1643,8 @@ internal object BlossomUpperBodyBuilder {
                 sideCache.lastRenderedSizeNorm == sizeNorm &&
                 sideCache.lastRenderedBoostFrac == boostFrac &&
                 sideCache.lastRenderedArmSqueeze == armSqueeze &&
-                sideCache.lastAsymmetry == state.astra.asymmetry
+                sideCache.lastAsymmetry == state.astra.asymmetry &&
+                sideCache.lastChestBlend == state.astra.chestBlend
             ) {
                 return
             }
@@ -1653,8 +1655,11 @@ internal object BlossomUpperBodyBuilder {
             sideCache.lastRenderedBoostFrac = boostFrac
             sideCache.lastRenderedArmSqueeze = armSqueeze
             sideCache.lastAsymmetry = state.astra.asymmetry
+            val blendChest = state.astra.chestBlend
+            val blendChanged = sideCache.lastChestBlend != blendChest
+            sideCache.lastChestBlend = blendChest
 
-            if (!sideCache.staticEdgeTablesReady) {
+            if (blendChanged || !sideCache.staticEdgeTablesReady) {
                 val eArr = sideCache.edgeR
                 val sW = sideCache.softShiftW
                 val cB = sideCache.collarBias
@@ -1665,17 +1670,27 @@ internal object BlossomUpperBodyBuilder {
                     sW[i] = t * t * (3f - 2f * t)
                     cB[i] = 0.0028f * smoothStep(0.58f, 0.78f, e) * (1f - smoothStep(0.85f, 0.91f, e)) -
                         0.0068f * smoothStep(0.89f, 1.0f, e)
-                    nB[i] = smoothStep(0.60f, 0.88f, e)
+                    nB[i] = if (blendChest) {
+                        val lower = smoothStep(0f, -0.65f, sideCache.localEy[i])
+                        smoothStep(0.42f + 0.14f * lower, 0.90f, e)
+                    } else smoothStep(0.60f, 0.88f, e)
                 }
                 sideCache.staticEdgeTablesReady = true
             }
 
-            if (sideCache.lastCollarSizeNorm != sizeNorm || sideCache.lastCollarEffectiveBoost != effectiveBoost) {
+            if (blendChanged || sideCache.lastCollarSizeNorm != sizeNorm || sideCache.lastCollarEffectiveBoost != effectiveBoost) {
                 val eArr = sideCache.edgeR
                 val cF = sideCache.collarFade
                 for (i in 0 until sideCache.count) {
                     val e = eArr[i]
                     cF[i] = when {
+                        blendChest -> {
+                            // A gradual upper attachment and a shorter, fuller lower fold.
+                            // Anchor both to the chest wall, independent of manual drag.
+                            val lower = smoothStep(0.02f, -0.58f, sideCache.localEy[i])
+                            val start = 0.40f + 0.12f * sizeNorm + 0.045f * effectiveBoost + 0.10f * lower
+                            1f - smoothStep(start, 0.975f - 0.065f * lower, e)
+                        }
                         e <= collarStart -> 1f
                         e >= collarEnd -> 0f
                         else -> Math.pow((1f - smoothStep(collarStart, collarEnd, e)).toDouble(), collarPow).toFloat()
@@ -1779,7 +1794,15 @@ internal object BlossomUpperBodyBuilder {
                             uV + (lV - uV) * lowerHalfT
                         }
                     }
-                    roundedDome = domeVal * collarFade
+                    roundedDome = if (blendChest) {
+                        // Keep the apex in place. Ease out of the mound before
+                        // the perimeter, with a longer tail toward the axilla.
+                        val d2 = rawRDome * rawRDome
+                        val ramp = 1f / (1f + d2 * (2.45f + 4.2f * d2))
+                        val lower = smoothStep(-0.04f, -0.55f, ey)
+                        val blend = smoothStep(0.05f, 0.45f, rawRDome) * (0.96f - 0.68f * lower)
+                        (domeVal + (ramp - domeVal) * blend) * collarFade
+                    } else domeVal * collarFade
 
                     val exSide = ex * side
                     val tailOfSpence = tailAmp *

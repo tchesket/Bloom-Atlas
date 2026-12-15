@@ -8955,6 +8955,14 @@ private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit
         options.feet, "beta_astra_feet", compact = true
     ) { update(options.copy(feet = !options.feet)) }
     VulvaBetaToggleRow(
+        "Softer neck and shoulders", "Ease muscle definition while keeping the collarbones visible",
+        options.softShoulders, "beta_astra_shoulders", compact = true
+    ) { update(options.copy(softShoulders = !options.softShoulders)) }
+    VulvaBetaToggleRow(
+        "Chest blend", "Smooth the transition from the breasts to the chest and underarms",
+        options.chestBlend, "beta_astra_chest_blend", compact = true
+    ) { update(options.copy(chestBlend = !options.chestBlend)) }
+    VulvaBetaToggleRow(
         "Breast asymmetry", "Slight differences in fullness, height and areola shape",
         options.asymmetry, "beta_astra_asymmetry", compact = true
     ) { update(options.copy(asymmetry = !options.asymmetry)) }
