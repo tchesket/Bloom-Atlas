@@ -199,6 +199,18 @@ jobs:
               M[:3,3]=-M[:3,:3]@cam
               f=2.75 if diag else 3.32
               P=np.array([[f*h/w,0,0,0],[0,f,0,0],[0,0,-1.002,-.21],[0,0,-1,0]])
+              if diag:
+                  # Fit the projected bounding box of the reference mesh, same camera on both versions.
+                  if yaw not in frames:
+                      v=(positions-cam)@M[:3,:3].T
+                      xy=-v[:,:2]/v[:,2:3]*np.array([f*h/w,f])
+                      lo,hi=xy.min(axis=0),xy.max(axis=0)
+                      scale=1.88/max(hi-lo)
+                      frames[yaw]=(scale,(hi+lo)*.5*scale)
+                  scale,center=frames[yaw]
+                  f*=scale
+                  P[:2,:2]*=scale
+                  P[:2,2]=center
               u('CamPos',*cam)
               u('Mvp',*(P@M).T.flatten())
               u('PixelSlope',2/f/h)
@@ -228,7 +240,8 @@ jobs:
               assert np.std(np.asarray(im)[:,:,0])>4
               return im.resize((w//2,h//2),Image.Resampling.LANCZOS)
           
-          sheet=Image.new('RGB',(1086,1058),'#211b1f')
+          frames={}
+          sheet=Image.new('RGB',(1408,1054),'#211b1f')
           draw=ImageDraw.Draw(sheet)
           font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',21)
           for j,name in enumerate(['before','after']):
@@ -243,7 +256,8 @@ jobs:
               if(uDiagnostic<0.5 && vWorldPos.y<4.25) discard;
               shade();
               if(uDiagnostic>0.5){
-                  float a=floor(clamp(dot(gl_FragColor.rgb,vec3(.299,.587,.114)),0.,.99)*12.)/12.;
+                  float lum=dot(gl_FragColor.rgb,vec3(.299,.587,.114));
+                  float a=floor(smoothstep(.22,.95,lum)*28.)/28.;
                   gl_FragColor.rgb=mix(vec3(.12,.11,.31),vec3(.48,1.,.82),a);
               }
           }
@@ -263,23 +277,26 @@ jobs:
               glClearColor(.13,.105,.12,1)
               glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
               meshes=[]
+              xyz=[]
               for i in range(11):
                   a=(path/str(i)).read_bytes()
                   t=4+56*int.from_bytes(a[:4],'big')
+                  xyz.append(np.frombuffer(a[4:t],'>f').reshape(-1,14)[:,:3])
                   vb,ib=glGenBuffers(2)
                   glBindBuffer(GL_ARRAY_BUFFER,vb)
                   glBufferData(GL_ARRAY_BUFFER,t-4,np.frombuffer(a[4:t],'>f').astype('f'),GL_STATIC_DRAW)
                   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ib)
                   glBufferData(GL_ELEMENT_ARRAY_BUFFER,len(a)-t,np.frombuffer(a[t:],'>u4').astype('u4'),GL_STATIC_DRAW)
                   meshes.append((vb,ib,(len(a)-t)//4))
-              x=j*544
+              positions=np.concatenate(xyz)
+              x=j*706
               draw.text((x+14,10),name.capitalize(),fill='#efded6',font=font)
-              sheet.paste(view(1084,980,[0,5.97,-.96],6.07,0,1,False),(x,46))
+              sheet.paste(view(1248,938,[0,5.97,-.96],6.07,0,1,False).resize((702,528),Image.Resampling.LANCZOS),(x,46))
               for index,(yaw,pitch) in enumerate([(0,12),(46,16),(90,0)]):
-                  sheet.paste(view(360,1040,[0,1.05,-.6],19.5,yaw,pitch,True),(x+index*180,538))
+                  sheet.paste(view(468,952,[0,1.05,-.6],19.5,yaw,pitch,True),(x+index*234,578))
           sheet.save('/tmp/Blossom.png')
           buf=io.BytesIO()
-          sheet.resize((588,573),Image.Resampling.LANCZOS).save(buf,format='JPEG',quality=78)
+          sheet.resize((804,602),Image.Resampling.LANCZOS).save(buf,format='JPEG',quality=83)
           print('ASTRAPROOF'+base64.b64encode(buf.getvalue()).decode())
           PY
       - uses: actions/upload-artifact@v4
