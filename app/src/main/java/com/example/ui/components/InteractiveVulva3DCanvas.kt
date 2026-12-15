@@ -9225,7 +9225,7 @@ private class VulvaRealismRow(
     val with: (Boolean) -> VulvaRealism
 )
 
-/** Beta Lab "Vulva realism": one switch per change, so each can be tried and kept on its own. All off by default. */
+/** Beta Lab "Vulva realism": one switch per change, so each can be tried and kept on its own. Starts on [VulvaRealism.DEFAULT]. */
 @Composable
 private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) -> Unit) {
     Text(
@@ -9275,7 +9275,11 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
         VulvaRealismRow(
             "Closed vaginal opening", "Spreading parts the labia but the opening stays closed: a potential space, not a hole",
             "toggle_vr_closed_opening", realism.closedOpening
-        ) { realism.copy(closedOpening = it) }
+        ) { realism.copy(closedOpening = it) },
+        VulvaRealismRow(
+            "Fuller outer labia", "Plumper, rounder outer labia that roll down into the groove beside the inner labia, with darker skin and no ripple bands",
+            "toggle_vr_fuller_outer_labia", realism.fullerOuterLabia
+        ) { realism.copy(fullerOuterLabia = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {

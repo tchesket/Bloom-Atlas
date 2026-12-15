@@ -2,7 +2,7 @@ package com.example.ui.components
 
 /**
  * Beta Lab "Vulva realism" switches. Each one turns on a single change to the vulva, so the changes can be tried and
- * kept one at a time. All off (the default) is the shipped vulva, bit for bit.
+ * kept one at a time. All off (the data-class default) is the shipped vulva, bit for bit; the app starts on [DEFAULT].
  */
 data class VulvaRealism(
     /** Smaller, rounder glans set deeper, with the hood coming down over it as a rounded cowl that stays bunched above it. */
@@ -25,12 +25,14 @@ data class VulvaRealism(
     val openingDetail: Boolean = false,
     /** Spreading parts the labia but the vaginal opening stays a closed slit: it is a potential space, not a hole. */
     val closedOpening: Boolean = false,
+    /** Plumper, rounder outer labia rolling into the groove beside the inner labia, darker skin, no ripple bands. */
+    val fullerOuterLabia: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
         get() = listOf(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
-            pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening
+            pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia
         ).count { it }
 
     companion object {
@@ -38,7 +40,10 @@ data class VulvaRealism(
         val ALL = VulvaRealism(
             hoodedClitoris = true, lifelikeTissue = true, spreadKeepsAnatomy = true, followThrough = true,
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
-            openingDetail = true, closedOpening = true
+            openingDetail = true, closedOpening = true, fullerOuterLabia = true
         )
+
+        /** What the app starts with: every switch on except the smoother inner labia and the opening detail. */
+        val DEFAULT = ALL.copy(smoothInnerLabia = false, openingDetail = false)
     }
 }

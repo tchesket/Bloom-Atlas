@@ -26,12 +26,14 @@ import kotlin.math.abs
 class BlossomExperimentalVulvaTest {
 
     @Test
-    fun realismSwitchesAreOffByDefaultAndAllOffClearsThem() {
+    fun theAppStartsWithEverySwitchOnButTwoAndAllOffClearsThem() {
+        // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(10, VulvaRealism.ALL.enabledCount)
+        assertEquals(11, VulvaRealism.ALL.enabledCount)
+        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false, openingDetail = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
-        assertEquals(VulvaRealism(), session.vulvaRealism)
+        assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
         session.disableAllBetaToggles()
         assertEquals("All off must clear every realism switch", VulvaRealism(), session.vulvaRealism)
@@ -106,15 +108,14 @@ class BlossomExperimentalVulvaTest {
     )
 
     @Test
-    fun allSwitchesMatchTheOldExperimentalVulva() {
+    fun everySwitchOnKeepsItsRecordedLook() {
         val scene = VulvaAnatomySceneMesh()
-        // Recorded from the single "Experimental vulva" switch before it was split (commit e84dd44). The pulled state (3)
-        // was re-recorded when the pull solve became exact outside its reach (the old fixed window left a 1/8192 shift).
-        val old = doubleArrayOf(266028.70367010875, 274940.614839977, 266950.07074129203, 266318.219560127, 269206.3206213043, 268165.00314169005)
-        val split = hoodWith(VulvaRealism.ALL.copy(closedOpening = false))
-        characterisationStates(split).forEachIndexed { k, st ->
+        // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the larger
+        // clitoris, the stronger ruffles and the fuller outer labia went in; re-record only for an intended change.
+        val recorded = doubleArrayOf(272760.2109027368, 281835.5181106945, 274301.8375836455, 272873.53385966877, 276786.9675433002, 274741.4401395363)
+        characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
-            assertEquals("state $k: every switch on must equal the old experimental vulva", old[k], got, abs(old[k]) * 1e-7)
+            assertEquals("state $k: every switch on must keep its recorded look", recorded[k], got, abs(recorded[k]) * 1e-7)
         }
     }
 
@@ -133,7 +134,8 @@ class BlossomExperimentalVulvaTest {
             Triple("smoother inner labia", VulvaRealism(smoothInnerLabia = true), hoodBase),
             Triple("ruffled edges", VulvaRealism(ruffledEdges = true), hoodBase),
             Triple("opening detail", VulvaRealism(openingDetail = true), hoodBase),
-            Triple("closed opening", VulvaRealism(closedOpening = true), spread)
+            Triple("closed opening", VulvaRealism(closedOpening = true), spread),
+            Triple("fuller outer labia", VulvaRealism(fullerOuterLabia = true), hoodBase)
         )
         for ((name, r, st) in cases) {
             val off = meshFingerprint(scene, st)
@@ -188,6 +190,21 @@ class BlossomExperimentalVulvaTest {
         val apexR = glansApex(scene)
         assertTrue("retracted hood must leave the glans apex exposed",
             archTopZ(scene, apexR[0], apexR[1], 0.008f) < apexR[2])
+    }
+
+    @Test
+    fun theHoodedGlansIsAFifthLarger() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(hoodWith(VulvaRealism(hoodedClitoris = true)), includeLithotomyBody = true)
+        val g = scene.glansMesh.vertexData
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val xs = (0 until g.size / n).map { g[it * n] }
+        val ys = (0 until g.size / n).map { g[it * n + 1] }
+        // Before this change the hooded glans was 0.05346 wide and 0.05968 tall.
+        val width = xs.max() - xs.min()
+        val height = ys.max() - ys.min()
+        assertEquals("width $width", 1.2f * 0.05346f, width, 0.03f * 1.2f * 0.05346f)
+        assertEquals("height $height", 1.2f * 0.05968f, height, 0.03f * 1.2f * 0.05968f)
     }
 
     @Test
@@ -448,6 +465,61 @@ class BlossomExperimentalVulvaTest {
         }
     }
 
+    @Test
+    fun ruffledEdgesAndFrenulumFoldsAreAThirdStronger() {
+        val scene = VulvaAnatomySceneMesh()
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val on = hoodWith(VulvaRealism(ruffledEdges = true))
+        scene.update(hoodBase, includeLithotomyBody = true)
+        val off = scene.labiaHoodArchMesh.vertexData.copyOf()
+        scene.update(on, includeLithotomyBody = true)
+        val a = scene.labiaHoodArchMesh.vertexData
+        var most = 0f
+        var i = 2
+        while (i < a.size) { most = maxOf(most, abs(a[i] - off[i])); i += n }
+        val fold = scene.evaluateVulvaDetailForTest(-0.0292f, 0.1855f, on)[0] -
+            scene.evaluateVulvaDetailForTest(-0.0292f, 0.1855f, hoodBase)[0]
+        // Before this change: 0.011688 most edge lift, 0.010081 frenulum fold height.
+        assertEquals("edge detail $most", 1.3f * 0.011688f, most, 0.02f * 1.3f * 0.011688f)
+        assertEquals("frenulum fold $fold", 1.3f * 0.010081f, fold, 0.02f * 1.3f * 0.010081f)
+    }
+
+    /** Outer labia (left) across y: heightfield lift and pigment from x = -0.40 to -0.06, every 0.005. */
+    private fun outerLabiaProfile(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState, y: Float): Array<FloatArray> {
+        val k = 69
+        val dz = FloatArray(k)
+        val pig = FloatArray(k)
+        for (i in 0 until k) {
+            val e = scene.evaluateVulvaDetailForTest(-0.40f + 0.005f * i, y, st)
+            dz[i] = e[0]; pig[i] = e[4]
+        }
+        return arrayOf(dz, pig)
+    }
+
+    private fun localMaxima(z: FloatArray): Int = (1 until z.size - 1).count { z[it] > z[it - 1] && z[it] >= z[it + 1] }
+
+    @Test
+    fun fullerOuterLabiaArePlumperDarkerAndSmooth() {
+        val scene = VulvaAnatomySceneMesh()
+        val on = hoodWith(VulvaRealism(fullerOuterLabia = true))
+        for (y in floatArrayOf(-0.20f, -0.10f, 0.0f, 0.10f)) {
+            val (dzOff, pigOff) = outerLabiaProfile(scene, hoodBase, y)
+            val (dzOn, pigOn) = outerLabiaProfile(scene, on, y)
+            val peakOff = dzOff.max()
+            val peakOn = dzOn.max()
+            assertTrue("y=$y plumper: off=$peakOff on=$peakOn", peakOn >= 1.15f * peakOff)
+            // Rounder: across the 0.12 between the crest and the cleft, the labium stays fuller before rolling down.
+            val crest = dzOn.indices.maxBy { dzOn[it] }
+            val span = crest..minOf(crest + 24, dzOn.size - 1)
+            val medialOn = span.map { dzOn[it] }.average().toFloat() / dzOn[crest]
+            val medialOff = span.map { dzOff[it] }.average().toFloat() / dzOff[crest]
+            assertTrue("y=$y fuller top: off=$medialOff on=$medialOn", medialOn > medialOff + 0.03f)
+            assertTrue("y=$y darker skin: off=${pigOff[crest]} on=${pigOn[crest]}", pigOn[crest] > pigOff[crest] + 0.03f)
+            // One smooth crest across the labium: no ripple bands running alongside the cleft.
+            assertEquals("y=$y one crest, got ${dzOn.joinToString()}", 1, localMaxima(dzOn))
+        }
+    }
+
     /** Inner face of an arch row: (rise from the root to the free edge, steepest rise per unit run). */
     private fun innerFace(scene: VulvaAnatomySceneMesh, arcS: Float): FloatArray {
         val a = scene.labiaHoodArchMesh.vertexData
@@ -640,10 +712,11 @@ class BlossomExperimentalVulvaTest {
     }
 
     @Test
-    fun upAndDownPullReachesAboutAThirdOfSidewaysAndDragsStiffer() {
+    fun upAndDownPullReachesLessThanSidewaysAndDragsStiffer() {
         for (res in floatArrayOf(0f, 0.30f, 0.57f)) {
             val reach = vulvaPullReach(res)
-            assertTrue("vertical reach ${reach[2]} vs outward ${reach[0]} at $res", reach[2] <= 0.4f * reach[0])
+            assertTrue("vertical reach ${reach[2]} vs outward ${reach[0]} at $res",
+                reach[2] >= 0.55f * reach[0] && reach[2] <= 0.75f * reach[0])
             assertTrue("inward reach ${reach[1]} is the smallest sideways", reach[1] < reach[0])
             // One huge drag lands exactly on the limit, and never past it.
             assertEquals(reach[2], vulvaPullStep(0f, 0f, 0f, 1f, res, -1f)[1], 1e-6f)
@@ -659,7 +732,7 @@ class BlossomExperimentalVulvaTest {
         var v = floatArrayOf(0f, 0f)
         val firstS = vulvaPullStep(0f, 0f, side[0], side[1], 0f, 1f)[0]
         val firstV = vulvaPullStep(0f, 0f, vert[0], vert[1], 0f, 1f)[1]
-        assertTrue("first vertical step $firstV vs sideways $firstS", firstV <= 0.75f * firstS)
+        assertTrue("first vertical step $firstV vs sideways $firstS", firstV <= 0.95f * firstS)
         var lastS = 0f
         var lastV = 0f
         repeat(10) {

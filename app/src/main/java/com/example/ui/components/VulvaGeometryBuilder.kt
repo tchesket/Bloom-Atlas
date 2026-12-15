@@ -3339,24 +3339,45 @@ class VulvaAnatomySceneMesh {
             (if (pressV) 1.30f * (-s.leftOuter).coerceAtLeast(0f) else 0f)
         val keepR = 1f + (if (spreadV) 0.55f * s.rightOuter.coerceAtLeast(0f) else 0f) +
             (if (pressV) 1.30f * (-s.rightOuter).coerceAtLeast(0f) else 0f)
+        // Experimental (fuller outer labia): a plumper cushion whose top stays full toward the cleft and then rolls down
+        // into the groove beside the inner labia, with faint broken creases across it instead of ripple bands.
+        val fullerV = s.vulvaRealism.fullerOuterLabia
         if (fullnessL > 1e-6f && lDist < 4.3f) {
-            dz += fastCushionProfile(lDist) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
+            if (fullerV) {
+                dz += fullerCushionProfile(lDist, medial = x > w.leftCrestX) * FULLER_OUTER_HEIGHT *
+                    (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
+            } else {
+                dz += fastCushionProfile(lDist) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
+            }
             if (lDist2 < 11f) {
                 val dxL = x - w.leftCrestX
                 val asymPhaseL = asymS * 1.15f
-                dz += (0.0048f * fastSin(dxL * 62f + y * 5.4f + asymPhaseL) +
-                    0.0022f * fastCos(dxL * 112f - y * 8.2f - asymPhaseL * 0.7f)) *
-                    fastExpNeg(lDist2 * 1.45f) * fullnessL * (1f - s.leftOuter * 0.52f)
+                dz += if (fullerV) {
+                    outerLabiaCreases(dxL, y, 0.8f + asymPhaseL) * fastExpNeg(lDist2 * 1.45f) * fullnessL * (1f - s.leftOuter * 0.52f)
+                } else {
+                    (0.0048f * fastSin(dxL * 62f + y * 5.4f + asymPhaseL) +
+                        0.0022f * fastCos(dxL * 112f - y * 8.2f - asymPhaseL * 0.7f)) *
+                        fastExpNeg(lDist2 * 1.45f) * fullnessL * (1f - s.leftOuter * 0.52f)
+                }
             }
         }
         if (fullnessR > 1e-6f && rDist < 4.3f) {
-            dz += fastCushionProfile(rDist) * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
+            if (fullerV) {
+                dz += fullerCushionProfile(rDist, medial = x < w.rightCrestX) * FULLER_OUTER_HEIGHT *
+                    (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
+            } else {
+                dz += fastCushionProfile(rDist) * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
+            }
             if (rDist2 < 11f) {
                 val dxR = x - w.rightCrestX
                 val asymPhaseR = asymS * 2.42f
-                dz += (0.0048f * fastSin(dxR * 62f - y * 5.4f + asymPhaseR) +
-                    0.0022f * fastCos(dxR * 112f + y * 8.2f + asymPhaseR * 0.6f)) *
-                    fastExpNeg(rDist2 * 1.45f) * fullnessR * (1f - s.rightOuter * 0.52f)
+                dz += if (fullerV) {
+                    outerLabiaCreases(-dxR, y, 3.7f + asymPhaseR) * fastExpNeg(rDist2 * 1.45f) * fullnessR * (1f - s.rightOuter * 0.52f)
+                } else {
+                    (0.0048f * fastSin(dxR * 62f - y * 5.4f + asymPhaseR) +
+                        0.0022f * fastCos(dxR * 112f + y * 8.2f + asymPhaseR * 0.6f)) *
+                        fastExpNeg(rDist2 * 1.45f) * fullnessR * (1f - s.rightOuter * 0.52f)
+                }
             }
         }
 
@@ -3742,8 +3763,24 @@ class VulvaAnatomySceneMesh {
         // Fullest a little above the middle, tapering into the glans and into the labium; the two sides differ.
         val along = fastSin(PI.toFloat() * t).coerceAtLeast(0f).let { it * (0.75f + 0.25f * (1f - t)) }
         val side = if (x < 0f) 1.0f else 0.86f
-        return FRENULUM_HEIGHT * side * along * fastExpNeg(d2)
+        return RUFFLE_GAIN * FRENULUM_HEIGHT * side * along * fastExpNeg(d2)
     }
+
+    /**
+     * Experimental (fuller outer labia): cross-section of an outer labium, 1 at its crest, by distance in widths. The
+     * lateral side keeps the shipped cushion; the medial side stays full longer and then rolls down into the groove.
+     */
+    private fun fullerCushionProfile(d: Float, medial: Boolean): Float =
+        if (medial) fastExpNeg(d * d * d) else fastCushionProfile(d)
+
+    /**
+     * Experimental (fuller outer labia): faint skin creases running across the labium, in broken patches rather than
+     * even bands. [dx] is the distance from the crest toward the thigh's side of the left labium (mirrored on the right).
+     */
+    private fun outerLabiaCreases(dx: Float, y: Float, phase: Float): Float =
+        FULLER_CREASE_DEPTH * fastSin(y * 96f + dx * 14f + phase) *
+            (0.55f + 0.45f * fastSin(y * 17f - dx * 9f + phase * 2.3f)) *
+            (0.75f + 0.25f * fastSin(y * 41f + dx * 23f - phase))
 
     private fun evalPerineumAndAnusDz(
         x: Float,
@@ -4009,7 +4046,8 @@ class VulvaAnatomySceneMesh {
             val rx = x / 0.0185f
             0.130f * fastExpNeg(rx * rx) * w.rapheSpan
         } else 0f
-        var pigment = (majoraPig * 0.22f + medialMargin * 0.28f +
+        val fullerPig = s.vulvaRealism.fullerOuterLabia
+        var pigment = (majoraPig * (if (fullerPig) 0.30f else 0.22f) + medialMargin * (if (fullerPig) 0.38f else 0.28f) +
             (leftGroinColorDip + rightGroinColorDip) * 0.09f * groinColorWeight +
             perianalPigment + raphePigment).coerceIn(0f, 1f)
 
@@ -4117,15 +4155,15 @@ class VulvaAnatomySceneMesh {
     // -------------------------------------------------------------------------
     // Experimental vulva: a smaller glans set deeper, so the hood can come down over its upper part and only
     // the tip shows at rest; retraction lifts the hood and the glans swells forward a little.
-    private fun glansCenterYFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.268f else 0.254f
+    private fun glansCenterYFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.265f else 0.254f
     private fun hoodApexYFor(s: VulvaDeformationState) =
         if (s.vulvaRealism.hoodedClitoris) 0.300f + s.hoodRetract * 0.045f else 0.292f + s.hoodRetract * 0.088f
     private fun glansSinkFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.018f - 0.007f * s.hoodRetract else 0.008f
     private fun glansRxFor(s: VulvaDeformationState) =
-        if (s.vulvaRealism.hoodedClitoris) 0.026f + s.hoodRetract * 0.005f else 0.034f + s.hoodRetract * 0.004f
+        if (s.vulvaRealism.hoodedClitoris) 0.0312f + s.hoodRetract * 0.006f else 0.034f + s.hoodRetract * 0.004f
     private fun glansRyFor(s: VulvaDeformationState) =
-        if (s.vulvaRealism.hoodedClitoris) 0.029f + s.hoodRetract * 0.007f else 0.045f + s.hoodRetract * 0.005f
-    private fun glansRzFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.030f + s.hoodRetract * 0.004f else 0.042f
+        if (s.vulvaRealism.hoodedClitoris) 0.0348f + s.hoodRetract * 0.0084f else 0.045f + s.hoodRetract * 0.005f
+    private fun glansRzFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.036f + s.hoodRetract * 0.0048f else 0.042f
     /** Extra inward (downward) reach of the hood's free edge at the apex, fading as the hood retracts. */
     private fun hoodDropFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.020f * (1f - s.hoodRetract) else 0f
 
@@ -4454,7 +4492,7 @@ class VulvaAnatomySceneMesh {
             // Experimental free-edge detail: an uneven, ruffled edge (one slow lobe plus faster ripples, each side
             // with its own phases), fine wrinkles running from the edge toward the base, a slightly rolled rim and a
             // faint crease on the outer face.
-            val edgeDetailScale = if (ruffleV) labiaMidArch * labiaMask else 0f
+            val edgeDetailScale = if (ruffleV) RUFFLE_GAIN * labiaMidArch * labiaMask else 0f
             val edgePhase = if (isLeft) 0.7f else 3.9f
             val ruffleRow = if (edgeDetailScale > 1e-5f) {
                 val rWarp = 0.9f * sin(absS * 6.1f + edgePhase)
@@ -4979,6 +5017,11 @@ class VulvaAnatomySceneMesh {
         private const val FRENULUM_END_Y = 0.125f
         private const val FRENULUM_WIDTH = 0.012f
         private const val FRENULUM_HEIGHT = 0.0115f
+        /** Fuller outer labia: cushion height over the shipped one, and the depth of the skin creases across it. */
+        private const val FULLER_OUTER_HEIGHT = 1.22f
+        private const val FULLER_CREASE_DEPTH = 0.0009f
+        /** Strength of the ruffled edges and frenulum folds (1.3: a third stronger than first shipped). */
+        private const val RUFFLE_GAIN = 1.3f
         private const val EXP_EDGE_CRINKLE = 0.0024f
         private const val EXP_RIM_BEAD = 0.0025f
         private const val EXP_VEST_WALL_START = 0.05f

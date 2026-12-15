@@ -318,8 +318,9 @@ class BlossomViewportSessionState {
     var betaV3HoodMonsUpperBlend: Boolean by betaV3HoodMonsUpperBlendState
 
     // Vulva realism switches: one per change (hooded glans, tissue, spread, follow-through, press, pull, smoother inner
-    // labia, ruffled edges, opening detail, closed opening). All OFF by default so the current vulva stays exactly as it is.
-    internal val vulvaRealismState = mutableStateOf(VulvaRealism())
+    // labia, ruffled edges, opening detail, closed opening, fuller outer labia). The app starts with every one on except the
+    // smoother inner labia and the opening detail; All off turns them all off (the shipped vulva).
+    internal val vulvaRealismState = mutableStateOf(VulvaRealism.DEFAULT)
     /** Beta Lab "Vulva realism" switches (all off = the shipped vulva). */
     var vulvaRealism: VulvaRealism by vulvaRealismState
     internal val betaV3HoodMonsUpperStrengthState = mutableFloatStateOf(0.75f)

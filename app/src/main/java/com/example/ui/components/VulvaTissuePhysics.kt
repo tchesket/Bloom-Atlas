@@ -43,12 +43,12 @@ internal fun vulvaPressMin(maxSpread: Float, pressTogether: Boolean): Float =
 internal const val VULVA_PULL_OUT_MAX = 0.05f
 /** Base reach inward, over the vestibule: the labia barely give that way. */
 internal const val VULVA_PULL_IN_MAX = 0.015f
-/** Base reach up or down: about a third of outward, as each labium is attached at both ends. */
-internal const val VULVA_PULL_VERT_MAX = 0.017f
+/** Base reach up or down: about two thirds of outward, as each labium is attached at both ends. */
+internal const val VULVA_PULL_VERT_MAX = 0.032f
 /** Tissue travel per unit of sideways finger travel (local vulva frame), before resistance. */
 internal const val VULVA_PULL_SIDE_GAIN = 0.5f
-/** Tissue travel per unit of up/down finger travel: less than sideways. */
-internal const val VULVA_PULL_VERT_GAIN = 0.35f
+/** Tissue travel per unit of up/down finger travel: a little less than sideways. */
+internal const val VULVA_PULL_VERT_GAIN = 0.45f
 
 private fun vulvaPullNormR(resistance: Float): Float =
     (resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.5f)
