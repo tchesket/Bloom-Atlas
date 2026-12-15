@@ -317,10 +317,11 @@ class BlossomViewportSessionState {
     internal val betaV3HoodMonsUpperBlendState = mutableStateOf(true)
     var betaV3HoodMonsUpperBlend: Boolean by betaV3HoodMonsUpperBlendState
 
-    // Experimental vulva pass (v117): hooded glans, tissue materials, volume-keeping spread and
-    // soft-tissue follow-through. OFF by default so the current vulva stays exactly as it is.
-    internal val betaVulvaExperimentalState = mutableStateOf(false)
-    var betaVulvaExperimental: Boolean by betaVulvaExperimentalState
+    // Vulva realism switches: one per change (hooded glans, tissue, spread, follow-through, press, pull, smoother inner
+    // labia, ruffled edges, opening detail, closed opening). All OFF by default so the current vulva stays exactly as it is.
+    internal val vulvaRealismState = mutableStateOf(VulvaRealism())
+    /** Beta Lab "Vulva realism" switches (all off = the shipped vulva). */
+    var vulvaRealism: VulvaRealism by vulvaRealismState
     internal val betaV3HoodMonsUpperStrengthState = mutableFloatStateOf(0.75f)
     var betaV3HoodMonsUpperStrength: Float by betaV3HoodMonsUpperStrengthState
 
@@ -641,7 +642,7 @@ class BlossomViewportSessionState {
         betaV3MedialRootContinuity = false
         betaV3HoodMonsBlend = false
         betaV3HoodMonsUpperBlend = false
-        betaVulvaExperimental = false
+        vulvaRealism = VulvaRealism()
         betaV3InnerTissueSheenStrength = 0f
         betaV3IntroitusRoundness = 0f
         betaV3PeakWetnessIntensity = 0f

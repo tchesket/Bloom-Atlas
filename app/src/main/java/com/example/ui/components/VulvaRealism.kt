@@ -1,0 +1,44 @@
+package com.example.ui.components
+
+/**
+ * Beta Lab "Vulva realism" switches. Each one turns on a single change to the vulva, so the changes can be tried and
+ * kept one at a time. All off (the default) is the shipped vulva, bit for bit.
+ */
+data class VulvaRealism(
+    /** Smaller, rounder glans set deeper, with the hood coming down over it as a rounded cowl that stays bunched above it. */
+    val hoodedClitoris: Boolean = false,
+    /** Pigmented inner-labia edges, satin outer faces, a small urethral papilla with a slit, a fuller rim at the opening. */
+    val lifelikeTissue: Boolean = false,
+    /** Spread outer labia bunch instead of flattening; inner labia stand up as a fold with a deeper groove beside them. */
+    val spreadKeepsAnatomy: Boolean = false,
+    /** Tissue springs back with a little overshoot when let go, and the labia swell with arousal. */
+    val followThrough: Boolean = false,
+    /** The labia can be pushed together a little past closed. */
+    val pressTogether: Boolean = false,
+    /** The tissue under the finger follows it in any direction. */
+    val pullUnderFinger: Boolean = false,
+    /** Inner labia rise from the vestibule as slopes, without the cliff along the left one. */
+    val smoothInnerLabia: Boolean = false,
+    /** Ruffled, uneven inner-labia edges and small folds running from under the clitoris. */
+    val ruffledEdges: Boolean = false,
+    /** Uneven tissue tags around the vaginal opening, soft folds just inside, a hollow above the fourchette. */
+    val openingDetail: Boolean = false,
+    /** Spreading parts the labia but the vaginal opening stays a closed slit: it is a potential space, not a hole. */
+    val closedOpening: Boolean = false,
+) {
+    /** How many switches are on. */
+    val enabledCount: Int
+        get() = listOf(
+            hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
+            pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening
+        ).count { it }
+
+    companion object {
+        /** Every switch on. */
+        val ALL = VulvaRealism(
+            hoodedClitoris = true, lifelikeTissue = true, spreadKeepsAnatomy = true, followThrough = true,
+            pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
+            openingDetail = true, closedOpening = true
+        )
+    }
+}

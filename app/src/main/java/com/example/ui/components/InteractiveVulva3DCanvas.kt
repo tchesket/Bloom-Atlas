@@ -1247,7 +1247,7 @@ fun InteractiveVulva3DCanvas(
     var betaV3HoodMonsStrength by sessionState.betaV3HoodMonsStrengthState
     var betaV3HoodMonsUpperBlend by sessionState.betaV3HoodMonsUpperBlendState
     var betaV3HoodMonsUpperStrength by sessionState.betaV3HoodMonsUpperStrengthState
-    var betaVulvaExperimental by sessionState.betaVulvaExperimentalState
+    var vulvaRealism by sessionState.vulvaRealismState
     var betaV3InnerTissueSheenStrength by sessionState.betaV3InnerTissueSheenStrengthState
     var betaV3IntroitusRoundness by sessionState.betaV3IntroitusRoundnessState
     var betaV3PeakWetnessIntensity by sessionState.betaV3PeakWetnessIntensityState
@@ -1571,7 +1571,7 @@ fun InteractiveVulva3DCanvas(
     val latestBetaLife2GazeAnticipation by rememberUpdatedState(betaLife2GazeAnticipation)
     val latestBetaLife2PosturalSettling by rememberUpdatedState(betaLife2PosturalSettling)
     val latestBetaVulvaElasticity by rememberUpdatedState(activeVulvaElasticity)
-    val latestBetaVulvaExperimental by rememberUpdatedState(betaVulvaExperimental)
+    val latestVulvaRealism by rememberUpdatedState(vulvaRealism)
     val latestBetaBreastSizeBoost by rememberUpdatedState(activeBreastSizeBoost)
     val latestPeakPreEventActive by rememberUpdatedState(peakPreEventActive)
     val latestPeakEpisodeActive by rememberUpdatedState(peakEpisodeActive)
@@ -1686,11 +1686,32 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Press together off (its switch or All off): no pressed spread, and a springy release stops at closed.
+    LaunchedEffect(vulvaRealism.pressTogether) {
+        val floor = vulvaReleaseFloor(vulvaRealism.pressTogether)
+        for (spreadValue in listOf(leftOuterSpread, rightOuterSpread, leftInnerOpen, rightInnerOpen)) {
+            if (floor != null && spreadValue.value < floor) spreadValue.snapTo(floor)
+            spreadValue.updateBounds(lowerBound = floor)
+        }
+    }
+    // Pull under the finger off: the pulled tissue returns to rest.
+    LaunchedEffect(vulvaRealism.pullUnderFinger) {
+        if (!vulvaRealism.pullUnderFinger) {
+            for (pull in listOf(leftPullX, leftPullY, rightPullX, rightPullY)) if (pull.value != 0f) pull.snapTo(0f)
+        }
+    }
+
+    /** Beta Lab "Vulva realism": applies a change to the switches. */
+    fun setVulvaRealism(next: VulvaRealism) {
+        vulvaRealism = next
+        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+    }
+
     fun springBackTissue(resetLegs: Boolean = false) {
         val elasticRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
         val activeMaxSpread = vulvaElasticMaxSpread(elasticRes)
         val tissueSpring = spring<Float>(
-            dampingRatio = vulvaTissueReleaseDampingRatio(elasticRes / VULVA_ELASTIC_CURVE_REF, latestBetaVulvaExperimental),
+            dampingRatio = vulvaTissueReleaseDampingRatio(elasticRes / VULVA_ELASTIC_CURVE_REF, latestVulvaRealism.followThrough),
             stiffness = vulvaElasticSpringStiffness(elasticRes)
         )
         val breastSpring = spring<Float>(
@@ -4441,7 +4462,7 @@ fun InteractiveVulva3DCanvas(
             (if (betaV3MedialRootContinuity) 1 else 0) +
             (if (betaV3HoodMonsBlend) 1 else 0) +
             (if (betaV3HoodMonsUpperBlend) 1 else 0) +
-            (if (betaVulvaExperimental) 1 else 0) +
+            vulvaRealism.enabledCount +
             (if (betaV3InnerTissueSheenStrength > 0.005f) 1 else 0) +
             (if (betaV3IntroitusRoundness > 0.005f) 1 else 0) +
             (if (betaV3PeakWetnessIntensity > 0.005f) 1 else 0) +
@@ -4793,6 +4814,11 @@ fun InteractiveVulva3DCanvas(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         } else if (!showExtraBetaOptions) {
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
                             Text(
                                 text = "Appearance & Facial Realism",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -5409,6 +5435,11 @@ fun InteractiveVulva3DCanvas(
                                 }
                             )
                         } else if (betaMenuTab == 0) {
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
                             Text(
                                 text = "v38.0 tuned defaults (toggles preserve last slider value)",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -5730,32 +5761,6 @@ fun InteractiveVulva3DCanvas(
                                     onValueChange = { betaV3HoodMonsUpperStrength = it }
                                 )
                             }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Experimental vulva",
-                                subtitle = "Hooded clitoris, more lifelike tissue, fuller spread and soft follow-through. Flip to compare with the current look",
-                                checked = betaVulvaExperimental,
-                                tag = "toggle_beta_vulva_experimental",
-                                compact = true,
-                                onToggle = {
-                                    betaVulvaExperimental = !betaVulvaExperimental
-                                    if (!betaVulvaExperimental) {
-                                        // Back to the shipped vulva: no pressed (negative) spread.
-                                        coroutineScope.launch {
-                                            leftOuterSpread.snapTo(leftOuterSpread.value.coerceAtLeast(0f))
-                                            rightOuterSpread.snapTo(rightOuterSpread.value.coerceAtLeast(0f))
-                                            leftInnerOpen.snapTo(leftInnerOpen.value.coerceAtLeast(0f))
-                                            rightInnerOpen.snapTo(rightInnerOpen.value.coerceAtLeast(0f))
-                                            leftPullX.snapTo(0f); leftPullY.snapTo(0f)
-                                            rightPullX.snapTo(0f); rightPullY.snapTo(0f)
-                                        }
-                                    }
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -7411,8 +7416,8 @@ fun InteractiveVulva3DCanvas(
 
                                                         val inLabiaSpan = existing.startNorm.y in 0.18f..0.88f
                                                         if (inLabiaSpan) {
-                                                            if (latestBetaVulvaExperimental) {
-                                                                // Experimental: the tissue under the finger follows it in any direction
+                                                            if (latestVulvaRealism.pullUnderFinger) {
+                                                                // Pull under the finger: the tissue under the finger follows it in any direction
                                                                 // (model units; the frame maps screen motion onto the vulva's axes).
                                                                 val k = 1.25f * pullScale
                                                                 if (existing.startNorm.x < 0.50f) {
@@ -7469,8 +7474,8 @@ fun InteractiveVulva3DCanvas(
                                             val elasticRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
                                             val maxSpread = vulvaElasticMaxSpread(elasticRes)
                                             val maxHood = vulvaElasticHoodMax(elasticRes)
-                                            // Experimental vulva: the labia can be pressed together a little past closed.
-                                            val pressMin = vulvaPressMin(maxSpread, latestBetaVulvaExperimental)
+                                            // Press together: the labia can be pressed together a little past closed.
+                                            val pressMin = vulvaPressMin(maxSpread, latestVulvaRealism.pressTogether)
                                             val nextLO = vulvaElasticStep(leftOuterSpread.value, dLeftOuter, maxSpread, elasticRes, pressMin)
                                             val nextRO = vulvaElasticStep(rightOuterSpread.value, dRightOuter, maxSpread, elasticRes, pressMin)
                                             val minLI = if (nextLO > 0.16f) (nextLO - 0.16f) * 0.72f else pressMin
@@ -9209,6 +9214,85 @@ private fun BetaLabGesturePreviewSection(
     }
 }
 
+/** One row of the Beta Lab "Vulva realism" section. */
+private class VulvaRealismRow(
+    val title: String,
+    val subtitle: String,
+    val tag: String,
+    val checked: Boolean,
+    val with: (Boolean) -> VulvaRealism
+)
+
+/** Beta Lab "Vulva realism": one switch per change, so each can be tried and kept on its own. All off by default. */
+@Composable
+private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) -> Unit) {
+    Text(
+        text = "Vulva realism",
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+    )
+    val rows = listOf(
+        VulvaRealismRow(
+            "Hooded clitoris", "Smaller, rounder glans set deeper; the hood comes down over it and stays bunched above it when pulled back",
+            "toggle_vr_hooded_clitoris", realism.hoodedClitoris
+        ) { realism.copy(hoodedClitoris = it) },
+        VulvaRealismRow(
+            "Lifelike tissue", "Darker inner-labia edges, satin outer skin, a small urethral opening with a slit, a fuller rim at the vaginal opening",
+            "toggle_vr_lifelike_tissue", realism.lifelikeTissue
+        ) { realism.copy(lifelikeTissue = it) },
+        VulvaRealismRow(
+            "Spread keeps anatomy", "Spread outer labia bunch instead of flattening; inner labia stand up with a deeper groove beside them",
+            "toggle_vr_spread_anatomy", realism.spreadKeepsAnatomy
+        ) { realism.copy(spreadKeepsAnatomy = it) },
+        VulvaRealismRow(
+            "Follow-through and swelling", "Tissue springs back with a little overshoot, and the labia swell and darken with arousal",
+            "toggle_vr_follow_through", realism.followThrough
+        ) { realism.copy(followThrough = it) },
+        VulvaRealismRow(
+            "Press together", "Drag the labia inward to press them together a little past closed",
+            "toggle_vr_press_together", realism.pressTogether
+        ) { realism.copy(pressTogether = it) },
+        VulvaRealismRow(
+            "Pull under the finger", "The tissue under your finger follows it in any direction, resisting more up and down than sideways",
+            "toggle_vr_pull_under_finger", realism.pullUnderFinger
+        ) { realism.copy(pullUnderFinger = it) },
+        VulvaRealismRow(
+            "Smoother inner labia", "Inner labia rise from the vestibule as slopes, without the cliff along the left one",
+            "toggle_vr_smooth_inner_labia", realism.smoothInnerLabia
+        ) { realism.copy(smoothInnerLabia = it) },
+        VulvaRealismRow(
+            "Ruffled edges and frenulum folds", "Uneven, crinkled inner-labia edges and small folds running from under the clitoris",
+            "toggle_vr_ruffled_edges", realism.ruffledEdges
+        ) { realism.copy(ruffledEdges = it) },
+        VulvaRealismRow(
+            "Vaginal opening detail", "Uneven tissue tags around the opening, soft folds just inside, a hollow above the fourchette",
+            "toggle_vr_opening_detail", realism.openingDetail
+        ) { realism.copy(openingDetail = it) },
+        VulvaRealismRow(
+            "Closed vaginal opening", "Spreading parts the labia but the opening stays closed: a potential space, not a hole",
+            "toggle_vr_closed_opening", realism.closedOpening
+        ) { realism.copy(closedOpening = it) }
+    )
+    rows.forEachIndexed { i, row ->
+        if (i > 0) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+            )
+        }
+        VulvaBetaToggleRow(
+            title = row.title,
+            subtitle = row.subtitle,
+            checked = row.checked,
+            tag = row.tag,
+            compact = true,
+            onToggle = { onChange(row.with(!row.checked)) }
+        )
+    }
+}
+
 @Composable
 private fun VulvaBetaToggleRow(
     title: String,
@@ -9747,7 +9831,7 @@ private fun BlossomGlViewportSync(
         betaV3HoodMonsStrength = sessionState.betaV3HoodMonsStrength,
         betaV3HoodMonsUpperBlend = sessionState.betaV3HoodMonsUpperBlend,
         betaV3HoodMonsUpperStrength = sessionState.betaV3HoodMonsUpperStrength,
-        betaVulvaExperimental = sessionState.betaVulvaExperimental,
+        vulvaRealism = sessionState.vulvaRealism,
         betaBreastSizeBoost = sessionState.effectiveBreastSizeBoost,
         eyeGazeX = (animatables.eyeGazeX.value + animatables.anticipationGazeX.value).coerceIn(-1f, 1f),
         eyeGazeY = (animatables.eyeGazeY.value + animatables.anticipationGazeY.value).coerceIn(-1f, 1f),

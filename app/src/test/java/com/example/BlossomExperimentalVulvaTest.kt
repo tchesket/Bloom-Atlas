@@ -4,6 +4,8 @@ import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.VulvaRealism
+import com.example.ui.components.vulvaReleaseFloor
 import com.example.ui.components.vulvaTissueReleaseDampingRatio
 import com.example.ui.components.vulvaElasticStep
 import com.example.ui.components.vulvaPressMin
@@ -14,21 +16,24 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
- * Experimental vulva pass (Beta Lab "Experimental vulva"). The switch is off by default and, while
- * off, every vulva mesh must be bit-identical to the default state's.
+ * Beta Lab "Vulva realism" switches. Every switch is off by default and, while off, every vulva mesh must be
+ * bit-identical to the default state's. Each test turns on only the switch it is about.
  */
 class BlossomExperimentalVulvaTest {
 
     @Test
-    fun experimentalVulvaIsOffByDefault() {
-        assertFalse(VulvaDeformationState().betaVulvaExperimental)
+    fun realismSwitchesAreOffByDefaultAndAllOffClearsThem() {
+        assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
+        assertEquals(0, VulvaRealism().enabledCount)
+        assertEquals(10, VulvaRealism.ALL.enabledCount)
         val session = BlossomViewportSessionState()
-        assertFalse(session.betaVulvaExperimental)
-        session.betaVulvaExperimental = true
+        assertEquals(VulvaRealism(), session.vulvaRealism)
+        session.vulvaRealism = VulvaRealism.ALL
         session.disableAllBetaToggles()
-        assertFalse("All off must clear the experimental switch", session.betaVulvaExperimental)
+        assertEquals("All off must clear every realism switch", VulvaRealism(), session.vulvaRealism)
     }
 
     @Test
@@ -40,8 +45,8 @@ class BlossomExperimentalVulvaTest {
         val arch = scene.labiaHoodArchMesh.vertexData.copyOf()
         val glans = scene.glansMesh.vertexData.copyOf()
 
-        scene.update(base.copy(betaVulvaExperimental = true), includeLithotomyBody = true)
-        scene.update(base.copy(betaVulvaExperimental = false), includeLithotomyBody = true)
+        scene.update(base.copy(vulvaRealism = VulvaRealism.ALL), includeLithotomyBody = true)
+        scene.update(base.copy(vulvaRealism = VulvaRealism()), includeLithotomyBody = true)
         assertTrue("patch must return to baseline", patch.contentEquals(scene.blossomVulvaPatchMesh.vertexData))
         assertTrue("arch must return to baseline", arch.contentEquals(scene.labiaHoodArchMesh.vertexData))
         assertTrue("glans must return to baseline", glans.contentEquals(scene.glansMesh.vertexData))
@@ -71,14 +76,93 @@ class BlossomExperimentalVulvaTest {
         return floatArrayOf(d[bi], d[bi + 1], d[bi + 2])
     }
 
-    private val hoodState = VulvaDeformationState(
+    private val hoodBase = VulvaDeformationState(
         betaV2NonInvertingLabiaFold = true,
-        betaV2BalancedUpperVulvaDepthWithCrest = true,
-        betaVulvaExperimental = true
+        betaV2BalancedUpperVulvaDepthWithCrest = true
+    )
+
+    private fun hoodWith(r: VulvaRealism) = hoodBase.copy(vulvaRealism = r)
+
+    /** Weighted sum of every float in the vulva meshes: a fingerprint of the whole shape and material. */
+    private fun meshFingerprint(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState): Double {
+        scene.update(st, includeLithotomyBody = true)
+        var sum = 0.0
+        for (m in listOf(scene.blossomVulvaPatchMesh, scene.labiaHoodArchMesh, scene.glansMesh, scene.pelvisMesh)) {
+            val d = m.vertexData
+            for (i in d.indices) sum += d[i].toDouble() * ((i % 7) + 1)
+        }
+        return sum
+    }
+
+    /** States that exercise every experimental branch: rest, spread, pressed, pulled, aroused, retracted. */
+    private fun characterisationStates(on: VulvaDeformationState): List<VulvaDeformationState> = listOf(
+        on,
+        on.copy(leftOuter = 0.35f, rightOuter = 0.35f, leftInner = 0.35f, rightInner = 0.35f),
+        on.copy(leftOuter = -0.08f, rightOuter = -0.08f, leftInner = -0.08f, rightInner = -0.08f),
+        on.copy(leftPullX = -0.04f, leftPullY = 0f, leftPullAnchorY = 0.05f),
+        on.copy(clitoralEngorgement = 0.5f),
+        on.copy(hoodRetract = 1f)
     )
 
     @Test
+    fun allSwitchesMatchTheOldExperimentalVulva() {
+        val scene = VulvaAnatomySceneMesh()
+        // Recorded from the single "Experimental vulva" switch before it was split (commit e84dd44).
+        val old = doubleArrayOf(266028.70367010875, 274940.614839977, 266950.07074129203, 266318.2921546711, 269206.3206213043, 268165.00314169005)
+        val split = hoodWith(VulvaRealism.ALL.copy(closedOpening = false))
+        characterisationStates(split).forEachIndexed { k, st ->
+            val got = meshFingerprint(scene, st)
+            assertEquals("state $k: every switch on must equal the old experimental vulva", old[k], got, abs(old[k]) * 1e-7)
+        }
+    }
+
+    @Test
+    fun eachRealismSwitchAloneChangesTheVulva() {
+        val scene = VulvaAnatomySceneMesh()
+        val spread = hoodBase.copy(leftOuter = 0.35f, rightOuter = 0.35f, leftInner = 0.35f, rightInner = 0.35f)
+        val cases = listOf(
+            Triple("hooded clitoris", VulvaRealism(hoodedClitoris = true), hoodBase),
+            Triple("lifelike tissue", VulvaRealism(lifelikeTissue = true), hoodBase),
+            Triple("spread keeps anatomy", VulvaRealism(spreadKeepsAnatomy = true), spread),
+            Triple("follow-through and swelling", VulvaRealism(followThrough = true), hoodBase.copy(clitoralEngorgement = 0.5f)),
+            Triple("press together", VulvaRealism(pressTogether = true),
+                hoodBase.copy(leftOuter = -0.08f, rightOuter = -0.08f, leftInner = -0.08f, rightInner = -0.08f)),
+            Triple("pull under the finger", VulvaRealism(pullUnderFinger = true), hoodBase.copy(leftPullX = -0.04f, leftPullAnchorY = 0.05f)),
+            Triple("smoother inner labia", VulvaRealism(smoothInnerLabia = true), hoodBase),
+            Triple("ruffled edges", VulvaRealism(ruffledEdges = true), hoodBase),
+            Triple("opening detail", VulvaRealism(openingDetail = true), hoodBase)
+        )
+        for ((name, r, st) in cases) {
+            val off = meshFingerprint(scene, st)
+            val on = meshFingerprint(scene, st.copy(vulvaRealism = r))
+            assertTrue("$name alone must change the vulva", abs(on - off) > 1e-3)
+            assertEquals("$name off again must restore it", off, meshFingerprint(scene, st), 0.0)
+        }
+    }
+
+    @Test
+    fun spreadAnatomyAloneLeavesTheHoodAlone() {
+        val scene = VulvaAnatomySceneMesh()
+        for (retract in floatArrayOf(0f, 1f)) {
+            val off = hoodBase.copy(hoodRetract = retract)
+            scene.update(off, includeLithotomyBody = true)
+            val arch = scene.labiaHoodArchMesh.vertexData.copyOf()
+            val glans = scene.glansMesh.vertexData.copyOf()
+            scene.update(off.copy(vulvaRealism = VulvaRealism(spreadKeepsAnatomy = true)), includeLithotomyBody = true)
+            assertTrue("retract $retract: the hood must stay the shipped hood", arch.contentEquals(scene.labiaHoodArchMesh.vertexData))
+            assertTrue("retract $retract: the glans must stay the shipped glans", glans.contentEquals(scene.glansMesh.vertexData))
+        }
+    }
+
+    @Test
+    fun releaseNeverDipsBelowClosedWithoutPress() {
+        assertEquals(0f, vulvaReleaseFloor(pressTogether = false))
+        assertEquals(null, vulvaReleaseFloor(pressTogether = true))
+    }
+
+    @Test
     fun hoodCoversUpperGlansAtRestAndUncoversItWhenRetracted() {
+        val hoodState = hoodWith(VulvaRealism(hoodedClitoris = true))
         val scene = VulvaAnatomySceneMesh()
         scene.update(hoodState.copy(hoodRetract = 0f), includeLithotomyBody = true)
         val d = scene.glansMesh.vertexData
@@ -105,6 +189,7 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun labiaFreeEdgeIsDarkerAndOuterFaceDrierWithFlagOn() {
+        val hoodState = hoodWith(VulvaRealism(lifelikeTissue = true))
         val scene = VulvaAnatomySceneMesh()
         val n = DynamicGlMesh.FLOATS_PER_VERTEX
         val r = ((scene.archRows - 1) * 0.75f).toInt() // a mid-labia row on the right side
@@ -118,7 +203,7 @@ class BlossomExperimentalVulvaTest {
             val outerWet = cs.map { d[(r * scene.archCols + it) * n + 7] }.average().toFloat()
             return floatArrayOf(maxPig, outerWet)
         }
-        val off = rowStats(hoodState.copy(betaVulvaExperimental = false))
+        val off = rowStats(hoodState.copy(vulvaRealism = VulvaRealism()))
         val on = rowStats(hoodState)
         assertTrue("free edge must be more pigmented: off=${off[0]} on=${on[0]}", on[0] > off[0] + 0.05f)
         assertTrue("outer face must be drier: off=${off[1]} on=${on[1]}", on[1] < off[1])
@@ -150,6 +235,7 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun spreadKeepsOuterLabiaVolumeAndInnerLabiaDistinct() {
+        val hoodState = hoodWith(VulvaRealism(spreadKeepsAnatomy = true))
         val scene = VulvaAnatomySceneMesh()
         val sp = 0.8f
         val spread = hoodState.copy(leftOuter = sp, rightOuter = sp, leftInner = sp, rightInner = sp)
@@ -157,7 +243,7 @@ class BlossomExperimentalVulvaTest {
         val open = majora(scene, spread)
         assertTrue("outer labia keep their height: rest=${rest[0]} open=${open[0]}", open[0] >= 0.85f * rest[0])
         assertTrue("outer labia keep a medial roll: rest=${rest[1]} open=${open[1]}", open[1] >= 0.5f * rest[1])
-        val rimOff = minoraRimOverOuter(scene, spread.copy(betaVulvaExperimental = false))
+        val rimOff = minoraRimOverOuter(scene, spread.copy(vulvaRealism = VulvaRealism()))
         val rimOn = minoraRimOverOuter(scene, spread)
         assertTrue("inner labia stand clear of the outer labia: off=$rimOff on=$rimOn", rimOn >= rimOff + 0.010f)
     }
@@ -174,6 +260,7 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun arousalSwellsTheLabiaAndTracksLiveEngorgement() {
+        val hoodState = hoodWith(VulvaRealism(followThrough = true))
         val scene = VulvaAnatomySceneMesh()
         scene.update(hoodState.copy(clitoralEngorgement = 0f), includeLithotomyBody = true)
         val calm = minoraCrestZ(scene)
@@ -182,9 +269,9 @@ class BlossomExperimentalVulvaTest {
         val aroused = minoraCrestZ(scene)
         assertTrue("labia must swell with arousal: calm=$calm aroused=$aroused", aroused > calm + 0.004f)
 
-        scene.update(hoodState.copy(betaVulvaExperimental = false, clitoralEngorgement = 0f), includeLithotomyBody = true)
+        scene.update(hoodState.copy(vulvaRealism = VulvaRealism(), clitoralEngorgement = 0f), includeLithotomyBody = true)
         val offCalm = minoraCrestZ(scene)
-        scene.update(hoodState.copy(betaVulvaExperimental = false, clitoralEngorgement = 0.5f), includeLithotomyBody = true)
+        scene.update(hoodState.copy(vulvaRealism = VulvaRealism(), clitoralEngorgement = 0.5f), includeLithotomyBody = true)
         assertEquals("flag off: labia unchanged by engorgement", offCalm, minoraCrestZ(scene), 0f)
     }
 
@@ -199,16 +286,16 @@ class BlossomExperimentalVulvaTest {
     @Test
     fun releaseSpringFollowsThroughWithFlagOn() {
         val norm = 0.57f / 0.40f // default resistance over the curve reference
-        val off = simulatedOvershoot(vulvaTissueReleaseDampingRatio(norm, experimental = false))
-        val on = simulatedOvershoot(vulvaTissueReleaseDampingRatio(norm, experimental = true))
+        val off = simulatedOvershoot(vulvaTissueReleaseDampingRatio(norm, followThrough = false))
+        val on = simulatedOvershoot(vulvaTissueReleaseDampingRatio(norm, followThrough = true))
         assertEquals("flag off keeps the shipped damping", 0.76f + 0.06f * 1.425f, vulvaTissueReleaseDampingRatio(norm, false), 1e-6f)
         assertTrue("flag on must visibly follow through: off=$off on=$on", on >= 0.08f && on > 2f * off)
     }
 
     @Test
     fun pressFloorIsExperimentalOnlyAndClamps() {
-        assertEquals(0f, vulvaPressMin(0.43f, experimental = false), 0f)
-        val floor = vulvaPressMin(0.43f, experimental = true)
+        assertEquals(0f, vulvaPressMin(0.43f, pressTogether = false), 0f)
+        val floor = vulvaPressMin(0.43f, pressTogether = true)
         assertEquals(-0.1075f, floor, 1e-6f)
         assertEquals("shipped drag stops at closed", 0f, vulvaElasticStep(0.02f, -1f, 0.43f, 0.57f), 0f)
         assertEquals("experimental drag stops at the press floor", floor, vulvaElasticStep(0.02f, -1f, 0.43f, 0.57f, floor), 1e-6f)
@@ -216,8 +303,9 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun pressedLabiaBulgeWithoutCrossing() {
+        val hoodState = hoodWith(VulvaRealism(pressTogether = true))
         val scene = VulvaAnatomySceneMesh()
-        val p = vulvaPressMin(0.43f, experimental = true)
+        val p = vulvaPressMin(0.43f, pressTogether = true)
         val pressed = hoodState.copy(leftOuter = p, rightOuter = p, leftInner = p, rightInner = p)
         val rest = majora(scene, hoodState)
         val squeezed = majora(scene, pressed)
@@ -238,6 +326,7 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun localPullMovesTheTissueUnderTheFingerMost() {
+        val hoodState = hoodWith(VulvaRealism(pullUnderFinger = true))
         val scene = VulvaAnatomySceneMesh()
         val n = DynamicGlMesh.FLOATS_PER_VERTEX
         val anchor = -0.10f
@@ -272,10 +361,10 @@ class BlossomExperimentalVulvaTest {
         assertTrue("outer skin under the finger moves too: rest=$restL pulled=$pullL", kotlin.math.abs(pullL - restL) > 1e-3f)
         assertEquals("outer skin far from the finger stays",
             scene.evaluateVulvaDetailForTest(0.18f, anchor, hoodState)[0], scene.evaluateVulvaDetailForTest(0.18f, anchor, pulled)[0], 0f)
-        val off = pulled.copy(betaVulvaExperimental = false)
+        val off = pulled.copy(vulvaRealism = VulvaRealism())
         scene.update(off, includeLithotomyBody = true)
         val offArch = scene.labiaHoodArchMesh.vertexData.copyOf()
-        scene.update(hoodState.copy(betaVulvaExperimental = false), includeLithotomyBody = true)
+        scene.update(hoodState.copy(vulvaRealism = VulvaRealism()), includeLithotomyBody = true)
         assertTrue("switch off ignores the pull", offArch.contentEquals(scene.labiaHoodArchMesh.vertexData))
     }
 
@@ -319,8 +408,9 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun innerLabiaFreeEdgesAreRuffledAndUneven() {
+        val hoodState = hoodWith(VulvaRealism(ruffledEdges = true))
         val scene = VulvaAnatomySceneMesh()
-        val off = hoodState.copy(betaVulvaExperimental = false)
+        val off = hoodState.copy(vulvaRealism = VulvaRealism())
         val roughOff = roughness(crestProfile(scene, off, left = true))
         val lOn = crestProfile(scene, hoodState, left = true)
         val rOn = crestProfile(scene, hoodState, left = false)
@@ -340,13 +430,14 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun smallFoldsRunFromUnderTheClitorisIntoTheInnerLabia() {
+        val hoodState = hoodWith(VulvaRealism(ruffledEdges = true))
         val scene = VulvaAnatomySceneMesh()
         fun prominence(st: VulvaDeformationState, x: Float): Float {
             val y = 0.18f
             val c = scene.evaluateVulvaDetailForTest(x, y, st)[0]
             return c - 0.5f * (scene.evaluateVulvaDetailForTest(x - 0.014f, y, st)[0] + scene.evaluateVulvaDetailForTest(x + 0.014f, y, st)[0])
         }
-        val off = hoodState.copy(betaVulvaExperimental = false)
+        val off = hoodState.copy(vulvaRealism = VulvaRealism())
         for (x in floatArrayOf(-0.0315f, 0.0315f)) {
             val pOn = prominence(hoodState, x)
             val pOff = prominence(off, x)
@@ -372,6 +463,7 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun innerLabiaInnerFacesRiseAsSlopesNotCliffs() {
+        val hoodState = hoodWith(VulvaRealism(smoothInnerLabia = true))
         val scene = VulvaAnatomySceneMesh()
         scene.update(hoodState, includeLithotomyBody = true)
         for (s in floatArrayOf(0.35f, 0.55f)) {
@@ -401,8 +493,9 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun vestibuleWallsSlopeAndWanderInsteadOfFormingAStraightCliff() {
+        val hoodState = hoodWith(VulvaRealism(smoothInnerLabia = true))
         val scene = VulvaAnatomySceneMesh()
-        val off = hoodState.copy(betaVulvaExperimental = false)
+        val off = hoodState.copy(vulvaRealism = VulvaRealism())
         // Rows run from under the clitoris down to just above the vaginal opening, whose rim is its own feature.
         val ys = floatArrayOf(0.10f, 0.05f, 0.0f, -0.05f, -0.08f)
         for (left in listOf(true, false)) {
@@ -444,8 +537,9 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun theRimAroundTheOpeningIsIrregularTissueNotOneEvenWave() {
+        val hoodState = hoodWith(VulvaRealism(openingDetail = true))
         val scene = VulvaAnatomySceneMesh()
-        val off = hoodState.copy(betaVulvaExperimental = false)
+        val off = hoodState.copy(vulvaRealism = VulvaRealism())
         val rimOn = introitusRim(scene, hoodState, 48)
         val rimOff = introitusRim(scene, off, 48)
         fun spread(z: FloatArray) = z.max() - z.min()
@@ -457,6 +551,7 @@ class BlossomExperimentalVulvaTest {
 
     @Test
     fun aHollowSitsBetweenTheOpeningAndTheFourchette() {
+        val hoodState = hoodWith(VulvaRealism(openingDetail = true))
         val scene = VulvaAnatomySceneMesh()
         // The surface climbs from the opening's lower rim (y = -0.335) to the fourchette (y = -0.445); the hollow is
         // how far the midline dips below the straight line between them.
@@ -473,12 +568,13 @@ class BlossomExperimentalVulvaTest {
             return deepest
         }
         val dOn = hollowDepth(hoodState)
-        val dOff = hollowDepth(hoodState.copy(betaVulvaExperimental = false))
+        val dOff = hollowDepth(hoodState.copy(vulvaRealism = VulvaRealism()))
         assertTrue("hollow below the opening: off=$dOff on=$dOn", dOn > 0.006f && dOn > dOff + 0.004f)
     }
 
     @Test
     fun aHardSidewaysPullStretchesTheVestibuleEvenlyInsteadOfSmearingIt() {
+        val hoodState = hoodWith(VulvaRealism(pullUnderFinger = true))
         val scene = VulvaAnatomySceneMesh()
         val pulled = hoodState.copy(leftPullX = -0.085f, leftPullY = 0f, leftPullAnchorY = 0.05f)
         // Walking out from the midline, the skin shown must come from further and further out (never doubling back),

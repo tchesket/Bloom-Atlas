@@ -1192,7 +1192,7 @@ class VulvaGlTextureView(
             GLES20.glUniform1f(uHeadrestCompressionLoc, compression)
         }
         if (uVulvaExperimentalLoc >= 0) {
-            GLES20.glUniform1f(uVulvaExperimentalLoc, if (currentDeform.betaVulvaExperimental) 1.0f else 0.0f)
+            GLES20.glUniform1f(uVulvaExperimentalLoc, if (currentDeform.vulvaRealism.lifelikeTissue) 1.0f else 0.0f)
         }
         if (uHeadOriginalLoc >= 0) {
             GLES20.glUniform1f(uHeadOriginalLoc, headOriginalUniform(currentDeform, legsMode))
@@ -3195,7 +3195,7 @@ class VulvaGlTextureView(
             uniform float uBetaClassicFacePolish; // v80.0 Classic Blossom HD face polish (1=ON, 0=OFF)
             uniform float uRefinedHead;
             uniform float uPortraitDetail;
-            uniform float uVulvaExperimental; // Beta Lab experimental vulva (0 = shipped look)
+            uniform float uVulvaExperimental; // Beta Lab "Lifelike tissue" (0 = shipped look)
             uniform float uHeadOriginal;      // Beta Heads picker: 1 = Original v84 (shading as of 1d9e4d2)
             uniform vec4 uBetaV81Flags;       // v81.0 x=eyelidAndEyeRealism, y=noseAndLipMouth, z=facialContourAndSkin
             uniform vec4 uBetaV82Flags;       // v82.0 x=facialSculptAndNose, y=eyelidEyeIntegration, z=openMouthAndSkin

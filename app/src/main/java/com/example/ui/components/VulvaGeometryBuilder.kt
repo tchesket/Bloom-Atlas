@@ -162,11 +162,11 @@ data class VulvaDeformationState(
      */
     val betaV3HoodMonsUpperBlend: Boolean = false,
     val betaV3HoodMonsUpperStrength: Float = 0.75f,
-    /** Experimental vulva pass (Beta Lab). OFF = the shipped vulva, bit for bit. */
-    val betaVulvaExperimental: Boolean = false,
+    /** Beta Lab "Vulva realism" switches. All off = the shipped vulva, bit for bit. */
+    val vulvaRealism: VulvaRealism = VulvaRealism(),
     /**
      * Experimental vulva: local pull of each side's labia under the finger, in model units (x outward is negative
-     * on the left, y up), centred on the model height where the finger first touched. Ignored when the switch is off.
+     * on the left, y up), centred on the model height where the finger first touched. Ignored unless Pull under the finger is on.
      */
     val leftPullX: Float = 0f,
     val leftPullY: Float = 0f,
@@ -559,7 +559,7 @@ class VulvaAnatomySceneMesh {
     private var lastVulvaBetaV3HoodMonsStrength = Float.NaN
     private var lastVulvaBetaV3HoodMonsUpperBlend = false
     private var lastVulvaBetaV3HoodMonsUpperStrength = Float.NaN
-    private var lastVulvaExperimental = false
+    private var lastVulvaRealism = VulvaRealism()
     private val lastLabiaPull = FloatArray(6)
     private var lastVulvaBetaV3IntroitusRoundness = Float.NaN
     private var lastVulvaSelfSpreadPose = Float.NaN
@@ -1868,7 +1868,7 @@ class VulvaAnatomySceneMesh {
                 state.betaV3HoodMonsUpperBlend != lastVulvaBetaV3HoodMonsUpperBlend ||
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
-                state.betaVulvaExperimental != lastVulvaExperimental ||
+                state.vulvaRealism != lastVulvaRealism ||
                 labiaPullChanged(state) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
@@ -1895,7 +1895,9 @@ class VulvaAnatomySceneMesh {
             } else if (state.arousalWetness != lastGlansArousalSwell || effectiveEngorgement != lastGlansEngorgement) {
                 // Lightweight glans-only update for smooth HR-linked & 50% peak clitoral engorgement
                 updateClitoralGlans(state, includeLithotomy = true)
-                if (state.betaVulvaExperimental && !(abs(effectiveEngorgement - lastArchEngorgement) <= 0.01f)) {
+                if ((state.vulvaRealism.followThrough || state.vulvaRealism.hoodedClitoris) &&
+                    !(abs(effectiveEngorgement - lastArchEngorgement) <= 0.01f)
+                ) {
                     // Throttled: rebuild the swelling labia/hood only on a visible engorgement step.
                     updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                     lastArchEngorgement = effectiveEngorgement
@@ -2743,7 +2745,7 @@ class VulvaAnatomySceneMesh {
                 state.betaV3HoodMonsUpperBlend != lastVulvaBetaV3HoodMonsUpperBlend ||
                 (state.betaV3HoodMonsUpperBlend &&
                     state.betaV3HoodMonsUpperStrength != lastVulvaBetaV3HoodMonsUpperStrength) ||
-                state.betaVulvaExperimental != lastVulvaExperimental ||
+                state.vulvaRealism != lastVulvaRealism ||
                 labiaPullChanged(state) ||
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
@@ -2759,7 +2761,9 @@ class VulvaAnatomySceneMesh {
                 lastArchEngorgement = effectiveEngorgement
             } else if (state.arousalWetness != lastGlansArousalSwell || effectiveEngorgement != lastGlansEngorgement) {
                 updateClitoralGlans(state, includeLithotomy = false)
-                if (state.betaVulvaExperimental && !(abs(effectiveEngorgement - lastArchEngorgement) <= 0.01f)) {
+                if ((state.vulvaRealism.followThrough || state.vulvaRealism.hoodedClitoris) &&
+                    !(abs(effectiveEngorgement - lastArchEngorgement) <= 0.01f)
+                ) {
                     // Throttled: rebuild the swelling labia/hood only on a visible engorgement step.
                     updateContinuousLabiaHoodArch(state, includeLithotomy = false)
                     lastArchEngorgement = effectiveEngorgement
@@ -2841,7 +2845,7 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3HoodMonsStrength = state.betaV3HoodMonsStrength
         lastVulvaBetaV3HoodMonsUpperBlend = state.betaV3HoodMonsUpperBlend
         lastVulvaBetaV3HoodMonsUpperStrength = state.betaV3HoodMonsUpperStrength
-        lastVulvaExperimental = state.betaVulvaExperimental
+        lastVulvaRealism = state.vulvaRealism
         lastLabiaPull[0] = state.leftPullX; lastLabiaPull[1] = state.leftPullY; lastLabiaPull[2] = state.leftPullAnchorY
         lastLabiaPull[3] = state.rightPullX; lastLabiaPull[4] = state.rightPullY; lastLabiaPull[5] = state.rightPullAnchorY
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
@@ -3047,7 +3051,7 @@ class VulvaAnatomySceneMesh {
         p.cavityOpen = (avgInner * 0.72f + avgOuter * 0.28f).coerceIn(0f, 1f)
         p.leftSpread = s.leftOuter * 0.22f + s.leftInner * 0.048f
         p.rightSpread = s.rightOuter * 0.22f + s.rightInner * 0.048f
-        if (s.betaVulvaExperimental) {
+        if (s.vulvaRealism.pressTogether) {
             // Experimental press: pressed (negative) spread pushes the outer labia's crests together harder,
             // so they meet over the vestibule instead of barely moving.
             if (p.leftSpread < 0f) p.leftSpread *= VULVA_PRESS_CREST_GAIN
@@ -3087,7 +3091,7 @@ class VulvaAnatomySceneMesh {
             p.rubDragX = p.rubX * RUB_DRAG_GAIN
             p.rubDragY = (p.rubY - 0.278f) * RUB_DRAG_GAIN
         }
-        p.pullActive = s.betaVulvaExperimental &&
+        p.pullActive = s.vulvaRealism.pullUnderFinger &&
             (abs(s.leftPullX) + abs(s.leftPullY) + abs(s.rightPullX) + abs(s.rightPullY)) > 1e-6f
         p.pullLX = s.leftPullX; p.pullLY = s.leftPullY; p.pullLA = s.leftPullAnchorY
         p.pullRX = s.rightPullX; p.pullRY = s.rightPullY; p.pullRA = s.rightPullAnchorY
@@ -3209,10 +3213,10 @@ class VulvaAnatomySceneMesh {
         val vestRightEdge = (0.044f + s.rightInner * 0.155f + s.rightOuter * 0.058f + rightBorderWave).coerceAtLeast(0.028f)
         val vestCenter = (vestLeftEdge + vestRightEdge) * 0.5f
         val vestHalfW = ((vestRightEdge - vestLeftEdge) * 0.5f).coerceAtLeast(0.038f)
-        val expV = s.betaVulvaExperimental
+        val smoothV = s.vulvaRealism.smoothInnerLabia
         // Experimental: each vestibule wall wanders in and out along its length (its own phase per side) instead
         // of running as one machined straight channel.
-        val wallHalfW = if (expV) {
+        val wallHalfW = if (smoothV) {
             val side = if (x < vestCenter) 0f else 2.1f
             vestHalfW * (1f + EXP_VEST_WALL_WANDER * (fastSin(y * 12.7f + 0.4f + side) + 0.55f * fastSin(y * 27.9f + 1.9f - side * 1.3f)))
         } else vestHalfW
@@ -3225,7 +3229,7 @@ class VulvaAnatomySceneMesh {
         w.vestHalfW = vestHalfW
         w.vestEllipse = vestEllipse
         // Experimental: the wall falls over a wider band, so the inner labia slope down into the vestibule.
-        w.insideVestibule = if (expV) {
+        w.insideVestibule = if (smoothV) {
             (1f - smoothStep(EXP_VEST_WALL_START, EXP_VEST_WALL_END, vestEllipse)).coerceIn(0f, 1f)
         } else (1f - smoothStep(0.38f, 1.06f, vestEllipse)).coerceIn(0f, 1f)
 
@@ -3320,12 +3324,16 @@ class VulvaAnatomySceneMesh {
 
         // Experimental: pulled outer labia bunch and roll outward instead of flattening, and the widening
         // vestibule no longer eats their crest (only their medial slope).
-        val expV = s.betaVulvaExperimental
-        val suppressL = if (expV) max(vestibuleSuppress, 1f - smoothStep(0f, 1.4f, lDist)) else vestibuleSuppress
-        val suppressR = if (expV) max(vestibuleSuppress, 1f - smoothStep(0f, 1.4f, rDist)) else vestibuleSuppress
-        // Pulled outer labia keep their volume; pressed ones (negative spread) bulge as they squeeze together.
-        val keepL = if (expV) 1f + 0.55f * s.leftOuter.coerceAtLeast(0f) + 1.30f * (-s.leftOuter).coerceAtLeast(0f) else 1f
-        val keepR = if (expV) 1f + 0.55f * s.rightOuter.coerceAtLeast(0f) + 1.30f * (-s.rightOuter).coerceAtLeast(0f) else 1f
+        val spreadV = s.vulvaRealism.spreadKeepsAnatomy
+        val pressV = s.vulvaRealism.pressTogether
+        val suppressL = if (spreadV) max(vestibuleSuppress, 1f - smoothStep(0f, 1.4f, lDist)) else vestibuleSuppress
+        val suppressR = if (spreadV) max(vestibuleSuppress, 1f - smoothStep(0f, 1.4f, rDist)) else vestibuleSuppress
+        // Pulled outer labia keep their volume (spread keeps anatomy); pressed ones (negative spread) bulge as they
+        // squeeze together (press together).
+        val keepL = 1f + (if (spreadV) 0.55f * s.leftOuter.coerceAtLeast(0f) else 0f) +
+            (if (pressV) 1.30f * (-s.leftOuter).coerceAtLeast(0f) else 0f)
+        val keepR = 1f + (if (spreadV) 0.55f * s.rightOuter.coerceAtLeast(0f) else 0f) +
+            (if (pressV) 1.30f * (-s.rightOuter).coerceAtLeast(0f) else 0f)
         if (fullnessL > 1e-6f && lDist < 4.3f) {
             dz += fastCushionProfile(lDist) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
             if (lDist2 < 11f) {
@@ -3555,9 +3563,10 @@ class VulvaAnatomySceneMesh {
         }
         // Experimental: the groove between inner and outer labia deepens as they are spread, so the inner labia
         // stay a distinct fold instead of merging into one pink slope.
-        val sulcusOpen = if (s.betaVulvaExperimental) (s.leftOuter + s.rightOuter + s.leftInner + s.rightInner) * 0.25f else 0f
-        val sulcusDepth = if (s.betaVulvaExperimental) sulcusDepthGain * (1f + 1.6f * sulcusOpen) else sulcusDepthGain
-        if (s.betaVulvaExperimental) w.sulcusAoGain *= 1f + 0.8f * sulcusOpen
+        val spreadAnatomy = s.vulvaRealism.spreadKeepsAnatomy
+        val sulcusOpen = if (spreadAnatomy) (s.leftOuter + s.rightOuter + s.leftInner + s.rightInner) * 0.25f else 0f
+        val sulcusDepth = if (spreadAnatomy) sulcusDepthGain * (1f + 1.6f * sulcusOpen) else sulcusDepthGain
+        if (spreadAnatomy) w.sulcusAoGain *= 1f + 0.8f * sulcusOpen
         w.sulcusLeftCenter = sulcusLeftCenter
         w.sulcusRightCenter = sulcusRightCenter
         w.sulcusSigma = sulcusSigma
@@ -3587,7 +3596,7 @@ class VulvaAnatomySceneMesh {
                 val fd = (abs(x) - (frenXTarget + frenAsymX)) / 0.014f
                 dz += fastExpNeg(fd * fd) * frenSpan * insideVestibule * (0.017f + surfS * 0.0035f)
             }
-            if (s.betaVulvaExperimental) {
+            if (s.vulvaRealism.openingDetail) {
                 // Experimental: the fossa navicularis, a shallow hollow just below the opening, closed off below by
                 // the soft transverse fold of the fourchette.
                 val fossaDx = x / 0.050f
@@ -3609,7 +3618,7 @@ class VulvaAnatomySceneMesh {
         w.uR2 = uR2
         w.uSlitR2 = uR2
         if (insideVestibule > 1e-6f && uR2 < 10f) {
-            if (s.betaVulvaExperimental) {
+            if (s.vulvaRealism.lifelikeTissue) {
                 // Experimental: a small papilla with a vertical slit-like meatus instead of a round pit.
                 dz += 0.014f * fastExpNeg(uR2 * 1.8f) * insideVestibule
                 val sR2 = uDx * uDx * 7.0f + uDy * uDy * 0.55f
@@ -3642,26 +3651,29 @@ class VulvaAnatomySceneMesh {
         if (iR2 < 16f) {
             val iAngle = fastAtan2(iDy, iDx)
             // Experimental: the opening's outline follows the same uneven tags as its rim, not an even star.
-            val coronaWave = if (s.betaVulvaExperimental) {
+            val coronaWave = if (s.vulvaRealism.openingDetail) {
                 1f - 0.10f * (introitusTags(iAngle) - 0.30f)
             } else 1f + 0.12f * fastSin(iAngle * 5f + 0.5f) + 0.06f * fastCos(iAngle * 9f - 0.4f)
             introEnvelope = fastExpNeg((iR2 / (coronaWave * coronaWave)) * 1.75f)
             dz -= ((0.135f + 0.24f * cavityOpen) + savedBasinDepthForIntroitus) * introEnvelope
             if (insideVestibule > 1e-6f) {
                 val iR = sqrt(iR2)
-                val expV = s.betaVulvaExperimental
-                // Experimental: a fuller, softer rim (hymenal remnant) around the vaginal opening, broken into uneven
+                val tissueV = s.vulvaRealism.lifelikeTissue
+                val detailV = s.vulvaRealism.openingDetail
+                // Lifelike tissue: a fuller, softer rim. Opening detail: that rim (hymenal remnant) broken into uneven
                 // tags (carunculae) of different sizes at irregular places, and not quite the same distance out.
-                val rimR = if (expV) 1.04f + 0.06f * fastSin(iAngle * 2f + 0.9f) + 0.035f * fastSin(iAngle * 5f - 1.7f) else 1.04f
-                val cRimD = (iR - rimR) * (1f / (if (expV) 0.16f else 0.19f))
+                val rimR = if (detailV) 1.04f + 0.06f * fastSin(iAngle * 2f + 0.9f) + 0.035f * fastSin(iAngle * 5f - 1.7f) else 1.04f
+                val cRimD = (iR - rimR) * (1f / (if (tissueV || detailV) 0.16f else 0.19f))
                 if (cRimD * cRimD < 16f) {
-                    val rimRelief = if (expV) 0.020f + INTRO_TAG_HEIGHT * (introitusTags(iAngle) - 0.30f) else 0.018f + 0.010f * fastSin(iAngle * 6f + 0.3f)
-                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (expV) 0.55f + 0.45f * cavityOpen else 0.40f + 0.60f * cavityOpen)
+                    val rimRelief = if (detailV) {
+                        0.020f + INTRO_TAG_HEIGHT * (introitusTags(iAngle) - 0.30f)
+                    } else (if (tissueV) 0.025f else 0.018f) + 0.010f * fastSin(iAngle * 6f + 0.3f)
+                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (detailV) 0.55f + 0.45f * cavityOpen else 0.40f + 0.60f * cavityOpen)
                 }
             }
             if (iR2 < 0.88f) {
                 // Experimental: soft transverse folds (rugae) just inside, wavy and uneven, instead of straight stripes.
-                val inner = if (s.betaVulvaExperimental) {
+                val inner = if (s.vulvaRealism.openingDetail) {
                     0.007f * fastSin(iDy * 7.5f + 1.2f * fastSin(iDx * 3.1f + iDy * 1.7f) + 0.4f * fastSin(iDy * 17f))
                 } else 0.008f * fastSin(y * 62f + x * 12f)
                 dz += inner * (1f - iR2) * (0.35f + 0.65f * cavityOpen)
@@ -3691,7 +3703,7 @@ class VulvaAnatomySceneMesh {
             }
         }
         dz += vestExtra * (1f - introEnvelope)
-        if (s.betaVulvaExperimental && y > FRENULUM_END_Y - 0.03f && y < FRENULUM_START_Y + 0.03f) dz += frenulumFoldsDz(x, y)
+        if (s.vulvaRealism.ruffledEdges && y > FRENULUM_END_Y - 0.03f && y < FRENULUM_START_Y + 0.03f) dz += frenulumFoldsDz(x, y)
         return dz
     }
 
@@ -3900,10 +3912,10 @@ class VulvaAnatomySceneMesh {
         val wetness0 = (effVestMask * (0.34f + 0.28f * p.cavityOpen) + uWet + iWet + w.anusWetnessHint).coerceIn(0f, 0.86f)
         // Experimental: pinker mucosa around the opening deepening toward the labia, and moisture pooling at the
         // opening and in the hollow just below it.
-        val expV = s.betaVulvaExperimental
-        val introNear = if (expV && w.iR2 < 12f) fastExpNeg(w.iR2 * 0.45f) * effVestMask else 0f
+        val detailV = s.vulvaRealism.openingDetail
+        val introNear = if (detailV && w.iR2 < 12f) fastExpNeg(w.iR2 * 0.45f) * effVestMask else 0f
         if (introNear > 0f) mucosa = (mucosa + 0.12f * introNear).coerceIn(0f, 1f)
-        val wetness = if (expV) {
+        val wetness = if (detailV) {
             val pool = if (w.iR2 < 14f) fastExpNeg((w.iR2 - 0.8f).coerceAtLeast(0f) * 0.6f) * (if (y < -0.21f) 1f else 0.6f) else 0f
             val fy = (y - FOSSA_Y) / 0.04f
             (wetness0 + 0.16f * pool * effVestMask + 0.10f * fastExpNeg(x * x * 400f + fy * fy) * effVestMask).coerceIn(0f, 0.90f)
@@ -3911,10 +3923,10 @@ class VulvaAnatomySceneMesh {
 
         val closedCleftDarkening = (1f - p.cavityOpen * 0.72f) * effVestMask * 0.42f
         // Experimental: the opening's darkness stays inside the opening (lit rim) and the meatus shadow is a slit.
-        val introAo = if (s.betaVulvaExperimental) {
+        val introAo = if (s.vulvaRealism.lifelikeTissue) {
             if (w.iR2 < 6f) fastExpNeg(w.iR2 * 2.6f) * 0.92f else 0f
         } else if (w.iR2 < 10.4f) fastExpNeg(w.iR2 * 1.55f) * 0.84f else 0f
-        val urethralAo = if (s.betaVulvaExperimental) {
+        val urethralAo = if (s.vulvaRealism.lifelikeTissue) {
             if (effVestMask > 1e-6f && w.uSlitR2 < 3f) fastExpNeg(w.uSlitR2 * 5.0f) * 0.50f * effVestMask else 0f
         } else if (effVestMask > 1e-6f && w.uR2 < 1.35f) fastExpNeg(w.uR2 * 12.0f) * 0.44f * effVestMask else 0f
         val groinColorWeight = if (softEdge) {
@@ -4099,17 +4111,17 @@ class VulvaAnatomySceneMesh {
     // -------------------------------------------------------------------------
     // Experimental vulva: a smaller glans set deeper, so the hood can come down over its upper part and only
     // the tip shows at rest; retraction lifts the hood and the glans swells forward a little.
-    private fun glansCenterYFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.268f else 0.254f
+    private fun glansCenterYFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.268f else 0.254f
     private fun hoodApexYFor(s: VulvaDeformationState) =
-        if (s.betaVulvaExperimental) 0.300f + s.hoodRetract * 0.045f else 0.292f + s.hoodRetract * 0.088f
-    private fun glansSinkFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.018f - 0.007f * s.hoodRetract else 0.008f
+        if (s.vulvaRealism.hoodedClitoris) 0.300f + s.hoodRetract * 0.045f else 0.292f + s.hoodRetract * 0.088f
+    private fun glansSinkFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.018f - 0.007f * s.hoodRetract else 0.008f
     private fun glansRxFor(s: VulvaDeformationState) =
-        if (s.betaVulvaExperimental) 0.026f + s.hoodRetract * 0.005f else 0.034f + s.hoodRetract * 0.004f
+        if (s.vulvaRealism.hoodedClitoris) 0.026f + s.hoodRetract * 0.005f else 0.034f + s.hoodRetract * 0.004f
     private fun glansRyFor(s: VulvaDeformationState) =
-        if (s.betaVulvaExperimental) 0.029f + s.hoodRetract * 0.007f else 0.045f + s.hoodRetract * 0.005f
-    private fun glansRzFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.030f + s.hoodRetract * 0.004f else 0.042f
+        if (s.vulvaRealism.hoodedClitoris) 0.029f + s.hoodRetract * 0.007f else 0.045f + s.hoodRetract * 0.005f
+    private fun glansRzFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.030f + s.hoodRetract * 0.004f else 0.042f
     /** Extra inward (downward) reach of the hood's free edge at the apex, fading as the hood retracts. */
-    private fun hoodDropFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.020f * (1f - s.hoodRetract) else 0f
+    private fun hoodDropFor(s: VulvaDeformationState) = if (s.vulvaRealism.hoodedClitoris) 0.020f * (1f - s.hoodRetract) else 0f
 
     private fun updateClitoralGlans(s: VulvaDeformationState, includeLithotomy: Boolean) {
         val data = glansMesh.vertexData
@@ -4126,13 +4138,13 @@ class VulvaAnatomySceneMesh {
         val ry = glansRyFor(s) * swellScale
         val rz = glansRzFor(s) * swellScale
 
-        val hoodArchRimY = if (s.betaVulvaExperimental) {
+        val hoodArchRimY = if (s.vulvaRealism.hoodedClitoris) {
             0.292f + s.hoodRetract * 0.088f - 0.020f - hoodDropFor(s) // the hood's free edge
         } else 0.268f + s.hoodRetract * 0.095f
         // The floor sample above already carries the rub dent at the glans centre; the pads press the rest in.
         val rubP = syncDetailFrameParams(s)
         val rubCentre = if (rubP.rubW > 1e-5f) rubContactDz(0f, centerY, rubP) else 0f
-        val hoodShadowStrength = (if (s.betaVulvaExperimental) 0.70f else 0.58f) * (1f - s.hoodRetract * 0.82f)
+        val hoodShadowStrength = (if (s.vulvaRealism.hoodedClitoris) 0.70f else 0.58f) * (1f - s.hoodRetract * 0.82f)
         val glansWetness = (0.94f + 0.06f * glansSwell).coerceIn(0f, 1f)
         val glansPigment = (0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
 
@@ -4247,13 +4259,13 @@ class VulvaAnatomySceneMesh {
                 val mMask = smoothStep(0.12f, 0.34f, absS) * smoothStep(0.96f, 0.68f, absS)
                 (0.0085f * sin(absS * 12.8f + mPhase) + 0.0048f * cos(absS * 23.4f - mPhase * 1.2f)) * mMask * foldS
             } else 0f
-            val hoodWiden = if (s.betaVulvaExperimental) 0.022f * exp(-(arcS / 0.22f).let { it * it }) else 0f
+            val hoodWiden = if (s.vulvaRealism.hoodedClitoris) 0.022f * exp(-(arcS / 0.22f).let { it * it }) else 0f
             val baseHalfWidth = (0.036f + 0.036f * sinArc + hoodMask * s.hoodRetract * 0.016f + archWidthAsym + organicMeander + hoodWiden)
                 .coerceAtLeast(0.022f)
             val dynamicSpread = (innerOpenSide * 0.145f + outerOpenSide * 0.058f) * sideSpreadMask
             cx[r] = signS * (sinArc * (baseHalfWidth + dynamicSpread) + (1f - sinArc) * 0.006f * smoothStep(0.75f, 1.0f, absS))
         }
-        if (s.betaVulvaExperimental) roundHoodApex(cx, cy, apexY)
+        if (s.vulvaRealism.hoodedClitoris) roundHoodApex(cx, cy, apexY)
 
         for (r in 0 until archRows) {
             val rPrev = max(0, r - 1)
@@ -4328,13 +4340,18 @@ class VulvaAnatomySceneMesh {
 
         buildArchCenterlineAndNormals(s, asymS, foldS)
 
-        val expV = s.betaVulvaExperimental
-        // Experimental: aroused labia fill with blood, thicken and darken a little.
-        val labiaSwell = if (expV) (resolveClitoralEngorgement(s) / 0.5f).coerceIn(0f, 1f) else 0f
+        val realism = s.vulvaRealism
+        val hoodV = realism.hoodedClitoris
+        val tissueV = realism.lifelikeTissue
+        val spreadV = realism.spreadKeepsAnatomy
+        val smoothV = realism.smoothInnerLabia
+        val ruffleV = realism.ruffledEdges
+        // Follow-through and swelling: aroused labia fill with blood, thicken and darken a little.
+        val labiaSwell = if (realism.followThrough) (resolveClitoralEngorgement(s) / 0.5f).coerceIn(0f, 1f) else 0f
         val glansCenterY = glansCenterYFor(s)
-        val glansBaseZ = if (s.betaV2NonInvertingLabiaFold || expV) sampleBodySurfaceZ(0f, glansCenterY, s, includeLithotomy) - glansSinkFor(s) else 0f
+        val glansBaseZ = if (s.betaV2NonInvertingLabiaFold || hoodV) sampleBodySurfaceZ(0f, glansCenterY, s, includeLithotomy) - glansSinkFor(s) else 0f
         // Experimental: clear the swollen glans too, so it never pokes through the hood at peak arousal.
-        val glansSwellScale = if (expV) 1f + resolveClitoralEngorgement(s) else 1f
+        val glansSwellScale = if (hoodV) 1f + resolveClitoralEngorgement(s) else 1f
         val glansRx = glansRxFor(s) * glansSwellScale
         val glansRy = glansRyFor(s) * glansSwellScale
         val glansRz = glansRzFor(s) * glansSwellScale
@@ -4391,7 +4408,7 @@ class VulvaAnatomySceneMesh {
 
             val wrinkleTension = (1f - innerOpen * 0.40f).coerceIn(0.42f, 1f)
             val asymPhase = if (isLeft) 0.62f else 2.84f
-            val sideHeightAsym = if (expV) {
+            val sideHeightAsym = if (smoothV) {
                 // Experimental: a gentler left/right height difference (the shipped 1.055 / 0.945 plus the left's
                 // fuller profile left one inner labium about 20% taller than the other).
                 if (isLeft) (1.0f + asymS * 0.03f).coerceAtMost(1.15f) else (1.0f - asymS * 0.03f).coerceAtLeast(0.85f)
@@ -4413,7 +4430,7 @@ class VulvaAnatomySceneMesh {
             val labiaCrestHeightBase0 = (0.055f + 0.020f * innerOpen) * (0.28f + 0.72f * labiaMidArch) * upperLobeFullness * sideHeightAsym +
                 labiaLobes * (0.72f + surfS * 0.14f)
             // Experimental: spread inner labia are pulled taut and stand up as a distinct fold.
-            val labiaCrestHeightBase = if (expV) labiaCrestHeightBase0 * (1f + 0.60f * innerOpen) * (1f + 0.22f * labiaSwell) else labiaCrestHeightBase0
+            val labiaCrestHeightBase = labiaCrestHeightBase0 * (if (spreadV) 1f + 0.60f * innerOpen else 1f) * (1f + 0.22f * labiaSwell)
             val labiaCrestFloor = if (asymS > 1e-5f || surfS > 1e-5f || foldS > 1e-5f) 0.016f * (0.28f + 0.72f * labiaMidArch) else Float.NEGATIVE_INFINITY
             val totalHeight = (hoodCrestHeight + max(labiaCrestHeightBase, labiaCrestFloor) * labiaMask * fourchetteTaper).coerceAtLeast(0.001f)
 
@@ -4431,7 +4448,7 @@ class VulvaAnatomySceneMesh {
             // Experimental free-edge detail: an uneven, ruffled edge (one slow lobe plus faster ripples, each side
             // with its own phases), fine wrinkles running from the edge toward the base, a slightly rolled rim and a
             // faint crease on the outer face.
-            val edgeDetailScale = if (expV) labiaMidArch * labiaMask else 0f
+            val edgeDetailScale = if (ruffleV) labiaMidArch * labiaMask else 0f
             val edgePhase = if (isLeft) 0.7f else 3.9f
             val ruffleRow = if (edgeDetailScale > 1e-5f) {
                 val rWarp = 0.9f * sin(absS * 6.1f + edgePhase)
@@ -4454,12 +4471,13 @@ class VulvaAnatomySceneMesh {
             val innerInsetWidth0 = (0.024f * labiaMidArch * labiaMask + 0.020f * hoodMask + medialBorderWave)
                 .coerceAtLeast(0.010f * labiaMidArch * labiaMask + 0.018f * hoodMask)
             // Experimental: the inner face roots a little nearer its crest, out of the vestibule's steepest dip.
-            val innerInsetWidth = if (expV) innerInsetWidth0 * (1f + EXP_INNER_FACE_ROOT_WIDEN * labiaMask) + hoodDrop * hoodMask else innerInsetWidth0
+            val innerInsetWidth = (if (smoothV) innerInsetWidth0 * (1f + EXP_INNER_FACE_ROOT_WIDEN * labiaMask) else innerInsetWidth0) +
+                (if (hoodV) hoodDrop * hoodMask else 0f)
             val rawCrestPos = crestOutwardShift + crestWave
             val effectiveCrestPos0 = if (nonInv) max(rawCrestPos, -innerInsetWidth * 0.52f) else rawCrestPos
             // Experimental: the crest wave may not tuck the crest back toward the root (that stood the face up as a
             // wall); it still bows outward freely.
-            val effectiveCrestPos = if (expV) max(effectiveCrestPos0, crestOutwardShift) else effectiveCrestPos0
+            val effectiveCrestPos = if (smoothV) max(effectiveCrestPos0, crestOutwardShift) else effectiveCrestPos0
             val baseOuterSkirtWidth = ((0.072f + 0.038f * labiaMidArch) * (0.35f + 0.65f * fourchetteTaper)) * labiaMask +
                 (0.132f - s.hoodRetract * 0.025f) * hoodMask
             val outerSkirtWidth = if (nonInv) {
@@ -4470,7 +4488,7 @@ class VulvaAnatomySceneMesh {
             val oxAbs = abs(ox[r])
             val maxNegLatX = if (nonInv && oxAbs > 1e-4f) (abs(cx[r]) * 0.82f) / oxAbs else Float.POSITIVE_INFINITY
 
-            val heightFracArr = if (expV) {
+            val heightFracArr = if (smoothV) {
                 if (isLeft) archHeightFracExpL else archHeightFracExpR
             } else if (isLeft) archHeightFracL else archHeightFracR
             val sCurveArr = if (isLeft) archSCurveL else archSCurveR
@@ -4511,9 +4529,9 @@ class VulvaAnatomySceneMesh {
             val hasMedRoot = medRootS > 1e-5f
             val invMedRoot = 1f - medRootS
             val hasBlendS = blendS > 1e-5f
-            val hoodClears = (nonInv || expV) && hoodMask > 0.02f
+            val hoodClears = (nonInv || hoodV) && hoodMask > 0.02f
             // Experimental: the hood drapes over a wider footprint with real thickness instead of a skin-thin film.
-            val clearReach = if (expV) 1.30f else 1.14f
+            val clearReach = if (hoodV) 1.30f else 1.14f
             val glansInvRx = if (hoodClears) 1f / (glansRx * clearReach) else 0f
             val glansInvRy = if (hoodClears) 1f / (glansRy * clearReach) else 0f
             val glansHoodSmooth = if (hoodClears) smoothStep(0.02f, 0.14f, hoodMask) else 0f
@@ -4586,7 +4604,7 @@ class VulvaAnatomySceneMesh {
                 } else archBaseInnerTuck[c]
                 // Experimental: fill the hood's inner slope into a convex cowl whose free edge rolls over the glans,
                 // instead of a ridge with a dark pit between it and the glans.
-                val hoodFill = if (expV && u < crestU && hoodMask > 0.05f) {
+                val hoodFill = if (hoodV && u < crestU && hoodMask > 0.05f) {
                     hoodMask * hoodMask * (1f - 0.7f * s.hoodRetract) * smoothStep(0f, 0.35f, u * invCrestU)
                 } else 0f
                 val heightFracH = if (hoodFill > 0f) heightFrac + (max(heightFrac, 0.85f) - heightFrac) * hoodFill else heightFrac
@@ -4606,8 +4624,8 @@ class VulvaAnatomySceneMesh {
                     val gV = (py - glansCenterY) * glansInvRy
                     val gR2 = gU * gU + gV * gV
                     if (gR2 < 1.0f) {
-                        val clearanceZ = glansBaseZ + (if (expV) glansRz * clearReach else glansRz) * sqrt((1f - gR2).coerceAtLeast(0f)) +
-                            (if (expV) 0.009f else 0.0035f)
+                        val clearanceZ = glansBaseZ + (if (hoodV) glansRz * clearReach else glansRz) * sqrt((1f - gR2).coerceAtLeast(0f)) +
+                            (if (hoodV) 0.009f else 0.0035f)
                         if (pz < clearanceZ) {
                             pz += (clearanceZ - pz) * (1f - smoothStep(0.78f, 1.0f, gR2)) * glansHoodSmooth
                         }
@@ -4630,7 +4648,7 @@ class VulvaAnatomySceneMesh {
                 val archWetness0 = (((0.64f * innerFaceMask + 0.20f * heightFrac) * (1f - hoodOuterSkin * 0.92f) *
                     (1f - hoodDorsalSkinW * 0.86f) + 0.055f) + tangleWetDelta).coerceIn(0.055f, 0.88f)
                 // Experimental: moisture lives on the inner faces; the outer faces are drier, satin rather than glassy.
-                val archWetness = if (expV) (archWetness0 * (0.42f + 0.58f * innerFaceMask)).coerceIn(0.04f, 0.88f) else archWetness0
+                val archWetness = if (tissueV) (archWetness0 * (0.42f + 0.58f * innerFaceMask)).coerceIn(0.04f, 0.88f) else archWetness0
 
                 val foldCrevice = (0.5f - 0.5f * radialFoldWave) * heightFrac * labiaMask * wrinkleTension
                 val freeEdgeRim = rimArr[c]
@@ -4641,9 +4659,10 @@ class VulvaAnatomySceneMesh {
                     0.16f * freeEdgeRim * hoodMask + foldCrevice * 0.12f + tanglePigDelta).coerceIn(0f, 1f)
                 val archPigment0 = (rawArchPigment * (1f - combinedHoodColorW * 0.88f)).coerceIn(0f, 1f)
                 // Experimental: a darker, pigmented free edge fading to a lighter, pinker base.
-                val archPigment = if (expV) {
-                    (archPigment0 + (0.32f * freeEdgeRim * rimOrganicMod - 0.10f * (1f - heightFrac) * innerFaceMask + 0.10f * labiaSwell) * labiaMask)
-                        .coerceIn(0f, 1f)
+                // Follow-through and swelling: the labia darken a little as they swell.
+                val archPigment = if (tissueV || labiaSwell > 0f) {
+                    val edgeTone = if (tissueV) 0.32f * freeEdgeRim * rimOrganicMod - 0.10f * (1f - heightFrac) * innerFaceMask else 0f
+                    (archPigment0 + (edgeTone + 0.10f * labiaSwell) * labiaMask).coerceIn(0f, 1f)
                 } else archPigment0
 
                 val rootShadow = archRootShadowInnerU[c] * rowRootShadowInnerMul + archRootShadowOuterU[c] * labiaMask
