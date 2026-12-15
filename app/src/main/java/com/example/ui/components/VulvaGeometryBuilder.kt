@@ -945,6 +945,7 @@ class VulvaAnatomySceneMesh {
         var sulcusL = 0f
         var sulcusR = 0f
         var uR2 = 0f
+        var uSlitR2 = 0f
         var iR2 = 0f
         var anusShiftY = 0f
         var rapheSpan = 0f
@@ -3454,9 +3455,18 @@ class VulvaAnatomySceneMesh {
         val uDy = (y - 0.055f) / 0.030f
         val uR2 = uDx * uDx + uDy * uDy
         w.uR2 = uR2
+        w.uSlitR2 = uR2
         if (insideVestibule > 1e-6f && uR2 < 10f) {
-            dz += 0.018f * fastExpNeg(uR2 * 1.6f) * insideVestibule
-            if (uR2 < 1.0f) dz -= 0.030f * fastExpNeg(uR2 * 16.0f) * insideVestibule
+            if (s.betaVulvaExperimental) {
+                // Experimental: a small papilla with a vertical slit-like meatus instead of a round pit.
+                dz += 0.014f * fastExpNeg(uR2 * 1.8f) * insideVestibule
+                val sR2 = uDx * uDx * 7.0f + uDy * uDy * 0.55f
+                w.uSlitR2 = sR2
+                if (sR2 < 1.0f) dz -= 0.020f * fastExpNeg(sR2 * 9.0f) * insideVestibule
+            } else {
+                dz += 0.018f * fastExpNeg(uR2 * 1.6f) * insideVestibule
+                if (uR2 < 1.0f) dz -= 0.030f * fastExpNeg(uR2 * 16.0f) * insideVestibule
+            }
         }
 
         val roundS = if (p.introRoundBase > 1e-5f) p.introRoundBase * (1f - smoothStep(0.14f, 0.22f, y)) else 0f
@@ -3484,9 +3494,12 @@ class VulvaAnatomySceneMesh {
             dz -= ((0.135f + 0.24f * cavityOpen) + savedBasinDepthForIntroitus) * introEnvelope
             if (insideVestibule > 1e-6f) {
                 val iR = sqrt(iR2)
-                val cRimD = (iR - 1.04f) * (1f / 0.19f)
+                val expV = s.betaVulvaExperimental
+                // Experimental: a fuller, softer rim (hymenal remnant) around the vaginal opening.
+                val cRimD = (iR - 1.04f) * (1f / (if (expV) 0.16f else 0.19f))
                 if (cRimD * cRimD < 16f) {
-                    dz += fastExpNeg(cRimD * cRimD) * (0.018f + 0.010f * fastSin(iAngle * 6f + 0.3f)) * insideVestibule * (0.40f + 0.60f * cavityOpen)
+                    dz += fastExpNeg(cRimD * cRimD) * ((if (expV) 0.025f else 0.018f) + 0.010f * fastSin(iAngle * 6f + 0.3f)) *
+                        insideVestibule * (0.40f + 0.60f * cavityOpen)
                 }
             }
             if (iR2 < 0.88f) {
@@ -3693,8 +3706,13 @@ class VulvaAnatomySceneMesh {
         val wetness = (effVestMask * (0.34f + 0.28f * p.cavityOpen) + uWet + iWet + w.anusWetnessHint).coerceIn(0f, 0.86f)
 
         val closedCleftDarkening = (1f - p.cavityOpen * 0.72f) * effVestMask * 0.42f
-        val introAo = if (w.iR2 < 10.4f) fastExpNeg(w.iR2 * 1.55f) * 0.84f else 0f
-        val urethralAo = if (effVestMask > 1e-6f && w.uR2 < 1.35f) fastExpNeg(w.uR2 * 12.0f) * 0.44f * effVestMask else 0f
+        // Experimental: the opening's darkness stays inside the opening (lit rim) and the meatus shadow is a slit.
+        val introAo = if (s.betaVulvaExperimental) {
+            if (w.iR2 < 6f) fastExpNeg(w.iR2 * 2.6f) * 0.92f else 0f
+        } else if (w.iR2 < 10.4f) fastExpNeg(w.iR2 * 1.55f) * 0.84f else 0f
+        val urethralAo = if (s.betaVulvaExperimental) {
+            if (effVestMask > 1e-6f && w.uSlitR2 < 3f) fastExpNeg(w.uSlitR2 * 5.0f) * 0.50f * effVestMask else 0f
+        } else if (effVestMask > 1e-6f && w.uR2 < 1.35f) fastExpNeg(w.uR2 * 12.0f) * 0.44f * effVestMask else 0f
         val groinColorWeight = if (softEdge) {
             smoothStep(SEAM_C_GROIN_Y_OUTER_LO, -0.38f, y) * (1f - smoothStep(0.40f, SEAM_C_GROIN_Y_OUTER_HI, y))
         } else {
@@ -4353,8 +4371,10 @@ class VulvaAnatomySceneMesh {
                 val archMucosa = ((0.90f * innerFaceMask + 0.40f * (1f - innerFaceMask) * archOuterMucosaFalloff[c]) *
                     (1f - hoodOuterSkin * 0.96f) * (1f - combinedHoodColorW * 0.90f)).coerceIn(0f, 1f)
                 val tangleWetDelta = if (innerTangleMask > 1e-5f) (-innerTangleWave * 0.22f + 0.08f) * innerTangleMask else 0f
-                val archWetness = (((0.64f * innerFaceMask + 0.20f * heightFrac) * (1f - hoodOuterSkin * 0.92f) *
+                val archWetness0 = (((0.64f * innerFaceMask + 0.20f * heightFrac) * (1f - hoodOuterSkin * 0.92f) *
                     (1f - hoodDorsalSkinW * 0.86f) + 0.055f) + tangleWetDelta).coerceIn(0.055f, 0.88f)
+                // Experimental: moisture lives on the inner faces; the outer faces are drier, satin rather than glassy.
+                val archWetness = if (expV) (archWetness0 * (0.42f + 0.58f * innerFaceMask)).coerceIn(0.04f, 0.88f) else archWetness0
 
                 val foldCrevice = (0.5f - 0.5f * radialFoldWave) * heightFrac * labiaMask * wrinkleTension
                 val freeEdgeRim = rimArr[c]
@@ -4363,7 +4383,12 @@ class VulvaAnatomySceneMesh {
                 } else 0f
                 val rawArchPigment = (0.12f + 0.44f * freeEdgeRim * rimOrganicMod * labiaMask +
                     0.16f * freeEdgeRim * hoodMask + foldCrevice * 0.12f + tanglePigDelta).coerceIn(0f, 1f)
-                val archPigment = (rawArchPigment * (1f - combinedHoodColorW * 0.88f)).coerceIn(0f, 1f)
+                val archPigment0 = (rawArchPigment * (1f - combinedHoodColorW * 0.88f)).coerceIn(0f, 1f)
+                // Experimental: a darker, pigmented free edge fading to a lighter, pinker base.
+                val archPigment = if (expV) {
+                    (archPigment0 + (0.32f * freeEdgeRim * rimOrganicMod - 0.10f * (1f - heightFrac) * innerFaceMask) * labiaMask)
+                        .coerceIn(0f, 1f)
+                } else archPigment0
 
                 val rootShadow = archRootShadowInnerU[c] * rowRootShadowInnerMul + archRootShadowOuterU[c] * labiaMask
                 val tangleAoDrop = if (innerTangleMask > 1e-5f) ((-innerTangleWave).coerceAtLeast(0f) * 0.14f) * innerTangleMask else 0f

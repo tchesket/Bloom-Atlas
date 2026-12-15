@@ -96,4 +96,25 @@ class BlossomExperimentalVulvaTest {
         assertTrue("retracted hood must leave the glans apex exposed",
             archTopZ(scene, apexR[0], apexR[1], 0.008f) < apexR[2])
     }
+
+    @Test
+    fun labiaFreeEdgeIsDarkerAndOuterFaceDrierWithFlagOn() {
+        val scene = VulvaAnatomySceneMesh()
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val r = ((scene.archRows - 1) * 0.75f).toInt() // a mid-labia row on the right side
+        fun rowStats(st: VulvaDeformationState): FloatArray {
+            scene.update(st, includeLithotomyBody = true)
+            val d = scene.labiaHoodArchMesh.vertexData
+            var maxPig = 0f
+            for (c in 0 until scene.archCols) maxPig = maxOf(maxPig, d[(r * scene.archCols + c) * n + 9])
+            // outer face, short of the outer seam where the sheet takes the body's own wetness
+            val cs = (scene.archCols / 2) until (scene.archCols * 4 / 5)
+            val outerWet = cs.map { d[(r * scene.archCols + it) * n + 7] }.average().toFloat()
+            return floatArrayOf(maxPig, outerWet)
+        }
+        val off = rowStats(hoodState.copy(betaVulvaExperimental = false))
+        val on = rowStats(hoodState)
+        assertTrue("free edge must be more pigmented: off=${off[0]} on=${on[0]}", on[0] > off[0] + 0.05f)
+        assertTrue("outer face must be drier: off=${off[1]} on=${on[1]}", on[1] < off[1])
+    }
 }
