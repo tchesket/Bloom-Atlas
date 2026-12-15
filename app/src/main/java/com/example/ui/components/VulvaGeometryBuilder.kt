@@ -12,6 +12,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -3034,7 +3035,7 @@ class VulvaAnatomySceneMesh {
         p.baseIntroRy = 0.118f + p.cavityOpen * 0.056f
         p.introGeoR = sqrt(p.baseIntroRx * p.baseIntroRy) * 1.03f
         p.introRoundBase = s.betaV3IntroitusRoundness.coerceIn(0f, 1f)
-        p.apexY = 0.292f + s.hoodRetract * 0.088f
+        p.apexY = hoodApexYFor(s)
         p.invYSpan = 1f / (p.apexY - (-0.448f))
         val maxBaseHalfW = 0.072f + s.hoodRetract * 0.016f + p.asymBase * 0.0048f + p.foldBase * 0.0133f
         val maxSideSpread = max(s.leftInner * 0.145f + s.leftOuter * 0.058f, s.rightInner * 0.145f + s.rightOuter * 0.058f)
@@ -3874,26 +3875,42 @@ class VulvaAnatomySceneMesh {
     // -------------------------------------------------------------------------
     // 2. SNUGLY TUCKED PEARL 3D CLITORAL GLANS (EXACT ANALYTIC NORMALS)
     // -------------------------------------------------------------------------
+    // Experimental vulva: a smaller glans set deeper, so the hood can come down over its upper part and only
+    // the tip shows at rest; retraction lifts the hood and the glans swells forward a little.
+    private fun glansCenterYFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.268f else 0.254f
+    private fun hoodApexYFor(s: VulvaDeformationState) =
+        if (s.betaVulvaExperimental) 0.300f + s.hoodRetract * 0.090f else 0.292f + s.hoodRetract * 0.088f
+    private fun glansSinkFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.018f - 0.007f * s.hoodRetract else 0.008f
+    private fun glansRxFor(s: VulvaDeformationState) =
+        if (s.betaVulvaExperimental) 0.026f + s.hoodRetract * 0.005f else 0.034f + s.hoodRetract * 0.004f
+    private fun glansRyFor(s: VulvaDeformationState) =
+        if (s.betaVulvaExperimental) 0.029f + s.hoodRetract * 0.007f else 0.045f + s.hoodRetract * 0.005f
+    private fun glansRzFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.030f + s.hoodRetract * 0.004f else 0.042f
+    /** Extra inward (downward) reach of the hood's free edge at the apex, fading as the hood retracts. */
+    private fun hoodDropFor(s: VulvaDeformationState) = if (s.betaVulvaExperimental) 0.020f * (1f - s.hoodRetract) else 0f
+
     private fun updateClitoralGlans(s: VulvaDeformationState, includeLithotomy: Boolean) {
         val data = glansMesh.vertexData
-        val centerY = 0.254f
+        val centerY = glansCenterYFor(s)
         // Anchored directly onto the exact recessed upper vestibule floor so there is ZERO gap!
         val floorZ = sampleBodySurfaceZ(0f, centerY, s, includeLithotomy)
-        val baseZ = floorZ - 0.008f
+        val baseZ = floorZ - glansSinkFor(s)
         // v38.0 -> v48.0 HR-linked clitoral glans engorgement: scales smoothly with live HR
         // (0% at 66 BPM -> 27% at 136 BPM -> 50% peak during main event); sentinel -1f preserves legacy 27% fallback.
         val engorgement = resolveClitoralEngorgement(s)
         val glansSwell = (engorgement / 0.27f).coerceIn(0f, 1f)
         val swellScale = 1f + engorgement
-        val rx = (0.034f + s.hoodRetract * 0.004f) * swellScale
-        val ry = (0.045f + s.hoodRetract * 0.005f) * swellScale
-        val rz = 0.042f * swellScale
+        val rx = glansRxFor(s) * swellScale
+        val ry = glansRyFor(s) * swellScale
+        val rz = glansRzFor(s) * swellScale
 
-        val hoodArchRimY = 0.268f + s.hoodRetract * 0.095f
+        val hoodArchRimY = if (s.betaVulvaExperimental) {
+            0.292f + s.hoodRetract * 0.088f - 0.020f - hoodDropFor(s) // the hood's free edge
+        } else 0.268f + s.hoodRetract * 0.095f
         // The floor sample above already carries the rub dent at the glans centre; the pads press the rest in.
         val rubP = syncDetailFrameParams(s)
         val rubCentre = if (rubP.rubW > 1e-5f) rubContactDz(0f, centerY, rubP) else 0f
-        val hoodShadowStrength = 0.58f * (1f - s.hoodRetract * 0.82f)
+        val hoodShadowStrength = (if (s.betaVulvaExperimental) 0.70f else 0.58f) * (1f - s.hoodRetract * 0.82f)
         val glansWetness = (0.94f + 0.06f * glansSwell).coerceIn(0f, 1f)
         val glansPigment = (0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
 
@@ -3949,12 +3966,40 @@ class VulvaAnatomySceneMesh {
     //    s = -1.0 (left posterior fourchette) -> 0.0 (clitoral hood gothic arch)
     //    -> +1.0 (right posterior fourchette), anchored 100% flush to body Z!
     // -------------------------------------------------------------------------
+    /**
+     * Experimental vulva: replaces the pointed top of the arch with a rounded cowl. Each side's rows within
+     * [HOOD_ROUND_S] of the apex follow a quarter ellipse that meets the original curve at the join row, blended
+     * so the tangent there is the original one. The pointed apex fanned its cross-sections into a thin spike.
+     */
+    private fun roundHoodApex(cx: FloatArray, cy: FloatArray, apexY: Float) {
+        val mid = (archRows - 1) / 2f
+        val joinOff = (HOOD_ROUND_S * mid).toInt()
+        for (side in intArrayOf(-1, 1)) {
+            val rJoin = (mid + side * joinOff).roundToInt().coerceIn(0, archRows - 1)
+            val joinS = abs(rJoin - mid) / mid
+            val a = abs(cx[rJoin])
+            val b = apexY - cy[rJoin]
+            var r = rJoin - side
+            while (if (side < 0) r <= mid else r >= mid) {
+                val absS = abs(r - mid) / mid
+                val t = (absS / joinS).coerceIn(0f, 1f)
+                val alpha = t * (PI.toFloat() * 0.5f)
+                val w = 1f - smoothStep(0.55f, 1.0f, t)
+                val rx = side * a * sin(alpha)
+                val ry = apexY - b * (1f - cos(alpha))
+                cx[r] = cx[r] + (rx - cx[r]) * w
+                cy[r] = cy[r] + (ry - cy[r]) * w
+                r -= side
+            }
+        }
+    }
+
     private fun buildArchCenterlineAndNormals(s: VulvaDeformationState, asymS: Float, foldS: Float) {
         val cx = archCx
         val cy = archCy
         val ox = archOx
         val oy = archOy
-        val apexY = 0.292f + s.hoodRetract * 0.088f
+        val apexY = hoodApexYFor(s)
         val bottomY = -0.448f
         val ySpan = apexY - bottomY
 
@@ -3980,11 +4025,13 @@ class VulvaAnatomySceneMesh {
                 val mMask = smoothStep(0.12f, 0.34f, absS) * smoothStep(0.96f, 0.68f, absS)
                 (0.0085f * sin(absS * 12.8f + mPhase) + 0.0048f * cos(absS * 23.4f - mPhase * 1.2f)) * mMask * foldS
             } else 0f
-            val baseHalfWidth = (0.036f + 0.036f * sinArc + hoodMask * s.hoodRetract * 0.016f + archWidthAsym + organicMeander)
+            val hoodWiden = if (s.betaVulvaExperimental) 0.022f * exp(-(arcS / 0.22f).let { it * it }) else 0f
+            val baseHalfWidth = (0.036f + 0.036f * sinArc + hoodMask * s.hoodRetract * 0.016f + archWidthAsym + organicMeander + hoodWiden)
                 .coerceAtLeast(0.022f)
             val dynamicSpread = (innerOpenSide * 0.145f + outerOpenSide * 0.058f) * sideSpreadMask
             cx[r] = signS * (sinArc * (baseHalfWidth + dynamicSpread) + (1f - sinArc) * 0.006f * smoothStep(0.75f, 1.0f, absS))
         }
+        if (s.betaVulvaExperimental) roundHoodApex(cx, cy, apexY)
 
         for (r in 0 until archRows) {
             val rPrev = max(0, r - 1)
@@ -4046,7 +4093,7 @@ class VulvaAnatomySceneMesh {
         val cy = archCy
         val ox = archOx
         val oy = archOy
-        val apexY = 0.292f + s.hoodRetract * 0.088f
+        val apexY = hoodApexYFor(s)
 
         val contS = if (s.betaV3OrganicContinuity) s.betaV3ContinuityStrength.coerceIn(0f, 1f) * 3.0f else 0f
         val asymS = if (s.betaV3AnatomicalAsymmetry) s.betaV3AsymmetryStrength.coerceIn(0f, 1f) * 3.0f else 0f
@@ -4059,11 +4106,15 @@ class VulvaAnatomySceneMesh {
 
         buildArchCenterlineAndNormals(s, asymS, foldS)
 
-        val glansCenterY = 0.254f
-        val glansBaseZ = if (s.betaV2NonInvertingLabiaFold) sampleBodySurfaceZ(0f, glansCenterY, s, includeLithotomy) - 0.008f else 0f
-        val glansRx = 0.034f + s.hoodRetract * 0.004f
-        val glansRy = 0.045f + s.hoodRetract * 0.005f
-        val glansRz = 0.042f
+        val expV = s.betaVulvaExperimental
+        val glansCenterY = glansCenterYFor(s)
+        val glansBaseZ = if (s.betaV2NonInvertingLabiaFold || expV) sampleBodySurfaceZ(0f, glansCenterY, s, includeLithotomy) - glansSinkFor(s) else 0f
+        // Experimental: clear the swollen glans too, so it never pokes through the hood at peak arousal.
+        val glansSwellScale = if (expV) 1f + resolveClitoralEngorgement(s) else 1f
+        val glansRx = glansRxFor(s) * glansSwellScale
+        val glansRy = glansRyFor(s) * glansSwellScale
+        val glansRz = glansRzFor(s) * glansSwellScale
+        val hoodDrop = hoodDropFor(s)
         val activeLut = resolveAnteriorLut(s)
 
         if (lastArchHeightFracAsymS != asymS) {
@@ -4152,8 +4203,9 @@ class VulvaAnatomySceneMesh {
                     0.0062f * cos(absS * 29.8f - bPhase * 1.15f) +
                     0.0032f * sin(absS * 51.2f + bPhase * 0.7f)) * labiaMidArch * labiaMask * foldS
             } else 0f
-            val innerInsetWidth = (0.024f * labiaMidArch * labiaMask + 0.020f * hoodMask + medialBorderWave)
+            val innerInsetWidth0 = (0.024f * labiaMidArch * labiaMask + 0.020f * hoodMask + medialBorderWave)
                 .coerceAtLeast(0.010f * labiaMidArch * labiaMask + 0.018f * hoodMask)
+            val innerInsetWidth = if (expV) innerInsetWidth0 + hoodDrop * hoodMask else innerInsetWidth0
             val rawCrestPos = crestOutwardShift + crestWave
             val effectiveCrestPos = if (nonInv) max(rawCrestPos, -innerInsetWidth * 0.52f) else rawCrestPos
             val baseOuterSkirtWidth = ((0.072f + 0.038f * labiaMidArch) * (0.35f + 0.65f * fourchetteTaper)) * labiaMask +
@@ -4205,9 +4257,12 @@ class VulvaAnatomySceneMesh {
             val hasMedRoot = medRootS > 1e-5f
             val invMedRoot = 1f - medRootS
             val hasBlendS = blendS > 1e-5f
-            val glansInvRx = if (nonInv && hoodMask > 0.02f) 1f / (glansRx * 1.14f) else 0f
-            val glansInvRy = if (nonInv && hoodMask > 0.02f) 1f / (glansRy * 1.14f) else 0f
-            val glansHoodSmooth = if (nonInv && hoodMask > 0.02f) smoothStep(0.02f, 0.14f, hoodMask) else 0f
+            val hoodClears = (nonInv || expV) && hoodMask > 0.02f
+            // Experimental: the hood drapes over a wider footprint with real thickness instead of a skin-thin film.
+            val clearReach = if (expV) 1.30f else 1.14f
+            val glansInvRx = if (hoodClears) 1f / (glansRx * clearReach) else 0f
+            val glansInvRy = if (hoodClears) 1f / (glansRy * clearReach) else 0f
+            val glansHoodSmooth = if (hoodClears) smoothStep(0.02f, 0.14f, hoodMask) else 0f
 
             for (c in 0 until archCols) {
                 val u = archU[c]
@@ -4277,7 +4332,8 @@ class VulvaAnatomySceneMesh {
                     val gV = (py - glansCenterY) * glansInvRy
                     val gR2 = gU * gU + gV * gV
                     if (gR2 < 1.0f) {
-                        val clearanceZ = glansBaseZ + glansRz * sqrt((1f - gR2).coerceAtLeast(0f)) + 0.0035f
+                        val clearanceZ = glansBaseZ + (if (expV) glansRz * clearReach else glansRz) * sqrt((1f - gR2).coerceAtLeast(0f)) +
+                            (if (expV) 0.009f else 0.0035f)
                         if (pz < clearanceZ) {
                             pz += (clearanceZ - pz) * (1f - smoothStep(0.78f, 1.0f, gR2)) * glansHoodSmooth
                         }
@@ -4591,6 +4647,8 @@ class VulvaAnatomySceneMesh {
     }
 
     companion object {
+        /** Experimental hood: arc-length fraction (each side of the apex) rounded into a cowl. */
+        private const val HOOD_ROUND_S = 0.16f
         private const val INV_PATCH_RX = 1f / BlossomSdfBodyBuilder.PATCH_RX
         private const val INV_PATCH_RY = 1f / BlossomSdfBodyBuilder.PATCH_RY
         // High-precision 512-step LUTs replacing ~86,000 Math.pow() calls per labia-spread frame (max error < 3e-6)
