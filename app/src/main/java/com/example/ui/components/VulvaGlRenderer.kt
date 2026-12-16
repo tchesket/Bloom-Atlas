@@ -2107,6 +2107,15 @@ class VulvaGlTextureView(
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
+            if (mesh.blossomCreampieMeshes.isNotEmpty()) {
+                // "Creampie": semen pooled at the opening and running down the perineum, thick translucent liquid.
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+                drawMeshList(mesh.blossomCreampieMeshes, materialType = 13.0f)
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
         } else {
             drawMeshList(mesh.coreMeshes, materialType = 0.0f)
             if (mesh.blossomButtPlugMeshes.isNotEmpty()) {
@@ -3561,6 +3570,24 @@ class VulvaGlTextureView(
                 // -----------------------------------------------------------------
                 // PASS K: CLEAR POLYCARBONATE SPECULUM (+ LED LIGHT MODULE)
                 // -----------------------------------------------------------------
+                if (uMaterialType > 12.5) {
+                    // Semen: thick, pearly, faintly grey-yellow white; milkier where it lies thick (vMat.z), thin and
+                    // clear at its edges, with sharp wet highlights and a soft glow where light passes through it.
+                    vec3 Nc = dot(N, V) < 0.0 ? -N : N;
+                    float ndvC = clamp(dot(Nc, V), 0.0, 1.0);
+                    float thickC = clamp(vMat.z, 0.0, 1.0);
+                    float specC = pow(max(dot(Nc, normalize(Lkey + V)), 0.0), 150.0) * 1.6 +
+                                  pow(max(dot(Nc, normalize(Lfill + V)), 0.0), 70.0) * 0.45 +
+                                  pow(max(dot(Nc, normalize(Lkey + V)), 0.0), 18.0) * 0.10;
+                    float mottle = vnoise3(vRestPos * 140.0);
+                    vec3 baseC = mix(vec3(0.80, 0.80, 0.76), vec3(0.93, 0.92, 0.87), thickC) * (0.94 + 0.10 * mottle);
+                    float wrapC = clamp((dot(Nc, Lkey) + 0.45) / 1.45, 0.0, 1.0);
+                    vec3 colC = baseC * (0.42 + 0.58 * wrapC) + vec3(1.0, 0.97, 0.93) * 0.10 * thickC * (1.0 - wrapC) + vec3(specC);
+                    float alphaC = clamp(0.20 + 0.60 * thickC * thickC + 0.24 * pow(1.0 - ndvC, 3.0) + specC * 0.55, 0.0, 0.9) *
+                        smoothstep(0.0, 0.12, thickC + 0.04);
+                    gl_FragColor = vec4(pow(clamp((colC / (colC + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), alphaC);
+                    return;
+                }
                 if (uMaterialType > 11.5) {
                     // Urine: pale yellow clear liquid, glinting; the stream (w 0) fuller, the puddle (w 1) a thin film.
                     vec3 Nu = dot(N, V) < 0.0 ? -N : N;

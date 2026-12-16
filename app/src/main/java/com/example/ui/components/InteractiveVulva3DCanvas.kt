@@ -1062,6 +1062,8 @@ private const val WATCH_HOLD_JITTER_MS = 4200L
 /** "Urinate": how long a full puddle takes to form, and how long it takes to soak away. */
 private const val URINE_PUDDLE_FILL_SEC = 6.5f
 private const val URINE_SOAK_SEC = 30f
+/** "Creampie": how long wiping it away takes. */
+private const val CREAMPIE_WIPE_SEC = 1.2f
 
 @Composable
 fun InteractiveVulva3DCanvas(
@@ -1156,6 +1158,11 @@ fun InteractiveVulva3DCanvas(
     val urinePhase = remember(sessionState) { mutableFloatStateOf(0f) }
     val urinePuddle = remember(sessionState) { mutableFloatStateOf(0f) }
     var urinating by remember(sessionState) { mutableStateOf(false) }
+    val creampieAmount = remember(sessionState) { mutableFloatStateOf(0f) }
+    val creampieFront = remember(sessionState) { mutableFloatStateOf(0f) }
+    val creampiePulse = remember(sessionState) { mutableFloatStateOf(0f) }
+    val creampiePhase = remember(sessionState) { mutableFloatStateOf(0f) }
+    var creampieActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
@@ -1569,6 +1576,10 @@ fun InteractiveVulva3DCanvas(
             urineFlow = urineFlow,
             urinePhase = urinePhase,
             urinePuddle = urinePuddle,
+            creampieAmount = creampieAmount,
+            creampieFront = creampieFront,
+            creampiePulse = creampiePulse,
+            creampiePhase = creampiePhase,
             moanMouth = moanMouth,
             watchDown = watchDown,
             leftGluteX = leftGluteX,
@@ -2721,6 +2732,42 @@ fun InteractiveVulva3DCanvas(
                 delay(50L)
                 urinePuddle.floatValue = max(0f, urinePuddle.floatValue - 0.05f / URINE_SOAK_SEC)
             }
+        }
+    }
+
+    // "Creampie" (Actions menu): semen seeps from the opening in a handful of gushes, each smaller than the last, pools
+    // at the fourchette and creeps down over the perineum toward the cleft. It stays until the action is tapped again,
+    // when it is wiped away over a second or so.
+    LaunchedEffect(creampieActive) {
+        if (!creampieActive) {
+            while (creampieAmount.floatValue > 0f) {
+                delay(16L)
+                creampieAmount.floatValue = max(0f, creampieAmount.floatValue - 0.016f / CREAMPIE_WIPE_SEC)
+                creampiePulse.floatValue = 0f
+            }
+            creampieFront.floatValue = 0f
+            return@LaunchedEffect
+        }
+        creampieAmount.floatValue = 0f
+        creampieFront.floatValue = 0f
+        val startNs = System.nanoTime()
+        var lastNs = startNs
+        while (true) {
+            delay(16L)
+            val nowNs = System.nanoTime()
+            val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastNs = nowNs
+            val t = (nowNs - startNs) / 1_000_000_000f
+            val amount = max(creampieAmount.floatValue, BlossomCreampieBuilder.amountAt(t))
+            val pulse = BlossomCreampieBuilder.pulseAt(t)
+            val front = BlossomCreampieBuilder.advanceFront(creampieFront.floatValue, amount, pulse, dt)
+            val settled = t > BlossomCreampieBuilder.DURATION_SEC && front == creampieFront.floatValue
+            creampieAmount.floatValue = amount
+            creampiePulse.floatValue = pulse
+            creampieFront.floatValue = front
+            creampiePhase.floatValue = creampiePhase.floatValue + dt
+            // Once all of it is out and the run has stopped, nothing moves until it is wiped.
+            if (settled) break
         }
     }
 
@@ -7500,6 +7547,10 @@ fun InteractiveVulva3DCanvas(
                                                 urineFlow = urineFlow.floatValue,
                                                 urinePhase = urinePhase.floatValue,
                                                 urinePuddle = urinePuddle.floatValue,
+                                                creampieAmount = creampieAmount.floatValue,
+                                                creampieFront = creampieFront.floatValue,
+                                                creampiePulse = creampiePulse.floatValue,
+                                                creampiePhase = creampiePhase.floatValue,
                                                 showBra = showBra
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -8525,6 +8576,23 @@ fun InteractiveVulva3DCanvas(
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    // Tapping it again wipes it away.
+                                    MovementChoicePill(
+                                        label = if (creampieActive) "Creampie (On)" else "Creampie",
+                                        selected = creampieActive,
+                                        tag = "movements_creampie",
+                                        onClick = {
+                                            creampieActive = !creampieActive
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
 
                                 Text(
@@ -10416,6 +10484,10 @@ private class BlossomViewportAnimatables(
     val urineFlow: androidx.compose.runtime.MutableFloatState,
     val urinePhase: androidx.compose.runtime.MutableFloatState,
     val urinePuddle: androidx.compose.runtime.MutableFloatState,
+    val creampieAmount: androidx.compose.runtime.MutableFloatState,
+    val creampieFront: androidx.compose.runtime.MutableFloatState,
+    val creampiePulse: androidx.compose.runtime.MutableFloatState,
+    val creampiePhase: androidx.compose.runtime.MutableFloatState,
     val moanMouth: androidx.compose.runtime.MutableFloatState,
     val watchDown: androidx.compose.runtime.MutableFloatState,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
@@ -10714,6 +10786,10 @@ private fun BlossomGlViewportSync(
         urineFlow = animatables.urineFlow.floatValue,
         urinePhase = animatables.urinePhase.floatValue,
         urinePuddle = animatables.urinePuddle.floatValue,
+        creampieAmount = animatables.creampieAmount.floatValue,
+        creampieFront = animatables.creampieFront.floatValue,
+        creampiePulse = animatables.creampiePulse.floatValue,
+        creampiePhase = animatables.creampiePhase.floatValue,
         showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(

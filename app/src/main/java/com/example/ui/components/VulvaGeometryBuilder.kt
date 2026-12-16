@@ -307,6 +307,12 @@ data class VulvaDeformationState(
     val urineFlow: Float = 0f,
     val urinePhase: Float = 0f,
     val urinePuddle: Float = 0f,
+    // "Creampie" action: how much semen has come out (0..1), how far its run has crept down the perineum (0..1),
+    // a gush swelling the pool at the opening (0..1), and its clock (s)
+    val creampieAmount: Float = 0f,
+    val creampieFront: Float = 0f,
+    val creampiePulse: Float = 0f,
+    val creampiePhase: Float = 0f,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
@@ -1152,6 +1158,12 @@ class VulvaAnatomySceneMesh(
     private var lastUrinePhase = 0f
     private var lastUrinePuddle = 0f
     private var urinePuddleY = Float.NaN
+
+    /** The "Creampie" pool and run (blended, legs view only), and what they were last built at. */
+    var blossomCreampieMeshes: List<DynamicGlMesh> = emptyList()
+        private set
+    private var creampieMesh: DynamicGlMesh? = null
+    private var lastCreampie = FloatArray(4)
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -2046,6 +2058,9 @@ class VulvaAnatomySceneMesh(
             }
             if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle) {
                 updateUrine(state)
+            }
+            if (creampieNeedsUpdate(state, vulvaNeedsUpdate)) {
+                updateCreampie(state)
             }
             if (vulvaNeedsUpdate) {
                 val deferPatchCommit = state.betaRealismFullFrontThigh ||
@@ -4580,6 +4595,33 @@ class VulvaAnatomySceneMesh(
         }
         BlossomUrineBuilder.updateMesh(mesh, 0f, y0, z0, s.urineFlow, s.urinePhase, s.urinePuddle, urinePuddleY, floor)
         if (blossomUrineMeshes.isEmpty()) blossomUrineMeshes = listOf(mesh)
+    }
+
+    /**
+     * Whether the "Creampie" pool and run need rebuilding: when what has come out or how far it has run changes, a
+     * gush swells, the sheen clock has moved on a little, or the skin under it has moved.
+     */
+    private fun creampieNeedsUpdate(s: VulvaDeformationState, skinMoved: Boolean): Boolean {
+        val l = lastCreampie
+        if (s.creampieAmount <= 0f) return blossomCreampieMeshes.isNotEmpty()
+        return skinMoved || blossomCreampieMeshes.isEmpty() ||
+            abs(s.creampieAmount - l[0]) > 0.002f || abs(s.creampieFront - l[1]) > 0.002f ||
+            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - l[3]) > 0.05f
+    }
+
+    /** Builds the "Creampie" pool at the opening and the run down the perineum on the live skin, or clears them. */
+    private fun updateCreampie(s: VulvaDeformationState) {
+        val l = lastCreampie
+        l[0] = s.creampieAmount; l[1] = s.creampieFront; l[2] = s.creampiePulse; l[3] = s.creampiePhase
+        if (s.creampieAmount <= 0f) {
+            if (blossomCreampieMeshes.isNotEmpty()) blossomCreampieMeshes = emptyList()
+            return
+        }
+        val mesh = creampieMesh ?: BlossomCreampieBuilder.createEmptyMesh().also { creampieMesh = it }
+        BlossomCreampieBuilder.updateMesh(mesh, s.creampieAmount, s.creampieFront, s.creampiePulse, s.creampiePhase) { x, y ->
+            sampleBodySurfaceZ(x, y, s, true)
+        }
+        if (blossomCreampieMeshes.isEmpty()) blossomCreampieMeshes = listOf(mesh)
     }
 
     /** Builds the vibrator or tampon in the canal's frame (set by [updateVaginalCanal]) and publishes its grip. */
