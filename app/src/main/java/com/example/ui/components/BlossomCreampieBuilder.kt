@@ -143,9 +143,10 @@ internal object BlossomCreampieBuilder {
                 val y = pcy + sin(ang) * pry * q * edge * down
                 val hq = (1f - q * q).coerceAtLeast(0f).toDouble().pow(0.6).toFloat()
                 // Like a liquid it fills the groove between the labia to a rounded level set from the floor of the
-                // groove (its midline) and thins to a film where the walls rise above that.
+                // groove (its midline) and thins to a film where the walls rise above that. Toward its rim the level
+                // comes back down to the skin, so the rim never stands off where the skin falls away to the side.
                 val skin = surfaceZ(x, y)
-                val level = surfaceZ(0f, y) + ph * hq
+                val level = skin + (surfaceZ(0f, y) - skin) * smoothStep(0f, 0.35f, hq) + ph * hq
                 val z = max(skin + FILM, level)
                 val i = (r * POOL_COLS + c) * st
                 d[i] = x; d[i + 1] = y; d[i + 2] = z
