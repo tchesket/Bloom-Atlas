@@ -840,7 +840,7 @@ class VulvaGlTextureView(
         val rawStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
         // The speculum holds the labia parted (see the scene's speculum spread), so the tissue reads stretched too.
-        val avgStretch = if (currentDeform.showSpeculum && legsMode) max(rawStretch, 0.5f) else rawStretch
+        val avgStretch = if (currentDeform.showSpeculum && legsMode) maxOf(rawStretch, 0.5f) else rawStretch
         GLES20.glUniform1f(uStretchLoc, avgStretch)
         if (uSpecLightLoc >= 0) {
             val sl = mesh.speculumLight
