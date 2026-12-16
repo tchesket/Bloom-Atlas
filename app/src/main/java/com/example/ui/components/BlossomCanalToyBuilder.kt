@@ -449,6 +449,27 @@ internal object BlossomCanalToyBuilder {
         )
     }
 
+    /**
+     * Where her hand holds the vibrator or dildo (world position): partway along the shaft, so the hand stays just
+     * outside her body (within her reach) through the whole stroke. Writes x, y, z into [out]; false for the tampon.
+     */
+    fun handGrip(kind: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, insert: Float, out: FloatArray): Boolean {
+        if (!isToy(kind)) return false
+        val a = tipDepth(kind, insert) - HAND_GRIP_S
+        val v = if (kind == DILDO) dildoBend(HAND_GRIP_S) else 0f
+        out[0] = frame.cx
+        out[1] = frame.cy + frame.dy * a + frame.e2y * v
+        out[2] = frame.cz + frame.dz * a + frame.e2z * v
+        return true
+    }
+
+    /** How far back from the tip her hand holds the toy. */
+    const val HAND_GRIP_S = 0.56f
+
+    /** Where the scene last put her grip on the toy (render thread → touch handling); null without a toy. */
+    @Volatile
+    var publishedHandGrip: FloatArray? = null
+
     /** Insertion after a drag change of [delta]. */
     fun applyDrag(insert: Float, delta: Float): Float = (insert.coerceIn(0f, 1f) + delta).coerceIn(0f, 1f)
 

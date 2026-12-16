@@ -2445,6 +2445,11 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.HAND_OVER_MOUTH) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.HAND_OVER_MOUTH) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.HAND_OVER_MOUTH)
+            val anyToyArmActive =
+                (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.HOLD_TOY) ||
+                (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.HOLD_TOY) ||
+                (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.HOLD_TOY) ||
+                (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.HOLD_TOY)
             val anyClitoralRubActive =
                 (state.leftArmProgress > 0.001f && state.leftArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
@@ -2470,6 +2475,8 @@ class VulvaAnatomySceneMesh(
                     (vulvaNeedsUpdate ||
                         state.leftOuter != lastAppliedArmLeftOuter ||
                         state.rightOuter != lastAppliedArmRightOuter)) ||
+                // Holding the toy: the hand follows it in and out.
+                (anyToyArmActive && vulvaNeedsUpdate) ||
                 (anyClitoralRubActive &&
                     (vulvaNeedsUpdate ||
                         state.clitoralRubAngleRad != lastAppliedClitoralRubAngleRad ||
@@ -2495,6 +2502,12 @@ class VulvaAnatomySceneMesh(
                 val clitoralContact = if (anyClitoralRubActive) {
                     computeClitoralRubTarget(state, includeLithotomy = true)
                 } else null
+                val toyGrip = speculumFrame?.let { f ->
+                    val g = FloatArray(3)
+                    if (!state.showSpeculum && BlossomCanalToyBuilder.handGrip(state.canalToy, f, state.canalToyInsert, g)) {
+                        BlossomArmIkRig.Vec3(g[0], g[1], g[2])
+                    } else null
+                }
                 if (!useIndependentArms) {
                     BlossomArmIkRig.applyArmAndHandPose(
                         bodyMesh = blossomBodyMesh,
@@ -2533,7 +2546,8 @@ class VulvaAnatomySceneMesh(
                         headRollOffset = state.headRollOffset,
                         clitoralContactTarget = clitoralContact,
                         clitoralRubAngleRad = state.clitoralRubAngleRad,
-                        clitoralRubRadiusScale = state.clitoralRubRadiusScale
+                        clitoralRubRadiusScale = state.clitoralRubRadiusScale,
+                        toyGrip = toyGrip
                     )
                     val rightCtx = BlossomArmIkRig.ArmPoseContext(
                         liveOuterSpread = state.rightOuter,
@@ -2550,7 +2564,8 @@ class VulvaAnatomySceneMesh(
                         headRollOffset = state.headRollOffset,
                         clitoralContactTarget = clitoralContact,
                         clitoralRubAngleRad = state.clitoralRubAngleRad,
-                        clitoralRubRadiusScale = state.clitoralRubRadiusScale
+                        clitoralRubRadiusScale = state.clitoralRubRadiusScale,
+                        toyGrip = toyGrip
                     )
                     BlossomArmIkRig.applyIndependentArmAndHandPose(
                         bodyMesh = blossomBodyMesh,
@@ -4537,8 +4552,12 @@ class VulvaAnatomySceneMesh(
         if (kind == BlossomCanalToyBuilder.NONE || frame == null) {
             if (blossomCanalToyMeshes.isNotEmpty()) blossomCanalToyMeshes = emptyList()
             BlossomCanalToyBuilder.publishedAnchor = null
+            BlossomCanalToyBuilder.publishedHandGrip = null
             return
         }
+        val grip = FloatArray(3)
+        BlossomCanalToyBuilder.publishedHandGrip =
+            if (BlossomCanalToyBuilder.handGrip(kind, frame, s.canalToyInsert, grip)) grip else null
         val mesh = canalToyMeshByKind[kind] ?: BlossomCanalToyBuilder.createEmptyMesh(kind).also { canalToyMeshByKind[kind] = it }
         BlossomCanalToyBuilder.updateMesh(mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain)
         BlossomCanalToyBuilder.publishedAnchor = BlossomCanalToyBuilder.anchorFor(kind, frame, s.canalToyInsert, mesh)

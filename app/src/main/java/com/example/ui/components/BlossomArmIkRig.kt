@@ -33,7 +33,8 @@ enum class BlossomArmPose(val displayLabel: String, val wireLabel: String) {
     GRAB_BREAST("Grab Breast", "holding breast"),
     HAND_OVER_MOUTH("Over Mouth", "hand over mouth"),
     UPPER_CHEST_REST("Upper Chest", "resting on upper chest"),
-    RUB_CLITORIS("Clit Rub", "rubbing clitoral hood in circles")
+    RUB_CLITORIS("Clit Rub", "rubbing clitoral hood in circles"),
+    HOLD_TOY("Toy", "holding the toy and moving it in and out")
 }
 
 internal object BlossomArmIkRig {
@@ -164,7 +165,9 @@ internal object BlossomArmIkRig {
         val clitoralContactTarget: Vec3? = null,
         val clitoralRubAngleRad: Float = 0f,
         val clitoralRubRadiusScale: Float = 0f,
-        val breastAsymmetry: Boolean = false
+        val breastAsymmetry: Boolean = false,
+        /** Where the hand holds the vibrator or dildo (HOLD_TOY), or null when there is none. */
+        val toyGrip: Vec3? = null
     )
 
     internal data class SideArmIkSolution(
@@ -746,6 +749,37 @@ internal object BlossomArmIkRig {
                 checkBreastClearance = true
             }
 
+            BlossomArmPose.HOLD_TOY -> {
+                // Reaching down beside the hip to the toy: the shoulder drops and comes forward a little for the reach.
+                val reachT = smoothStep(0.05f, 0.65f, p)
+                val grip = ctx.toyGrip ?: Vec3(0f, -0.25f, w0.z + 0.6f)
+                shoulder = Vec3(
+                    s0.x - side * 0.10f * reachT + side * 0.010f * microArm * microFade,
+                    s0.y - 0.24f * reachT + 0.020f * abs(microArm) * microFade,
+                    s0.z + 0.42f * reachT + 0.018f * abs(microArm) * microFade
+                )
+                val uArc = smoothStep(0.0f, 0.64f, p)
+                val arcSin = sin(uArc * PI.toFloat())
+                val b0 = w0
+                val b1 = Vec3(side * 2.2f, 1.0f, w0.z + 0.9f)
+                val b2 = Vec3(side * 0.9f, grip.y + 0.9f, grip.z + 0.5f)
+                val b3 = Vec3(grip.x + side * TOY_WRIST_SIDE, grip.y + TOY_WRIST_UP, grip.z + 0.04f)
+                val wristBase = cubicBezier(b0, b1, b2, b3, uArc)
+                wrist = clampWristReach(shoulder, Vec3(wristBase.x, wristBase.y, wristBase.z + 0.20f * arcSin))
+                orientT = smoothStep(0.16f, 0.62f, p)
+                fingerCurlWeight = smoothStep(0.34f, 0.82f, p)
+                // Palm facing in toward the shaft, the back of the hand out and up, fingers pointing toward her feet
+                // past the shaft so they can wrap round it.
+                dorsalHint = lerpVec(
+                    Vec3(0f, 0f, 1f),
+                    Vec3(side * 0.78f, 0.05f, 0.62f).normalized(),
+                    orientT
+                ).normalized()
+                handAimTarget = Vec3(grip.x - side * 0.04f, grip.y - 0.70f, grip.z + 0.02f)
+                polePose = Vec3(side * 0.62f, 0.10f, 0.78f).normalized()
+                checkBreastClearance = true
+            }
+
             BlossomArmPose.GRAB_BREAST -> {
                 val reachT = smoothStep(0.05f, 0.72f, p)
                 // v67.0 Natural clavicle-coupled shoulder protraction (gentle forward/slightly inward sweep)
@@ -932,6 +966,27 @@ internal object BlossomArmIkRig {
                 }
             }
 
+            BlossomArmPose.HOLD_TOY -> {
+                val grip = ctx.toyGrip
+                val contactW = smoothStep(0.50f, 0.82f, p)
+                if (grip != null && contactW > 1e-4f) {
+                    // The palm against the side of the shaft, the fingers curling round in front of it.
+                    val desired = Vec3(grip.x + side * TOY_PALM_SIDE, grip.y + 0.04f, grip.z)
+                    fun palmCenter(hand: OrthoFrame): Vec3 = hand.origin + hand.axisY * 0.42f - hand.axisZ * 0.05f
+                    val cur0 = palmCenter(poseHand)
+                    val target = cur0 + (desired - cur0) * contactW
+                    for (iter in 0 until 3) {
+                        val residual = target - palmCenter(poseHand)
+                        if (residual.len() < 1e-4f) break
+                        val nextW = clampWristReach(shoulder, wrist + residual)
+                        val shift = nextW - wrist
+                        wrist = nextW
+                        handAimTarget = handAimTarget + shift
+                        poseHand = buildCandidateHandFrame(wrist, handAimTarget)
+                    }
+                }
+            }
+
             BlossomArmPose.GRAB_BREAST -> {
                 val contactW = smoothStep(0.56f, 0.88f, p)
                 if (contactW > 1e-4f) {
@@ -1087,7 +1142,8 @@ internal object BlossomArmIkRig {
 
         // Iterative live SDF clearance pass: pushes elbow/forearm outward (+side X, +Z) whenever any
         // upper-arm or forearm station approaches the torso, flank, ribcage, or breast dome!
-        val isOneHandV = pose == BlossomArmPose.SPREAD_LABIA_1H_V || pose == BlossomArmPose.RUB_CLITORIS
+        val isOneHandV = pose == BlossomArmPose.SPREAD_LABIA_1H_V || pose == BlossomArmPose.RUB_CLITORIS ||
+            pose == BlossomArmPose.HOLD_TOY
         val oneHandVActive = if (isOneHandV) smoothStep(0.28f, 0.58f, p) else 0f
         val torsoClearanceRadius = 0.22f + 0.055f * oneHandVActive
         val breastClearanceMargin = 0.19f + 0.055f * oneHandVActive
@@ -1664,6 +1720,41 @@ internal object BlossomArmIkRig {
                 )
             }
 
+            BlossomArmPose.HOLD_TOY -> when (fingerIndex) {
+                // A firm grip round the shaft: the fingers curl round it, the thumb wraps across from the other side.
+                0 -> FingerFlexPose(
+                    mcpFlexRad = 0.42f * w + 0.10f * m,
+                    pipFlexRad = 0.62f * w + 0.12f * m,
+                    dipFlexRad = 0f,
+                    splayRad = -0.18f * w,
+                    rollRad = 0.62f * w
+                )
+                1 -> FingerFlexPose(
+                    mcpFlexRad = 0.86f * w + 0.10f * m,
+                    pipFlexRad = 1.02f * w + 0.12f * m,
+                    dipFlexRad = 0.52f * w + 0.08f * m,
+                    splayRad = -0.04f * w
+                )
+                2 -> FingerFlexPose(
+                    mcpFlexRad = 0.92f * w + 0.10f * m,
+                    pipFlexRad = 1.08f * w + 0.12f * m,
+                    dipFlexRad = 0.56f * w + 0.08f * m,
+                    splayRad = 0f
+                )
+                3 -> FingerFlexPose(
+                    mcpFlexRad = 0.98f * w + 0.10f * m,
+                    pipFlexRad = 1.14f * w + 0.12f * m,
+                    dipFlexRad = 0.58f * w + 0.08f * m,
+                    splayRad = +0.04f * w
+                )
+                else -> FingerFlexPose(
+                    mcpFlexRad = 1.04f * w + 0.10f * m,
+                    pipFlexRad = 1.18f * w + 0.12f * m,
+                    dipFlexRad = 0.60f * w + 0.08f * m,
+                    splayRad = +0.08f * w
+                )
+            }
+
             BlossomArmPose.RUB_CLITORIS -> when (fingerIndex) {
                 // Softly aligned index & middle fingers resting together on the clitoral hood/glans
                 0 -> FingerFlexPose(
@@ -1863,6 +1954,7 @@ internal object BlossomArmIkRig {
         val needsThighClearance = sol.pose == BlossomArmPose.SPREAD_LABIA_2H ||
             sol.pose == BlossomArmPose.SPREAD_LABIA_1H_V ||
             sol.pose == BlossomArmPose.RUB_CLITORIS ||
+            sol.pose == BlossomArmPose.HOLD_TOY ||
             (sol.poseTransition < 0.999f &&
                 (sol.fromPose == BlossomArmPose.SPREAD_LABIA_2H ||
                     sol.fromPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
@@ -2713,6 +2805,14 @@ internal object BlossomArmIkRig {
         headPitch = deform.headPitch,
         headRollOffset = deform.headRollOffset,
         clitoralRubAngleRad = deform.clitoralRubAngleRad,
-        clitoralRubRadiusScale = deform.clitoralRubRadiusScale
+        clitoralRubRadiusScale = deform.clitoralRubRadiusScale,
+        toyGrip = if (BlossomCanalToyBuilder.isToy(deform.canalToy) && !deform.showSpeculum) {
+            BlossomCanalToyBuilder.publishedHandGrip?.let { Vec3(it[0], it[1], it[2]) }
+        } else null
     )
+
+    /** HOLD_TOY: the wrist out to the side of and above the grip, and the palm's offset beside the shaft. */
+    private const val TOY_WRIST_SIDE = 0.20f
+    private const val TOY_WRIST_UP = 0.44f
+    private const val TOY_PALM_SIDE = 0.15f
 }

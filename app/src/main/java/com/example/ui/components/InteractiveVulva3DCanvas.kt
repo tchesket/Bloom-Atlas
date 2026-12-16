@@ -1027,6 +1027,13 @@ private const val TAMPON_WELL_IN = 0.35f
 private const val TAMPON_PULLED_OUT = 0.05f
 private const val TAMPON_STAIN_PER_PULL = 0.22f
 
+/** Her stroke with the vibrator or dildo: insertion it swings about and how far, and its pace (strokes a second). */
+private const val TOY_STROKE_MID = 0.55f
+private const val TOY_STROKE_AMP = 0.33f
+private const val TOY_STROKE_HZ_START = 0.55f
+private const val TOY_STROKE_HZ_END = 1.25f
+private const val TOY_STROKE_RAMP_SEC = 25f
+
 @Composable
 fun InteractiveVulva3DCanvas(
     parts: List<AnatomyPart>,
@@ -2630,6 +2637,40 @@ fun InteractiveVulva3DCanvas(
                 plugMoanIntensity = 0f
                 break
             }
+        }
+    }
+
+    // Holding the vibrator or dildo (HOLD_TOY, by dragging her hand onto it): once her hand has hold of it she works it
+    // in and out, slowly at first and quickening; the toy loop turns that motion into stimulus and moans like the plug's.
+    // Taking the toy away makes her let go.
+    LaunchedEffect(leftArmPose, rightArmPose, canalToy) {
+        val left = leftArmPose == BlossomArmPose.HOLD_TOY
+        val right = rightArmPose == BlossomArmPose.HOLD_TOY
+        if (!left && !right) return@LaunchedEffect
+        if (!BlossomCanalToyBuilder.isToy(canalToy)) {
+            if (left) setSideArmPose(isLeft = true, targetPose = BlossomArmPose.REST)
+            if (right) setSideArmPose(isLeft = false, targetPose = BlossomArmPose.REST)
+            return@LaunchedEffect
+        }
+        val progress = if (left) leftArmProgress else rightArmProgress
+        while (progress.value < 0.97f) delay(16L)
+        val start = canalToyInsert.value
+        var phase = 0f
+        var t = 0f
+        var lastNs = System.nanoTime()
+        while (true) {
+            delay(16L)
+            val nowNs = System.nanoTime()
+            val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastNs = nowNs
+            t += dt
+            val hz = TOY_STROKE_HZ_START + (TOY_STROKE_HZ_END - TOY_STROKE_HZ_START) * min(1f, t / TOY_STROKE_RAMP_SEC)
+            phase += 2f * PI.toFloat() * hz * dt
+            val stroke = TOY_STROKE_MID + TOY_STROKE_AMP * sin(phase)
+            // Eases from wherever the toy was into the stroke over the first second.
+            val e = min(1f, t / 0.9f)
+            val ease = e * e * (3f - 2f * e)
+            canalToyInsert.snapTo((start + (stroke - start) * ease).coerceIn(0f, 1f))
         }
     }
 
