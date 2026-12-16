@@ -1012,7 +1012,11 @@ private data class Pointer3DTrack(
     /** Screen travel of the butt plug base over its full draw-out when this touch landed on the base, else null. */
     val plugTravel: Offset? = null,
     var plugHoldActive: Boolean = false,
-    var plugHoldJob: Job? = null
+    var plugHoldJob: Job? = null,
+    /** Screen travel of the speculum's grip over its full insertion when this touch landed on it, else null. */
+    val specTravel: Offset? = null,
+    var specHoldActive: Boolean = false,
+    var specHoldJob: Job? = null
 )
 
 @Composable
@@ -1099,6 +1103,8 @@ fun InteractiveVulva3DCanvas(
     // Butt plug draw-out (0 seated .. 1 bulb in the ring): press-and-hold the base, then drag along its axis
     val buttPlugWithdraw = remember(sessionState) { Animatable(0f) }
     var buttPlugHeld by remember(sessionState) { mutableStateOf(false) }
+    // Speculum insertion (0 = tips just past the opening, 1 = at the vault); it stays where it is let go.
+    val speculumInsert = remember(sessionState) { Animatable(0f) }
     var plugMoanActive by remember(sessionState) { mutableStateOf(false) }
     var plugMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     // Subtle elastic buttock soft-tissue channels + natural interval eyelid blink
@@ -1216,6 +1222,8 @@ fun InteractiveVulva3DCanvas(
     val clitoralRubActive = showExperimentalLegs &&
         (leftArmPose == BlossomArmPose.RUB_CLITORIS || rightArmPose == BlossomArmPose.RUB_CLITORIS)
     var showButtPlug by sessionState.showButtPlugState
+    var showSpeculum by sessionState.showSpeculumState
+    var speculumLightOn by sessionState.speculumLightState
     var showBra by sessionState.showBraState
     var peakAudioEnabled by sessionState.peakAudioEnabledState
     var voiceClipSetOrdinal by sessionState.voiceClipSetOrdinalState
@@ -1486,6 +1494,7 @@ fun InteractiveVulva3DCanvas(
             headPitch = headPitch,
             manualMouthOpen = manualMouthOpen,
             buttPlugWithdraw = buttPlugWithdraw,
+            speculumInsert = speculumInsert,
             leftGluteX = leftGluteX,
             leftGluteY = leftGluteY,
             rightGluteX = rightGluteX,
@@ -2433,6 +2442,10 @@ fun InteractiveVulva3DCanvas(
 
     // Butt plug hold-and-drag: while a finger holds the base, the stretch and motion of the plug drive heart-rate
     // stimulus and moans; let go and the ring draws it back in (BlossomButtPlugDrag.settle), moans easing as it seats.
+    LaunchedEffect(showSpeculum) {
+        // Each time it is added it starts barely in, tips just past the opening.
+        if (!showSpeculum) speculumInsert.snapTo(0f)
+    }
     LaunchedEffect(showButtPlug, buttPlugHeld) {
         if (!showButtPlug) {
             buttPlugWithdraw.snapTo(0f)
@@ -6883,6 +6896,7 @@ fun InteractiveVulva3DCanvas(
                                                 tracks.remove(removedIds[ri])?.let { gone ->
                                                     gone.mouthHoldJob?.cancel()
                                                     gone.plugHoldJob?.cancel()
+                                                    gone.specHoldJob?.cancel()
                                                     if (gone.plugHoldActive) {
                                                         buttPlugHeld = tracks.values.any { it.plugHoldActive }
                                                     }
@@ -6996,6 +7010,7 @@ fun InteractiveVulva3DCanvas(
                                         var dHeadPitch = 0f
                                         var dManualMouth = 0f
                                         var dPlugFollow = 0f
+                                        var dSpecInsert = 0f
                                         var dLeftGluteX = 0f
                                         var dLeftGluteY = 0f
                                         var dRightGluteX = 0f
@@ -7021,11 +7036,17 @@ fun InteractiveVulva3DCanvas(
                                         var cachedLiveDeform: VulvaDeformationState? = null
                                         fun getLiveDeform(): VulvaDeformationState {
                                             cachedLiveDeform?.let { return it }
+                                            val legLabia = legCoupledLabia(
+                                                leftOuterSpread.value, rightOuterSpread.value, leftInnerOpen.value, rightInnerOpen.value,
+                                                leftLegSpread.value, rightLegSpread.value, latestVulvaRealism.legsMoveLabia,
+                                                latestVulvaRealism.pressTogether, vulvaElasticMaxSpread(latestBetaVulvaElasticity),
+                                                latestVulvaRealism.closerRest
+                                            )
                                             return VulvaDeformationState(
-                                                leftOuter = leftOuterSpread.value,
-                                                rightOuter = rightOuterSpread.value,
-                                                leftInner = leftInnerOpen.value,
-                                                rightInner = rightInnerOpen.value,
+                                                leftOuter = legLabia[0],
+                                                rightOuter = legLabia[1],
+                                                leftInner = legLabia[2],
+                                                rightInner = legLabia[3],
                                                 hoodRetract = hoodRetraction.value,
                                                 leftPullX = leftPullX.value,
                                                 leftPullY = leftPullY.value,
@@ -7072,6 +7093,9 @@ fun InteractiveVulva3DCanvas(
                                                 rightGluteY = rightGluteY.value,
                                                 showButtPlug = showButtPlug,
                                                 buttPlugWithdraw = if (showButtPlug) buttPlugWithdraw.value else 0f,
+                                                showSpeculum = showSpeculum,
+                                                speculumInsert = if (showSpeculum) speculumInsert.value else 0f,
+                                                speculumLight = speculumLightOn,
                                                 showBra = showBra
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -7102,7 +7126,14 @@ fun InteractiveVulva3DCanvas(
                                                 } else {
                                                     null
                                                 }
-                                                val zone = if (plugTravel != null) TouchTargetZone.NONE else hitResult.zone
+                                                val specTravel = if (showSpeculum && plugTravel == null && latestShowFullBody) {
+                                                    BlossomSpeculumBuilder.publishedAnchor?.let { anchor ->
+                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                                val zone = if (plugTravel != null || specTravel != null) TouchTargetZone.NONE else hitResult.zone
                                                 val startLocal = hitResult.vulvaLocalNorm ?: rawScreen
                                                 val track = Pointer3DTrack(
                                                     lastPos = pos,
@@ -7119,8 +7150,24 @@ fun InteractiveVulva3DCanvas(
                                                         else -> null
                                                     },
                                                     headModeLocked = !hitResult.isLowerMouthChin,
-                                                    plugTravel = plugTravel
+                                                    plugTravel = plugTravel,
+                                                    specTravel = specTravel
                                                 )
+                                                if (specTravel != null) {
+                                                    // Press-and-hold on the speculum's outer end, then drag along the canal to slide it in or out
+                                                    track.specHoldJob = coroutineScope.launch {
+                                                        delay(BlossomButtPlugDrag.HOLD_ACTIVATION_MS)
+                                                        track.specHoldActive = true
+                                                        sessionState.recordTouchTelemetry(
+                                                            regionLabel = "speculum",
+                                                            actionType = "hold",
+                                                            isOngoing = true
+                                                        )
+                                                        if (latestHapticsEnabled) {
+                                                            hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                        }
+                                                    }
+                                                }
                                                 if (plugTravel != null) {
                                                     // Press-and-hold on the plug base, like the mouth: then drag along its axis
                                                     track.plugHoldJob = coroutineScope.launch {
@@ -7249,6 +7296,14 @@ fun InteractiveVulva3DCanvas(
                                                                 }
                                                             } else if (hypot(pos.x - existing.startPos.x, pos.y - existing.startPos.y) > holdSlopPx) {
                                                                 existing.plugHoldJob?.cancel()
+                                                            }
+                                                        }
+                                                        val specTravel = existing.specTravel
+                                                        if (specTravel != null) {
+                                                            if (existing.specHoldActive) {
+                                                                dSpecInsert += BlossomSpeculumBuilder.dragToInsertDelta(rawDx, rawDy, specTravel.x, specTravel.y)
+                                                            } else if (hypot(pos.x - existing.startPos.x, pos.y - existing.startPos.y) > holdSlopPx) {
+                                                                existing.specHoldJob?.cancel()
                                                             }
                                                         }
                                                     }
@@ -7607,6 +7662,12 @@ fun InteractiveVulva3DCanvas(
                                             val nextWithdraw = BlossomButtPlugDrag.applyDrag(buttPlugWithdraw.value, dPlugFollow)
                                             coroutineScope.launch {
                                                 buttPlugWithdraw.snapTo(nextWithdraw)
+                                            }
+                                        }
+                                        if (dSpecInsert != 0f) {
+                                            val nextInsert = BlossomSpeculumBuilder.applyDrag(speculumInsert.value, dSpecInsert)
+                                            coroutineScope.launch {
+                                                speculumInsert.snapTo(nextInsert)
                                             }
                                         }
                                     }
@@ -8470,6 +8531,71 @@ fun InteractiveVulva3DCanvas(
 
             item {
                 FilterChip(
+                    selected = showSpeculum,
+                    onClick = {
+                        showSpeculum = !showSpeculum
+                        if (showSpeculum) showExperimentalLegs = true
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_speculum"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = if (showSpeculum) {
+                                "Remove the speculum from Blossom"
+                            } else {
+                                "Insert a clear speculum into Blossom; press and hold its handle end, then drag to slide it in"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (showSpeculum) "Remove Speculum" else "Add Speculum",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
+            if (showSpeculum) {
+                item {
+                    FilterChip(
+                        selected = speculumLightOn,
+                        onClick = {
+                            speculumLightOn = !speculumLightOn
+                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                        },
+                        modifier = Modifier.testTag("toggle_blossom_speculum_light"),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = if (speculumLightOn) "Turn the speculum light off" else "Turn the speculum light on",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (speculumLightOn) "Speculum Light: On" else "Speculum Light: Off",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+            }
+
+            item {
+                FilterChip(
                     selected = showBra,
                     onClick = {
                         showBra = !showBra
@@ -9320,7 +9446,40 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
         VulvaRealismRow(
             "Fuller outer labia", "Plumper, rounder outer labia that roll down into the groove beside the inner labia, with darker skin and no ripple bands",
             "toggle_vr_fuller_outer_labia", realism.fullerOuterLabia
-        ) { realism.copy(fullerOuterLabia = it) }
+        ) { realism.copy(fullerOuterLabia = it) },
+        VulvaRealismRow(
+            "Legs move the labia", "Spreading her legs wide parts the labia a little; closing them presses the labia together a little",
+            "toggle_vr_legs_move_labia", realism.legsMoveLabia
+        ) { realism.copy(legsMoveLabia = it) },
+        VulvaRealismRow(
+            "Natural clitoral hood", "A broader, rounder hood with a rolled edge, and a less glassy glans in its shadow",
+            "toggle_vr_natural_hood", realism.naturalHood
+        ) { realism.copy(naturalHood = it) },
+        VulvaRealismRow(
+            "Tissue texture", "Fine grain, soft folds and uneven colour on the vestibule and inner labia; pores instead of lines on the outer labia",
+            "toggle_vr_tissue_texture", realism.tissueTexture
+        ) { realism.copy(tissueTexture = it) },
+        VulvaRealismRow(
+            "Anus detail", "Uneven radial folds and a puckered centre with a gradual darker ring, instead of an even star",
+            "toggle_vr_anal_detail", realism.analDetail
+        ) { realism.copy(analDetail = it) },
+        VulvaRealismRow(
+            "Closer resting labia", "At rest the labia sit a little closer together; a full spread still opens them as wide",
+            "toggle_vr_closer_rest", realism.closerRest
+        ) { realism.copy(closerRest = it) },
+        VulvaRealismRow(
+            "Shallower vestibule", "A shallower vestibule whose sides slope gently up to the inner labia, instead of a deep, steep-walled trench",
+            "toggle_vr_shallow_vestibule", realism.shallowVestibule
+        ) { realism.copy(shallowVestibule = it) },
+        VulvaRealismRow(
+            "Seamless inner labia", "The inner labia rise smoothly out of the vestibule floor, without a see-through band or seam line at their base",
+            "toggle_vr_seamless_inner_labia", realism.seamlessInnerLabia
+        ) { realism.copy(seamlessInnerLabia = it) },
+        VulvaRealismRow(
+            "Vaginal canal", "Models the canal behind the opening, with folded walls and the cervix at its end. " +
+                "At rest the opening is a shut slit; the canal shows only as far as it gapes, so best seen with \"Closed vaginal opening\" off",
+            "toggle_vr_vaginal_canal", realism.vaginalCanal
+        ) { realism.copy(vaginalCanal = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {
@@ -9718,6 +9877,7 @@ private class BlossomViewportAnimatables(
     val headPitch: Animatable<Float, AnimationVector1D>,
     val manualMouthOpen: Animatable<Float, AnimationVector1D>,
     val buttPlugWithdraw: Animatable<Float, AnimationVector1D>,
+    val speculumInsert: Animatable<Float, AnimationVector1D>,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
     val leftGluteY: Animatable<Float, AnimationVector1D>,
     val rightGluteX: Animatable<Float, AnimationVector1D>,
@@ -9826,11 +9986,19 @@ private fun BlossomGlViewportSync(
             .coerceIn(activeLegMinSpread, 1f)
     }
 
+    // Beta "Legs move the labia" and "Closer resting labia": the spread each side of the labia shows.
+    val legLabia = legCoupledLabia(
+        animatables.leftOuterSpread.value, animatables.rightOuterSpread.value,
+        animatables.leftInnerOpen.value, animatables.rightInnerOpen.value,
+        effectiveLeftLegSpread, effectiveRightLegSpread, sessionState.vulvaRealism.legsMoveLabia,
+        sessionState.vulvaRealism.pressTogether, vulvaElasticMaxSpread(sessionState.effectiveVulvaElasticity),
+        sessionState.vulvaRealism.closerRest
+    )
     val currentDeform = VulvaDeformationState(
-        leftOuter = animatables.leftOuterSpread.value,
-        rightOuter = animatables.rightOuterSpread.value,
-        leftInner = animatables.leftInnerOpen.value,
-        rightInner = animatables.rightInnerOpen.value,
+        leftOuter = legLabia[0],
+        rightOuter = legLabia[1],
+        leftInner = legLabia[2],
+        rightInner = legLabia[3],
         hoodRetract = animatables.hoodRetraction.value,
         leftPullX = animatables.leftPullX.value,
         leftPullY = animatables.leftPullY.value,
@@ -9994,6 +10162,9 @@ private fun BlossomGlViewportSync(
         rightLegExtend = animatables.rightLegExtend.value,
         showButtPlug = sessionState.showButtPlug,
         buttPlugWithdraw = if (sessionState.showButtPlug) animatables.buttPlugWithdraw.value else 0f,
+        showSpeculum = sessionState.showSpeculum,
+        speculumInsert = if (sessionState.showSpeculum) animatables.speculumInsert.value else 0f,
+        speculumLight = sessionState.speculumLight,
         showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(
