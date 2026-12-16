@@ -7393,7 +7393,10 @@ class BlossomGeometryUnitTest {
             }
             val tipPullBackY = scrunchMinTipY - restMinTipY
             val knuckleArchRiseZ = scrunchMaxMidZ - restMaxMidZ
-            assertTrue("Scrunched toe tips must curl strongly backward (ik=$useIk, pullBackY=$tipPullBackY)", tipPullBackY > 0.11f)
+            // "Strongly": over a quarter of the big toe's length (0.11 at the old 0.405 length; the curl angle sets it,
+            // so shorter toes pull back proportionally less).
+            val halluxLen = BlossomSdfBodyBuilder.BLOSSOM_TOE_SPECS[0].length
+            assertTrue("Scrunched toe tips must curl strongly backward (ik=$useIk, pullBackY=$tipPullBackY)", tipPullBackY > 0.27f * halluxLen)
             assertTrue("Scrunched toe knuckles must arch visibly upward (ik=$useIk, archRiseZ=$knuckleArchRiseZ)", knuckleArchRiseZ > 0.045f)
             assertTrue("Scrunched toes must never clip below exam mattress (ik=$useIk, minZ=$scrunchMinZ >= $floorGuard)", scrunchMinZ >= floorGuard)
 
