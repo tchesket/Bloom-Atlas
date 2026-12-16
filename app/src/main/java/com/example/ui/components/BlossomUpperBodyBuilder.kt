@@ -204,8 +204,10 @@ internal object BlossomUpperBodyBuilder {
 
     const val PALM_COLS = 37
     const val PALM_ROWS = 22
-    const val FINGER_COLS = 16
-    const val FINGER_ROWS = 18
+    // Fine enough round and along each finger for the knuckles, joint creases and nail folds modelled below to show
+    // (at 16 x 18 they fell between rows and the fingers read as smooth, faceted tubes).
+    const val FINGER_COLS = 24
+    const val FINGER_ROWS = 36
     const val NAIL_COLS = 10
     const val NAIL_ROWS = 8
 

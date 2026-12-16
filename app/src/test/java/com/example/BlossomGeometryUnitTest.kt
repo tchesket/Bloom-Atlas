@@ -155,7 +155,7 @@ class BlossomGeometryUnitTest {
             if (y < handsMinY) handsMinY = y
             if (ax > handsMaxAbsX) handsMaxAbsX = ax
         }
-        assertTrue("Hands mesh should contain 10 sculpted articulated fingers (2880 verts), got ${hands.vertexCount}", hands.vertexCount == 2880)
+        assertTrue("Hands mesh should contain 10 sculpted articulated fingers (8640 verts), got ${hands.vertexCount}", hands.vertexCount == 10 * BlossomUpperBodyBuilder.FINGER_ROWS * BlossomUpperBodyBuilder.FINGER_COLS && hands.vertexCount == 8640)
         assertTrue("Middle fingertips should reach naturally beside upper-to-mid thighs (handsMinY < -0.90), got $handsMinY", handsMinY < -0.90f)
         assertTrue("Relaxed hands should rest cleanly beside hips without clipping (handsMaxAbsX > 2.40), got $handsMaxAbsX", handsMaxAbsX > 2.40f)
 

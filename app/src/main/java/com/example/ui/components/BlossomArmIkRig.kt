@@ -1527,7 +1527,8 @@ internal object BlossomArmIkRig {
         val spec = BlossomUpperBodyBuilder.BLOSSOM_FINGER_SPECS[1]
         val flex = fingerFlexForIndex(1, fingerCurlWeight, microCurl = 0f, relaxedHands = false)
         val rows = BlossomUpperBodyBuilder.FINGER_ROWS
-        val firstRow = 11
+        // The distal end of the finger: from eleven twelfths of the way along its shaft (row 11 of 18 originally).
+        val firstRow = kotlin.math.round((rows - 6) * 11f / 12f).toInt()
         val count = rows - firstRow
         val ptsX = FloatArray(count)
         val ptsY = FloatArray(count)

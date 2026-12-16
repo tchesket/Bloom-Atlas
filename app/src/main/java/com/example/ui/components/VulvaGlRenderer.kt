@@ -4284,14 +4284,14 @@ class VulvaGlTextureView(
                     // Clearer delicate warm peach-ivory lunula half-moon near cuticle & crisp sheer ivory free edge
                     float lunulaCurve = 0.23 * (1.0 - 0.72 * uMid * uMid) * (1.0 - 0.34 * isToe);
                     float lunulaMask = (1.0 - smoothstep(lunulaCurve - 0.045, lunulaCurve + 0.045, nailV)) * smoothstep(0.01, 0.075, nailV);
-                    float tipCurve = 0.82 - 0.055 * uMid * uMid + 0.045 * isToe;
+                    float tipCurve = 0.87 - 0.055 * uMid * uMid + 0.03 * isToe;
                     float freeEdge = smoothstep(tipCurve - 0.042, tipCurve + 0.052, nailV);
                     float onychodermalBand = exp(-sq((nailV - (tipCurve - 0.045)) / 0.036)) * (1.0 - 0.35 * isToe);
                     vec3 warmIvory = vec3(1.00, 0.93, 0.87);
 
-                    vec3 nailAlbedo = mix(nailBed, mix(nailBed, warmIvory, 0.38), lunulaMask);
+                    vec3 nailAlbedo = mix(nailBed, mix(nailBed, warmIvory, 0.16), lunulaMask);
                     nailAlbedo = mix(nailAlbedo, nailBed * vec3(0.95, 0.84, 0.83), onychodermalBand * 0.28);
-                    nailAlbedo = mix(nailAlbedo, warmIvory, freeEdge * mix(0.46, 0.34, isToe));
+                    nailAlbedo = mix(nailAlbedo, warmIvory, freeEdge * mix(0.30, 0.26, isToe));
                     // Delicate warm proximal cuticle fold & lateral nail-wall crevice shadow
                     float cuticleCrease = (1.0 - smoothstep(0.0, 0.095, nailV)) * 0.09;
                     float lateralFold = smoothstep(0.74, 1.0, uMid) * 0.08;
@@ -4303,7 +4303,7 @@ class VulvaGlTextureView(
                     vec3 nailSideAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
                     vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.018 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
                     if (uBetaRealismFlags3.w > 0.5) {
-                        nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.46), lunulaMask * 0.45);
+                        nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.30), lunulaMask * 0.15);
                         nailAlbedo *= mix(0.978, 1.022, nailMicroRidge);
                     }
 
