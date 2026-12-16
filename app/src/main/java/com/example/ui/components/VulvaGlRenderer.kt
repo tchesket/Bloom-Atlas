@@ -3532,7 +3532,8 @@ class VulvaGlTextureView(
                                   pow(max(dot(Ns, normalize(Lfill + V)), 0.0), 90.0) * 0.35;
                     float lightOn = clamp(uSpecLight.w, 0.0, 1.0);
                     vec3 colS = vec3(0.80, 0.88, 0.95) * (0.45 + 0.55 * edgeS) + vec3(1.0) * specS;
-                    float alphaS = clamp(0.035 + 0.45 * fres + 0.22 * edgeS + specS * 0.8, 0.0, 0.92);
+                    // Clear plastic: faint face-on, only a little milkier edge-on, so stacked blade walls stay see-through.
+                    float alphaS = clamp(0.015 + 0.20 * fres + 0.08 * edgeS + specS * 0.6, 0.0, 0.55);
                     if (vMat.w > 10.5) {
                         // LED module: grey housing, glowing warm white when on
                         colS = mix(vec3(0.42, 0.45, 0.50) * (0.5 + 0.5 * edgeS) + vec3(specS), vec3(1.25, 1.22, 1.12), lightOn);
@@ -3541,7 +3542,7 @@ class VulvaGlTextureView(
                         // Light piped through the clear plastic: edges glow, brightest near the module
                         float pipe = lightOn * (1.0 - 0.6 * clamp(vMat.y, 0.0, 1.0));
                         colS += vec3(0.92, 0.96, 1.0) * pipe * (0.06 + 0.40 * edgeS);
-                        alphaS = clamp(alphaS + pipe * 0.10 * edgeS, 0.0, 0.95);
+                        alphaS = clamp(alphaS + pipe * 0.05 * edgeS, 0.0, 0.60);
                     }
                     vec3 mappedS = pow(clamp((colS / (colS + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01));
                     gl_FragColor = vec4(mappedS, alphaS);

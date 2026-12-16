@@ -3692,7 +3692,8 @@ class VulvaAnatomySceneMesh(
         val t = (y - anchor) / LABIA_PULL_SIGMA_Y
         val along = fastExpNeg(t * t)
         val attached = smoothStep(LABIA_PULL_TOP_Y, LABIA_PULL_TOP_Y - 0.12f, y) * smoothStep(LABIA_PULL_BOTTOM_Y, LABIA_PULL_BOTTOM_Y + 0.12f, y)
-        val lateral = smoothStep(0f, 0.045f, ax) * smoothStep(LABIA_PULL_OUTER_X, LABIA_PULL_OUTER_X - 0.16f, ax)
+        // A long fade toward the thigh, so a strong outward pull stretches the outer labia rather than folding them.
+        val lateral = smoothStep(0f, 0.045f, ax) * smoothStep(LABIA_PULL_OUTER_X, LABIA_PULL_OUTER_X - 0.28f, ax)
         return along * attached * lateral
     }
 

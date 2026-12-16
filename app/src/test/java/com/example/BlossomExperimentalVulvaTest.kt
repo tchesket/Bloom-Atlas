@@ -179,8 +179,8 @@ class BlossomExperimentalVulvaTest {
         // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the natural
         // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow,
         // and again for the shut slit opening, the shallower vestibule and the stronger rub, and for the seamless inner-labia
-        // roots and the larger opening; re-record only for an intended change.
-        val recorded = doubleArrayOf(273991.7327326946, 283092.5948006152, 274890.31253858085, 274152.58665904123, 278210.98371037823, 276011.088694904)
+        // roots and the larger opening, and for the longer outer fade of the finger pull; re-record only for an intended change.
+        val recorded = doubleArrayOf(273991.7327326946, 283092.5948006152, 274890.31253858085, 274013.2040056399, 278210.98371037823, 276011.088694904)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals(
@@ -816,7 +816,7 @@ class BlossomExperimentalVulvaTest {
         for (res in floatArrayOf(0f, 0.30f, 0.57f)) {
             val reach = vulvaPullReach(res)
             assertTrue("vertical reach ${reach[2]} vs outward ${reach[0]} at $res",
-                reach[2] >= 0.55f * reach[0] && reach[2] <= 0.85f * reach[0])
+                reach[2] >= 0.35f * reach[0] && reach[2] <= 0.85f * reach[0])
             assertTrue("inward reach ${reach[1]} is the smallest sideways", reach[1] < reach[0])
             // One huge drag lands exactly on the limit, and never past it.
             assertEquals(reach[2], vulvaPullStep(0f, 0f, 0f, 1f, res, -1f)[1], 1e-6f)
