@@ -27,14 +27,17 @@ internal object BlossomUrineBuilder {
     /** Its direction as it leaves: toward her feet (-y) and up off her body (+z). */
     private const val DIR_Y = -0.86f
     private const val DIR_Z = 0.51f
-    /** Stream radius at full flow (about 4 mm), and the puddle's full radius (about 9 cm). */
-    private const val STREAM_R = 0.036f
+    /** Stream radius at full flow (about 2.4 mm), and the puddle's full radius (about 9 cm). */
+    private const val STREAM_R = 0.022f
     private const val PUDDLE_R = 0.80f
 
     private const val STREAM_COLS = 9
     private const val STREAM_ROWS = 56
     private const val PUDDLE_COLS = 41
     private const val PUDDLE_ROWS = 7
+
+    /** The flow through the steady middle of a go, where the puddle forms. */
+    const val STEADY_FLOW = 0.92f
 
     /** How long one go lasts (s). */
     const val DURATION_SEC = 8.6f
@@ -102,7 +105,7 @@ internal object BlossomUrineBuilder {
      * a point at the opening (the renderer draws nothing there worth seeing); with no puddle the puddle does too.
      */
     fun updateMesh(
-        mesh: DynamicGlMesh, x0: Float, y0: Float, z0: Float, flow: Float, phase: Float, puddle: Float,
+        mesh: DynamicGlMesh, x0: Float, y0: Float, z0: Float, flow: Float, phase: Float, puddle: Float, puddleY: Float,
         floorZ: (Float) -> Float
     ) {
         val d = mesh.vertexData
@@ -147,7 +150,8 @@ internal object BlossomUrineBuilder {
         // The puddle: an uneven pool on the mattress round where it lands, spreading toward her feet.
         val base = STREAM_COLS * STREAM_ROWS
         val pr = PUDDLE_R * sqrt(puddle.coerceIn(0f, 1f))
-        val ly = land[1] - 0.12f * pr
+        // The pool stays where the steady stream first landed ([puddleY]); it does not follow the stream.
+        val ly = puddleY - 0.12f * pr
         for (r in 0 until PUDDLE_ROWS) {
             val q = r.toFloat() / (PUDDLE_ROWS - 1)
             for (c in 0 until PUDDLE_COLS) {

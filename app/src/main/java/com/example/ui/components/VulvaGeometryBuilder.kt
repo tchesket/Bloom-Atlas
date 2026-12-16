@@ -1151,6 +1151,7 @@ class VulvaAnatomySceneMesh(
     private var lastUrineFlow = 0f
     private var lastUrinePhase = 0f
     private var lastUrinePuddle = 0f
+    private var urinePuddleY = Float.NaN
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -4564,14 +4565,20 @@ class VulvaAnatomySceneMesh(
         lastUrinePuddle = s.urinePuddle
         if (s.urineFlow <= 0f && s.urinePuddle <= 0f) {
             if (blossomUrineMeshes.isNotEmpty()) blossomUrineMeshes = emptyList()
+            urinePuddleY = Float.NaN
             return
         }
         val mesh = urineMesh ?: BlossomUrineBuilder.createEmptyMesh().also { urineMesh = it }
         val y0 = URETHRA_Y
         val z0 = sampleBodySurfaceZ(0f, y0, s, true) + 0.004f
-        BlossomUrineBuilder.updateMesh(mesh, 0f, y0, z0, s.urineFlow, s.urinePhase, s.urinePuddle) { y ->
-            BlossomBodyBuilder.mattressSurfaceZ(y)
+        val floor: (Float) -> Float = { y -> BlossomBodyBuilder.mattressSurfaceZ(y) }
+        if (urinePuddleY.isNaN()) {
+            // A new puddle: where the steady stream lands; it stays there until it has soaked away.
+            val land = FloatArray(2)
+            BlossomUrineBuilder.landing(y0, z0, BlossomUrineBuilder.STEADY_FLOW, floor, land)
+            urinePuddleY = land[1]
         }
+        BlossomUrineBuilder.updateMesh(mesh, 0f, y0, z0, s.urineFlow, s.urinePhase, s.urinePuddle, urinePuddleY, floor)
         if (blossomUrineMeshes.isEmpty()) blossomUrineMeshes = listOf(mesh)
     }
 
@@ -4608,6 +4615,8 @@ class VulvaAnatomySceneMesh(
         val spec = s.showSpeculum
         val toy = if (spec) BlossomCanalToyBuilder.NONE else s.canalToy
         val on = s.vulvaRealism.vaginalCanal || spec || toy != BlossomCanalToyBuilder.NONE
+        // Aroused and stretched round a vibrator or dildo, the canal lengthens (tents) so it can take more of it.
+        val canalLen = if (BlossomCanalToyBuilder.isToy(toy)) CANAL_LENGTH_TOY else CANAL_LENGTH
         if (on != vaginalCanalVisible) {
             vaginalCanalVisible = on
             blossomSkinMeshes = skinMeshList()
@@ -4688,7 +4697,7 @@ class VulvaAnatomySceneMesh(
         for (j in 1..CANAL_TUBE_RINGS) {
             val sp = j.toFloat() / CANAL_TUBE_RINGS
             val row = 1 + j
-            val along = CANAL_LENGTH * sp
+            val along = canalLen * sp
             val ay = cy + dy * along
             val az = z0 + dz * along
             val taper = smoothStep(0f, 0.35f, sp)
@@ -4826,8 +4835,8 @@ class VulvaAnatomySceneMesh(
 
         // The vault: the end of the tube closes in a dome around the cervix, a rounded knob reaching back toward
         // the opening with a small dimple (the os) at its centre.
-        val endY = cy + dy * CANAL_LENGTH
-        val endZ = z0 + dz * CANAL_LENGTH
+        val endY = cy + dy * canalLen
+        val endZ = z0 + dz * canalLen
         val lastTube = 1 + CANAL_TUBE_RINGS
         if (spec) {
             // Held open by the speculum: the vault spreads to the blades' reach, and the cervix sits in it at its
@@ -5894,6 +5903,8 @@ class VulvaAnatomySceneMesh(
         internal const val CANAL_SURFACE_GAP = 0.008f
         /** Canal length (about 7 cm) and how steeply it climbs into the pelvis as it runs back (about 8 degrees, kept shallow so the vulva keeps its look). */
         internal const val CANAL_LENGTH = 0.62f
+        /** Its length while a vibrator or dildo is in (about 8.8 cm): tented, as when aroused. */
+        internal const val CANAL_LENGTH_TOY = 0.80f
         internal const val CANAL_UP_TILT = 0.14f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f

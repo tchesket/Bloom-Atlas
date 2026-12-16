@@ -3544,8 +3544,9 @@ class VulvaGlTextureView(
                     float specU = pow(max(dot(Nu, normalize(Lkey + V)), 0.0), 120.0) * 1.3 +
                                   pow(max(dot(Nu, normalize(Lfill + V)), 0.0), 60.0) * 0.35;
                     float puddleU = step(0.5, vMat.w);
-                    vec3 colU = vec3(0.99, 0.84, 0.30) * (0.62 + 0.45 * max(dot(Nu, Lkey), 0.0)) + vec3(specU);
-                    float alphaU = clamp(mix(0.58 + 0.30 * fresU, 0.38 * (1.0 - smoothstep(0.75, 1.0, vMat.y)), puddleU) + specU * 0.5, 0.0, 0.92);
+                    // Well hydrated: barely tinted pale straw, mostly clear, its edges and glints doing the work.
+                    vec3 colU = vec3(0.97, 0.94, 0.74) * (0.66 + 0.40 * max(dot(Nu, Lkey), 0.0)) + vec3(specU);
+                    float alphaU = clamp(mix(0.22 + 0.46 * fresU, 0.20 * (1.0 - smoothstep(0.75, 1.0, vMat.y)), puddleU) + specU * 0.6, 0.0, 0.85);
                     gl_FragColor = vec4(pow(clamp((colU / (colU + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), alphaU);
                     return;
                 }

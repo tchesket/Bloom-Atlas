@@ -109,10 +109,13 @@ internal object BlossomCanalToyBuilder {
     /** The items that stir her when moved (the tampon does not). */
     fun isToy(kind: Int): Boolean = kind == VIBRATOR || kind == DILDO
 
-    /** Tip depth past the opening: barely in at 0; at 1 the vibrator is well in and the tampon is wholly inside. */
+    /**
+     * Tip depth past the opening: barely in at 0; at 1 the vibrator or dildo is deep in the (tented) canal and the
+     * tampon is wholly inside.
+     */
     fun tipDepth(kind: Int, insert: Float): Float {
         val i = insert.coerceIn(0f, 1f)
-        return if (kind == TAMPON) 0.08f + 0.46f * i else 0.10f + 0.40f * i
+        return if (kind == TAMPON) 0.08f + 0.46f * i else 0.10f + 0.62f * i
     }
 
     /** The item's radius [s] back from its tip (0 past either end), the same all round. */
@@ -455,16 +458,17 @@ internal object BlossomCanalToyBuilder {
      */
     fun handGrip(kind: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, insert: Float, out: FloatArray): Boolean {
         if (!isToy(kind)) return false
-        val a = tipDepth(kind, insert) - HAND_GRIP_S
-        val v = if (kind == DILDO) dildoBend(HAND_GRIP_S) else 0f
+        val sGrip = handGripS(kind)
+        val a = tipDepth(kind, insert) - sGrip
+        val v = if (kind == DILDO) dildoBend(sGrip) else 0f
         out[0] = frame.cx
         out[1] = frame.cy + frame.dy * a + frame.e2y * v
         out[2] = frame.cz + frame.dz * a + frame.e2z * v
         return true
     }
 
-    /** How far back from the tip her hand holds the toy. */
-    const val HAND_GRIP_S = 0.56f
+    /** How far back from the tip her hand holds the toy: near its base, just in front of the dildo's scrotum. */
+    fun handGripS(kind: Int): Float = if (kind == DILDO) 0.86f else 0.88f
 
     /** Where the scene last put her grip on the toy (render thread → touch handling); null without a toy. */
     @Volatile

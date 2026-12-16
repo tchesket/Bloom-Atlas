@@ -1028,8 +1028,8 @@ private const val TAMPON_PULLED_OUT = 0.05f
 private const val TAMPON_STAIN_PER_PULL = 0.22f
 
 /** Her stroke with the vibrator or dildo: insertion it swings about and how far, and its pace (strokes a second). */
-private const val TOY_STROKE_MID = 0.55f
-private const val TOY_STROKE_AMP = 0.33f
+private const val TOY_STROKE_MID = 0.74f
+private const val TOY_STROKE_AMP = 0.26f
 private const val TOY_STROKE_HZ_START = 0.55f
 private const val TOY_STROKE_HZ_END = 1.25f
 private const val TOY_STROKE_RAMP_SEC = 25f
@@ -1256,6 +1256,8 @@ fun InteractiveVulva3DCanvas(
     var canalToy by sessionState.canalToyState
     var vibratorOn by sessionState.vibratorOnState
     var showItemsMenu by sessionState.showItemsMenuState
+    // Items menu tab: 0 toys and medical items, 1 clothing
+    var itemsTab by remember { mutableStateOf(0) }
     var showBra by sessionState.showBraState
     var peakAudioEnabled by sessionState.peakAudioEnabledState
     var voiceClipSetOrdinal by sessionState.voiceClipSetOrdinalState
@@ -8030,12 +8032,50 @@ fun InteractiveVulva3DCanvas(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = "Items",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFFFEDF1)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Items",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFFFEDF1)
+                                    )
+                                    for ((tabIdx, tabLabel) in listOf("Toys", "Clothing").withIndex()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    itemsTab = tabIdx
+                                                    tap()
+                                                }
+                                                .testTag("items_tab_${tabLabel.lowercase()}")
+                                                .semantics { contentDescription = "$tabLabel items" },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        if (itemsTab == tabIdx) MaterialTheme.colorScheme.primaryContainer
+                                                        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = tabLabel,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (itemsTab == tabIdx) MaterialTheme.colorScheme.onPrimaryContainer
+                                                        else MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
@@ -8053,80 +8093,90 @@ fun InteractiveVulva3DCanvas(
                                     )
                                 }
                             }
-                            VulvaBetaToggleRow(
-                                "Butt plug", "Press and hold its base, then drag to draw it out",
-                                showButtPlug, "toggle_blossom_butt_plug", compact = true
-                            ) {
-                                showButtPlug = !showButtPlug
-                                tap()
-                            }
-                            VulvaBetaToggleRow(
-                                "Speculum", "Clear, with a light. Press and hold its handle end, then drag to slide it in",
-                                showSpeculum, "toggle_blossom_speculum", compact = true
-                            ) {
-                                showSpeculum = !showSpeculum
+                            if (itemsTab == 0) {
+                                VulvaBetaToggleRow(
+                                    "Butt plug", "Press and hold its base, then drag to draw it out",
+                                    showButtPlug, "toggle_blossom_butt_plug", compact = true
+                                ) {
+                                    showButtPlug = !showButtPlug
+                                    tap()
+                                }
+                                VulvaBetaToggleRow(
+                                    "Speculum", "Clear, with a light. Press and hold its handle end, then drag to slide it in",
+                                    showSpeculum, "toggle_blossom_speculum", compact = true
+                                ) {
+                                    showSpeculum = !showSpeculum
+                                    if (showSpeculum) {
+                                        showExperimentalLegs = true
+                                        canalToy = BlossomCanalToyBuilder.NONE
+                                    }
+                                    tap()
+                                }
                                 if (showSpeculum) {
-                                    showExperimentalLegs = true
-                                    canalToy = BlossomCanalToyBuilder.NONE
+                                    VulvaBetaToggleRow(
+                                        "Speculum light", "Shines down the canal",
+                                        speculumLightOn, "toggle_blossom_speculum_light", compact = true
+                                    ) {
+                                        speculumLightOn = !speculumLightOn
+                                        tap()
+                                    }
                                 }
-                                tap()
-                            }
-                            if (showSpeculum) {
                                 VulvaBetaToggleRow(
-                                    "Speculum light", "Shines down the canal",
-                                    speculumLightOn, "toggle_blossom_speculum_light", compact = true
+                                    "Vibrator", "Press and hold its end, then drag to slide it in. Double-tap it to start or stop it",
+                                    canalToy == BlossomCanalToyBuilder.VIBRATOR, "toggle_blossom_vibrator", compact = true
                                 ) {
-                                    speculumLightOn = !speculumLightOn
+                                    if (canalToy == BlossomCanalToyBuilder.VIBRATOR) {
+                                        canalToy = BlossomCanalToyBuilder.NONE
+                                    } else {
+                                        canalToy = BlossomCanalToyBuilder.VIBRATOR
+                                        showSpeculum = false
+                                        showExperimentalLegs = true
+                                    }
                                     tap()
                                 }
-                            }
-                            VulvaBetaToggleRow(
-                                "Vibrator", "Press and hold its end, then drag to slide it in. Double-tap it to start or stop it",
-                                canalToy == BlossomCanalToyBuilder.VIBRATOR, "toggle_blossom_vibrator", compact = true
-                            ) {
                                 if (canalToy == BlossomCanalToyBuilder.VIBRATOR) {
-                                    canalToy = BlossomCanalToyBuilder.NONE
-                                } else {
-                                    canalToy = BlossomCanalToyBuilder.VIBRATOR
-                                    showSpeculum = false
-                                    showExperimentalLegs = true
+                                    VulvaBetaToggleRow(
+                                        "Vibrating", "Or double-tap the vibrator",
+                                        vibratorOn, "toggle_blossom_vibration", compact = true
+                                    ) {
+                                        vibratorOn = !vibratorOn
+                                        tap()
+                                    }
                                 }
-                                tap()
-                            }
-                            if (canalToy == BlossomCanalToyBuilder.VIBRATOR) {
                                 VulvaBetaToggleRow(
-                                    "Vibrating", "Or double-tap the vibrator",
-                                    vibratorOn, "toggle_blossom_vibration", compact = true
+                                    "Dildo", "Purple, shaped like a penis. Press and hold its base, then drag to slide it in",
+                                    canalToy == BlossomCanalToyBuilder.DILDO, "toggle_blossom_dildo", compact = true
                                 ) {
-                                    vibratorOn = !vibratorOn
+                                    if (canalToy == BlossomCanalToyBuilder.DILDO) {
+                                        canalToy = BlossomCanalToyBuilder.NONE
+                                    } else {
+                                        canalToy = BlossomCanalToyBuilder.DILDO
+                                        showSpeculum = false
+                                        showExperimentalLegs = true
+                                    }
                                     tap()
                                 }
-                            }
-                            VulvaBetaToggleRow(
-                                "Dildo", "Purple, shaped like a penis. Press and hold its base, then drag to slide it in",
-                                canalToy == BlossomCanalToyBuilder.DILDO, "toggle_blossom_dildo", compact = true
-                            ) {
-                                if (canalToy == BlossomCanalToyBuilder.DILDO) {
-                                    canalToy = BlossomCanalToyBuilder.NONE
-                                } else {
-                                    canalToy = BlossomCanalToyBuilder.DILDO
-                                    showSpeculum = false
-                                    showExperimentalLegs = true
+                                VulvaBetaToggleRow(
+                                    "Tampon", "Press and hold its string, then drag to slide it in or out",
+                                    canalToy == BlossomCanalToyBuilder.TAMPON, "toggle_blossom_tampon", compact = true
+                                ) {
+                                    if (canalToy == BlossomCanalToyBuilder.TAMPON) {
+                                        canalToy = BlossomCanalToyBuilder.NONE
+                                    } else {
+                                        canalToy = BlossomCanalToyBuilder.TAMPON
+                                        showSpeculum = false
+                                        showExperimentalLegs = true
+                                    }
+                                    tap()
                                 }
-                                tap()
-                            }
-                            VulvaBetaToggleRow(
-                                "Tampon", "Press and hold its string, then drag to slide it in or out",
-                                canalToy == BlossomCanalToyBuilder.TAMPON, "toggle_blossom_tampon", compact = true
-                            ) {
-                                if (canalToy == BlossomCanalToyBuilder.TAMPON) {
-                                    canalToy = BlossomCanalToyBuilder.NONE
-                                } else {
-                                    canalToy = BlossomCanalToyBuilder.TAMPON
-                                    showSpeculum = false
-                                    showExperimentalLegs = true
+                            } else {
+                                VulvaBetaToggleRow(
+                                    "Bra", "Puts a fitted bra on Blossom, or takes it off",
+                                    showBra, "toggle_blossom_bra", compact = true
+                                ) {
+                                    showBra = !showBra
+                                    tap()
                                 }
-                                tap()
                             }
                         }
                     }
@@ -8892,111 +8942,6 @@ fun InteractiveVulva3DCanvas(
             }
         }
 
-        // Butt Plug & Peak Voice Toggles Row
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("accessory_toggles_row")
-        ) {
-            item {
-                FilterChip(
-                    selected = showBra,
-                    onClick = {
-                        showBra = !showBra
-                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                    },
-                    modifier = Modifier.testTag("toggle_blossom_bra"),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Checkroom,
-                            contentDescription = stringResource(
-                                if (showBra) R.string.cd_toggle_bra_remove else R.string.cd_toggle_bra_add
-                            ),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = stringResource(
-                                if (showBra) R.string.toggle_bra_remove else R.string.toggle_bra_add
-                            ),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                )
-            }
-
-            item {
-                FilterChip(
-                    selected = peakAudioEnabled,
-                    onClick = {
-                        val nextAudio = !peakAudioEnabled
-                        peakAudioEnabled = nextAudio
-                        if (!nextAudio) {
-                            peakAudioEngine.stop()
-                        }
-                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                    },
-                    modifier = Modifier.testTag("toggle_blossom_peak_audio"),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (peakAudioEnabled) {
-                                Icons.AutoMirrored.Filled.VolumeUp
-                            } else {
-                                Icons.AutoMirrored.Filled.VolumeOff
-                            },
-                            contentDescription = if (peakAudioEnabled) {
-                                "Mute climax vocal audio"
-                            } else {
-                                "Unmute climax vocal audio"
-                            },
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (peakAudioEnabled) "Voice: On" else "Voice: Muted",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                )
-            }
-
-            item {
-                // Recorded voice set: Studio (default, credited voice actress) -> Alt (CC0) -> Mix -> Studio.
-                FilterChip(
-                    selected = voiceClipSet != BlossomVoiceClipSet.STUDIO,
-                    onClick = {
-                        voiceClipSetOrdinal = voiceClipSet.next().ordinal
-                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                    },
-                    enabled = peakAudioEnabled,
-                    modifier = Modifier.testTag("toggle_blossom_voice_set"),
-                    label = {
-                        Text(
-                            text = voiceClipSet.label,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                )
-            }
-        }
-
         // Row 1: 3D Motion, Pose & Studio Controls (separate from Camera Views)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -9109,7 +9054,7 @@ fun InteractiveVulva3DCanvas(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "Open the Items menu: butt plug, speculum, vibrator, dildo and tampon",
+                            contentDescription = "Open the Items menu: butt plug, speculum, vibrator, dildo and tampon, and clothing",
                             modifier = Modifier.size(16.dp)
                         )
                     },
@@ -9209,6 +9154,78 @@ fun InteractiveVulva3DCanvas(
                     onClick = { animateToPreset(preset) },
                     modifier = Modifier.testTag("camera_preset_${preset.name.lowercase()}"),
                     label = { Text(chipLabel) }
+                )
+            }
+        }
+
+        // Row 3: voice toggles (the bra is in the Items menu, under Clothing)
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("accessory_toggles_row")
+        ) {
+            item {
+                FilterChip(
+                    selected = peakAudioEnabled,
+                    onClick = {
+                        val nextAudio = !peakAudioEnabled
+                        peakAudioEnabled = nextAudio
+                        if (!nextAudio) {
+                            peakAudioEngine.stop()
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_blossom_peak_audio"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (peakAudioEnabled) {
+                                Icons.AutoMirrored.Filled.VolumeUp
+                            } else {
+                                Icons.AutoMirrored.Filled.VolumeOff
+                            },
+                            contentDescription = if (peakAudioEnabled) {
+                                "Mute climax vocal audio"
+                            } else {
+                                "Unmute climax vocal audio"
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (peakAudioEnabled) "Voice: On" else "Voice: Muted",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
+            item {
+                // Recorded voice set: Studio (default, credited voice actress) -> Alt (CC0) -> Mix -> Studio.
+                FilterChip(
+                    selected = voiceClipSet != BlossomVoiceClipSet.STUDIO,
+                    onClick = {
+                        voiceClipSetOrdinal = voiceClipSet.next().ordinal
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    enabled = peakAudioEnabled,
+                    modifier = Modifier.testTag("toggle_blossom_voice_set"),
+                    label = {
+                        Text(
+                            text = voiceClipSet.label,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 )
             }
         }

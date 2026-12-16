@@ -144,9 +144,11 @@ class BlossomCanalToyTest {
         }
         assertTrue(BlossomCanalToyBuilder.openingRadius(vib, 1f) >= BlossomCanalToyBuilder.VIB_R)
         assertEquals("fully in, the tampon leaves the opening shut", 0f, BlossomCanalToyBuilder.openingRadius(tamp, 1f), 0f)
-        assertTrue(BlossomCanalToyBuilder.tipDepth(vib, 1f) < VulvaAnatomySceneMesh.CANAL_LENGTH - 0.05f)
+        assertTrue(BlossomCanalToyBuilder.tipDepth(vib, 1f) < VulvaAnatomySceneMesh.CANAL_LENGTH_TOY - 0.05f)
         assertTrue(BlossomCanalToyBuilder.tipDepth(tamp, 1f) < VulvaAnatomySceneMesh.CANAL_LENGTH - 0.05f)
-        assertTrue(BlossomCanalToyBuilder.tipDepth(dildo, 1f) < VulvaAnatomySceneMesh.CANAL_LENGTH - 0.05f)
+        assertTrue(BlossomCanalToyBuilder.tipDepth(dildo, 1f) < VulvaAnatomySceneMesh.CANAL_LENGTH_TOY - 0.05f)
+        // They go in well past where the canal ends at rest.
+        assertTrue(BlossomCanalToyBuilder.tipDepth(dildo, 1f) > VulvaAnatomySceneMesh.CANAL_LENGTH)
     }
 
     @Test
@@ -227,7 +229,8 @@ class BlossomCanalToyTest {
         }
         assertEquals("closed at the bottom", 0f, BlossomCanalToyBuilder.profileR(dildo, BlossomCanalToyBuilder.DILDO_LEN), 1e-3f)
         // The base and scrotum never reach the opening, however far it goes in.
-        assertTrue(BlossomCanalToyBuilder.tipDepth(dildo, 1f) - (BlossomCanalToyBuilder.DILDO_LEN - 0.40f) < -0.2f)
+        // (the scrotum's front is about 0.27 from the base end)
+        assertTrue(BlossomCanalToyBuilder.tipDepth(dildo, 1f) - (BlossomCanalToyBuilder.DILDO_LEN - 0.27f) < -0.2f)
         // The scrotum hangs below the shaft at its base.
         val scene = VulvaAnatomySceneMesh()
         scene.update(toy(dildo, 0.5f), includeLithotomyBody = true)
