@@ -303,6 +303,10 @@ data class VulvaDeformationState(
     val canalToyBuzz: Float = 0f,
     // Blood the tampon has picked up (0 clean .. 1 soaked), a little more each time it is pulled out
     val canalToyStain: Float = 0f,
+    // "Urinate" action: how hard the stream runs (0 none .. 1 full), its animation clock (s), and the puddle (0..1)
+    val urineFlow: Float = 0f,
+    val urinePhase: Float = 0f,
+    val urinePuddle: Float = 0f,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
@@ -1140,6 +1144,13 @@ class VulvaAnatomySceneMesh(
     private var lastVulvaCanalToyInsert = 0f
     private var lastCanalToyBuzz = 0f
     private var lastCanalToyStain = 0f
+    /** The "Urinate" stream and puddle (blended, legs view only), and what they were last built at. */
+    var blossomUrineMeshes: List<DynamicGlMesh> = emptyList()
+        private set
+    private var urineMesh: DynamicGlMesh? = null
+    private var lastUrineFlow = 0f
+    private var lastUrinePhase = 0f
+    private var lastUrinePuddle = 0f
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -2031,6 +2042,9 @@ class VulvaAnatomySceneMesh(
             ) {
                 // Vibrating, or the tampon's stain growing: only the item changes.
                 updateCanalToy(state)
+            }
+            if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle) {
+                updateUrine(state)
             }
             if (vulvaNeedsUpdate) {
                 val deferPatchCommit = state.betaRealismFullFrontThigh ||
@@ -4543,6 +4557,24 @@ class VulvaAnatomySceneMesh(
     /** How far a side wall sags in at [sn] (sine of its angle round from mid-height): fully at mid-height, none past [s0]. */
     private fun sideSag(sn: Float, s0: Float): Float = if (s0 > 1e-3f) 1f - smoothStep(0f, s0, abs(sn)) else 0f
 
+    /** Builds the "Urinate" stream from the urethral opening, and the puddle on the mattress, or clears them. */
+    private fun updateUrine(s: VulvaDeformationState) {
+        lastUrineFlow = s.urineFlow
+        lastUrinePhase = s.urinePhase
+        lastUrinePuddle = s.urinePuddle
+        if (s.urineFlow <= 0f && s.urinePuddle <= 0f) {
+            if (blossomUrineMeshes.isNotEmpty()) blossomUrineMeshes = emptyList()
+            return
+        }
+        val mesh = urineMesh ?: BlossomUrineBuilder.createEmptyMesh().also { urineMesh = it }
+        val y0 = URETHRA_Y
+        val z0 = sampleBodySurfaceZ(0f, y0, s, true) + 0.004f
+        BlossomUrineBuilder.updateMesh(mesh, 0f, y0, z0, s.urineFlow, s.urinePhase, s.urinePuddle) { y ->
+            BlossomBodyBuilder.mattressSurfaceZ(y)
+        }
+        if (blossomUrineMeshes.isEmpty()) blossomUrineMeshes = listOf(mesh)
+    }
+
     /** Builds the vibrator or tampon in the canal's frame (set by [updateVaginalCanal]) and publishes its grip. */
     private fun updateCanalToy(s: VulvaDeformationState) {
         val frame = speculumFrame
@@ -5849,6 +5881,8 @@ class VulvaAnatomySceneMesh(
         private const val CERVIX_RADIUS = 0.11f
         /** Vaginal canal: the opening's centre height, ring segments, and rows (flare, entry, canal, vault). */
         internal const val CANAL_OPENING_Y = -0.21f
+        /** Height of the urethral opening on the vestibule. */
+        internal const val URETHRA_Y = 0.055f
         internal const val CANAL_SEGMENTS = 40
         internal const val CANAL_COLS = CANAL_SEGMENTS + 1
         internal const val CANAL_TUBE_RINGS = 60

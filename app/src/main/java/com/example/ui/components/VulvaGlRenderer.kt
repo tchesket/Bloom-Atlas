@@ -2098,6 +2098,15 @@ class VulvaGlTextureView(
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
+            if (mesh.blossomUrineMeshes.isNotEmpty()) {
+                // "Urinate": the stream and puddle, clear liquid blended over the scene.
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+                drawMeshList(mesh.blossomUrineMeshes, materialType = 12.0f)
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
         } else {
             drawMeshList(mesh.coreMeshes, materialType = 0.0f)
             if (mesh.blossomButtPlugMeshes.isNotEmpty()) {
@@ -3527,6 +3536,19 @@ class VulvaGlTextureView(
                 // -----------------------------------------------------------------
                 // PASS K: CLEAR POLYCARBONATE SPECULUM (+ LED LIGHT MODULE)
                 // -----------------------------------------------------------------
+                if (uMaterialType > 11.5) {
+                    // Urine: pale yellow clear liquid, glinting; the stream (w 0) fuller, the puddle (w 1) a thin film.
+                    vec3 Nu = dot(N, V) < 0.0 ? -N : N;
+                    float ndvU = clamp(dot(Nu, V), 0.0, 1.0);
+                    float fresU = 0.04 + 0.96 * pow(1.0 - ndvU, 5.0);
+                    float specU = pow(max(dot(Nu, normalize(Lkey + V)), 0.0), 120.0) * 1.3 +
+                                  pow(max(dot(Nu, normalize(Lfill + V)), 0.0), 60.0) * 0.35;
+                    float puddleU = step(0.5, vMat.w);
+                    vec3 colU = vec3(0.99, 0.84, 0.30) * (0.62 + 0.45 * max(dot(Nu, Lkey), 0.0)) + vec3(specU);
+                    float alphaU = clamp(mix(0.58 + 0.30 * fresU, 0.38 * (1.0 - smoothstep(0.75, 1.0, vMat.y)), puddleU) + specU * 0.5, 0.0, 0.92);
+                    gl_FragColor = vec4(pow(clamp((colU / (colU + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), alphaU);
+                    return;
+                }
                 if (uMaterialType > 10.5) {
                     // Vibrator, dildo or tampon. vMat: x round, y along (0 tip), z the tampon's blood (0..1);
                     // w zone: 0 silicone, 1 trim, 2 cotton, 3 string, 4 the dildo's glans, 5 its scrotum.

@@ -1034,6 +1034,10 @@ private const val TOY_STROKE_HZ_START = 0.55f
 private const val TOY_STROKE_HZ_END = 1.25f
 private const val TOY_STROKE_RAMP_SEC = 25f
 
+/** "Urinate": how long a full puddle takes to form, and how long it takes to soak away. */
+private const val URINE_PUDDLE_FILL_SEC = 6.5f
+private const val URINE_SOAK_SEC = 30f
+
 @Composable
 fun InteractiveVulva3DCanvas(
     parts: List<AnatomyPart>,
@@ -1123,6 +1127,10 @@ fun InteractiveVulva3DCanvas(
     val canalToyInsert = remember(sessionState) { Animatable(0f) }
     val canalToyBuzz = remember(sessionState) { mutableFloatStateOf(0f) }
     val canalToyStain = remember(sessionState) { mutableFloatStateOf(0f) }
+    val urineFlow = remember(sessionState) { mutableFloatStateOf(0f) }
+    val urinePhase = remember(sessionState) { mutableFloatStateOf(0f) }
+    val urinePuddle = remember(sessionState) { mutableFloatStateOf(0f) }
+    var urinating by remember(sessionState) { mutableStateOf(false) }
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
@@ -1522,6 +1530,9 @@ fun InteractiveVulva3DCanvas(
             canalToyInsert = canalToyInsert,
             canalToyBuzz = canalToyBuzz,
             canalToyStain = canalToyStain,
+            urineFlow = urineFlow,
+            urinePhase = urinePhase,
+            urinePuddle = urinePuddle,
             leftGluteX = leftGluteX,
             leftGluteY = leftGluteY,
             rightGluteX = rightGluteX,
@@ -2636,6 +2647,37 @@ fun InteractiveVulva3DCanvas(
                 plugMoanActive = false
                 plugMoanIntensity = 0f
                 break
+            }
+        }
+    }
+
+    // "Urinate" (Actions menu): the stream starts, runs steadily for a few seconds, tapers off in a few spurts and stops;
+    // the puddle it leaves soaks into the sheet over about half a minute.
+    LaunchedEffect(urinating) {
+        if (!urinating) return@LaunchedEffect
+        val startNs = System.nanoTime()
+        var lastNs = startNs
+        try {
+            while (true) {
+                delay(16L)
+                val nowNs = System.nanoTime()
+                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNs = nowNs
+                val t = (nowNs - startNs) / 1_000_000_000f
+                if (t >= BlossomUrineBuilder.DURATION_SEC) break
+                val f = BlossomUrineBuilder.flowAt(t)
+                urineFlow.floatValue = f
+                urinePhase.floatValue = urinePhase.floatValue + dt
+                urinePuddle.floatValue = min(1f, urinePuddle.floatValue + f * dt / URINE_PUDDLE_FILL_SEC)
+            }
+        } finally {
+            urineFlow.floatValue = 0f
+            urinating = false
+        }
+        coroutineScope.launch {
+            while (urinePuddle.floatValue > 0f && urineFlow.floatValue <= 0f) {
+                delay(50L)
+                urinePuddle.floatValue = max(0f, urinePuddle.floatValue - 0.05f / URINE_SOAK_SEC)
             }
         }
     }
@@ -7291,6 +7333,9 @@ fun InteractiveVulva3DCanvas(
                                                 canalToyInsert = canalToyInsert.value,
                                                 canalToyBuzz = canalToyBuzz.floatValue,
                                                 canalToyStain = canalToyStain.floatValue,
+                                                urineFlow = urineFlow.floatValue,
+                                                urinePhase = urinePhase.floatValue,
+                                                urinePuddle = urinePuddle.floatValue,
                                                 showBra = showBra
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -8254,6 +8299,16 @@ fun InteractiveVulva3DCanvas(
                                         tag = "movements_clitoral_rub",
                                         onClick = {
                                             setClitoralRubActive(!clitoralRubActive)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = if (urinating) "Urinating" else "Urinate",
+                                        selected = urinating,
+                                        tag = "movements_urinate",
+                                        onClick = {
+                                            urinating = !urinating
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         },
                                         modifier = Modifier.weight(1f)
@@ -10179,6 +10234,9 @@ private class BlossomViewportAnimatables(
     val canalToyInsert: Animatable<Float, AnimationVector1D>,
     val canalToyBuzz: androidx.compose.runtime.MutableFloatState,
     val canalToyStain: androidx.compose.runtime.MutableFloatState,
+    val urineFlow: androidx.compose.runtime.MutableFloatState,
+    val urinePhase: androidx.compose.runtime.MutableFloatState,
+    val urinePuddle: androidx.compose.runtime.MutableFloatState,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
     val leftGluteY: Animatable<Float, AnimationVector1D>,
     val rightGluteX: Animatable<Float, AnimationVector1D>,
@@ -10470,6 +10528,9 @@ private fun BlossomGlViewportSync(
         canalToyInsert = animatables.canalToyInsert.value,
         canalToyBuzz = animatables.canalToyBuzz.floatValue,
         canalToyStain = animatables.canalToyStain.floatValue,
+        urineFlow = animatables.urineFlow.floatValue,
+        urinePhase = animatables.urinePhase.floatValue,
+        urinePuddle = animatables.urinePuddle.floatValue,
         showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(
