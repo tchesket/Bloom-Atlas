@@ -1017,7 +1017,9 @@ private data class Pointer3DTrack(
     /** Screen travel of the speculum's grip over its full insertion when this touch landed on it, else null. */
     val specTravel: Offset? = null,
     var specHoldActive: Boolean = false,
-    var specHoldJob: Job? = null
+    var specHoldJob: Job? = null,
+    /** When the finger went down (a short, still press on the vibrator is a tap). */
+    val downMs: Long = System.currentTimeMillis()
 )
 
 @Composable
@@ -1106,6 +1108,11 @@ fun InteractiveVulva3DCanvas(
     var buttPlugHeld by remember(sessionState) { mutableStateOf(false) }
     // Speculum insertion (0 = tips just past the opening, 1 = at the vault); it stays where it is let go.
     val speculumInsert = remember(sessionState) { Animatable(0f) }
+    val canalToyInsert = remember(sessionState) { Animatable(0f) }
+    val canalToyBuzz = remember(sessionState) { mutableFloatStateOf(0f) }
+    var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
+    var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
+    val toyTapClock = remember { LongArray(1) }
     var plugMoanActive by remember(sessionState) { mutableStateOf(false) }
     var plugMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     // Subtle elastic buttock soft-tissue channels + natural interval eyelid blink
@@ -1225,6 +1232,9 @@ fun InteractiveVulva3DCanvas(
     var showButtPlug by sessionState.showButtPlugState
     var showSpeculum by sessionState.showSpeculumState
     var speculumLightOn by sessionState.speculumLightState
+    var canalToy by sessionState.canalToyState
+    var vibratorOn by sessionState.vibratorOnState
+    var showItemsMenu by sessionState.showItemsMenuState
     var showBra by sessionState.showBraState
     var peakAudioEnabled by sessionState.peakAudioEnabledState
     var voiceClipSetOrdinal by sessionState.voiceClipSetOrdinalState
@@ -1496,6 +1506,8 @@ fun InteractiveVulva3DCanvas(
             manualMouthOpen = manualMouthOpen,
             buttPlugWithdraw = buttPlugWithdraw,
             speculumInsert = speculumInsert,
+            canalToyInsert = canalToyInsert,
+            canalToyBuzz = canalToyBuzz,
             leftGluteX = leftGluteX,
             leftGluteY = leftGluteY,
             rightGluteX = rightGluteX,
@@ -1845,7 +1857,7 @@ fun InteractiveVulva3DCanvas(
     ): VulvaCamera3D {
         val base = preset.resolveCamera(legsEnabled).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
-        val panelOpen = showBetaMenu || showMovementsMenu || showCameraSettings
+        val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
         return if (legsEnabled && (preset == CameraAnglePreset.FULL_LEGS ||
                 preset == CameraAnglePreset.LEFT_34 || preset == CameraAnglePreset.RIGHT_34)) {
             frameBlossomFullBody(base, viewportAspect, panelOpen && viewportWidthDp < 720f, talkAlphaEnabled)
@@ -1899,6 +1911,7 @@ fun InteractiveVulva3DCanvas(
         viewportWidthDp,
         showBetaMenu,
         showMovementsMenu,
+        showItemsMenu,
         showCameraSettings,
         talkAlphaEnabled
     ) {
@@ -2498,6 +2511,60 @@ fun InteractiveVulva3DCanvas(
             }
         }
     }
+    // Vibrator or tampon: each starts barely in; only the vibrator can vibrate.
+    LaunchedEffect(canalToy) {
+        canalToyInsert.snapTo(0f)
+        if (canalToy != BlossomCanalToyBuilder.VIBRATOR && vibratorOn) vibratorOn = false
+    }
+    // The vibrator stirs her like the butt plug does: moving it, or letting it vibrate (which counts as steady
+    // motion even when it is held still), drives heart-rate stimulus and moans. It shakes on screen and the phone
+    // buzzes lightly while it runs. The tampon has no effect on her.
+    LaunchedEffect(canalToy, vibratorOn) {
+        val vib = canalToy == BlossomCanalToyBuilder.VIBRATOR && vibratorOn
+        if (!vib) canalToyBuzz.floatValue = 0f
+        if (canalToy != BlossomCanalToyBuilder.VIBRATOR) {
+            toyMoanActive = false
+            toyMoanIntensity = 0f
+            return@LaunchedEffect
+        }
+        var lastNs = System.nanoTime()
+        var lastIns = canalToyInsert.value
+        var speed = 0f
+        var lastStimMs = 0L
+        var lastBuzzMs = 0L
+        var phase = 0f
+        while (true) {
+            delay(16L)
+            val nowNs = System.nanoTime()
+            val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastNs = nowNs
+            val ins = canalToyInsert.value
+            speed += ((ins - lastIns) / dtSec - speed) * min(1f, dtSec * 10f)
+            lastIns = ins
+            val nowMs = System.currentTimeMillis()
+            if (vib) {
+                phase = (phase + 1.37f) % 997f
+                canalToyBuzz.floatValue = phase + 0.5f
+                if (latestHapticsEnabled && nowMs - lastBuzzMs >= 220L) {
+                    lastBuzzMs = nowMs
+                    hapticsEngine.playContinuousIntensity(0.16f, 240L)
+                }
+            }
+            if ((vib || abs(speed) > 0.02f) && nowMs - lastStimMs >= 42L) {
+                lastStimMs = nowMs
+                registerPhysiologicalStimulus(
+                    BlossomCanalToyBuilder.stimulusLevel(canalToy, ins, speed, vib),
+                    isDragMotion = vib || abs(speed) > 0.05f
+                )
+            }
+            toyMoanIntensity = (0.75f * ins + 0.25f * (if (vib) 1f else min(1f, abs(speed) * 0.6f))).coerceIn(0f, 1f)
+            toyMoanActive = if (toyMoanActive) {
+                (vib && ins > 0.15f) || abs(speed) > 0.10f
+            } else {
+                (vib && ins > 0.30f) || abs(speed) > 0.25f
+            }
+        }
+    }
     LaunchedEffect(showButtPlug, buttPlugHeld) {
         if (!showButtPlug) {
             buttPlugWithdraw.snapTo(0f)
@@ -2985,9 +3052,11 @@ fun InteractiveVulva3DCanvas(
     //  - HR > 100 BPM: soft "mmm" hums
     //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched buildup moans (+ rare HR-scaled word)
     //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams/moans + occasional random HR-scaled words
-    val latestPlugMoanActive by rememberUpdatedState(plugMoanActive)
-    val latestPlugMoanIntensity by rememberUpdatedState(plugMoanIntensity)
-    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive, plugMoanActive) {
+    // The vibrator's moans share the plug's voice.
+    val anyMoanActive = plugMoanActive || toyMoanActive
+    val latestPlugMoanActive by rememberUpdatedState(anyMoanActive)
+    val latestPlugMoanIntensity by rememberUpdatedState(maxOf(plugMoanIntensity, toyMoanIntensity))
+    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive, anyMoanActive) {
         peakAudioEngine.voiceClipSet = voiceClipSet
         if (!showExperimentalLegs || !peakAudioEnabled) {
             peakAudioEngine.stop()
@@ -3015,7 +3084,7 @@ fun InteractiveVulva3DCanvas(
                     isStillPreEvent = { latestShowFullBody && latestPeakPreEventActive && latestPeakAudioEnabled }
                 )
             }
-            plugMoanActive -> {
+            anyMoanActive -> {
                 peakAudioEngine.playPlugMoans(
                     enabled = true,
                     getIntensity = { latestPlugMoanIntensity },
@@ -4650,6 +4719,7 @@ fun InteractiveVulva3DCanvas(
                     showBetaMenu = nextOpen
                     if (nextOpen) {
                         showMovementsMenu = false
+                        showItemsMenu = false
                         showCameraSettings = false
                     }
                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -6942,6 +7012,21 @@ fun InteractiveVulva3DCanvas(
                                                     gone.mouthHoldJob?.cancel()
                                                     gone.plugHoldJob?.cancel()
                                                     gone.specHoldJob?.cancel()
+                                                    // Double-tap the vibrator's end to switch its vibration on or off.
+                                                    if (gone.specTravel != null && !gone.specHoldActive &&
+                                                        canalToy == BlossomCanalToyBuilder.VIBRATOR && !showSpeculum &&
+                                                        System.currentTimeMillis() - gone.downMs < BlossomButtPlugDrag.HOLD_ACTIVATION_MS &&
+                                                        hypot(gone.lastPos.x - gone.startPos.x, gone.lastPos.y - gone.startPos.y) < 14.dp.toPx()
+                                                    ) {
+                                                        val tapMs = System.currentTimeMillis()
+                                                        if (tapMs - toyTapClock[0] < 400L) {
+                                                            toyTapClock[0] = 0L
+                                                            vibratorOn = !vibratorOn
+                                                            if (latestHapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.HIGH)
+                                                        } else {
+                                                            toyTapClock[0] = tapMs
+                                                        }
+                                                    }
                                                     if (gone.plugHoldActive) {
                                                         buttPlugHeld = tracks.values.any { it.plugHoldActive }
                                                     }
@@ -7141,6 +7226,9 @@ fun InteractiveVulva3DCanvas(
                                                 showSpeculum = showSpeculum,
                                                 speculumInsert = if (showSpeculum) speculumInsert.value else 0f,
                                                 speculumLight = speculumLightOn,
+                                                canalToy = if (showSpeculum) BlossomCanalToyBuilder.NONE else canalToy,
+                                                canalToyInsert = canalToyInsert.value,
+                                                canalToyBuzz = canalToyBuzz.floatValue,
                                                 showBra = showBra
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -7171,8 +7259,11 @@ fun InteractiveVulva3DCanvas(
                                                 } else {
                                                     null
                                                 }
-                                                val specTravel = if (showSpeculum && plugTravel == null && latestShowFullBody) {
-                                                    BlossomSpeculumBuilder.publishedAnchor?.let { anchor ->
+                                                val specTravel = if ((showSpeculum || canalToy != BlossomCanalToyBuilder.NONE) &&
+                                                    plugTravel == null && latestShowFullBody
+                                                ) {
+                                                    // The speculum's handle end, or the vibrator's end or the tampon's string
+                                                    (if (showSpeculum) BlossomSpeculumBuilder.publishedAnchor else BlossomCanalToyBuilder.publishedAnchor)?.let { anchor ->
                                                         BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor)
                                                     }
                                                 } else {
@@ -7710,9 +7801,16 @@ fun InteractiveVulva3DCanvas(
                                             }
                                         }
                                         if (dSpecInsert != 0f) {
-                                            val nextInsert = BlossomSpeculumBuilder.applyDrag(speculumInsert.value, dSpecInsert)
-                                            coroutineScope.launch {
-                                                speculumInsert.snapTo(nextInsert)
+                                            if (showSpeculum) {
+                                                val nextInsert = BlossomSpeculumBuilder.applyDrag(speculumInsert.value, dSpecInsert)
+                                                coroutineScope.launch {
+                                                    speculumInsert.snapTo(nextInsert)
+                                                }
+                                            } else if (canalToy != BlossomCanalToyBuilder.NONE) {
+                                                val nextInsert = BlossomCanalToyBuilder.applyDrag(canalToyInsert.value, dSpecInsert)
+                                                coroutineScope.launch {
+                                                    canalToyInsert.snapTo(nextInsert)
+                                                }
                                             }
                                         }
                                     }
@@ -7784,6 +7882,136 @@ fun InteractiveVulva3DCanvas(
 
                 betaControls()
 
+                // Floating Items menu: the butt plug, and the things that go in the canal (one of them at a time)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showItemsMenu,
+                    enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.95f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.96f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 58.dp, end = 8.dp, start = 12.dp, bottom = 8.dp)
+                ) {
+                    fun tap() {
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 248.dp)
+                            .heightIn(max = 320.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                            .testTag("items_floating_panel"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF221318).copy(alpha = 0.84f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        ),
+                        shadowElevation = 6.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Items",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFFFEDF1)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { showItemsMenu = false }
+                                        .testTag("items_close_button")
+                                        .semantics { contentDescription = "Close Items menu" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFDCE3),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            VulvaBetaToggleRow(
+                                "Butt plug", "Press and hold its base, then drag to draw it out",
+                                showButtPlug, "toggle_blossom_butt_plug", compact = true
+                            ) {
+                                showButtPlug = !showButtPlug
+                                tap()
+                            }
+                            VulvaBetaToggleRow(
+                                "Speculum", "Clear, with a light. Press and hold its handle end, then drag to slide it in",
+                                showSpeculum, "toggle_blossom_speculum", compact = true
+                            ) {
+                                showSpeculum = !showSpeculum
+                                if (showSpeculum) {
+                                    showExperimentalLegs = true
+                                    canalToy = BlossomCanalToyBuilder.NONE
+                                }
+                                tap()
+                            }
+                            if (showSpeculum) {
+                                VulvaBetaToggleRow(
+                                    "Speculum light", "Shines down the canal",
+                                    speculumLightOn, "toggle_blossom_speculum_light", compact = true
+                                ) {
+                                    speculumLightOn = !speculumLightOn
+                                    tap()
+                                }
+                            }
+                            VulvaBetaToggleRow(
+                                "Vibrator", "Press and hold its end, then drag to slide it in. Double-tap it to start or stop it",
+                                canalToy == BlossomCanalToyBuilder.VIBRATOR, "toggle_blossom_vibrator", compact = true
+                            ) {
+                                if (canalToy == BlossomCanalToyBuilder.VIBRATOR) {
+                                    canalToy = BlossomCanalToyBuilder.NONE
+                                } else {
+                                    canalToy = BlossomCanalToyBuilder.VIBRATOR
+                                    showSpeculum = false
+                                    showExperimentalLegs = true
+                                }
+                                tap()
+                            }
+                            if (canalToy == BlossomCanalToyBuilder.VIBRATOR) {
+                                VulvaBetaToggleRow(
+                                    "Vibrating", "Or double-tap the vibrator",
+                                    vibratorOn, "toggle_blossom_vibration", compact = true
+                                ) {
+                                    vibratorOn = !vibratorOn
+                                    tap()
+                                }
+                            }
+                            VulvaBetaToggleRow(
+                                "Tampon", "Press and hold its string, then drag to slide it in or out",
+                                canalToy == BlossomCanalToyBuilder.TAMPON, "toggle_blossom_tampon", compact = true
+                            ) {
+                                if (canalToy == BlossomCanalToyBuilder.TAMPON) {
+                                    canalToy = BlossomCanalToyBuilder.NONE
+                                } else {
+                                    canalToy = BlossomCanalToyBuilder.TAMPON
+                                    showSpeculum = false
+                                    showExperimentalLegs = true
+                                }
+                                tap()
+                            }
+                        }
+                    }
+                }
+
                 // Floating Movements Sub-Menu Overlay (v47.0: independent Left & Right arm poses + eyes + quick poses)
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showMovementsMenu && showExperimentalLegs,
@@ -7838,7 +8066,7 @@ fun InteractiveVulva3DCanvas(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Movements",
+                                    text = "Actions",
                                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.5.sp, lineHeight = 14.sp),
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFFFFEDF1)
@@ -7886,7 +8114,7 @@ fun InteractiveVulva3DCanvas(
                                             .clip(CircleShape)
                                             .clickable { showMovementsMenu = false }
                                             .testTag("movements_close_button")
-                                            .semantics { contentDescription = "Close Movements menu" },
+                                            .semantics { contentDescription = "Close Actions menu" },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
@@ -8543,104 +8771,6 @@ fun InteractiveVulva3DCanvas(
         ) {
             item {
                 FilterChip(
-                    selected = showButtPlug,
-                    onClick = {
-                        showButtPlug = !showButtPlug
-                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                    },
-                    modifier = Modifier.testTag("toggle_blossom_butt_plug"),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = if (showButtPlug) {
-                                "Remove butt plug from Blossom"
-                            } else {
-                                "Insert butt plug into Blossom"
-                            },
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (showButtPlug) "Remove Butt Plug" else "Add Butt Plug",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                )
-            }
-
-            item {
-                FilterChip(
-                    selected = showSpeculum,
-                    onClick = {
-                        showSpeculum = !showSpeculum
-                        if (showSpeculum) showExperimentalLegs = true
-                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                    },
-                    modifier = Modifier.testTag("toggle_blossom_speculum"),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = if (showSpeculum) {
-                                "Remove the speculum from Blossom"
-                            } else {
-                                "Insert a clear speculum into Blossom; press and hold its handle end, then drag to slide it in"
-                            },
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (showSpeculum) "Remove Speculum" else "Add Speculum",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                )
-            }
-
-            if (showSpeculum) {
-                item {
-                    FilterChip(
-                        selected = speculumLightOn,
-                        onClick = {
-                            speculumLightOn = !speculumLightOn
-                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                        },
-                        modifier = Modifier.testTag("toggle_blossom_speculum_light"),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = if (speculumLightOn) "Turn the speculum light off" else "Turn the speculum light on",
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (speculumLightOn) "Speculum Light: On" else "Speculum Light: Off",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-            }
-
-            item {
-                FilterChip(
                     selected = showBra,
                     onClick = {
                         showBra = !showBra
@@ -8755,6 +8885,7 @@ fun InteractiveVulva3DCanvas(
                         if (nextOpen) {
                             showBetaMenu = false
                             showMovementsMenu = false
+                            showItemsMenu = false
                         }
                         if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                     },
@@ -8800,6 +8931,7 @@ fun InteractiveVulva3DCanvas(
                             if (nextOpen) {
                                 showBetaMenu = false
                                 showCameraSettings = false
+                                showItemsMenu = false
                             }
                             if (hapticsEnabled) {
                                 hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -8809,13 +8941,13 @@ fun InteractiveVulva3DCanvas(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.AccessibilityNew,
-                                contentDescription = "Open Blossom arm and pose Movements menu",
+                                contentDescription = "Open Blossom arm and pose Actions menu",
                                 modifier = Modifier.size(16.dp)
                             )
                         },
                         label = {
                             Text(
-                                text = if (activeMoves > 0) "Movements ($activeMoves)" else "Movements",
+                                text = if (activeMoves > 0) "Actions ($activeMoves)" else "Actions",
                                 fontWeight = FontWeight.SemiBold
                             )
                         },
@@ -8826,6 +8958,43 @@ fun InteractiveVulva3DCanvas(
                         )
                     )
                 }
+            }
+
+            item {
+                val itemsActive = (if (showButtPlug) 1 else 0) + (if (showSpeculum) 1 else 0) +
+                    (if (canalToy != BlossomCanalToyBuilder.NONE) 1 else 0)
+                FilterChip(
+                    selected = showItemsMenu || itemsActive > 0,
+                    onClick = {
+                        val nextOpen = !showItemsMenu
+                        showItemsMenu = nextOpen
+                        if (nextOpen) {
+                            showBetaMenu = false
+                            showCameraSettings = false
+                            showMovementsMenu = false
+                        }
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.testTag("toggle_items_menu"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = "Open the Items menu: butt plug, speculum, vibrator and tampon",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (itemsActive > 0) "Items ($itemsActive)" else "Items",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
             }
 
             item {
@@ -9932,6 +10101,8 @@ private class BlossomViewportAnimatables(
     val manualMouthOpen: Animatable<Float, AnimationVector1D>,
     val buttPlugWithdraw: Animatable<Float, AnimationVector1D>,
     val speculumInsert: Animatable<Float, AnimationVector1D>,
+    val canalToyInsert: Animatable<Float, AnimationVector1D>,
+    val canalToyBuzz: androidx.compose.runtime.MutableFloatState,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
     val leftGluteY: Animatable<Float, AnimationVector1D>,
     val rightGluteX: Animatable<Float, AnimationVector1D>,
@@ -10219,6 +10390,9 @@ private fun BlossomGlViewportSync(
         showSpeculum = sessionState.showSpeculum,
         speculumInsert = if (sessionState.showSpeculum) animatables.speculumInsert.value else 0f,
         speculumLight = sessionState.speculumLight,
+        canalToy = if (sessionState.showSpeculum) BlossomCanalToyBuilder.NONE else sessionState.canalToy,
+        canalToyInsert = animatables.canalToyInsert.value,
+        canalToyBuzz = animatables.canalToyBuzz.floatValue,
         showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(

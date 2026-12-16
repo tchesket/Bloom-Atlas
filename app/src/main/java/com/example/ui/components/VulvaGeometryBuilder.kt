@@ -295,6 +295,12 @@ data class VulvaDeformationState(
     val speculumInsert: Float = 0f,
     // Its built-in light, shining down the canal
     val speculumLight: Boolean = true,
+    // Item in the canal instead of the speculum: BlossomCanalToyBuilder.NONE, VIBRATOR or TAMPON (default none)
+    val canalToy: Int = 0,
+    // How far it is in: 0 = tip just past the opening, 1 = fully in
+    val canalToyInsert: Float = 0f,
+    // Changes every frame while the vibrator vibrates (shakes it); 0 when still
+    val canalToyBuzz: Float = 0f,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
@@ -1123,6 +1129,14 @@ class VulvaAnatomySceneMesh(
     private val canalMouthN = FloatArray(CANAL_SEGMENTS * 3)
     private var lastVulvaSpeculumShow = false
     private var lastVulvaSpeculumInsert = 0f
+    /** The vibrator or tampon in the canal (opaque, legs view only), its mesh per kind, and what it was built at. */
+    var blossomCanalToyMeshes: List<DynamicGlMesh> = emptyList()
+        private set
+    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(3)
+    private val canalToyWall = FloatArray(2)
+    private var lastVulvaCanalToy = 0
+    private var lastVulvaCanalToyInsert = 0f
+    private var lastCanalToyBuzz = 0f
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -2002,11 +2016,17 @@ class VulvaAnatomySceneMesh(
                 (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw) ||
                 state.showSpeculum != lastVulvaSpeculumShow ||
                 (state.showSpeculum && state.speculumInsert != lastVulvaSpeculumInsert) ||
+                state.canalToy != lastVulvaCanalToy ||
+                (state.canalToy != 0 && state.canalToyInsert != lastVulvaCanalToyInsert) ||
                 rubContactChanged(state) ||
                 (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
             val effectiveEngorgement = resolveClitoralEngorgement(state)
+            if (!vulvaNeedsUpdate && state.canalToy != 0 && state.canalToyBuzz != lastCanalToyBuzz) {
+                // Vibrating: only the vibrator moves.
+                updateCanalToy(state)
+            }
             if (vulvaNeedsUpdate) {
                 val deferPatchCommit = state.betaRealismFullFrontThigh ||
                     (state.betaRealismProximalMedialThighVolume && (
@@ -2017,6 +2037,7 @@ class VulvaAnatomySceneMesh(
                 updateBlossomVulvaPatch(state, commitPatch = !deferPatchCommit)
                 updateVaginalCanal(state)
                 updateSpeculum(state)
+                updateCanalToy(state)
                 updateClitoralGlans(state, includeLithotomy = true)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                 markVulvaClean(state, includeLithotomy = true)
@@ -3015,6 +3036,8 @@ class VulvaAnatomySceneMesh(
         lastVulvaButtPlugWithdraw = state.buttPlugWithdraw
         lastVulvaSpeculumShow = state.showSpeculum
         lastVulvaSpeculumInsert = state.speculumInsert
+        lastVulvaCanalToy = state.canalToy
+        lastVulvaCanalToyInsert = state.canalToyInsert
         lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
         val rubW = clitoralRubContactWeight(state)
         lastVulvaRubW = rubW
@@ -3226,6 +3249,14 @@ class VulvaAnatomySceneMesh(
             p.specRx = (sec[0] + BlossomSpeculumBuilder.EDGE_CLEAR) * 1.15f / CANAL_CUT_R
             p.specRy = (max(sec[1], -sec[3]) + BlossomSpeculumBuilder.WALL_CLEAR) * 1.05f / CANAL_CUT_R
             p.holeOpen = 1f
+        } else if (s.canalToy != BlossomCanalToyBuilder.NONE &&
+            BlossomCanalToyBuilder.openingRadius(s.canalToy, s.canalToyInsert) > 0f
+        ) {
+            // A vibrator or tampon through the opening holds it round, just wider than itself.
+            val r = BlossomCanalToyBuilder.openingRadius(s.canalToy, s.canalToyInsert) * 1.12f / CANAL_CUT_R
+            p.specRx = r
+            p.specRy = r
+            p.holeOpen = 1f
         } else {
             p.specRx = 0f
             p.specRy = 0f
@@ -3276,11 +3307,17 @@ class VulvaAnatomySceneMesh(
             (abs(s.leftPullX) + abs(s.leftPullY) + abs(s.rightPullX) + abs(s.rightPullY)) > 1e-6f
         p.pullLX = s.leftPullX; p.pullLY = s.leftPullY; p.pullLA = s.leftPullAnchorY
         p.pullRX = s.rightPullX; p.pullRY = s.rightPullY; p.pullRA = s.rightPullAnchorY
-        if (s.showSpeculum) {
+        val partBase = when {
+            s.showSpeculum -> SPECULUM_PART
+            // The vibrator, about as wide as the speculum's blades, parts them a little less.
+            s.canalToy == BlossomCanalToyBuilder.VIBRATOR && p.specRx > 0f -> SPECULUM_PART * 0.85f
+            else -> 0f
+        }
+        if (partBase > 0f) {
             // The blades hold the labia apart where they pass: a local parting around the opening, on top of whatever
             // the hands are doing. The spread itself (and so its elastic limits) is left alone; parted labia need less.
             val inner = ((s.leftInner + s.rightInner) * 0.5f).coerceIn(0f, 1f)
-            val part = SPECULUM_PART * (1f - smoothStep(0f, SPECULUM_PART_SPREAD, inner))
+            val part = partBase * (1f - smoothStep(0f, SPECULUM_PART_SPREAD, inner))
             if (part > 0f) {
                 if (abs(s.leftPullX) + abs(s.leftPullY) < 1e-6f) p.pullLA = SPECULUM_PART_ANCHOR_Y
                 if (abs(s.rightPullX) + abs(s.rightPullY) < 1e-6f) p.pullRA = SPECULUM_PART_ANCHOR_Y
@@ -4486,6 +4523,22 @@ class VulvaAnatomySceneMesh(
     /** How far a side wall sags in at [sn] (sine of its angle round from mid-height): fully at mid-height, none past [s0]. */
     private fun sideSag(sn: Float, s0: Float): Float = if (s0 > 1e-3f) 1f - smoothStep(0f, s0, abs(sn)) else 0f
 
+    /** Builds the vibrator or tampon in the canal's frame (set by [updateVaginalCanal]) and publishes its grip. */
+    private fun updateCanalToy(s: VulvaDeformationState) {
+        val frame = speculumFrame
+        val kind = if (s.showSpeculum) BlossomCanalToyBuilder.NONE else s.canalToy
+        lastCanalToyBuzz = s.canalToyBuzz
+        if (kind == BlossomCanalToyBuilder.NONE || frame == null) {
+            if (blossomCanalToyMeshes.isNotEmpty()) blossomCanalToyMeshes = emptyList()
+            BlossomCanalToyBuilder.publishedAnchor = null
+            return
+        }
+        val mesh = canalToyMeshByKind[kind] ?: BlossomCanalToyBuilder.createEmptyMesh(kind).also { canalToyMeshByKind[kind] = it }
+        BlossomCanalToyBuilder.updateMesh(mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz)
+        BlossomCanalToyBuilder.publishedAnchor = BlossomCanalToyBuilder.anchorFor(kind, frame, s.canalToyInsert, mesh)
+        if (blossomCanalToyMeshes.singleOrNull() !== mesh) blossomCanalToyMeshes = listOf(mesh)
+    }
+
     /**
      * Beta "Vaginal canal": a tube from just inside the opening back into the body, about 7 cm long and climbing
      * into the pelvis as it runs back, ending in the vault around the cervix. Its mouth is sampled from the vestibule surface
@@ -4496,7 +4549,8 @@ class VulvaAnatomySceneMesh(
     private fun updateVaginalCanal(s: VulvaDeformationState) {
         // The speculum needs the canal to sit in, so it shows the canal even with the switch off.
         val spec = s.showSpeculum
-        val on = s.vulvaRealism.vaginalCanal || spec
+        val toy = if (spec) BlossomCanalToyBuilder.NONE else s.canalToy
+        val on = s.vulvaRealism.vaginalCanal || spec || toy != BlossomCanalToyBuilder.NONE
         if (on != vaginalCanalVisible) {
             vaginalCanalVisible = on
             blossomSkinMeshes = skinMeshList()
@@ -4567,7 +4621,7 @@ class VulvaAnatomySceneMesh(
         val deepX = 0.050f + 0.10f * open
         val deepY = 0.011f + 0.060f * open
         val aoDeep = 0.42f
-        speculumFrame = if (spec) BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz) else null
+        speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz) else null
         val insert = s.speculumInsert
         val sec = specSection
         val wall = canalWallPoint
@@ -4587,6 +4641,14 @@ class VulvaAnatomySceneMesh(
             // Speculum: along the blades the wall is held off them, the front and back walls on the blades and the
             // side walls sagging in between them as they part; just past the tips it eases back to its own shape.
             val hold = if (spec) BlossomSpeculumBuilder.wallHold(insert, along) else 0f
+            // A vibrator or tampon holds the wall round at its own radius, fading past its ends.
+            val tHold = if (toy != BlossomCanalToyBuilder.NONE) {
+                BlossomCanalToyBuilder.wallAt(toy, s.canalToyInsert, along, canalToyWall)
+                canalToyWall[1]
+            } else {
+                0f
+            }
+            val tR = canalToyWall[0]
             if (hold > 0f) {
                 BlossomSpeculumBuilder.sectionAt(insert, along, sec)
                 val halfGap = (sec[2] - sec[4]) * 0.5f + BlossomSpeculumBuilder.WALL_CLEAR
@@ -4602,15 +4664,16 @@ class VulvaAnatomySceneMesh(
                 sec[4] -= BlossomSpeculumBuilder.WALL_CLEAR
                 wall[2] = sec[0] + 0.008f - sagIn
             }
-            val halfH = wy + ((if (hold > 0f) (sec[1] - sec[3]) * 0.5f else wy) - wy) * hold
+            var halfH = wy + ((if (hold > 0f) (sec[1] - sec[3]) * 0.5f else wy) - wy) * hold
+            if (tHold > 0f) halfH += (tR - halfH) * tHold
             // The ridges stay up under the speculum (stretching flattens them only a little) and stand out more.
             val rugaEnv = smoothStep(0.02f, 0.10f, sp) * (1f - smoothStep(0.80f, 1f, sp)) * (1f - 0.55f * open * (1f - hold))
-            val rugaDepth = 0.0038f * max(min(1f, wy / 0.012f), hold) * (1f + 0.45f * hold)
+            val rugaDepth = 0.0038f * max(max(min(1f, wy / 0.012f), hold), tHold) * (1f + 0.45f * hold)
             val aoHere = 1f - smoothStep(0f, 1f, sp)
             val gAlong = (along - GSPOT_ALONG) / GSPOT_LEN
             val gL = fastExpNeg(gAlong * gAlong)
             // Pressed flat where the speculum's upper blade lies on it (no fuller than before there).
-            val gBulge = GSPOT_BULGE * (1f - 0.81f * hold) * smoothStep(0.012f, 0.04f, halfH)
+            val gBulge = GSPOT_BULGE * (1f - 0.81f * hold) * (1f - 0.81f * tHold) * smoothStep(0.012f, 0.04f, halfH)
             for (c in 0 until seg) {
                 val th = c * dTheta
                 val ct = cos(th)
@@ -4643,6 +4706,16 @@ class VulvaAnatomySceneMesh(
                     nInv = 1f / sqrt(nx * nx + ny * ny).coerceAtLeast(1e-6f)
                     nx *= nInv; ny *= nInv
                 }
+                if (tHold > 0f) {
+                    // Stretched smooth round the item: the folds mostly flatten.
+                    bx += (tR * ct - bx) * tHold
+                    by += (tR * stt - by) * tHold
+                    ruga *= 1f - 0.6f * tHold
+                    nx += (ct - nx) * tHold
+                    ny += (stt - ny) * tHold
+                    nInv = 1f / sqrt(nx * nx + ny * ny).coerceAtLeast(1e-6f)
+                    nx *= nInv; ny *= nInv
+                }
                 val off = rugaDepth * ruga + gBulge * gW
                 val lx = bx - nx * off
                 val ly = by - ny * off
@@ -4663,6 +4736,19 @@ class VulvaAnatomySceneMesh(
                         if ((stt > 0f && sy > fy) || (stt < 0f && sy < fy)) {
                             y += e2y * (sy - fy)
                             z += e2z * (sy - fy)
+                        }
+                    }
+                    if (tHold > 0f) {
+                        // Nor in over the vibrator or tampon.
+                        val fx = x - cx
+                        val fy = (y - ay) * e2y + (z - az) * e2z
+                        val fr = sqrt(fx * fx + fy * fy)
+                        val minR = tR * tHold
+                        if (fr < minR && fr > 1e-6f) {
+                            val k = minR / fr
+                            x = cx + fx * k
+                            y += e2y * fy * (k - 1f)
+                            z += e2z * fy * (k - 1f)
                         }
                     }
                 }

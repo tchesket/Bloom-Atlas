@@ -2033,6 +2033,10 @@ class VulvaGlTextureView(
                 // Pass H (v75.0 / v76.0 / v81.0 / v82.0 / v83.0 / v84.0): 3D recessed oral vault, sculpted upper & lower teeth/gumlines, and moist 3D tongue
                 drawMeshList(mesh.blossomMouthInteriorMeshes, materialType = 7.0f)
             }
+            // Vibrator or tampon in the canal (opaque, like the canal itself)
+            if (mesh.blossomCanalToyMeshes.isNotEmpty()) {
+                drawMeshList(mesh.blossomCanalToyMeshes, materialType = 11.0f)
+            }
             // Pull 3D keratin nail plates cleanly forward in 16-bit depth buffer to prevent any finger-skin Z-fighting
             GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
             GLES20.glPolygonOffset(-2.0f, -2.0f)
@@ -3523,6 +3527,25 @@ class VulvaGlTextureView(
                 // -----------------------------------------------------------------
                 // PASS K: CLEAR POLYCARBONATE SPECULUM (+ LED LIGHT MODULE)
                 // -----------------------------------------------------------------
+                if (uMaterialType > 10.5) {
+                    // Vibrator or tampon. vMat: x round, y along; w zone: 0 silicone, 1 trim, 2 cotton, 3 string.
+                    vec3 Nt = dot(N, V) < 0.0 ? -N : N;
+                    float zt = vMat.w;
+                    vec3 albT = zt < 0.5 ? vec3(0.55, 0.17, 0.38) : (zt < 1.5 ? vec3(0.80, 0.78, 0.84) : vec3(0.92, 0.91, 0.88));
+                    if (zt > 1.5) {
+                        // Cotton: fine fibre streaks and soft blotches; the string a little greyer.
+                        float fib = vnoise3(vec3(vMat.x * 60.0, vMat.y * 220.0, zt)) * 0.6 + vnoise3(vec3(vMat.x * 150.0, vMat.y * 30.0, 1.7)) * 0.4;
+                        albT *= (zt > 2.5 ? 0.90 : 0.95) + 0.08 * fib;
+                    }
+                    float difT = max(dot(Nt, Lkey), 0.0) * 0.78 + max(dot(Nt, Lfill), 0.0) * 0.30 + 0.24;
+                    float specT = zt < 1.5
+                        ? pow(max(dot(Nt, normalize(Lkey + V)), 0.0), zt < 0.5 ? 46.0 : 90.0) * (zt < 0.5 ? 0.30 : 0.55) +
+                          pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 4.0) * 0.12
+                        : pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 3.0) * 0.10;
+                    vec3 colT = albT * difT + vec3(specT);
+                    gl_FragColor = vec4(pow(clamp((colT / (colT + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), 1.0);
+                    return;
+                }
                 if (uMaterialType > 9.5) {
                     vec3 Ns = dot(N, V) < 0.0 ? -N : N;
                     float ndv = clamp(dot(Ns, V), 0.0, 1.0);

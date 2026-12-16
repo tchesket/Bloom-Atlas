@@ -1,0 +1,202 @@
+package com.example
+
+import com.example.ui.components.BlossomCanalToyBuilder
+import com.example.ui.components.BlossomSpeculumBuilder
+import com.example.ui.components.BlossomViewportSessionState
+import com.example.ui.components.DynamicGlMesh
+import com.example.ui.components.VulvaAnatomySceneMesh
+import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.VulvaRealism
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.sqrt
+
+class BlossomCanalToyTest {
+
+    private val base = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
+    private val st = DynamicGlMesh.FLOATS_PER_VERTEX
+    private val vib = BlossomCanalToyBuilder.VIBRATOR
+    private val tamp = BlossomCanalToyBuilder.TAMPON
+
+    private fun toy(kind: Int, insert: Float, buzz: Float = 0f) =
+        base.copy(canalToy = kind, canalToyInsert = insert, canalToyBuzz = buzz)
+
+    private fun copyOf(mesh: DynamicGlMesh) = mesh.vertexData.copyOf(mesh.vertexCount * st)
+
+    /** The canal frame as the scene sets it: centred on the mouth ring, axis running back and a little up. */
+    private class Frame(val cx: Float, val cy: Float, val cz: Float) {
+        val inv = 1f / sqrt(1f + VulvaAnatomySceneMesh.CANAL_UP_TILT * VulvaAnatomySceneMesh.CANAL_UP_TILT)
+        val dy = VulvaAnatomySceneMesh.CANAL_UP_TILT * inv
+        val dz = -inv
+        fun a(y: Float, z: Float) = (y - cy) * dy + (z - cz) * dz
+        fun v(y: Float, z: Float) = (y - cy) * (-dz) + (z - cz) * dy
+    }
+
+    private fun frameOf(scene: VulvaAnatomySceneMesh): Frame {
+        val d = scene.vaginalCanalMesh.vertexData
+        var x = 0f
+        var z = 0f
+        val n = VulvaAnatomySceneMesh.CANAL_SEGMENTS
+        for (c in 0 until n) {
+            val i = (VulvaAnatomySceneMesh.CANAL_COLS + c) * st
+            x += d[i]; z += d[i + 2]
+        }
+        return Frame(x / n, VulvaAnatomySceneMesh.CANAL_OPENING_Y, z / n)
+    }
+
+    @Test
+    fun noItemByDefaultAndAHiddenItemChangesNothing() {
+        val session = BlossomViewportSessionState()
+        assertEquals(BlossomCanalToyBuilder.NONE, session.canalToy)
+        assertFalse(session.vibratorOn)
+        assertFalse(session.showItemsMenu)
+        assertEquals(BlossomCanalToyBuilder.NONE, VulvaDeformationState().canalToy)
+
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(base, includeLithotomyBody = true)
+        val patch = copyOf(scene.blossomVulvaPatchMesh)
+        val canal = copyOf(scene.vaginalCanalMesh)
+        // Leftover insertion and buzz values with no item change nothing.
+        scene.update(base.copy(canalToyInsert = 0.7f, canalToyBuzz = 3f), includeLithotomyBody = true)
+        assertTrue(scene.blossomCanalToyMeshes.isEmpty())
+        assertNull(BlossomCanalToyBuilder.publishedAnchor)
+        assertArrayEquals(patch, copyOf(scene.blossomVulvaPatchMesh), 0f)
+        assertArrayEquals(canal, copyOf(scene.vaginalCanalMesh), 0f)
+
+        // Adding and removing one leaves the vulva as it was.
+        scene.update(toy(vib, 0.5f), includeLithotomyBody = true)
+        assertEquals(1, scene.blossomCanalToyMeshes.size)
+        assertNotNull(BlossomCanalToyBuilder.publishedAnchor)
+        scene.update(base, includeLithotomyBody = true)
+        assertTrue(scene.blossomCanalToyMeshes.isEmpty())
+        assertNull(BlossomCanalToyBuilder.publishedAnchor)
+        assertArrayEquals(patch, copyOf(scene.blossomVulvaPatchMesh), 0f)
+    }
+
+    @Test
+    fun itemsShowTheCanalAndBuildFiniteMeshes() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = VulvaRealism.DEFAULT.copy(vaginalCanal = false)
+        for (kind in intArrayOf(vib, tamp)) {
+            for (insert in floatArrayOf(0f, 0.5f, 1f)) {
+                scene.update(toy(kind, insert).copy(vulvaRealism = off), includeLithotomyBody = true)
+                assertTrue("kind $kind shows the canal", scene.vaginalCanalVisible)
+                val mesh = scene.blossomCanalToyMeshes.single()
+                assertTrue(mesh.indexCount > 0 && mesh.indexCount % 3 == 0)
+                val d = mesh.vertexData
+                for (k in 0 until mesh.vertexCount * st) assertTrue("kind $kind vertex data must be finite", d[k].isFinite())
+            }
+        }
+        // The speculum takes the canal over: no item is built alongside it.
+        scene.update(toy(vib, 0.5f).copy(showSpeculum = true, speculumInsert = 0.5f), includeLithotomyBody = true)
+        assertTrue(scene.blossomCanalToyMeshes.isEmpty())
+        assertEquals(1, scene.blossomSpeculumMeshes.size)
+    }
+
+    @Test
+    fun theCanalWallClearsTheItem() {
+        val scene = VulvaAnatomySceneMesh()
+        val n = VulvaAnatomySceneMesh.CANAL_SEGMENTS
+        for (kind in intArrayOf(vib, tamp)) {
+            for (insert in floatArrayOf(0.2f, 0.6f, 1f)) {
+                scene.update(toy(kind, insert), includeLithotomyBody = true)
+                val f = frameOf(scene)
+                val canal = scene.vaginalCanalMesh.vertexData
+                val tip = BlossomCanalToyBuilder.tipDepth(kind, insert)
+                val back = tip - BlossomCanalToyBuilder.length(kind)
+                var worst = 1f
+                var where = ""
+                var checked = 0
+                for (j in 1..VulvaAnatomySceneMesh.CANAL_TUBE_RINGS) {
+                    val row = 1 + j
+                    for (c in 0 until n) {
+                        val i = (row * VulvaAnatomySceneMesh.CANAL_COLS + c) * st
+                        val a = f.a(canal[i + 1], canal[i + 2])
+                        if (a < 0.12f || a > tip - 0.03f || a < back + 0.03f) continue
+                        val u = canal[i] - f.cx
+                        val v = f.v(canal[i + 1], canal[i + 2])
+                        val r = BlossomCanalToyBuilder.profileR(kind, tip - a)
+                        val m = sqrt(u * u + v * v) - r
+                        if (m < worst) { worst = m; where = "a=$a u=$u v=$v r=$r" }
+                        checked++
+                    }
+                }
+                assertTrue("wall points checked for kind $kind at $insert", checked > 30)
+                assertTrue("kind $kind at $insert: the wall cuts ${-worst} into the item at $where", worst > -0.002f)
+            }
+        }
+    }
+
+    @Test
+    fun theOpeningHoldsRoundTheItemAndClosesBehindTheTampon() {
+        // Wherever the item passes through the opening, the opening is held at least as wide as the item there.
+        for (kind in intArrayOf(vib, tamp)) {
+            for (insert in floatArrayOf(0f, 0.3f, 0.6f)) {
+                val here = BlossomCanalToyBuilder.profileR(kind, BlossomCanalToyBuilder.tipDepth(kind, insert))
+                assertTrue("kind $kind at $insert", BlossomCanalToyBuilder.openingRadius(kind, insert) >= here)
+            }
+        }
+        assertTrue(BlossomCanalToyBuilder.openingRadius(vib, 1f) >= BlossomCanalToyBuilder.VIB_R)
+        assertEquals("fully in, the tampon leaves the opening shut", 0f, BlossomCanalToyBuilder.openingRadius(tamp, 1f), 0f)
+        assertTrue(BlossomCanalToyBuilder.tipDepth(vib, 1f) < VulvaAnatomySceneMesh.CANAL_LENGTH - 0.05f)
+        assertTrue(BlossomCanalToyBuilder.tipDepth(tamp, 1f) < VulvaAnatomySceneMesh.CANAL_LENGTH - 0.05f)
+    }
+
+    @Test
+    fun theVibratorStirsHerLikeThePlugAndTheTamponDoesNot() {
+        for (ins in floatArrayOf(0f, 0.5f, 1f)) {
+            assertEquals(0f, BlossomCanalToyBuilder.stimulusLevel(tamp, ins, 1f, false), 0f)
+            // Held still and off: the plug's resting level for that depth; vibrating counts as full motion.
+            assertEquals(0.30f + 0.48f * ins, BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0f, false), 1e-6f)
+            assertEquals((0.52f + 0.48f * ins).coerceAtMost(1f), BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0f, true), 1e-6f)
+            // Far more than the speculum's mild, clinical share.
+            assertEquals(
+                1f / BlossomSpeculumBuilder.AROUSAL_SHARE,
+                BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0.5f, false) / BlossomSpeculumBuilder.stimulusLevel(ins, 0.5f),
+                1e-4f
+            )
+        }
+    }
+
+    @Test
+    fun vibratingShakesOnlyTheVibrator() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(toy(vib, 0.6f), includeLithotomyBody = true)
+        val patch = copyOf(scene.blossomVulvaPatchMesh)
+        val canal = copyOf(scene.vaginalCanalMesh)
+        val still = copyOf(scene.blossomCanalToyMeshes.single())
+        scene.update(toy(vib, 0.6f, buzz = 3.7f), includeLithotomyBody = true)
+        val shaken = copyOf(scene.blossomCanalToyMeshes.single())
+        assertFalse("the vibrator shakes", still.contentEquals(shaken))
+        assertArrayEquals(patch, copyOf(scene.blossomVulvaPatchMesh), 0f)
+        assertArrayEquals(canal, copyOf(scene.vaginalCanalMesh), 0f)
+        var maxMove = 0f
+        for (k in 0 until still.size / st) {
+            for (axis in 0..2) maxMove = maxOf(maxMove, kotlin.math.abs(still[k * st + axis] - shaken[k * st + axis]))
+        }
+        assertTrue("a fraction of a millimetre: $maxMove", maxMove > 0f && maxMove < 0.008f)
+
+        // The tampon never shakes.
+        scene.update(toy(tamp, 0.6f), includeLithotomyBody = true)
+        val t0 = copyOf(scene.blossomCanalToyMeshes.single())
+        scene.update(toy(tamp, 0.6f, buzz = 3.7f), includeLithotomyBody = true)
+        assertArrayEquals(t0, copyOf(scene.blossomCanalToyMeshes.single()), 0f)
+    }
+
+    @Test
+    fun theTamponStringHangsDownOutsideTheBody() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(toy(tamp, 1f), includeLithotomyBody = true)
+        val anchor = BlossomCanalToyBuilder.publishedAnchor
+        assertNotNull(anchor)
+        val f = frameOf(scene)
+        // Its end is outside the body, below the opening.
+        assertTrue("string end outside: a=${f.a(anchor!!.gripY, anchor.gripZ)}", f.a(anchor.gripY, anchor.gripZ) < -0.1f)
+        assertTrue("string end below the opening: y=${anchor.gripY}", anchor.gripY < VulvaAnatomySceneMesh.CANAL_OPENING_Y - 0.3f)
+    }
+}
