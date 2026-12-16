@@ -295,6 +295,7 @@ class VulvaGlTextureView(
     private var uHandBreathOffsetRLoc = -1
     private var uLeftWristPosLoc = -1
     private var uRightWristPosLoc = -1
+    private var uBodyRealismLoc = -1
     private var uSoftShouldersLoc = -1
     private var uBetaSmoothNeckSeamLoc = -1
     private var uBetaSoftHairLoc = -1
@@ -743,6 +744,7 @@ class VulvaGlTextureView(
         uHandBreathOffsetRLoc = GLES20.glGetUniformLocation(program, "uHandBreathOffsetR")
         uLeftWristPosLoc = GLES20.glGetUniformLocation(program, "uLeftWristPos")
         uRightWristPosLoc = GLES20.glGetUniformLocation(program, "uRightWristPos")
+        uBodyRealismLoc = GLES20.glGetUniformLocation(program, "uBodyRealism")
         uSoftShouldersLoc = GLES20.glGetUniformLocation(program, "uSoftShoulders")
         uBetaSmoothNeckSeamLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothNeckSeam")
         uBetaSoftHairLoc = GLES20.glGetUniformLocation(program, "uBetaSoftHair")
@@ -866,6 +868,7 @@ class VulvaGlTextureView(
             GLES20.glUniform3f(uSpecLightDirLoc, sl[3], sl[4], sl[5])
         }
         GLES20.glUniform1f(uLightModeLoc, if (dramaticSideLight) 1.0f else 0.0f)
+        GLES20.glUniform1f(uBodyRealismLoc, if (legsMode && currentDeform.astra.bodyRealism) 1f else 0f)
         GLES20.glUniform1f(uSoftShouldersLoc, if (legsMode && currentDeform.astra.softShoulders) 1f else 0f)
         GLES20.glUniform1f(uBetaSmoothNeckSeamLoc, if (currentDeform.betaSmoothNeckSeam) 1.0f else 0.0f)
         GLES20.glUniform1f(uBetaSoftHairLoc, if (currentDeform.betaSoftHair) 1.0f else 0.0f)
@@ -3310,6 +3313,7 @@ class VulvaGlTextureView(
             uniform vec3 uEyeLimbal;
             uniform float uPubicHair;
             uniform float uAllowPubicHair;
+            uniform float uBodyRealism;
             uniform float uSoftShoulders;
             uniform float uBetaSmoothNeckSeam;
             uniform float uBetaSoftHair;
@@ -5508,6 +5512,16 @@ ${analCreaseGlsl()}
                     vec3(0.32, -0.56, -0.62) * circulation +
                     vec3(0.012, -0.021, -0.032) * (0.42 * sunExposure + jointWarmth) +
                     (nMacro - 0.5) * 0.023 + (nMelanin - 0.5) * 0.014);
+                // Limit the new response to torso/chest surfaces outside the pelvis.
+                // Use original body coordinates even on the far side of a turned arm.
+                float restY = uMeshSurfaceFlags.z > 0.5 ? vBodyBindHole.y * 1.02 - 0.06 : vRestPos.y;
+                float contourSkin = uBodyRealism * uMeshSurfaceFlags.y *
+                    smoothstep(1.16, 1.64, abs(restY)) * (1.0 - smoothstep(4.76, 5.18, restY)) *
+                    (1.0 - smoothstep(0.01, 0.10, mucosa));
+                // Reuse filtered noise. Preserve broad color variation as pores fade out.
+                float perfusion = 0.58 * (nMacro - 0.5) + 0.42 * (nHemo - 0.5);
+                warmBlush *= 1.0 + contourSkin * (vec3(0.055, -0.034, -0.050) * perfusion +
+                    vec3(0.020, -0.014, -0.022) * jointWarmth + (nMid - 0.5) * 0.016);
                 // Seam F (betaWarmTransitionZone): labiaHoodArchMesh now uses outward CCW winding (gl_FrontFacing = true),
                 // plus a gentle warm-hue safeguard on its low-mucosa outer skin skirt so it converges
                 // cleanly into surrounding skin without lilac shift while keeping labia interior colors untouched.
@@ -7019,6 +7033,8 @@ ${analCreaseGlsl()}
                     (nMid - 0.5) * 0.16 + (nMacro - 0.5) * 0.24;
                 broadAmp *= 1.0 - bodySkin * dryRoughness;
                 broadExp *= 1.0 - bodySkin * (0.10 + 0.22 * dryRoughness);
+                broadAmp *= 1.0 + contourSkin * (0.28 * perfusion - 0.12 * jointWarmth);
+                broadExp *= 1.0 + contourSkin * (0.18 * (nMid - 0.5) - 0.09);
                 float broadSpec = pow(NdotH1, broadExp) * broadAmp * labiaOilBreakup;
                 // Secondary tight crisp highlight strictly reserved for naturally moist inner mucosa & clitoral glans
                 float moistMask = smoothstep(0.075, 0.18, wetness);
@@ -7168,6 +7184,9 @@ ${analCreaseGlsl()}
                 float bodyPlane = smoothstep(-0.34, 0.94, NdotL1);
                 float formContrast = mix(0.95, 1.16, smoothstep(0.005, 0.018, pixelSpan));
                 float shadedBody = bodySkin * formContrast;
+                // Warm the terminator and retain cool fill on the shadow side.
+                diffKeyRGB *= 1.0 + contourSkin * (bodyPlane - 0.48) * vec3(0.09, 0.15, 0.18);
+                diffFillRGB *= 1.0 + contourSkin * vec3(-0.055, -0.045, -0.018);
                 diffKeyRGB *= 1.0 + shadedBody * mix(vec3(-0.19, -0.23, -0.24), vec3(0.09, 0.075, 0.075), bodyPlane);
                 diffFillRGB *= 1.0 - shadedBody * (0.065 + 0.16 * uLightMode);
                 rimLight *= 1.0 - bodySkin * (0.28 + 0.35 * (1.0 - skinContactAo));
