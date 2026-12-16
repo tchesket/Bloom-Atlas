@@ -1362,11 +1362,12 @@ internal object BlossomSdfBodyBuilder {
         val cushionAo = 1f - (0.34f - 0.05f * buttockTableZone) * matContact
 
         // Navel cavity AO & subtle pigment
+        // (centred on the shader's navel opening, and lighter: the shader draws the cavity's own shade)
         val navelDx = x / 0.072f
-        val navelDy = (y - 2.10f) / 0.092f
+        val navelDy = (y - 2.05f) / 0.092f
         val navelR2 = navelDx * navelDx + navelDy * navelDy
         val frontW = smoothStep(0.15f, 0.70f, nz)
-        val navelAo = 1f - 0.44f * exp(-navelR2 * 2.4f) * frontW
+        val navelAo = 1f - 0.24f * exp(-navelR2 * 2.4f) * frontW
 
         // Gluteal cleft AO
         val cleftShiftY = (if (betaShortPerineum) 0.078f else 0f) + (if (betaPerinealProportion) V64_PERINEAL_EXTRA_SHIFT_Y else 0f)
@@ -1423,7 +1424,7 @@ internal object BlossomSdfBodyBuilder {
         val elbowWarm = exp(-(((ax - 2.28f) / 0.30f).let { it * it } + ((y - 2.26f) / 0.30f).let { it * it })) * 0.055f * (1f - frontW * 0.55f)
         val ankleWarm = exp(-(((ax - 1.68f) / 0.34f).let { it * it } + ((y + 4.18f) / 0.32f).let { it * it })) * 0.045f
         val toeWarm = smoothStep(-5.15f, -5.65f, y) * 0.09f
-        val pigment = (ingDip * 0.08f + exp(-navelR2 * 2.0f) * 0.16f * frontW +
+        val pigment = (ingDip * 0.08f + exp(-navelR2 * 2.0f) * 0.08f * frontW +
             kneeWarm + shoulderWarm + elbowWarm + ankleWarm + toeWarm).coerceIn(0f, 1f)
 
         return Pair(ao, pigment)
