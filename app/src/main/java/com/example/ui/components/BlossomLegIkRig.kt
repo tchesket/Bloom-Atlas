@@ -3609,10 +3609,6 @@ internal object BlossomLegIkRig {
         val fdzF = KNEE_Z - HIP_FULL_Z
         val fLenF2 = fdxF * fdxF + fdyF * fdyF + fdzF * fdzF
         val hasContactCompress = pairSol.maxContactCompression > 0.001f
-        val tmp6 = FloatArray(6)
-        val tmpLeft6 = FloatArray(6)
-        val tmpRight6 = FloatArray(6)
-        val tmpProx4 = FloatArray(4)
         val effectiveBilateralGlute = useCoreMaskSmoothAndGluteCurve || useInferiorGlutealReconcile
         val needGluteContPose = (useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute) && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
         val needHipVolPres = useJointVolumePreservation && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
@@ -3633,262 +3629,268 @@ internal object BlossomLegIkRig {
             null
         }
         val loopCount = activeVerts?.size ?: cache.count
-        for (iter in 0 until loopCount) {
-            val i = activeVerts?.get(iter) ?: iter
-            val src = i * 6
-            val restX = snap[src]; val restY = snap[src + 1]; val restZ = snap[src + 2]
-            val nx = snap[src + 3]; val ny = snap[src + 4]; val nz = snap[src + 5]
-            val dst = i * stride
+        BlossomParallelWorkers.parallelFor(loopCount, minChunk = 512) { _, startIter, endIter ->
+            val tmp6 = FloatArray(6)
+            val tmpLeft6 = FloatArray(6)
+            val tmpRight6 = FloatArray(6)
+            val tmpProx4 = FloatArray(4)
+            for (iter in startIter until endIter) {
+                val i = activeVerts?.get(iter) ?: iter
+                val src = i * 6
+                val restX = snap[src]; val restY = snap[src + 1]; val restZ = snap[src + 2]
+                val nx = snap[src + 3]; val ny = snap[src + 4]; val nz = snap[src + 5]
+                val dst = i * stride
 
-            val isLeft = restX < 0f
-            val sol = if (isLeft) lSol else rSol
-            val v65W = if (hasInfGluteVol) pV65W[i] else 0f
-            val useBilateralMidline = effectiveBilateralGlute && abs(restX) < 0.26f
-            if (if (useBilateralMidline) (bothRestPose && !hasProxMedVol && v65W <= 1e-4f) else (sol.isRestPose && !hasProxMedVol && v65W <= 1e-4f)) {
-                pData[dst] = restX; pData[dst + 1] = restY; pData[dst + 2] = restZ
-                pData[dst + 3] = nx; pData[dst + 4] = ny; pData[dst + 5] = nz
-                continue
-            }
+                val isLeft = restX < 0f
+                val sol = if (isLeft) lSol else rSol
+                val v65W = if (hasInfGluteVol) pV65W[i] else 0f
+                val useBilateralMidline = effectiveBilateralGlute && abs(restX) < 0.26f
+                if (if (useBilateralMidline) (bothRestPose && !hasProxMedVol && v65W <= 1e-4f) else (sol.isRestPose && !hasProxMedVol && v65W <= 1e-4f)) {
+                    pData[dst] = restX; pData[dst + 1] = restY; pData[dst + 2] = restZ
+                    pData[dst + 3] = nx; pData[dst + 4] = ny; pData[dst + 5] = nz
+                    continue
+                }
 
-            val wHipLegacy = if (cache.hasOwnershipCache) {
-                cache.fullFrontThighHipW[i]
-            } else {
-                BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(restX, restY, restZ)
-            }
-            val wHip = when {
-                diagDeformStage == DEFORM_STAGE_SKELETAL_RAW -> if (cache.hasOwnershipCache) {
-                    cache.rawSdfOwnershipW[i]
+                val wHipLegacy = if (cache.hasOwnershipCache) {
+                    cache.fullFrontThighHipW[i]
                 } else {
-                    BlossomSdfBodyBuilder.evaluateRawSdfThighOwnership(restX, restY, restZ)
+                    BlossomSdfBodyBuilder.evaluateFullFrontThighHipWeight(restX, restY, restZ)
                 }
-                useCoreMaskSmoothAndGluteCurve -> if (cache.hasOwnershipCache) {
-                    cache.v64RefinedHipW[i]
-                } else {
-                    BlossomSdfBodyBuilder.evaluateV64RefinedHipWeight(restX, restY, restZ)
+                val wHip = when {
+                    diagDeformStage == DEFORM_STAGE_SKELETAL_RAW -> if (cache.hasOwnershipCache) {
+                        cache.rawSdfOwnershipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluateRawSdfThighOwnership(restX, restY, restZ)
+                    }
+                    useCoreMaskSmoothAndGluteCurve -> if (cache.hasOwnershipCache) {
+                        cache.v64RefinedHipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluateV64RefinedHipWeight(restX, restY, restZ)
+                    }
+                    useInferiorGlutealReconcile -> if (cache.hasOwnershipCache) {
+                        cache.infGluteReconcileHipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluateInferiorGlutealReconcileHipWeight(restX, restY, restZ)
+                    }
+                    usePelvicSeamContinuity -> if (cache.hasOwnershipCache) {
+                        cache.pelvicSeamContHipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluatePelvicSeamContinuityHipWeight(restX, restY, restZ)
+                    }
+                    useInferomedialGlutealCoupling -> if (cache.hasOwnershipCache) {
+                        cache.inferomedialGluteHipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluateInferomedialGlutealHipWeight(restX, restY, restZ)
+                    }
+                    useGlutealFemoralContinuity -> if (cache.hasOwnershipCache) {
+                        cache.gluteContinuityHipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluateGlutealFemoralContinuityHipWeight(restX, restY, restZ)
+                    }
+                    useCleanSdfThighRing -> if (cache.hasOwnershipCache) {
+                        cache.cleanSdfOwnershipHipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluateCleanSdfThighPelvisHipWeight(restX, restY, restZ)
+                    }
+                    useSdfThighOwnership -> if (cache.hasOwnershipCache) {
+                        cache.sdfThighOwnershipHipW[i]
+                    } else {
+                        BlossomSdfBodyBuilder.evaluateSdfThighPelvisHipWeight(restX, restY, restZ)
+                    }
+                    else -> wHipLegacy
                 }
-                useInferiorGlutealReconcile -> if (cache.hasOwnershipCache) {
-                    cache.infGluteReconcileHipW[i]
-                } else {
-                    BlossomSdfBodyBuilder.evaluateInferiorGlutealReconcileHipWeight(restX, restY, restZ)
+                if (wHip <= 0.0001f && v65W <= 1e-4f) {
+                    pData[dst] = restX; pData[dst + 1] = restY; pData[dst + 2] = restZ
+                    pData[dst + 3] = nx; pData[dst + 4] = ny; pData[dst + 5] = nz
+                    continue
                 }
-                usePelvicSeamContinuity -> if (cache.hasOwnershipCache) {
-                    cache.pelvicSeamContHipW[i]
-                } else {
-                    BlossomSdfBodyBuilder.evaluatePelvicSeamContinuityHipWeight(restX, restY, restZ)
-                }
-                useInferomedialGlutealCoupling -> if (cache.hasOwnershipCache) {
-                    cache.inferomedialGluteHipW[i]
-                } else {
-                    BlossomSdfBodyBuilder.evaluateInferomedialGlutealHipWeight(restX, restY, restZ)
-                }
-                useGlutealFemoralContinuity -> if (cache.hasOwnershipCache) {
-                    cache.gluteContinuityHipW[i]
-                } else {
-                    BlossomSdfBodyBuilder.evaluateGlutealFemoralContinuityHipWeight(restX, restY, restZ)
-                }
-                useCleanSdfThighRing -> if (cache.hasOwnershipCache) {
-                    cache.cleanSdfOwnershipHipW[i]
-                } else {
-                    BlossomSdfBodyBuilder.evaluateCleanSdfThighPelvisHipWeight(restX, restY, restZ)
-                }
-                useSdfThighOwnership -> if (cache.hasOwnershipCache) {
-                    cache.sdfThighOwnershipHipW[i]
-                } else {
-                    BlossomSdfBodyBuilder.evaluateSdfThighPelvisHipWeight(restX, restY, restZ)
-                }
-                else -> wHipLegacy
-            }
-            if (wHip <= 0.0001f && v65W <= 1e-4f) {
-                pData[dst] = restX; pData[dst + 1] = restY; pData[dst + 2] = restZ
-                pData[dst + 3] = nx; pData[dst + 4] = ny; pData[dst + 5] = nz
-                continue
-            }
 
-            val ax = abs(restX)
-            val hFem = ((ax - HIP_FULL_AX) * fdxF + (restY - HIP_FULL_Y) * fdyF + (restZ - HIP_FULL_Z) * fdzF) / fLenF2
-            val v65Dx = if (v65W > 1e-4f) pV65Dx[i] else 0f
-            val v65Dy = if (v65W > 1e-4f) pV65Dy[i] else 0f
-            val v65Dz = if (v65W > 1e-4f) pV65Dz[i] else 0f
+                val ax = abs(restX)
+                val hFem = ((ax - HIP_FULL_AX) * fdxF + (restY - HIP_FULL_Y) * fdyF + (restZ - HIP_FULL_Z) * fdzF) / fLenF2
+                val v65Dx = if (v65W > 1e-4f) pV65Dx[i] else 0f
+                val v65Dy = if (v65W > 1e-4f) pV65Dy[i] else 0f
+                val v65Dz = if (v65W > 1e-4f) pV65Dz[i] else 0f
 
-            if (useBilateralMidline) {
-                evaluateInfGluteBilateralSide(
-                    restX, restY, restZ, nx, ny, nz, wHip, wHipLegacy, hFem,
-                    lSol, lIdFem0, lIdFem1, lFem0, lFem1, lProxCtx, proxFemInf, needGluteContPose, tmpLeft6,
-                    useV64CoreSmoothAndGluteCurve = useCoreMaskSmoothAndGluteCurve,
-                    v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
-                    useDistributedGlutealVolume = useDistributedGlutealVolume
-                )
-                evaluateInfGluteBilateralSide(
-                    restX, restY, restZ, nx, ny, nz, wHip, wHipLegacy, hFem,
-                    rSol, rIdFem0, rIdFem1, rFem0, rFem1, rProxCtx, proxFemInf, needGluteContPose, tmpRight6,
-                    useV64CoreSmoothAndGluteCurve = useCoreMaskSmoothAndGluteCurve,
-                    v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
-                    useDistributedGlutealVolume = useDistributedGlutealVolume
-                )
-                val sideBlend = smoothStep(-0.26f, 0.26f, restX)
-                val invSide = 1f - sideBlend
-                tmp6[0] = tmpLeft6[0] * invSide + tmpRight6[0] * sideBlend
-                tmp6[1] = tmpLeft6[1] * invSide + tmpRight6[1] * sideBlend
-                tmp6[2] = tmpLeft6[2] * invSide + tmpRight6[2] * sideBlend
-                tmp6[3] = tmpLeft6[3] * invSide + tmpRight6[3] * sideBlend
-                tmp6[4] = tmpLeft6[4] * invSide + tmpRight6[4] * sideBlend
-                tmp6[5] = tmpLeft6[5] * invSide + tmpRight6[5] * sideBlend
+                if (useBilateralMidline) {
+                    evaluateInfGluteBilateralSide(
+                        restX, restY, restZ, nx, ny, nz, wHip, wHipLegacy, hFem,
+                        lSol, lIdFem0, lIdFem1, lFem0, lFem1, lProxCtx, proxFemInf, needGluteContPose, tmpLeft6,
+                        useV64CoreSmoothAndGluteCurve = useCoreMaskSmoothAndGluteCurve,
+                        v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
+                        useDistributedGlutealVolume = useDistributedGlutealVolume
+                    )
+                    evaluateInfGluteBilateralSide(
+                        restX, restY, restZ, nx, ny, nz, wHip, wHipLegacy, hFem,
+                        rSol, rIdFem0, rIdFem1, rFem0, rFem1, rProxCtx, proxFemInf, needGluteContPose, tmpRight6,
+                        useV64CoreSmoothAndGluteCurve = useCoreMaskSmoothAndGluteCurve,
+                        v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
+                        useDistributedGlutealVolume = useDistributedGlutealVolume
+                    )
+                    val sideBlend = smoothStep(-0.26f, 0.26f, restX)
+                    val invSide = 1f - sideBlend
+                    tmp6[0] = tmpLeft6[0] * invSide + tmpRight6[0] * sideBlend
+                    tmp6[1] = tmpLeft6[1] * invSide + tmpRight6[1] * sideBlend
+                    tmp6[2] = tmpLeft6[2] * invSide + tmpRight6[2] * sideBlend
+                    tmp6[3] = tmpLeft6[3] * invSide + tmpRight6[3] * sideBlend
+                    tmp6[4] = tmpLeft6[4] * invSide + tmpRight6[4] * sideBlend
+                    tmp6[5] = tmpLeft6[5] * invSide + tmpRight6[5] * sideBlend
 
-                val oppProx = if (isLeft) {
-                    smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
-                } else {
-                    smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
+                    val oppProx = if (isLeft) {
+                        smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
+                    } else {
+                        smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
+                    }
+                    applyFullFrontThighModifiers(
+                        restZ = restZ,
+                        wHip = wHip,
+                        hFem = hFem,
+                        sol = sol,
+                        hasContactCompress = hasContactCompress,
+                        stationU = CONTACT_STATION_U_FULL_FRONT,
+                        useFullFrontThigh = true,
+                        stageMask = effectiveStageMask,
+                        inOut6 = tmp6,
+                        useGlutealFemoralContinuity = true,
+                        midlineWallScale = smoothStep(0.06f, 0.24f, ax),
+                        oppLegMidlineProximity = oppProx
+                    )
+                    val nLenB = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
+                    pData[dst] = tmp6[0]
+                    pData[dst + 1] = tmp6[1]
+                    pData[dst + 2] = tmp6[2]
+                    pData[dst + 3] = tmp6[3] / nLenB
+                    pData[dst + 4] = tmp6[4] / nLenB
+                    pData[dst + 5] = tmp6[5] / nLenB
+                    continue
                 }
-                applyFullFrontThighModifiers(
-                    restZ = restZ,
-                    wHip = wHip,
-                    hFem = hFem,
-                    sol = sol,
-                    hasContactCompress = hasContactCompress,
-                    stationU = CONTACT_STATION_U_FULL_FRONT,
-                    useFullFrontThigh = true,
-                    stageMask = effectiveStageMask,
-                    inOut6 = tmp6,
-                    useGlutealFemoralContinuity = true,
-                    midlineWallScale = smoothStep(0.06f, 0.24f, ax),
-                    oppLegMidlineProximity = oppProx
-                )
-                val nLenB = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
+
+                val proxCtx = if (isLeft) lProxCtx else rProxCtx
+                val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
+                val wHipEff = if (proxCtx != null && proxFemInf > 1e-4f && !sol.isRestPose) {
+                    evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf, sdfBoost)
+                } else {
+                    wHip
+                }
+
+                val restVolStr = effectiveDistributedRestVolStrength(infGluteVolStr, useDistributedGlutealVolume, proxCtx)
+                var x = restX + v65Dx * restVolStr
+                var y = restY + v65Dy * restVolStr
+                var z = restZ + v65Dz * restVolStr
+                var proxCommonMask = 0f
+                var postRestDx = 0f; var postRestDy = 0f; var postRestDz = 0f
+                val sideProxMedStr = if ((useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute) && proxCtx != null && proxCtx.hipExtension > 1e-4f && proxCtx.adductCurve > 0.35f) {
+                    proxMedStr * (1f - 0.65f * proxCtx.hipExtension * smoothStep(0.35f, 0.95f, proxCtx.adductCurve))
+                } else {
+                    proxMedStr
+                }
+                if (proxCtx != null && sideProxMedStr > 1e-4f &&
+                    evaluateProximalMedialRestDelta(restX, restY, restZ, wHipLegacy, hFem, proxCtx, sideProxMedStr, proxSupReach, tmpProx4, sdfBoost)
+                ) {
+                    val localFollowFrac = if (restFollowFrac > 1e-4f && !sol.isRestPose) {
+                        0.65f * computeEffectiveSuperiorReach(restY, restZ, proxSupReach) * (1f - smoothStep(0.26f, 0.40f, hFem))
+                    } else {
+                        0f
+                    }
+                    if (localFollowFrac > 1e-4f) {
+                        val preFrac = 1f - localFollowFrac
+                        x += tmpProx4[0] * preFrac
+                        y += tmpProx4[1] * preFrac
+                        z += tmpProx4[2] * preFrac
+                        postRestDx = tmpProx4[0] * localFollowFrac
+                        postRestDy = tmpProx4[1] * localFollowFrac
+                        postRestDz = tmpProx4[2] * localFollowFrac
+                    } else {
+                        x += tmpProx4[0]
+                        y += tmpProx4[1]
+                        z += tmpProx4[2]
+                    }
+                    proxCommonMask = tmpProx4[3]
+                }
+
+                if (sol.isRestPose) {
+                    tmp6[0] = x; tmp6[1] = y; tmp6[2] = z
+                    tmp6[3] = nx; tmp6[4] = ny; tmp6[5] = nz
+                } else if (wHipEff >= 0.999f) {
+                    BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFemur, sol.poseFemur, x, y, z, nx, ny, nz, tmp6)
+                } else {
+                    val id0 = if (isLeft) lIdFem0 else rIdFem0
+                    val id1 = if (isLeft) lIdFem1 else rIdFem1
+                    val fem0 = if (isLeft) lFem0 else rFem0
+                    val fem1 = if (isLeft) lFem1 else rFem1
+                    BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
+                        x, y, z, nx, ny, nz,
+                        sol.hip.x, sol.hip.y, sol.hip.z,
+                        sol.hip.x, sol.hip.y, sol.hip.z,
+                        id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
+                        id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
+                        wHipEff, tmp6
+                    )
+                }
+
+                if (postRestDx != 0f || postRestDy != 0f || postRestDz != 0f) {
+                    val localD = sol.restFemur.worldToLocalDir(postRestDx, postRestDy, postRestDz)
+                    val posedD = sol.poseFemur.localToWorldDir(localD.x, localD.y, localD.z)
+                    tmp6[0] += posedD.x
+                    tmp6[1] += posedD.y
+                    tmp6[2] += posedD.z
+                }
+
+                if (proxCtx != null && proxCommonMask > 1e-5f && (proxCtx.adductCurve > 1e-4f || (proxSupReach > 1e-4f && proxCtx.flexExcursion > 1e-4f))) {
+                    applyProximalMedialPoseDelta(restY, restZ, wHipLegacy, wHipEff, hFem, proxCommonMask, proxCtx, sideProxMedStr, proxSupReach, tmp6)
+                }
+
+                if (needGluteContPose && proxCtx != null && !sol.isRestPose) {
+                    when {
+                        useCoreMaskSmoothAndGluteCurve -> applyV64InferiorGlutealCurvaturePoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
+                        useInferiorGlutealReconcile -> applyInferiorGlutealReconcilePoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
+                        usePelvicSeamContinuity -> applyPelvicSeamContinuityPoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
+                        useInferomedialGlutealCoupling -> applyInferomedialGlutealPoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
+                        else -> applyGlutealFemoralContinuityPoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
+                    }
+                }
+
+                if (hasInfGluteVol && proxCtx != null && !sol.isRestPose) {
+                    if (useDistributedGlutealVolume) {
+                        applyV66DistributedGlutealPoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, infGluteVolStr, proxCtx, tmp6)
+                    } else if (v65W > 1e-4f) {
+                        applyV65InferomedialGlutealVolumePoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, infGluteVolStr, proxCtx, tmp6)
+                    }
+                }
+
+                if (needHipVolPres && proxCtx != null && !sol.isRestPose && wHipEff in 0.02f..0.98f) {
+                    applyV64HipVolumePreservation(wHipEff, restY, restZ, proxCtx, tmp6)
+                }
+
+                if (!sol.isRestPose || proxCommonMask > 1e-5f || v65W > 1e-4f) {
+                    val oppProx = if (isLeft) {
+                        smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
+                    } else {
+                        smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
+                    }
+                    applyFullFrontThighModifiers(
+                        restZ = restZ,
+                        wHip = wHipEff,
+                        hFem = hFem,
+                        sol = sol,
+                        hasContactCompress = hasContactCompress,
+                        stationU = CONTACT_STATION_U_FULL_FRONT,
+                        useFullFrontThigh = true,
+                        stageMask = effectiveStageMask,
+                        inOut6 = tmp6,
+                        useGlutealFemoralContinuity = useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute || hasInfGluteVol,
+                        midlineWallScale = if (effectiveBilateralGlute || hasInfGluteVol) smoothStep(0.06f, 0.24f, ax) else 1f,
+                        oppLegMidlineProximity = oppProx
+                    )
+                }
+
+                val nLen = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
                 pData[dst] = tmp6[0]
                 pData[dst + 1] = tmp6[1]
                 pData[dst + 2] = tmp6[2]
-                pData[dst + 3] = tmp6[3] / nLenB
-                pData[dst + 4] = tmp6[4] / nLenB
-                pData[dst + 5] = tmp6[5] / nLenB
-                continue
+                pData[dst + 3] = tmp6[3] / nLen
+                pData[dst + 4] = tmp6[4] / nLen
+                pData[dst + 5] = tmp6[5] / nLen
             }
-
-            val proxCtx = if (isLeft) lProxCtx else rProxCtx
-            val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
-            val wHipEff = if (proxCtx != null && proxFemInf > 1e-4f && !sol.isRestPose) {
-                evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf, sdfBoost)
-            } else {
-                wHip
-            }
-
-            val restVolStr = effectiveDistributedRestVolStrength(infGluteVolStr, useDistributedGlutealVolume, proxCtx)
-            var x = restX + v65Dx * restVolStr
-            var y = restY + v65Dy * restVolStr
-            var z = restZ + v65Dz * restVolStr
-            var proxCommonMask = 0f
-            var postRestDx = 0f; var postRestDy = 0f; var postRestDz = 0f
-            val sideProxMedStr = if ((useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute) && proxCtx != null && proxCtx.hipExtension > 1e-4f && proxCtx.adductCurve > 0.35f) {
-                proxMedStr * (1f - 0.65f * proxCtx.hipExtension * smoothStep(0.35f, 0.95f, proxCtx.adductCurve))
-            } else {
-                proxMedStr
-            }
-            if (proxCtx != null && sideProxMedStr > 1e-4f &&
-                evaluateProximalMedialRestDelta(restX, restY, restZ, wHipLegacy, hFem, proxCtx, sideProxMedStr, proxSupReach, tmpProx4, sdfBoost)
-            ) {
-                val localFollowFrac = if (restFollowFrac > 1e-4f && !sol.isRestPose) {
-                    0.65f * computeEffectiveSuperiorReach(restY, restZ, proxSupReach) * (1f - smoothStep(0.26f, 0.40f, hFem))
-                } else {
-                    0f
-                }
-                if (localFollowFrac > 1e-4f) {
-                    val preFrac = 1f - localFollowFrac
-                    x += tmpProx4[0] * preFrac
-                    y += tmpProx4[1] * preFrac
-                    z += tmpProx4[2] * preFrac
-                    postRestDx = tmpProx4[0] * localFollowFrac
-                    postRestDy = tmpProx4[1] * localFollowFrac
-                    postRestDz = tmpProx4[2] * localFollowFrac
-                } else {
-                    x += tmpProx4[0]
-                    y += tmpProx4[1]
-                    z += tmpProx4[2]
-                }
-                proxCommonMask = tmpProx4[3]
-            }
-
-            if (sol.isRestPose) {
-                tmp6[0] = x; tmp6[1] = y; tmp6[2] = z
-                tmp6[3] = nx; tmp6[4] = ny; tmp6[5] = nz
-            } else if (wHipEff >= 0.999f) {
-                BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFemur, sol.poseFemur, x, y, z, nx, ny, nz, tmp6)
-            } else {
-                val id0 = if (isLeft) lIdFem0 else rIdFem0
-                val id1 = if (isLeft) lIdFem1 else rIdFem1
-                val fem0 = if (isLeft) lFem0 else rFem0
-                val fem1 = if (isLeft) lFem1 else rFem1
-                BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
-                    x, y, z, nx, ny, nz,
-                    sol.hip.x, sol.hip.y, sol.hip.z,
-                    sol.hip.x, sol.hip.y, sol.hip.z,
-                    id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
-                    id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
-                    wHipEff, tmp6
-                )
-            }
-
-            if (postRestDx != 0f || postRestDy != 0f || postRestDz != 0f) {
-                val localD = sol.restFemur.worldToLocalDir(postRestDx, postRestDy, postRestDz)
-                val posedD = sol.poseFemur.localToWorldDir(localD.x, localD.y, localD.z)
-                tmp6[0] += posedD.x
-                tmp6[1] += posedD.y
-                tmp6[2] += posedD.z
-            }
-
-            if (proxCtx != null && proxCommonMask > 1e-5f && (proxCtx.adductCurve > 1e-4f || (proxSupReach > 1e-4f && proxCtx.flexExcursion > 1e-4f))) {
-                applyProximalMedialPoseDelta(restY, restZ, wHipLegacy, wHipEff, hFem, proxCommonMask, proxCtx, sideProxMedStr, proxSupReach, tmp6)
-            }
-
-            if (needGluteContPose && proxCtx != null && !sol.isRestPose) {
-                when {
-                    useCoreMaskSmoothAndGluteCurve -> applyV64InferiorGlutealCurvaturePoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
-                    useInferiorGlutealReconcile -> applyInferiorGlutealReconcilePoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
-                    usePelvicSeamContinuity -> applyPelvicSeamContinuityPoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
-                    useInferomedialGlutealCoupling -> applyInferomedialGlutealPoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
-                    else -> applyGlutealFemoralContinuityPoseDelta(restX, restY, restZ, wHipEff, sol.side, proxCtx, tmp6)
-                }
-            }
-
-            if (hasInfGluteVol && proxCtx != null && !sol.isRestPose) {
-                if (useDistributedGlutealVolume) {
-                    applyV66DistributedGlutealPoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, infGluteVolStr, proxCtx, tmp6)
-                } else if (v65W > 1e-4f) {
-                    applyV65InferomedialGlutealVolumePoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, infGluteVolStr, proxCtx, tmp6)
-                }
-            }
-
-            if (needHipVolPres && proxCtx != null && !sol.isRestPose && wHipEff in 0.02f..0.98f) {
-                applyV64HipVolumePreservation(wHipEff, restY, restZ, proxCtx, tmp6)
-            }
-
-            if (!sol.isRestPose || proxCommonMask > 1e-5f || v65W > 1e-4f) {
-                val oppProx = if (isLeft) {
-                    smoothStep(1.62f, 1.18f, abs(rSol.knee.x))
-                } else {
-                    smoothStep(1.62f, 1.18f, abs(lSol.knee.x))
-                }
-                applyFullFrontThighModifiers(
-                    restZ = restZ,
-                    wHip = wHipEff,
-                    hFem = hFem,
-                    sol = sol,
-                    hasContactCompress = hasContactCompress,
-                    stationU = CONTACT_STATION_U_FULL_FRONT,
-                    useFullFrontThigh = true,
-                    stageMask = effectiveStageMask,
-                    inOut6 = tmp6,
-                    useGlutealFemoralContinuity = useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute || hasInfGluteVol,
-                    midlineWallScale = if (effectiveBilateralGlute || hasInfGluteVol) smoothStep(0.06f, 0.24f, ax) else 1f,
-                    oppLegMidlineProximity = oppProx
-                )
-            }
-
-            val nLen = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
-            pData[dst] = tmp6[0]
-            pData[dst + 1] = tmp6[1]
-            pData[dst + 2] = tmp6[2]
-            pData[dst + 3] = tmp6[3] / nLen
-            pData[dst + 4] = tmp6[4] / nLen
-            pData[dst + 5] = tmp6[5] / nLen
         }
         if (commitPatch) {
             vulvaPatchMesh.commitVertices()
@@ -4182,154 +4184,147 @@ internal object BlossomLegIkRig {
 
         val baseX = cache.baseX
         val baseY = cache.baseY
-        for (i in 0 until cache.count) {
-            val er = edgeRs[i]
-            if (!hasMatch[i]) continue
-            val isGridPerimeter = if (strictSeamLock) {
-                val r = i / cols
-                val c = i - r * cols
-                r == 0 || r == rows - 1 || c == 0 || c == cols - 1
-            } else {
-                false
-            }
-            if (!isGridPerimeter && er < startR) continue
+        BlossomParallelWorkers.parallelFor(cache.count, minChunk = 1024) { _, startI, endI ->
+            for (i in startI until endI) {
+                val er = edgeRs[i]
+                if (!hasMatch[i]) continue
+                val isGridPerimeter = if (strictSeamLock) {
+                    val r = i / cols
+                    val c = i - r * cols
+                    r == 0 || r == rows - 1 || c == 0 || c == cols - 1
+                } else {
+                    false
+                }
+                if (!isGridPerimeter && er < startR) continue
 
-            var lockW = if (isGridPerimeter || er >= endR) {
-                1f
-            } else {
-                val t = ((er - startR) / (endR - startR)).coerceIn(0f, 1f)
-                t * t * t * (t * (t * 6f - 15f) + 10f)
-            }
-            if (lockW <= 1e-5f) continue
+                var lockW = if (isGridPerimeter || er >= endR) {
+                    1f
+                } else {
+                    val t = ((er - startR) / (endR - startR)).coerceIn(0f, 1f)
+                    t * t * t * (t * (t * 6f - 15f) + 10f)
+                }
+                if (lockW <= 1e-5f) continue
 
-            if (strictSeamLock) {
-                // v62.0–v64.0 STRICT SEPARATION OF INTERIOR ANATOMICAL PROTECTION VS EXTERIOR SEAM ATTACHMENT:
-                // Outer boundary & grid perimeter vertices (isGridPerimeter || er >= endR) MUST NEVER have
-                // lockW attenuated below 1.0! Interior anatomical core protection applies strictly inside
-                // er < 0.945 and fades smoothly to 0 before reaching the outer seam boundary.
-                if (!isGridPerimeter && er < 0.945f) {
+                if (strictSeamLock) {
+                    if (!isGridPerimeter && er < 0.945f) {
+                        val rAx = abs(baseX[i])
+                        val rBy = baseY[i]
+                        val coreHalfW = when {
+                            rBy >= 0.42f -> 0.365f
+                            rBy >= -0.36f -> 0.255f
+                            rBy >= -0.84f -> {
+                                val tPer = smoothStep(-0.36f, -0.74f, rBy)
+                                0.255f * (1f - tPer) + 0.066f * tPer
+                            }
+                            else -> 0f
+                        }
+                        if (coreHalfW > 0f && rAx < coreHalfW + 0.05f) {
+                            val latFree = smoothStep(coreHalfW, coreHalfW + 0.05f, rAx)
+                            val exteriorOverride = smoothStep(0.895f, 0.945f, er)
+                            val effMask = latFree + exteriorOverride * (1f - latFree)
+                            lockW *= effMask
+                            if (lockW <= 1e-5f && !(effectiveBilateralReconcile && seamSmoothActive && er < 0.992f)) continue
+                        }
+                    }
+                } else {
                     val rAx = abs(baseX[i])
                     val rBy = baseY[i]
-                    val coreHalfW = when {
-                        rBy >= 0.42f -> 0.365f
-                        rBy >= -0.36f -> 0.255f
-                        rBy >= -0.84f -> {
-                            val tPer = smoothStep(-0.36f, -0.74f, rBy)
-                            0.255f * (1f - tPer) + 0.066f * tPer
+                    val coreHalfW = if (useInferomedialGlutealCoupling) {
+                        when {
+                            rBy >= 0.42f -> 0.465f
+                            rBy >= -0.40f -> 0.345f
+                            rBy >= -0.88f -> {
+                                val tPer = smoothStep(-0.40f, -0.74f, rBy)
+                                0.345f * (1f - tPer) + 0.065f * tPer
+                            }
+                            else -> 0f
                         }
-                        else -> 0f
-                    }
-                    if (coreHalfW > 0f && rAx < coreHalfW + 0.05f) {
-                        val latFree = smoothStep(coreHalfW, coreHalfW + 0.05f, rAx)
-                        val exteriorOverride = smoothStep(0.895f, 0.945f, er)
-                        val effMask = latFree + exteriorOverride * (1f - latFree)
-                        lockW *= effMask
-                        if (lockW <= 1e-5f && !(effectiveBilateralReconcile && seamSmoothActive && er < 0.992f)) continue
-                    }
-                }
-            } else {
-                // Legacy v51–v61 coreHalfW attenuation preserved bit-identically when v62/v63/v64 are OFF
-                val rAx = abs(baseX[i])
-                val rBy = baseY[i]
-                val coreHalfW = if (useInferomedialGlutealCoupling) {
-                    when {
-                        rBy >= 0.42f -> 0.465f
-                        rBy >= -0.40f -> 0.345f
-                        rBy >= -0.88f -> {
-                            val tPer = smoothStep(-0.40f, -0.74f, rBy)
-                            0.345f * (1f - tPer) + 0.065f * tPer
+                    } else {
+                        when {
+                            rBy >= 0.42f -> 0.465f
+                            rBy >= -0.40f -> 0.345f
+                            rBy >= -0.88f -> 0.205f
+                            else -> 0f
                         }
-                        else -> 0f
                     }
+                    if (coreHalfW > 0f && rAx < coreHalfW + 0.06f) {
+                        val latFree = smoothStep(coreHalfW, coreHalfW + 0.06f, rAx)
+                        lockW *= latFree
+                        if (lockW <= 1e-5f) continue
+                    }
+                }
+
+                val ao = triAs[i] * stride
+                val bo = triBs[i] * stride
+                val co = triCs[i] * stride
+                val w0 = baryAs[i]
+                val w1 = baryBs[i]
+                val w2 = baryCs[i]
+
+                val bx = w0 * bData[ao] + w1 * bData[bo] + w2 * bData[co]
+                val by = w0 * bData[ao + 1] + w1 * bData[bo + 1] + w2 * bData[co + 1]
+                val bz = w0 * bData[ao + 2] + w1 * bData[bo + 2] + w2 * bData[co + 2]
+
+                var bnx = w0 * bData[ao + 3] + w1 * bData[bo + 3] + w2 * bData[co + 3]
+                var bny = w0 * bData[ao + 4] + w1 * bData[bo + 4] + w2 * bData[co + 4]
+                var bnz = w0 * bData[ao + 5] + w1 * bData[bo + 5] + w2 * bData[co + 5]
+                val bnLen = sqrt(bnx * bnx + bny * bny + bnz * bnz).coerceAtLeast(1e-5f)
+                bnx /= bnLen; bny /= bnLen; bnz /= bnLen
+
+                val dst = i * stride
+                var outX: Float
+                var outY: Float
+                var outZ: Float
+                if (lockW > 1e-5f) {
+                    val targetX: Float
+                    val targetY: Float
+                    val targetZ: Float
+                    if (seamSmoothActive) {
+                        targetX = bx
+                        targetY = by
+                        targetZ = bz
+                    } else {
+                        val src = i * 6
+                        targetX = snap[src] + (bx - restBodyX[i])
+                        targetY = snap[src + 1] + (by - restBodyY[i])
+                        targetZ = snap[src + 2] + (bz - restBodyZ[i])
+                    }
+                    outX = pData[dst] * (1f - lockW) + targetX * lockW
+                    outY = pData[dst + 1] * (1f - lockW) + targetY * lockW
+                    outZ = pData[dst + 2] * (1f - lockW) + targetZ * lockW
                 } else {
-                    when {
-                        rBy >= 0.42f -> 0.465f
-                        rBy >= -0.40f -> 0.345f
-                        rBy >= -0.88f -> 0.205f
-                        else -> 0f
+                    outX = pData[dst]
+                    outY = pData[dst + 1]
+                    outZ = pData[dst + 2]
+                }
+
+                if (effectiveBilateralReconcile && !isGridPerimeter && er < 0.992f && seamSmoothActive) {
+                    val clearEnv = smoothStep(0.80f, 0.88f, er) * (1f - smoothStep(0.955f, 0.992f, er))
+                    if (clearEnv > 1e-4f) {
+                        val minClear = 0.0022f * clearEnv
+                        val signedClear = (outX - bx) * bnx + (outY - by) * bny + (outZ - bz) * bnz
+                        if (signedClear < minClear) {
+                            val lift = minClear - signedClear
+                            outX += bnx * lift
+                            outY += bny * lift
+                            outZ += bnz * lift
+                        }
                     }
                 }
-                if (coreHalfW > 0f && rAx < coreHalfW + 0.06f) {
-                    val latFree = smoothStep(coreHalfW, coreHalfW + 0.06f, rAx)
-                    lockW *= latFree
-                    if (lockW <= 1e-5f) continue
+
+                pData[dst] = outX
+                pData[dst + 1] = outY
+                pData[dst + 2] = outZ
+
+                if (lockW > 1e-5f) {
+                    val mx = pData[dst + 3] * (1f - lockW) + bnx * lockW
+                    val my = pData[dst + 4] * (1f - lockW) + bny * lockW
+                    val mz = pData[dst + 5] * (1f - lockW) + bnz * lockW
+                    val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
+                    pData[dst + 3] = mx / mLen
+                    pData[dst + 4] = my / mLen
+                    pData[dst + 5] = mz / mLen
                 }
-            }
-
-            val ao = triAs[i] * stride
-            val bo = triBs[i] * stride
-            val co = triCs[i] * stride
-            val w0 = baryAs[i]
-            val w1 = baryBs[i]
-            val w2 = baryCs[i]
-
-            val bx = w0 * bData[ao] + w1 * bData[bo] + w2 * bData[co]
-            val by = w0 * bData[ao + 1] + w1 * bData[bo + 1] + w2 * bData[co + 1]
-            val bz = w0 * bData[ao + 2] + w1 * bData[bo + 2] + w2 * bData[co + 2]
-
-            var bnx = w0 * bData[ao + 3] + w1 * bData[bo + 3] + w2 * bData[co + 3]
-            var bny = w0 * bData[ao + 4] + w1 * bData[bo + 4] + w2 * bData[co + 4]
-            var bnz = w0 * bData[ao + 5] + w1 * bData[bo + 5] + w2 * bData[co + 5]
-            val bnLen = sqrt(bnx * bnx + bny * bny + bnz * bnz).coerceAtLeast(1e-5f)
-            bnx /= bnLen; bny /= bnLen; bnz /= bnLen
-
-            val dst = i * stride
-            var outX: Float
-            var outY: Float
-            var outZ: Float
-            if (lockW > 1e-5f) {
-                val targetX: Float
-                val targetY: Float
-                val targetZ: Float
-                if (seamSmoothActive) {
-                    targetX = bx
-                    targetY = by
-                    targetZ = bz
-                } else {
-                    // Preserve exact legacy rest offset when Seam A is OFF while still tracking deformed body deltas
-                    val src = i * 6
-                    targetX = snap[src] + (bx - restBodyX[i])
-                    targetY = snap[src + 1] + (by - restBodyY[i])
-                    targetZ = snap[src + 2] + (bz - restBodyZ[i])
-                }
-                outX = pData[dst] * (1f - lockW) + targetX * lockW
-                outY = pData[dst + 1] * (1f - lockW) + targetY * lockW
-                outZ = pData[dst + 2] * (1f - lockW) + targetZ * lockW
-            } else {
-                outX = pData[dst]
-                outY = pData[dst + 1]
-                outZ = pData[dst + 2]
-            }
-
-            if (effectiveBilateralReconcile && !isGridPerimeter && er < 0.992f && seamSmoothActive) {
-                // v63.0–v64.0 Interior overlap curvature-clearance envelope: keeps the higher-resolution patch
-                // cleanly in front of coarser underlying Surface Nets body chords across er in [0.80..0.992]
-                // (strictly 0.0 at er >= 0.992 and on grid perimeter so outer seam stays 100% watertight!).
-                val clearEnv = smoothStep(0.80f, 0.88f, er) * (1f - smoothStep(0.955f, 0.992f, er))
-                if (clearEnv > 1e-4f) {
-                    val minClear = 0.0022f * clearEnv
-                    val signedClear = (outX - bx) * bnx + (outY - by) * bny + (outZ - bz) * bnz
-                    if (signedClear < minClear) {
-                        val lift = minClear - signedClear
-                        outX += bnx * lift
-                        outY += bny * lift
-                        outZ += bnz * lift
-                    }
-                }
-            }
-
-            pData[dst] = outX
-            pData[dst + 1] = outY
-            pData[dst + 2] = outZ
-
-            if (lockW > 1e-5f) {
-                val mx = pData[dst + 3] * (1f - lockW) + bnx * lockW
-                val my = pData[dst + 4] * (1f - lockW) + bny * lockW
-                val mz = pData[dst + 5] * (1f - lockW) + bnz * lockW
-                val mLen = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-5f)
-                pData[dst + 3] = mx / mLen
-                pData[dst + 4] = my / mLen
-                pData[dst + 5] = mz / mLen
             }
         }
 

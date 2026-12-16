@@ -398,6 +398,43 @@ class DynamicGlMesh(
         vertexVersion++
     }
 
+    fun commitVerticesSparse(dirtyVertices: IntArray, dirtyCount: Int) {
+        if (dirtyCount <= 0) return
+        var loX = Float.POSITIVE_INFINITY
+        var hiX = Float.NEGATIVE_INFINITY
+        var loY = Float.POSITIVE_INFINITY
+        var hiY = Float.NEGATIVE_INFINITY
+        var loZ = Float.POSITIVE_INFINITY
+        var hiZ = Float.NEGATIVE_INFINITY
+        val data = vertexData
+        var i = 0
+        val limit = vertexCount * FLOATS_PER_VERTEX
+        while (i < limit) {
+            val x = data[i]
+            val y = data[i + 1]
+            val z = data[i + 2]
+            if (x < loX) loX = x
+            if (x > hiX) hiX = x
+            if (y < loY) loY = y
+            if (y > hiY) hiY = y
+            if (z < loZ) loZ = z
+            if (z > hiZ) hiZ = z
+            i += FLOATS_PER_VERTEX
+        }
+        if (loX <= hiX) {
+            minX = loX; maxX = hiX
+            minY = loY; maxY = hiY
+            minZ = loZ; maxZ = hiZ
+        }
+        for (k in 0 until dirtyCount) {
+            val base = dirtyVertices[k] * FLOATS_PER_VERTEX
+            vertexBuffer.position(base)
+            vertexBuffer.put(data, base, FLOATS_PER_VERTEX)
+        }
+        vertexBuffer.position(0)
+        vertexVersion++
+    }
+
     fun setIndices(indices: ShortArray) {
         indexBuffer.position(0)
         indexBuffer.put(indices)
@@ -427,7 +464,10 @@ internal class VulvaSurfaceSample(
     var pigment: Float = 0f
 )
 
-class VulvaAnatomySceneMesh {
+class VulvaAnatomySceneMesh(
+    initialState: VulvaDeformationState = VulvaDeformationState(),
+    includeLithotomyBody: Boolean = true
+) {
     // 1A. Default Mode: Ultra-High-Resolution Organically Contoured Curved Pelvic Vignette (center-clustered ~0.5mm!)
     private val pelvisCols = 116
     private val pelvisRows = 132
@@ -1072,6 +1112,9 @@ class VulvaAnatomySceneMesh {
     val speculumLight = FloatArray(7)
     private var speculumFrame: BlossomSpeculumBuilder.SpeculumFrame? = null
     private val specSection = FloatArray(5)
+    private val canalWallPoint = FloatArray(3)
+    private val canalMouth = FloatArray(CANAL_SEGMENTS * 7)
+    private val canalMouthN = FloatArray(CANAL_SEGMENTS * 3)
     private var lastVulvaSpeculumShow = false
     private var lastVulvaSpeculumInsert = 0f
     var blossomBraMesh: DynamicGlMesh? = null
@@ -1215,8 +1258,8 @@ class VulvaAnatomySceneMesh {
         blossomNailMeshes = listOf(blossomNailsMesh)
         blossomDrapeMeshes = listOf(examCushionMesh)
 
-        // Initialize directly into default Full-Body Beta v1 state (standalone pelvisMesh builds lazily if toggled)
-        update(VulvaDeformationState(), includeLithotomyBody = true)
+        // Initialize directly into requested startup state (avoiding a redundant default build before frame 1)
+        update(initialState, includeLithotomyBody = includeLithotomyBody)
     }
 
     // The full bind buffer is captured before cutting the neck. Refresh only
@@ -4387,8 +4430,6 @@ class VulvaAnatomySceneMesh {
         if (blossomSpeculumMeshes.isEmpty()) blossomSpeculumMeshes = listOf(mesh)
     }
 
-    private val canalWallPoint = FloatArray(3)
-
     /**
      * The canal wall around the speculum at angle [th], from its section [sec] (half-width and the front and back
      * walls, clearance included) and the side walls' reach at mid-height in [out]`[2]`: writes (x, v) into [out].
@@ -4432,9 +4473,6 @@ class VulvaAnatomySceneMesh {
 
     /** How far a side wall sags in at [sn] (sine of its angle round from mid-height): fully at mid-height, none past [s0]. */
     private fun sideSag(sn: Float, s0: Float): Float = if (s0 > 1e-3f) 1f - smoothStep(0f, s0, abs(sn)) else 0f
-
-    private val canalMouth = FloatArray(CANAL_SEGMENTS * 7)
-    private val canalMouthN = FloatArray(CANAL_SEGMENTS * 3)
 
     /**
      * Beta "Vaginal canal": a tube from just inside the opening back into the body, about 7 cm long and tilted a

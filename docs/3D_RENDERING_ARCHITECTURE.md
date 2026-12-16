@@ -1,6 +1,6 @@
-# 3D Rendering & Anatomy Architecture Guide (v112.0)
+# 3D Rendering & Anatomy Architecture Guide (v120.0)
 
-> **Work in progress.** The engine changes often, and the head and hair especially are still being reworked. Sections 1–7 were first written for v38 and are kept current where they still hold. Section 8 covers what has been added since (the heads, the newer meshes and shader passes, and the interactions).
+> **Work in progress.** The engine changes often, and the head, vulva realism, and Astra anatomical passes continue to evolve. Sections 1–7 provide the structural map; Section 8 covers the newer heads, Beta switches, shader splits, and interactions. For exhaustive shader/attribute specs and gotchas, also see [`docs/LLM_FAQ.md`](LLM_FAQ.md), [`docs/systems/SHADER_AND_MESH_CONTRACTS.md`](systems/SHADER_AND_MESH_CONTRACTS.md), and [`docs/systems/STATE_AND_BETA_SWITCHES.md`](systems/STATE_AND_BETA_SWITCHES.md).
 
 This document is a plain-English map of **what draws what**, **which variables control which colors and shapes**, **how the performance caches stay bit-exact**, and **the subtle OpenGL gotchas** inside Bloom Atlas's procedural 3D engine.
 
@@ -27,17 +27,18 @@ The full body is **not** one single mesh. Several procedural meshes overlap inte
 | Draw Order | Mesh Field (`VulvaAnatomySceneMesh`) | Built / Updated In | Material Pass | What It Renders |
 | :---: | :--- | :--- | :---: | :--- |
 | 1 | `blossomDrapeMeshes` | `BlossomBodyBuilder.kt` | **Pass B** (`1.0`) | Matte charcoal-plum clinical exam cushion with pose-aware contact shadows & linen weave |
-| 2 | `blossomBodyMesh` | `BlossomSdfBodyBuilder.kt` + `BlossomLegIkRig.kt` + `BlossomArmIkRig.kt` | **Pass A** (`0.0`) | Marching Cubes SDF torso, hips, buttocks, thighs, calves, feet & neck (with oval pelvic cutout `Seam D`), driven by length-preserving 2-bone leg IK (`1.10` femur-to-shin ratio, cushion-grounded heels, inner-thigh soft-tissue compression), glute elasticity, and upper-arm IK |
-| 3 | `blossomVulvaPatchMesh` | `BlossomSdfBodyBuilder.kt` + `VulvaGeometryBuilder.kt` | **Pass A** (`0.0`) | High-res `92 × 116` parametric grid projected directly onto the SDF body surface across the oval `rx = 0.64, ry = 1.02` centered at `y = -0.06`. Renders mons pubis, labia majora, vestibule floor, introitus (with configurable roundness), perineum, raphe, and anus |
-| 4 | `glansMesh` | `VulvaGeometryBuilder.kt` (`updateClitoralGlans`) | **Pass A** (`0.0`) | 3D rounded clitoral glans tucked under the clitoral hood; swells smoothly up to `+27%` with physiological `arousalWetness` during pre-event/peak and decays over ~30s |
-| 5 | `labiaHoodArchMesh` | `VulvaGeometryBuilder.kt` (`updateContinuousLabiaHoodArch`) | **Pass A** (`0.0`) | **Separate sculpted 3D mesh** sitting over the inner vulva oval! Renders the continuous horseshoe clitoral hood, frenulum, and both inner labia (labia minora) folds |
-| 6 | `blossomBreastsMesh` | `BlossomSdfBodyBuilder.kt` | **Pass A** (`0.0`) | Elastic breasts + areola/nipple pigmentation (sized by `breastSize` + `betaBreastSizeBoost`) |
-| 7 | `blossomHeadMesh` + `blossomPalmsMesh` + `blossomHandsMesh` + `blossomToesMesh` | `BlossomUpperBodyBuilder.kt` + `BlossomArmIkRig.kt` + `BlossomLegIkRig.kt` | **Pass A** (`0.0`) | Sculpted head/face/lips/eyelids/mouth-open morph (peak + interactive chin drag)/3D anatomical ears + articulated palms, fingers (relaxed held hands when resting), and curling/scrunching toes |
+| 2 | `blossomBodyMesh` | `BlossomSdfBodyBuilder.kt` + `BlossomLegIkRig.kt` + `BlossomArmIkRig.kt` + `AstraShoulders.kt` + `AstraFootContours.kt` | **Pass A** (`0.0`) | Marching Cubes SDF torso, hips, buttocks, thighs, calves, feet & neck (with oval pelvic cutout `Seam D`), driven by length-preserving 2-bone leg IK (`1.10` femur-to-shin ratio, cushion-grounded heels, inner-thigh soft-tissue compression), glute elasticity, upper-arm IK, and Astra shoulder/foot refinements |
+| 3 | `blossomVulvaPatchMesh` + `vaginalCanalMesh` | `BlossomSdfBodyBuilder.kt` + `VulvaGeometryBuilder.kt` + `VulvaRealism.kt` | **Pass A** (`0.0`) | High-res `92 × 116` parametric grid projected directly onto the SDF body surface across the oval `rx = 0.64, ry = 1.02` centered at `y = -0.06` (mons pubis, labia majora, vestibule floor, introitus, perineum, raphe, anus), seamlessly cut via `uVaginalCanal` into `vaginalCanalMesh` (collapsed rugose canal + cervix vault). |
+| 4 | `glansMesh` | `VulvaGeometryBuilder.kt` (`updateClitoralGlans`) | **Pass A** (`0.0`) | 3D rounded clitoral glans tucked under the clitoral hood (deepened & contoured when `VulvaRealism.hoodedClitoris` / `naturalHood` is ON); swells smoothly with physiological `arousalWetness` / `clitoralEngorgement` and decays over ~30s |
+| 5 | `labiaHoodArchMesh` | `VulvaGeometryBuilder.kt` (`updateContinuousLabiaHoodArch`) | **Pass A** (`0.0`) | **Separate sculpted 3D mesh** sitting over the inner vulva oval! Renders the continuous horseshoe clitoral hood, frenulum folds, and both inner labia (labia minora) folds + 2D local finger-pull warps (`VulvaTissuePhysics`) |
+| 6 | `blossomBreastsMesh` | `BlossomSdfBodyBuilder.kt` | **Pass A** (`0.0`) | Elastic breasts + areola/nipple pigmentation (sized by `breastSize` + `betaBreastSizeBoost` + `AstraOptions.asymmetry` / `chestBlend`) |
+| 7 | `blossomHeadMesh` + `blossomPalmsMesh` + `blossomHandsMesh` + `blossomToesMesh` | `BlossomUpperBodyBuilder.kt` + `BlossomArmIkRig.kt` + `BlossomLegIkRig.kt` + `BlossomNasalSurface.kt` | **Pass A** (`0.0`) | Sculpted head/face/lips/eyelids/mouth-open morph (peak + interactive chin drag)/3D anatomical ears + articulated palms (`AstraOptions.hands`), fingers (relaxed held hands when resting), and curling/scrunching toes (`AstraOptions.feet`) |
 | 8 | `blossomNailsMesh` | `BlossomUpperBodyBuilder.kt` + `BlossomLegIkRig.kt` | **Pass E** (`4.0`) | Translucent pink keratin fingernails & toenails (drawn with `glPolygonOffset(-2, -2)`) |
 | 9 | `blossomEyesMesh` | `BlossomUpperBodyBuilder.kt` | **Pass C** (`2.0`) | Sclera, slate-blue iris, pupil, refracted iris caustics, wet tear-line meniscus & corneal catchlight |
 | 10 | `blossomEyelashesMesh` | `BlossomUpperBodyBuilder.kt` (`buildBlossomEyelashesMesh`) | **Pass G** (`6.0`) | Alpha-feathered, blink-, soft-resting-eyelid-, & head-turn-synchronized 3D upper & lower eyelash fans (`GL_BLEND`, `glDepthMask(false)`, toggled by `betaRealismEyesAndLashes`) |
 | 11 | `blossomHairMesh` | `BlossomUpperBodyBuilder.kt` | **Pass D** (`3.0`) | Layered bob hairstyle with arched parted hairline, cohesive curved bob curtain, scalp part line, macro lock clump valleys & soft warm Kajiya-Kay sheen |
 | 12 | `blossomHairWispsMesh` | `BlossomUpperBodyBuilder.kt` (`buildBlossomHairWispsMesh`) | **Pass F** (`5.0`) | 62 head-locked multi-tier volumetric lock cards & flyaway strands (`6,944` verts, jagged needle tips, soft warm Kajiya-Kay sheen, `GL_BLEND`, `glDepthMask(false)`, toggled by `betaRealismLayeredHair`) |
+| 13 | `blossomSpeculumMeshes` | `BlossomSpeculumBuilder.kt` | **Pass K** (`10.0`) | Optional clear polycarbonate duckbill speculum + warm-white LED light module blended over opaque anatomy (`GL_BLEND`, `glDepthMask(false)`) |
 
 > **Key insight:** If you look head-on at the vulva, the outer mons, labia majora, central vestibule floor, introitus, and perineum come from **`blossomVulvaPatchMesh`**, whereas the raised inner labia folds and clitoral hood arch come from **`labiaHoodArchMesh`**. Editing `evaluateVulvaDetail()` changes the patch; editing `updateContinuousLabiaHoodArch()` changes the inner labia & hood!
 
@@ -126,6 +127,10 @@ All rendering goes through one unified GLSL ES 2.0 shader program branched by `u
 6. **Procedural detail samples `vRestPos`, not `vWorldPos`**
    - Breathing displaces torso/breast vertices in the vertex shader (`evaluateHeartRateBreathingDisplacementInto` on CPU mirrors the exact formula for raycasting). All 3D noise (skin pores, pubic hair, areola detail, neck/head masks) samples undisplaced `vRestPos` so surface details stay pinned to the skin.
 
+7. **Deterministic parallel workers & adaptive distant near plane**
+   - `BlossomParallelWorkers.kt` parallelizes startup SDF projection (`BlossomSdfBodyBuilder`, `BlossomCraniofacialV84Builder`), leg/upper-body/vulva updates across daemon worker threads using strictly disjoint array index ranges (with nested worker calls falling back cleanly inline) so multi-core outputs stay bit-identical to single-threaded execution.
+   - `VulvaGlTextureView.computeNearPlaneForRadius(radius)` scales `zNear` up automatically on wide/full-body camera presets (from `0.18f` close-up up toward `1.2f..2.5f`) so 16-bit and 24-bit depth buffers preserve closed-eyelid separation over eyeballs without blink poke-through (`BlossomPerfAndBlinkBenchmarkTest`).
+
 ---
 
 ## 7. Quick Cheat Sheet: "Where Do I Edit X?"
@@ -145,10 +150,17 @@ All rendering goes through one unified GLSL ES 2.0 shader program branched by `u
 | Head, face, ears, mouth morph, eyes, blinking, lashes, hair, palms, hands & nails | `BlossomUpperBodyBuilder.kt` | `buildHeadMesh`, `buildHairMesh`, `applyHeadTurn`, `updateArticulatedHandsAndFingernails` |
 | Self-spread & relaxed-hand arm IK pose & targets | `BlossomArmIkRig.kt` | `SELF_SPREAD_OUTER_TARGET`, `SELF_SPREAD_INNER_TARGET`, `applyArmAndHandPose` |
 | Persistent defaults, Beta Lab state & heart-rate / wetness physiology | `BlossomViewportSessionState.kt` & `InteractiveVulva3DCanvas.kt` | `BlossomViewportSessionState`, `BlossomGlViewportSync`, `BlossomTouchHitResolver` |
-| Refined v84 head shape (nose, cheeks, eyes' sockets, lips, jaw, chin) | `BlossomCraniofacialV84Builder.kt` | `evalHeadLocalSdf(...)`, constants such as `LIP_HALF_W`, `LOWER_FACE_TAPER` |
+| Refined v84 head shape, nose bisection, cheeks, eye sockets, lips, jaw, chin | `BlossomCraniofacialV84Builder.kt`, `BlossomNasalSurface.kt` | `evalHeadLocalSdf(...)`, `BlossomNasalSurface.refine/sculpt`, `LIP_HALF_W` |
 | Refined v84 lids, waterline and mouth interior (teeth, gums, tongue) | `BlossomCraniofacialV84FeaturesBuilder.kt` | `buildV84EyelidWaterlineMesh`, `buildV84MouthInteriorMesh` |
 | Refined bob, fringe and crown | `BlossomCraniofacialV84HairBuilder.kt` (shape) & `VulvaGlRenderer.kt` (lock shading, `uMaterialType > 4.5`) | `buildV84ReferenceHairLocksMesh`, `buildV84ReferenceHairCapMesh`, `sleek5`, `bangF5` |
-| Refined face colour, lips, nose and skin shading | `VulvaGlRenderer.kt` | `FRAGMENT_SHADER_PART_3A` (lips, nose, face masks) and `PART_3B` (face specular, skin); gate Refined-only code on `uBetaV81Flags.w` and `1.0 - uHeadOriginal` |
+| Refined face colour, brows, lids, nostrils & skin shading | `VulvaGlRenderer.kt` | `FRAGMENT_SHADER_PART_3A` / `3A_EYES` (brows, nostrils) and `PART_3B` (face specular, skin); gate Refined-only code on `uBetaV81Flags.w` and `1.0 - uHeadOriginal` |
+| Astra anatomical switches (hands, feet, chest, asymmetry, face, shoulders) | `VulvaGeometryBuilder.kt`, `AstraShoulders.kt`, `AstraFootContours.kt`, `BlossomUpperBodyBuilder.kt` | `AstraOptions`, `AstraShoulders`, `AstraFootContours`, `applyAstraFace`, `uSoftShoulders` |
+| 19 Vulva realism switches, leg coupling, closer rest & 2D pull physics | `VulvaRealism.kt`, `VulvaTissuePhysics.kt`, `VulvaGeometryBuilder.kt` | `VulvaRealism.DEFAULT`, `vulvaPullDragDelta`, `vulvaPressMin`, `legCoupledLabia`, `restClosedSpread`, `uVulvaExperimental`, `uVulvaRealism2` |
+| Vaginal canal, rugae, & cervix | `VulvaGeometryBuilder.kt` & `VulvaGlRenderer.kt` | `updateVaginalCanal(...)`, `vaginalCanalMesh`, `CANAL_*`, `uVaginalCanal` |
+| Clear exam speculum & beam light | `BlossomSpeculumBuilder.kt`, `VulvaGeometryBuilder.kt`, `VulvaGlRenderer.kt` | `updateSpeculumMesh(...)`, Pass K (`uMaterialType > 9.5`), `uSpecLight`, `resolveSpeculumGripTouch` |
+| Peak facial mouth/brow/eye choreography | `BlossomPeakFacialChoreography.kt` | `computePreEventFacialFrame`, `buildMainPeakMouthBeats`, `buildMainPeakExpressionBeats`, `buildMainPeakEyeMoodBeats` |
+| Parallel mesh/SDF worker pool | `BlossomParallelWorkers.kt` | `parallelFor(...)`, `runPair(...)`, `submit(...)` |
+| Full-body / 3/4 view-plane camera framing | `BlossomFullBodyFraming.kt`, `InteractiveVulva3DCanvas.kt` | `frameBlossomFullBody(...)` |
 | Which head is shown / adding a head | `BlossomHeadVariant.kt`, `BlossomHeadVariantPicker.kt`, `BlossomUpperBodyBuilder.kt` | `HeadVariant`, `toFlags()`, `headVariantFor(...)` |
 | MakeHuman head assets and fit | `tools/makehuman/`, `BlossomMakeHumanHead.kt` | `build_assets.py`, `assets/heads/makehuman/meta.txt` |
 | Clit Rub tempo and skin drag | `BlossomClitoralRubTempo.kt`, `VulvaGeometryBuilder.kt` | `RUB_DRAG_GAIN`, `RUB_DRAG_CENTRE_Y` |
@@ -166,28 +178,32 @@ All rendering goes through one unified GLSL ES 2.0 shader program branched by `u
 
 | Head | Built by | Notes |
 | :--- | :--- | :--- |
-| **Refined v84** (default) | `BlossomCraniofacialV84Builder.kt` (+ `FeaturesBuilder`, `HairBuilder`, `BlossomFaceShapeField.kt`) | An SDF head (`evalHeadLocalSdf`) meshed by projecting a Catmull-Clark cage onto the surface. 1 head-local unit ≈ 124 mm; world = head centre + 1.254 × local. Under active development. |
-| **Original v84** | `BlossomCraniofacialV84Original*.kt` | Frozen copies, so Refined work never changes it. Its shading is selected by the `uHeadOriginal` uniform. |
-| **v83** | `BlossomUpperBodyBuilder.kt` (with the earlier face builders such as `BlossomFaceHairV5Builder.kt`) | Earlier anatomical portrait sculpt; the fallback when v84 is off. |
+| **Refined v84 (current)** (default) | `BlossomCraniofacialV84Builder.kt` (+ `FeaturesBuilder`, `HairBuilder`, `BlossomFaceShapeField.kt`, `BlossomNasalSurface.kt`, `applyAstraFace`) | An SDF head (`evalHeadLocalSdf`) meshed by projecting a Catmull-Clark cage onto the surface plus localized nasal bisection. 1 head-local unit ≈ 124 mm; world = head centre + 1.254 × local. Under active development. |
+| **Refined v84 (baseline)** | `BlossomCraniofacialV84Builder.kt` (`v84RefinedBaseline = true`) | Preserved pre-refinement Refined v84 snapshot for side-by-side comparison. |
+| **Original v84** | `BlossomCraniofacialV84Original*.kt` | Frozen commit `1d9e4d2` copies, so Refined work never changes it. Its shading is selected by the `uHeadOriginal` uniform. |
+| **v83** | `BlossomUpperBodyBuilder.kt` (with `BlossomPortraitHeadV5Builder.kt` / `BlossomFaceHairV5Builder.kt`) | Earlier anatomical portrait sculpt; the fallback when v84 is off. |
 | **Legacy** | `BlossomUpperBodyBuilder.kt` | The pre-v83 head (all head betas off). |
-| **MakeHuman (new)** | `BlossomMakeHumanHead.kt` + `assets/heads/makehuman/` | CC0 MakeHuman mesh, fitted to Blossom's eyes, textured skin and lashes; static for now. |
+| **MakeHuman (new)** | `BlossomMakeHumanHead.kt` + `assets/heads/makehuman/` | CC0 MakeHuman mesh, fitted to Blossom's eyes via `SimilarityFit`, textured skin (`skin.jpg`) and lashes (`lash_alpha.png`); static for now. |
 
-Rule of thumb: any shader change meant for the Refined head must be gated (`uBetaV81Flags.w * (1.0 - uHeadOriginal)`, `refinedLipC`, `refinedNose`, `sleek5`, …) so that the Original, v83, Legacy and MakeHuman heads stay unchanged. `BlossomHeadV84OriginalTest.kt` and `BlossomV84CraniofacialGeometryTest.kt` guard this and the Refined face's shape metrics.
+Rule of thumb: any shader change meant for the Refined head must be gated (`uBetaV81Flags.w * (1.0 - uHeadOriginal)`, `uRefinedHead`, `uPortraitDetail`, `refinedLipC`, `refinedNose`, `sleek5`, …) so that the Original, v83, Legacy and MakeHuman heads stay unchanged. `BlossomHeadV84OriginalTest.kt` and `BlossomV84CraniofacialGeometryTest.kt` guard this and the Refined face's shape metrics.
 
 ### 8.2 Newer scene meshes
-`VulvaAnatomySceneMesh` now exposes mesh lists rather than single fields: `blossomSkinMeshes`, `blossomEyeMeshes`, `blossomEyelidRimMeshes` (v84 lid waterline), `blossomEyelashMeshes`, `blossomHairMeshes` (crown cap), `blossomHairWispMeshes` (bob lock cards), `blossomMouthInteriorMeshes`, `blossomNailMeshes`, `blossomDrapeMeshes`, `blossomButtPlugMeshes` and `blossomBraMeshes`.
+`VulvaAnatomySceneMesh` exposes aggregated mesh lists (`blossomSkinMeshes`, `blossomEyeMeshes`, `blossomEyelidRimMeshes`, `blossomEyelashMeshes`, `blossomHairMeshes`, `blossomHairWispMeshes`, `blossomMouthInteriorMeshes`, `blossomNailMeshes`, `blossomDrapeMeshes`, `blossomButtPlugMeshes`, `blossomBraMeshes`, `blossomSpeculumMeshes`) plus dedicated fields (`blossomBodyMesh`, `blossomVulvaPatchMesh`, `vaginalCanalMesh`, `glansMesh`, `labiaHoodArchMesh`, `blossomBreastsMesh`, `blossomHeadMesh`, `blossomPalmsMesh`, `blossomHandsMesh`, `blossomToesMesh`, `blossomNailsMesh`).
 
 ### 8.3 Newer material passes
 - **Pass H (`uMaterialType > 6.5`):** mouth interior: upper and lower teeth, gumlines and a moist 3D tongue.
 - **Pass I (`uMaterialType > 7.5`):** butt plug (silicone body and faceted gem base).
-- **Pass J (`uMaterialType > 8.5`):** fitted bra (satin and lace trim).
-- **Pass F** now also shades the Refined bob's lock cards. For the sleek bob, tint, AO and drift come from a smooth spatial noise field (not a per-card seed), so neighbouring cards shade alike.
+- **Pass J (`uMaterialType > 8.5`):** fitted bra (satin, floral lace, underbust elastic, and rose-gold strap rings).
+- **Pass K (`uMaterialType > 9.5`):** clear polycarbonate duckbill speculum with Fresnel specular/edge piping (`ZONE_CLEAR = 10.0`) and built-in warm-white LED light module (`ZONE_LIGHT = 11.0`, paired with `uSpecLight` / `uSpecLightDir` illuminating the vaginal canal and cervix in Pass A).
+- **Pass F** now also shades the Refined bob's lock cards using a smooth spatial noise field so neighbouring cards shade cohesively.
 
-### 8.4 Shader source is split
-The fragment shader is assembled from `FRAGMENT_SHADER_PART_1A`, `1B`, `2`, `3A` and `3B` in `VulvaGlRenderer.kt`, because a Kotlin `const` string can't exceed 65,535 bytes. Part 3A is close to that limit, so add new face shading to 3B.
+### 8.4 Shader source is split into 9 fragment parts
+The fragment shader is assembled from **`FRAGMENT_SHADER_PART_1A`**, **`1A2`**, **`1B`**, **`2`**, **`3A`**, **`3A_EYES`**, **`3B`**, **`3C`**, and **`3D`** in `VulvaGlRenderer.kt` because Kotlin `const` strings cannot exceed JVM's 65,535-byte `CONSTANT_Utf8` limit. `PART_1B` (~64,298 B) has minimal headroom; place new face or late-pipeline shading in **`PART_3B`** (~26.3 KB) or **`PART_3D`** (~35.4 KB). See [`docs/systems/SHADER_AND_MESH_CONTRACTS.md`](systems/SHADER_AND_MESH_CONTRACTS.md).
 
 ### 8.5 Interactions
 - **Clit Rub:** fingertip pads press the skin. A tangential drag moves the clitoral hood and labia tops with the fingers; the glans itself isn't dragged.
+- **Vulva Realism Touch (`VulvaRealism` + `VulvaTissuePhysics`):** 19 independent switches covering hooded/natural glans, lifelike/textured tissue, closed-slit vaginal opening, folded vaginal canal & cervix, shallower vestibule, seamless inner labia, press-together inward drag past closed, closer resting labia, leg-coupled parting/closing, anisotropic 2D pull under the finger, and release follow-through.
+- **Clear Speculum (`BlossomSpeculumBuilder`):** press-and-hold the handle grip outside the opening to slide the blades in/out along the canal axis (`OPEN_START = 0.60`), parting the canal walls down to the cervix (`resolveSpeculumGripTouch`).
 - **Butt plug:** press-and-hold drag controller with draw-out travel and ring dilation.
 - **Spreads:** one-hand V and two-hand self-spreads with direct re-grips (`BlossomArmIkRig.kt`).
 - **Event gestures:** `BlossomEventGestureController.kt` drives arm routines during the 136 BPM sequence and in Gesture Preview.

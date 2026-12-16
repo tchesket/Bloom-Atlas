@@ -342,6 +342,7 @@ class VulvaGlTextureView(
     private var uLeftCalfShadowLoc = -1
     private var uRightCalfShadowLoc = -1
     private var uDiagWeightHeatmapLoc = -1
+    private var uFaceExprLoc = -1
 
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -548,21 +549,26 @@ class VulvaGlTextureView(
                 }
                 return@post
             }
-            // Brief yield after the first clear buffer swap so HWUI finishes initial frame composition
-            // before heavy procedural SDF anatomy meshes are generated.
+            // One-vsync yield after the first clear buffer swap so HWUI finishes initial frame composition
+            // before procedural SDF anatomy meshes are generated directly in the active UI configuration.
             handler.postDelayed({
                 if (session.generation != renderGeneration || session.teardownPosted ||
                     session.eglSurface == EGL14.EGL_NO_SURFACE
                 ) return@postDelayed
-                sceneMesh = VulvaAnatomySceneMesh()
-                lastAppliedDeformation = VulvaDeformationState()
-                lastAppliedLegsMode = true
+                val initDeform = deformationState
+                val initLegsMode = showExperimentalLegs
+                sceneMesh = VulvaAnatomySceneMesh(
+                    initialState = initDeform,
+                    includeLithotomyBody = initLegsMode
+                )
+                lastAppliedDeformation = initDeform
+                lastAppliedLegsMode = initLegsMode
                 lastBreathTimeNs = System.nanoTime()
                 isGlReady = true
                 if (isHostVisible && !isHostPaused && session.generation == renderGeneration && !session.teardownPosted) {
                     drawFrameInternal(session)
                 }
-            }, 60L)
+            }, 16L)
         }
     }
 
@@ -639,23 +645,33 @@ class VulvaGlTextureView(
         val version = IntArray(2)
         if (!EGL14.eglInitialize(display, version, 0, version, 1)) return false
 
-        val configAttribs = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8,
-            EGL14.EGL_GREEN_SIZE, 8,
-            EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_DEPTH_SIZE, 16,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_NONE
-        )
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfigs = IntArray(1)
-        if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
-            numConfigs[0] <= 0 || configs[0] == null
-        ) {
-            return false
+        // Prefer 24-bit depth buffer (256x finer depth precision than 16-bit) so thin anatomical
+        // shells such as closed eyelids over the eyeball never Z-fight at full-body camera distances;
+        // gracefully fall back to 16-bit depth if an EGL driver only exposes 16-bit configs.
+        val depthCandidates = intArrayOf(24, 16)
+        var chosenConfig: EGLConfig? = null
+        for (depthBits in depthCandidates) {
+            val configAttribs = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, depthBits,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_NONE
+            )
+            numConfigs[0] = 0
+            configs[0] = null
+            if (EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+                numConfigs[0] > 0 && configs[0] != null
+            ) {
+                chosenConfig = configs[0]
+                break
+            }
         }
-        val config = configs[0]!!
+        val config = chosenConfig ?: return false
 
         val contextAttribs = intArrayOf(
             EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
@@ -774,6 +790,7 @@ class VulvaGlTextureView(
         uLeftCalfShadowLoc = GLES20.glGetUniformLocation(program, "uLeftCalfShadow")
         uRightCalfShadowLoc = GLES20.glGetUniformLocation(program, "uRightCalfShadow")
         uDiagWeightHeatmapLoc = GLES20.glGetUniformLocation(program, "uDiagWeightHeatmap")
+        uFaceExprLoc = GLES20.glGetUniformLocation(program, "uFaceExpr")
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
@@ -1190,6 +1207,15 @@ class VulvaGlTextureView(
                 if (legsMode && currentDeform.betaV5PortraitFace) 1.0f else 0.0f,
                 if (useV84Frame) BlossomUpperBodyBuilder.V84_HEAD_CENTER_Z else BlossomUpperBodyBuilder.HEAD_CENTER_Z,
                 currentDeform.mouthOpen.coerceIn(0f, 1f)
+            )
+        }
+        if (uFaceExprLoc >= 0) {
+            GLES20.glUniform4f(
+                uFaceExprLoc,
+                if (legsMode) currentDeform.faceBrow.coerceIn(-1f, 1f) else 0f,
+                if (legsMode) currentDeform.faceWarmth.coerceIn(0f, 1f) else 0f,
+                if (legsMode) currentDeform.faceLipSoft.coerceIn(0f, 1f) else 0f,
+                if (legsMode) currentDeform.nostrilBreath.coerceIn(0f, 1f) else 0f
             )
         }
         if (uBetaClassicFacePolishLoc >= 0) {
@@ -2006,7 +2032,24 @@ class VulvaGlTextureView(
             GLES20.glPolygonOffset(-2.0f, -2.0f)
             drawMeshList(mesh.blossomNailMeshes, materialType = 4.0f)
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            // Eyeballs are drawn after the head/eyelid skin pass. Use GL_LESS so any quantized
+            // depth tie resolves in favor of the already-drawn eyelid, and apply a gentle positive
+            // depth bias while blinking/closing so eyeballs never poke through closed eyelids at
+            // distant full-body camera views even on 16-bit depth fallback GPUs.
+            val eyeBlinkBiasActive = maxOf(
+                currentDeform.eyeBlink.coerceIn(0f, 1f),
+                (currentDeform.eyeBlink + currentDeform.eyeBlinkRightOffset).coerceIn(0f, 1f)
+            ) > 0.04f
+            GLES20.glDepthFunc(GLES20.GL_LESS)
+            if (eyeBlinkBiasActive) {
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(1.0f, 1.5f)
+            }
             drawMeshList(mesh.blossomEyeMeshes, materialType = 2.0f)
+            if (eyeBlinkBiasActive) {
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            }
+            GLES20.glDepthFunc(GLES20.GL_LEQUAL)
             if (currentDeform.betaV4EyesAndEyelids || currentDeform.betaV5PortraitFace || currentDeform.betaV81EyelidAndEyeRealism || currentDeform.betaV82EyelidEyeIntegration || currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf) {
                 // Smooth parametric 3D upper & lower eyelid rim collars with flush waterline & inner caruncle
                 drawMeshList(mesh.blossomEyelidRimMeshes, materialType = 0.0f)
@@ -2325,6 +2368,15 @@ class VulvaGlTextureView(
             return out
         }
 
+        /**
+         * Scales the perspective near plane proportionally to camera orbit radius so distant
+         * full-body views preserve tight depth-buffer resolution (preventing closed eyelids from
+         * Z-fighting with the eyeball behind them) while macro close-ups retain zNear = 0.18f.
+         * Screen-space (x, y) projection is mathematically invariant to zNear.
+         */
+        internal fun computeNearPlaneForRadius(radius: Float): Float =
+            (radius * 0.08f).coerceIn(0.18f, 2.5f)
+
         fun computeMatricesInto(
             cam: VulvaCamera3D,
             aspect: Float,
@@ -2349,8 +2401,10 @@ class VulvaGlTextureView(
             val eyeZ = cam.targetZ + radius * cosPitch * cos(yawRad)
 
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, 0f, 1f, 0f)
-            // Extended far plane (115f) guarantees zero clipping even at telephoto 22° full-body distance compensation
-            Matrix.perspectiveM(proj, 0, clampedFov, aspect, 0.18f, 115f)
+            // Extended far plane (115f) guarantees zero clipping even at telephoto 22° full-body distance compensation.
+            // Distance-scaled near plane keeps 24-bit and 16-bit depth precision crisp at full-body range.
+            val zNear = computeNearPlaneForRadius(radius)
+            Matrix.perspectiveM(proj, 0, clampedFov, aspect, zNear, 115f)
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
             // model is identity, so mvp == vp (avoids a full 4x4 matrix multiply every frame)
             System.arraycopy(vp, 0, mvp, 0, 16)
@@ -3299,6 +3353,7 @@ class VulvaGlTextureView(
             uniform vec4 uLeftCalfShadow;     // x=calfX, y=calfY, z=calfClearance, w=calfDirY
             uniform vec4 uRightCalfShadow;    // x=calfX, y=calfY, z=calfClearance, w=calfDirY
             uniform float uDiagWeightHeatmap; // v57.0 optional diagnostic hip-weight heatmap (0=OFF, 1=ON)
+            uniform vec4 uFaceExpr;           // x=faceBrow (-1..1), y=faceWarmth (0..1), z=faceLipSoft (0..1), w=nostrilBreath (0..1)
 
             float sq(float x) {
                 return x * x;
@@ -5995,8 +6050,8 @@ ${analCreaseGlsl()}
                             float orbitY = 0.008 * orbitU + 0.032 * orbitU * orbitU;
                             float underEyeR = exp(-sq(orbitU * 0.91) - sq((hlyC - orbitY + 0.019) / 0.036)) * antMaskC;
                             float socketR = exp(-sq((axC - 0.250) / 0.137) - sq((hlyC - 0.071) / 0.104)) * antMaskC;
-                            albedo = mix(albedo, albedo * vec3(1.085, 0.835, 0.865), blushR * 0.54);
-                            albedo = mix(albedo, albedo * vec3(1.045, 0.885, 0.880), noseWarmR * 0.48);
+                            albedo = mix(albedo, albedo * vec3(1.085, 0.835, 0.865), blushR * (0.54 + 0.14 * uFaceExpr.y));
+                            albedo = mix(albedo, albedo * vec3(1.045, 0.885, 0.880), noseWarmR * (0.48 + 0.08 * uFaceExpr.y));
                             albedo = mix(albedo, albedo * vec3(0.930, 0.860, 0.850), lidTaupeR * 0.40);
                             albedo = mix(albedo, albedo * vec3(1.000, 0.820, 0.830), canthusR * 0.45);
                             albedo = mix(albedo, albedo * vec3(0.960, 0.905, 0.880), clamp(edgeR * 0.32 + hollowR * 0.10, 0.0, 0.5));
@@ -6030,7 +6085,8 @@ ${analCreaseGlsl()}
                             float lipUC = clamp(axC / lipHalfWC, 0.0, 1.35);
                             // Match BlossomCraniofacialV84Builder.lipPartYAt on the Refined head.
                             float cornerRise = mix(mix(0.0140, 0.0115, v83Face), mix(0.0135, ${BlossomCraniofacialV84Builder.LIP_CORNER_RISE}, uRefinedHead), v84Face);
-                            float lipPartYC = mix(mix(-0.440, -0.414, v83Face), -0.415, v84Face) + cornerRise * lipUC * lipUC;
+                            float lipPartYC = mix(mix(-0.440, -0.414, v83Face), -0.415, v84Face) + cornerRise * lipUC * lipUC +
+                                uFaceExpr.y * 0.013 * smoothstep(0.32, 0.96, lipUC);
                             float cupidC = mix(0.0088, mix(0.0114, 0.0130, v84Face), v83Face) * exp(-sq((axC - mix(0.043, mix(0.037, 0.035, v84Face), v83Face)) / mix(0.028, 0.022, v83Face))) -
                                            mix(0.0068, mix(0.0088, 0.0102, v84Face), v83Face) * exp(-sq(axC / mix(0.027, 0.020, v83Face)));
                             // Refined head: a gentler cupid's bow (low rounded peaks, shallow dip) instead of a drawn-on "M"
@@ -6050,7 +6106,7 @@ ${analCreaseGlsl()}
                             );
                             float openAmt83 = v83Face * smoothstep(0.04, 0.20, mouthOpenC);
                             float uInnerC = lipPartYC + openShiftU;
-                            float lInnerC = lipPartYC - openShiftL;
+                            float lInnerC = lipPartYC - openShiftL - uFaceExpr.z * 0.005 * lowerSpanC;
                             float uTopC = mix(uInnerC + (mix(0.046, mix(0.048, 0.056, v84Face), v83Face) + cupidC) * (mix(0.22, mix(0.24, 0.18, v84Face), v83Face) + mix(0.78, mix(0.76, 0.82, v84Face), v83Face) * archSpanC), uInnerC + (mix(0.046, mix(0.048, 0.040, v84Face), v83Face) + cupidC) * (mix(0.22, mix(0.24, 0.18, v84Face), v83Face) + mix(0.78, mix(0.76, 0.82, v84Face), v83Face) * archSpanC), uHeadOriginal);
                             float lBotC = mix(lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.074, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC), lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.049, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC), uHeadOriginal);
                             // Refined head: lips fade into the corners over a longer span instead of stopping
@@ -6205,13 +6261,23 @@ ${analCreaseGlsl()}
         private const val FRAGMENT_SHADER_PART_3A_EYES = """
                         // 2. Per-Pixel Silky Feathered Chestnut Eyebrows aligned with Blossom's Brow Arch (graceful feminine arch in v84!)
                         float v82BrowOn = max(uBetaV82Flags.y, v83Face);
-                        if ((uBetaClassicFacePolish > 0.5 || v82BrowOn > 0.5) && hlyC > 0.10 && hlyC < 0.30 && axC > 0.060 && axC < 0.50 && antMaskC > 0.02) {
+                        if ((uBetaClassicFacePolish > 0.5 || v82BrowOn > 0.5) && hlyC > 0.08 && hlyC < 0.33 && axC < 0.50 && antMaskC > 0.02) {
+                          float browInnerC = exp(-sq((axC - 0.165) / 0.085));
+                          float browShiftYC = uFaceExpr.x * (0.018 + 0.010 * browInnerC);
+                          if (uFaceExpr.x < -0.02 && axC < 0.115 && hlyC > 0.11 && hlyC < 0.22) {
+                              // Soft glabella vertical tension shadow when brows knit/furrow (strictly 0 at rest)
+                              float furrowAmt = clamp(-uFaceExpr.x, 0.0, 1.0);
+                              float furrowCrease = (exp(-sq((axC - 0.036) / 0.016)) + 0.55 * exp(-sq(axC / 0.022))) *
+                                  exp(-sq((hlyC - 0.155) / 0.036)) * antMaskC;
+                              albedo *= 1.0 - vec3(0.10, 0.14, 0.15) * furrowAmt * furrowCrease;
+                          }
+                          if (axC > 0.060) {
                           if (v84Face > 0.5 && uHeadOriginal < 0.5) {
                             // Refined head: an arched, tapered brow drawn as hair strokes — a feathery head that rises to a peak
                             // above the outer iris (~2/3 along), then a fine tail; crisper lower edge, softer upper edge.
                             float riseB = smoothstep(0.120, 0.325, axC);
                             float fallB = smoothstep(0.275, 0.464, axC);
-                            float ycB = 0.157 + 0.016 * riseB - 0.024 * fallB + 0.002 * sin(hlxC * 15.0);
+                            float ycB = 0.157 + 0.016 * riseB - 0.024 * fallB + 0.002 * sin(hlxC * 15.0) + browShiftYC;
                             float thB = mix(mix(0.017, 0.013, smoothstep(0.13, 0.335, axC)), 0.0045, smoothstep(0.335, 0.472, axC));
                             ycB += uPortraitDetail * (0.012 * riseB - 0.006 - 0.006 * fallB);
                             thB += uPortraitDetail * (0.0008 - 0.001 * fallB);
@@ -6225,10 +6291,10 @@ ${analCreaseGlsl()}
                                 float wHeadB = 1.0 - smoothstep(0.12, 0.20, axC);
                                 float wTailB = smoothstep(0.32, 0.42, axC);
                                 float wBodyB = max(1.0 - wHeadB - wTailB, 0.0);
-                                vec2 pB = vec2(axC, hlyC);
+                                vec2 pB = vec2(axC, hlyC - browShiftYC);
                                 // Fan individual hairs across the arch, with different spacing on each side.
                                 if (uPortraitDetail > 0.5) {
-                                    pB.y -= 0.31 * (ycB - 0.15) + 0.002 * sin(74.0 * axC + 0.32 * sign(hlxC));
+                                    pB.y -= 0.31 * (ycB - browShiftYC - 0.15) + 0.002 * sin(74.0 * axC + 0.32 * sign(hlxC));
                                     pB.x += dyB * (5.0 * dyB - 0.16) + 0.005 * sign(hlxC);
                                 }
                                 float sH = 0.0;
@@ -6253,7 +6319,7 @@ ${analCreaseGlsl()}
                             float bArchLegacy = mix(0.156, 0.152, uBetaV82Flags.y) + mix(0.032, 0.036, uBetaV82Flags.y) * exp(-sq((axC - 0.320) / 0.106)) -
                                                 mix(0.044, 0.040, uBetaV82Flags.y) * smoothstep(0.338, 0.478, axC);
                             float bArchV83 = mix(mix(0.158, 0.180, v84Face) + mix(0.030, 0.022, v84Face) * exp(-sq((axC - mix(0.305, 0.300, v84Face)) / mix(0.108, 0.140, v84Face))) - mix(0.034, 0.036, v84Face) * smoothstep(mix(0.335, 0.338, v84Face), mix(0.468, 0.456, v84Face), axC), mix(0.158, 0.168, v84Face) + mix(0.030, 0.036, v84Face) * exp(-sq((axC - mix(0.305, 0.308, v84Face)) / mix(0.108, 0.098, v84Face))) - mix(0.034, 0.036, v84Face) * smoothstep(mix(0.335, 0.338, v84Face), mix(0.468, 0.456, v84Face), axC), uHeadOriginal);
-                            float bArchYC = mix(bArchLegacy, bArchV83, v83Face);
+                            float bArchYC = mix(bArchLegacy, bArchV83, v83Face) + browShiftYC;
                             float bThickC = mix(mix(0.0185, 0.0205, v82BrowOn), mix(0.0148, mix(0.0250, 0.0156, uHeadOriginal), v84Face), v83Face) *
                                             (1.0 - mix(0.54, 0.58, v83Face) * smoothstep(mix(0.285, 0.295, v83Face), mix(0.468, 0.458, v83Face), axC)) *
                                             (mix(0.76, 0.78, v83Face) + mix(0.24, 0.22, v83Face) * smoothstep(mix(0.090, 0.076, v83Face), mix(0.150, 0.132, v83Face), axC));
@@ -6264,7 +6330,7 @@ ${analCreaseGlsl()}
                             float bMaskC = clamp(bVertC * bHorizC * antMaskC, 0.0, 1.0);
                             if (bMaskC > 0.005) {
                                 float archSlopeC = mix(0.36, 1.42, smoothstep(0.10, 0.44, axC));
-                                vec3 bCoordC = vec3(axC * mix(108.0, 124.0, v83Face) - hlyC * (64.0 * archSlopeC), hlyC * mix(195.0, 215.0, v83Face) + axC * 34.0, hlzC * 28.0);
+                                vec3 bCoordC = vec3(axC * mix(108.0, 124.0, v83Face) - (hlyC - browShiftYC) * (64.0 * archSlopeC), (hlyC - browShiftYC) * mix(195.0, 215.0, v83Face) + axC * 34.0, hlzC * 28.0);
                                 float bh1C = vnoise3(bCoordC);
                                 float bh2C = vnoise3(bCoordC * vec3(2.2, 1.9, 1.5) + vec3(2.7, -1.9, 1.3));
                                 float bHairsC = clamp(bh1C * 0.58 + bh2C * 0.42, 0.0, 1.0);
@@ -6275,6 +6341,7 @@ ${analCreaseGlsl()}
                                 albedo = mix(albedo, bUnderC, bMaskC * mix(mix(0.64, 0.70, v82BrowOn), 0.72, v83Face) * medFeatherC);
                                 albedo = mix(albedo, bTopC, bMaskC * mix(0.40, mix(0.86, 0.88, v83Face), smoothstep(0.20, 0.72, bHairsC)) * medFeatherC);
                             }
+                          }
                           }
                         }
 

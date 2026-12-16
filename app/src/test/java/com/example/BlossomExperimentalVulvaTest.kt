@@ -183,7 +183,12 @@ class BlossomExperimentalVulvaTest {
         val recorded = doubleArrayOf(273991.7327326946, 283092.5948006152, 274890.31253858085, 274152.58665904123, 278210.98371037823, 276011.088694904)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
-            assertEquals("state $k: every switch on must keep its recorded look", recorded[k], got, abs(recorded[k]) * 1e-7)
+            assertEquals(
+                "state $k: every switch on must keep its recorded look",
+                recorded[k],
+                got,
+                abs(recorded[k]) * 1e-7
+            )
         }
     }
 
