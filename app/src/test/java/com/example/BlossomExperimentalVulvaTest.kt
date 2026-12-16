@@ -39,7 +39,7 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(18, VulvaRealism.ALL.enabledCount)
+        assertEquals(19, VulvaRealism.ALL.enabledCount)
         assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
@@ -178,8 +178,9 @@ class BlossomExperimentalVulvaTest {
         val scene = VulvaAnatomySceneMesh()
         // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the natural
         // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow,
-        // and again for the shut slit opening, the shallower vestibule and the stronger rub; re-record only for an intended change.
-        val recorded = doubleArrayOf(273214.602797957, 282861.22509434016, 274366.4516339586, 273353.2120558125, 277535.1806462801, 275294.54362158454)
+        // and again for the shut slit opening, the shallower vestibule and the stronger rub, and for the seamless inner-labia
+        // roots and the larger opening; re-record only for an intended change.
+        val recorded = doubleArrayOf(273991.7327326946, 283092.5948006152, 274890.31253858085, 274152.58665904123, 278210.98371037823, 276011.088694904)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals("state $k: every switch on must keep its recorded look", recorded[k], got, abs(recorded[k]) * 1e-7)
@@ -206,7 +207,8 @@ class BlossomExperimentalVulvaTest {
             Triple("natural clitoral hood", VulvaRealism(naturalHood = true), hoodBase),
             Triple("tissue texture", VulvaRealism(tissueTexture = true), hoodBase),
             Triple("anus detail", VulvaRealism(analDetail = true), hoodBase),
-            Triple("shallower vestibule", VulvaRealism(shallowVestibule = true), hoodBase)
+            Triple("shallower vestibule", VulvaRealism(shallowVestibule = true), hoodBase),
+            Triple("seamless inner labia", VulvaRealism(seamlessInnerLabia = true), hoodBase)
         )
         for ((name, r, st) in cases) {
             val off = meshFingerprint(scene, st)
@@ -904,7 +906,8 @@ class BlossomExperimentalVulvaTest {
             val open = openingProfile(scene, spreadFully(closed))
             val gOpen = openingProfile(scene, spreadFully(gaping))
             assertTrue("spread, it parts a little (${open[0]} vs shut $shut)", open[0] > shut)
-            assertTrue("spread, it stays far shallower than gaping (${open[0]} vs ${gOpen[0]})", open[0] < 0.4f * gOpen[0])
+            // (Opened up somewhat when spread on request: about half the gaping depth, where it was under 40%.)
+            assertTrue("spread, it stays far shallower than gaping (${open[0]} vs ${gOpen[0]})", open[0] < 0.55f * gOpen[0])
             assertTrue("spread, it stays far narrower than gaping (${open[1]} vs ${gOpen[1]})", open[1] < 0.6f * gOpen[1])
             val gRest = openingProfile(scene, gaping)
             assertTrue("without the switch the opening still gapes: ${gOpen[1] / gRest[1]}x", gOpen[1] >= 2f * gRest[1])

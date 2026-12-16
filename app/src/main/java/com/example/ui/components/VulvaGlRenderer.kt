@@ -330,6 +330,8 @@ class VulvaGlTextureView(
     private var uVulvaExperimentalLoc = -1
     private var uVulvaRealism2Loc = -1
     private var uVaginalCanalLoc = -1
+    private var uSpecLightLoc = -1
+    private var uSpecLightDirLoc = -1
     private var uRefinedHeadLoc = -1
     private var uPortraitDetailLoc = -1
     private var uHeadrestCompressionLoc = -1
@@ -760,6 +762,8 @@ class VulvaGlTextureView(
         uVulvaExperimentalLoc = GLES20.glGetUniformLocation(program, "uVulvaExperimental")
         uVulvaRealism2Loc = GLES20.glGetUniformLocation(program, "uVulvaRealism2")
         uVaginalCanalLoc = GLES20.glGetUniformLocation(program, "uVaginalCanal")
+        uSpecLightLoc = GLES20.glGetUniformLocation(program, "uSpecLight")
+        uSpecLightDirLoc = GLES20.glGetUniformLocation(program, "uSpecLightDir")
         uRefinedHeadLoc = GLES20.glGetUniformLocation(program, "uRefinedHead")
         uPortraitDetailLoc = GLES20.glGetUniformLocation(program, "uPortraitDetail")
         uHeadrestCompressionLoc = GLES20.glGetUniformLocation(program, "uHeadrestCompression")
@@ -833,9 +837,17 @@ class VulvaGlTextureView(
         GLES20.glUniform3f(uTouchColorLoc, glow.color.red, glow.color.green, glow.color.blue)
         GLES20.glUniform1f(uTouchIntensityLoc, glow.intensity)
 
-        val avgStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
+        val rawStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
+        // The speculum holds the labia parted (see the scene's speculum spread), so the tissue reads stretched too.
+        val avgStretch = if (currentDeform.showSpeculum && legsMode) max(rawStretch, 0.5f) else rawStretch
         GLES20.glUniform1f(uStretchLoc, avgStretch)
+        if (uSpecLightLoc >= 0) {
+            val sl = mesh.speculumLight
+            val on = legsMode && mesh.blossomSpeculumMeshes.isNotEmpty()
+            GLES20.glUniform4f(uSpecLightLoc, sl[0], sl[1], sl[2], if (on) sl[6] else 0f)
+            GLES20.glUniform3f(uSpecLightDirLoc, sl[3], sl[4], sl[5])
+        }
         GLES20.glUniform1f(uLightModeLoc, if (dramaticSideLight) 1.0f else 0.0f)
         GLES20.glUniform1f(uSoftShouldersLoc, if (legsMode && currentDeform.astra.softShoulders) 1f else 0f)
         GLES20.glUniform1f(uBetaSmoothNeckSeamLoc, if (currentDeform.betaSmoothNeckSeam) 1.0f else 0.0f)
@@ -2024,6 +2036,15 @@ class VulvaGlTextureView(
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
+            if (mesh.blossomSpeculumMeshes.isNotEmpty()) {
+                // Clear speculum: blended over everything opaque, depth-tested but not depth-writing.
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+                drawMeshList(mesh.blossomSpeculumMeshes, materialType = 10.0f)
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
         } else {
             drawMeshList(mesh.coreMeshes, materialType = 0.0f)
             if (mesh.blossomButtPlugMeshes.isNotEmpty()) {
@@ -3178,6 +3199,7 @@ class VulvaGlTextureView(
         internal val FRAGMENT_SHADER: String by lazy {
             buildString(
                 FRAGMENT_SHADER_PART_1A.length +
+                    FRAGMENT_SHADER_PART_1A2.length +
                     FRAGMENT_SHADER_PART_1B.length +
                     FRAGMENT_SHADER_PART_2.length +
                     FRAGMENT_SHADER_PART_3A.length +
@@ -3187,6 +3209,7 @@ class VulvaGlTextureView(
                     FRAGMENT_SHADER_PART_3D.length
             ) {
                 append(FRAGMENT_SHADER_PART_1A)
+                append(FRAGMENT_SHADER_PART_1A2)
                 append(FRAGMENT_SHADER_PART_1B)
                 append(FRAGMENT_SHADER_PART_2)
                 append(FRAGMENT_SHADER_PART_3A)
@@ -3265,6 +3288,8 @@ class VulvaGlTextureView(
             uniform float uVulvaExperimental; // Beta Lab "Lifelike tissue" (0 = shipped look)
             uniform vec4 uVulvaRealism2; // x anus detail, y anus centre y, z texture, w hood
             uniform vec4 uVaginalCanal;
+            uniform vec4 uSpecLight;
+            uniform vec3 uSpecLightDir;
             uniform float uHeadOriginal;      // Beta Heads picker: 1 = Original v84 (shading as of 1d9e4d2)
             uniform vec4 uBetaV81Flags;       // v81.0 x=eyelidAndEyeRealism, y=noseAndLipMouth, z=facialContourAndSkin
             uniform vec4 uBetaV82Flags;       // v82.0 x=facialSculptAndNose, y=eyelidEyeIntegration, z=openMouthAndSkin
@@ -3383,6 +3408,37 @@ class VulvaGlTextureView(
                 vec3 Lkey = normalize(mix(LkeyExam, LkeySide, uLightMode));
                 vec3 Lfill = vec3(0.626167, -0.222188, 0.747360);
                 vec3 Lrim = vec3(0.428571, 0.285714, -0.857143);
+
+        """
+
+        private const val FRAGMENT_SHADER_PART_1A2 = """
+                // -----------------------------------------------------------------
+                // PASS K: CLEAR POLYCARBONATE SPECULUM (+ LED LIGHT MODULE)
+                // -----------------------------------------------------------------
+                if (uMaterialType > 9.5) {
+                    vec3 Ns = dot(N, V) < 0.0 ? -N : N;
+                    float ndv = clamp(dot(Ns, V), 0.0, 1.0);
+                    float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+                    float edgeS = pow(1.0 - ndv, 2.2);
+                    float specS = pow(max(dot(Ns, normalize(Lkey + V)), 0.0), 180.0) * 1.4 +
+                                  pow(max(dot(Ns, normalize(Lfill + V)), 0.0), 90.0) * 0.35;
+                    float lightOn = clamp(uSpecLight.w, 0.0, 1.0);
+                    vec3 colS = vec3(0.80, 0.88, 0.95) * (0.45 + 0.55 * edgeS) + vec3(1.0) * specS;
+                    float alphaS = clamp(0.035 + 0.45 * fres + 0.22 * edgeS + specS * 0.8, 0.0, 0.92);
+                    if (vMat.w > 10.5) {
+                        // LED module: grey housing, glowing warm white when on
+                        colS = mix(vec3(0.42, 0.45, 0.50) * (0.5 + 0.5 * edgeS) + vec3(specS), vec3(1.25, 1.22, 1.12), lightOn);
+                        alphaS = mix(0.80, 1.0, lightOn);
+                    } else {
+                        // Light piped through the clear plastic: edges glow, brightest near the module
+                        float pipe = lightOn * (1.0 - 0.6 * clamp(vMat.y, 0.0, 1.0));
+                        colS += vec3(0.92, 0.96, 1.0) * pipe * (0.06 + 0.40 * edgeS);
+                        alphaS = clamp(alphaS + pipe * 0.10 * edgeS, 0.0, 0.95);
+                    }
+                    vec3 mappedS = pow(clamp((colS / (colS + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01));
+                    gl_FragColor = vec4(mappedS, alphaS);
+                    return;
+                }
 
                 // -----------------------------------------------------------------
                 // PASS J: FITTED 3D LINGERIE BRA (ROSE-BURGUNDY SATIN & LACE TRIM)
@@ -4947,10 +5003,10 @@ class VulvaGlTextureView(
                     mucoGrain = m0;
                     mucoWet = vnoise3(skinPos * vec3(15.0, 10.0, 15.0) + vec3(9.3, 2.2, 5.0));
                 }
-                // Beta Lab "Tissue texture": a few fine, uneven creases running with the stretch on the inner tissue while
-                // the labia are spread: wavy, broken and irregularly spaced, never even stripes across the skin.
+                // Beta Lab "Tissue texture": fine, uneven creases across the inner tissue, faint at rest and clearer as the
+                // labia are spread: wavy, broken and irregularly spaced, never even stripes across the skin.
                 float stretchLine = 0.0;
-                float stretchW = uVulvaRealism2.z * smoothstep(0.15, 0.85, uStretch) * uMeshSurfaceFlags.z *
+                float stretchW = uVulvaRealism2.z * (0.40 + 0.60 * smoothstep(0.10, 0.80, uStretch)) * uMeshSurfaceFlags.z *
                     (1.0 - uIsGlansMesh) * smoothstep(0.30, 0.80, mucosa) * (1.0 - smoothstep(0.30, 0.42, abs(skinPos.x))) *
                     smoothstep(-0.62, -0.50, skinPos.y) * (1.0 - smoothstep(0.22, 0.34, skinPos.y)) *
                     (0.4 + 0.6 * smoothstep(0.03, 0.15, abs(skinPos.x)));
@@ -4959,13 +5015,13 @@ class VulvaGlTextureView(
                     for (int sp = 0; sp < 3; sp++) {
                         vec3 q = skinPos + (sp == 1 ? vec3(0.0015, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.0015, 0.0) : vec3(0.0)));
                         float r = 1.0 - abs(2.0 * vnoise3(q * vec3(24.0, 92.0, 24.0) + vec3(1.9, 0.0, 6.1)) - 1.0);
-                        float dash = smoothstep(0.58, 0.84, vnoise3(q * vec3(30.0, 64.0, 30.0) + vec3(4.4, 1.0, 2.0))) *
-                            smoothstep(0.35, 0.75, vnoise3(q * vec3(11.0, 20.0, 11.0) + vec3(0.7, 3.3, 9.1)));
+                        float dash = smoothstep(0.48, 0.78, vnoise3(q * vec3(30.0, 64.0, 30.0) + vec3(4.4, 1.0, 2.0))) *
+                            smoothstep(0.28, 0.68, vnoise3(q * vec3(11.0, 20.0, 11.0) + vec3(0.7, 3.3, 9.1)));
                         float v = pow(r, 9.0) * dash;
                         if (sp == 0) s0 = v; else if (sp == 1) sx = v; else sy = v;
                     }
-                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 3.0);
-                    stretchLine = s0 * stretchW * 0.4;
+                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 10.0);
+                    stretchLine = s0 * stretchW;
                 }
                 // Beta Lab "Tissue texture": gentle broad undulation, so wide stretches of skin and mucosa do not shade
                 // as one even sheet with a single smooth highlight.
@@ -5587,7 +5643,8 @@ ${analCreaseGlsl()}
                     float fleck = vnoise3(skinPos * 55.0 + vec3(1.3, 4.2, 7.7));
                     albedo *= mix(vec3(1.0), mix(vec3(1.05, 1.04, 1.03), vec3(0.91, 0.87, 0.86), blot) * (0.96 + 0.08 * fleck), pelvicSkinZone * 0.9);
                     albedo *= mix(vec3(1.0), mix(vec3(1.05, 1.02, 1.03), vec3(0.94, 0.86, 0.89), blot), mucoTex);
-                    albedo = mix(albedo, albedo * vec3(1.10, 1.05, 1.06), clamp(stretchLine * 1.0 + stretchW * 0.12, 0.0, 1.0));
+                    albedo = mix(albedo, albedo * vec3(1.10, 1.05, 1.06), clamp(stretchW * 0.12, 0.0, 1.0));
+                    albedo = mix(albedo, albedo * vec3(0.80, 0.74, 0.77), clamp(stretchLine * 0.85, 0.0, 1.0));
                     // Paler follicle tops, shaved stubble in some, and a few short fine hairs on the outer labia and perineum.
                     float hz = pelvicSkinZone * (1.0 - smoothstep(0.36, 0.56, abs(vRestPos.x))) *
                         smoothstep(-1.15, -0.95, vRestPos.y) * (1.0 - smoothstep(0.55, 0.85, vRestPos.y));
@@ -7108,6 +7165,15 @@ ${analCreaseGlsl()}
                     // Beta canal: light reaches the walls less the deeper they lie, and what returns is rose-red, not orange.
                     float cd = clamp((uVaginalCanal.w - vRestPos.z) / 0.45, 0.0, 1.0);
                     lit *= mix(vec3(1.0), mix(vec3(0.98, 0.92, 1.03), vec3(0.40, 0.24, 0.30), smoothstep(0.04, 0.9, cd)), smoothstep(0.0, 0.04, cd));
+                }
+                if (uSpecLight.w > 0.0) {
+                    // Speculum light: a cool-white beam down the canal, lighting the walls and cervix past the shadow
+                    vec3 toL = uSpecLight.xyz - vWorldPos;
+                    float dL = length(toL);
+                    toL /= max(dL, 1e-4);
+                    float beam = smoothstep(0.55, 0.92, dot(-toL, uSpecLightDir));
+                    float wrapL = max(dot(N, toL), 0.0) * 0.8 + 0.2;
+                    lit += albedo * vec3(1.0, 0.97, 0.93) * beam * wrapL * uSpecLight.w * 1.5 / (1.0 + dL * dL * 6.0);
                 }
                 // Balanced photographic filmic tone mapping with gentle warm highlight saturation preservation
                 vec3 mapped = lit / (lit + vec3(0.76));

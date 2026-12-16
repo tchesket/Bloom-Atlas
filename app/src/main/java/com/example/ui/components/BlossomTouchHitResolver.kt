@@ -204,6 +204,28 @@ internal object BlossomTouchHitResolver {
         return Offset(out.x - base.x, out.y - base.y)
     }
 
+    /**
+     * When the touch lands on the speculum's outer end (by the handle), the screen displacement of that grip over the
+     * full insertion travel; null otherwise.
+     */
+    fun resolveSpeculumGripTouch(
+        rawScreenNorm: Offset,
+        cam: VulvaCamera3D,
+        aspect: Float,
+        anchor: BlossomSpeculumBuilder.SpeculumAnchor
+    ): Offset? {
+        val projector = BlossomCameraProjector(cam, aspect)
+        val grip = projector.projectUnclamped(anchor.gripX, anchor.gripY, anchor.gripZ) ?: return null
+        val rx = projector.projectRadiusX(anchor.radius, grip.depth)
+        val ry = projector.projectRadiusY(anchor.radius, grip.depth)
+        if (!BlossomButtPlugDrag.hitsBase(rawScreenNorm.x, rawScreenNorm.y, grip.x, grip.y, rx, ry)) return null
+        val t = BlossomSpeculumBuilder.MAX_IN - BlossomSpeculumBuilder.MIN_IN
+        val deep = projector.projectUnclamped(
+            anchor.gripX + anchor.axisX * t, anchor.gripY + anchor.axisY * t, anchor.gripZ + anchor.axisZ * t
+        ) ?: return Offset(0f, 0f)
+        return Offset(deep.x - grip.x, deep.y - grip.y)
+    }
+
     fun resolveTouchZone(
         rawScreenNorm: Offset,
         cam: VulvaCamera3D,

@@ -47,13 +47,16 @@ data class VulvaRealism(
     val vaginalCanal: Boolean = false,
     /** A shallower vestibule whose sides slope gently up to the inner labia, instead of a deep, steep-walled trench. */
     val shallowVestibule: Boolean = false,
+    /** The inner labia rise smoothly out of the vestibule floor, without a see-through band or seam line at their base. */
+    val seamlessInnerLabia: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
         get() = listOf(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
-            legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule
+            legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
+            seamlessInnerLabia
         ).count { it }
 
     companion object {
@@ -63,7 +66,7 @@ data class VulvaRealism(
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
             openingDetail = true, closedOpening = true, fullerOuterLabia = true,
             legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true, closerRest = true,
-            vaginalCanal = true, shallowVestibule = true
+            vaginalCanal = true, shallowVestibule = true, seamlessInnerLabia = true
         )
 
         /** What the app starts with: every switch on except the smoother inner labia. */
