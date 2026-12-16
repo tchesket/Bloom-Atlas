@@ -5746,9 +5746,9 @@ class VulvaAnatomySceneMesh(
         internal const val CANAL_CUT_R = 0.72f
         /** How far the canal sits behind the cut surface, so the cut edge never shows a gap. */
         internal const val CANAL_SURFACE_GAP = 0.008f
-        /** Canal length (about 7 cm) and how steeply it climbs into the pelvis as it runs back (about 35 degrees). */
+        /** Canal length (about 7 cm) and how steeply it climbs into the pelvis as it runs back (about 8 degrees, kept shallow so the vulva keeps its look). */
         internal const val CANAL_LENGTH = 0.62f
-        internal const val CANAL_UP_TILT = 0.70f
+        internal const val CANAL_UP_TILT = 0.14f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
