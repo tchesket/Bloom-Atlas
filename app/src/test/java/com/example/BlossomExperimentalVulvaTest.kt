@@ -13,6 +13,13 @@ import com.example.ui.components.vulvaPullStep
 import com.example.ui.components.vulvaPullAnchorY
 import com.example.ui.components.vulvaPullReach
 import com.example.ui.components.vulvaPullDragDelta
+import com.example.ui.components.LEG_LABIA_CLOSE
+import com.example.ui.components.anusCenterYFor
+import com.example.ui.components.LEG_LABIA_OPEN
+import com.example.ui.components.legCoupledLabia
+import com.example.ui.components.legCoupledSpread
+import com.example.ui.components.legLabiaBias
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,13 +37,47 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(11, VulvaRealism.ALL.enabledCount)
+        assertEquals(15, VulvaRealism.ALL.enabledCount)
         assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
         session.disableAllBetaToggles()
         assertEquals("All off must clear every realism switch", VulvaRealism(), session.vulvaRealism)
+    }
+
+    @Test
+    fun legsSpreadWidePartTheLabiaAndClosedLegsPressThem() {
+        // Her resting stance and small leg movements leave the labia alone.
+        assertEquals(0f, legLabiaBias(0f), 0f)
+        assertEquals(0f, legLabiaBias(0.12f), 0f)
+        assertEquals(0f, legLabiaBias(-0.12f), 0f)
+        // Fully open or closed legs pull lightly: at most a quarter of the way to a full hand spread.
+        assertEquals(LEG_LABIA_OPEN, legLabiaBias(1f), 1e-6f)
+        assertEquals(-LEG_LABIA_CLOSE, legLabiaBias(-1f), 1e-6f)
+        assertTrue(LEG_LABIA_OPEN in 0.1f..0.25f && LEG_LABIA_CLOSE in 0.05f..LEG_LABIA_OPEN)
+        // Smooth and steady: never reverses, never jumps.
+        var prev = legLabiaBias(-1f)
+        for (k in -39..40) {
+            val b = legLabiaBias(k / 40f)
+            assertTrue(b >= prev - 1e-7f)
+            assertTrue(abs(b - prev) < 0.02f)
+            prev = b
+        }
+        val maxSpread = 0.6f
+        val shown = legCoupledLabia(0f, 0f, 0f, 0f, 1f, -1f, on = true, pressTogether = true, maxSpread = maxSpread)
+        assertTrue("left leg wide parts the left labia", shown[0] > 0.15f)
+        assertTrue("right leg closed presses the right labia", shown[1] < -0.05f)
+        assertTrue("inner labia follow, less", shown[2] > 0.02f && shown[2] < shown[0])
+        // Off: the hand-held values, untouched.
+        assertArrayEquals(floatArrayOf(0.3f, 0.2f, 0.1f, 0f),
+            legCoupledLabia(0.3f, 0.2f, 0.1f, 0f, 1f, -1f, on = false, pressTogether = true, maxSpread = maxSpread), 0f)
+        // Elastic: a fully stretched labium takes no more pull, and closed legs never press past closed without
+        // "Press together".
+        assertEquals(maxSpread, legCoupledSpread(maxSpread, 1f, maxSpread, 0f), 1e-6f)
+        assertTrue(legCoupledSpread(0.5f * maxSpread, 1f, maxSpread, 0f) < 0.5f * maxSpread + LEG_LABIA_OPEN * 0.6f)
+        assertEquals(0f, legCoupledSpread(0f, -1f, maxSpread, vulvaPressMin(maxSpread, false)), 0f)
+        assertEquals(0f, legCoupledLabia(0f, 0f, 0f, 0f, -1f, -1f, on = true, pressTogether = false, maxSpread = maxSpread)[0], 0f)
     }
 
     @Test
@@ -110,9 +151,9 @@ class BlossomExperimentalVulvaTest {
     @Test
     fun everySwitchOnKeepsItsRecordedLook() {
         val scene = VulvaAnatomySceneMesh()
-        // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the larger
-        // clitoris, the stronger ruffles and the fuller outer labia went in; re-record only for an intended change.
-        val recorded = doubleArrayOf(272760.2109027368, 281835.5181106945, 274301.8375836455, 272873.53385966877, 276786.9675433002, 274741.4401395363)
+        // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the natural
+        // hood, tissue texture and anus detail went in; re-record only for an intended change.
+        val recorded = doubleArrayOf(271100.96499140875, 280197.57619876927, 272676.60536744306, 271207.6222634968, 275326.4747524168, 273224.38250522217)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals("state $k: every switch on must keep its recorded look", recorded[k], got, abs(recorded[k]) * 1e-7)
@@ -135,7 +176,10 @@ class BlossomExperimentalVulvaTest {
             Triple("ruffled edges", VulvaRealism(ruffledEdges = true), hoodBase),
             Triple("opening detail", VulvaRealism(openingDetail = true), hoodBase),
             Triple("closed opening", VulvaRealism(closedOpening = true), spread),
-            Triple("fuller outer labia", VulvaRealism(fullerOuterLabia = true), hoodBase)
+            Triple("fuller outer labia", VulvaRealism(fullerOuterLabia = true), hoodBase),
+            Triple("natural clitoral hood", VulvaRealism(naturalHood = true), hoodBase),
+            Triple("tissue texture", VulvaRealism(tissueTexture = true), hoodBase),
+            Triple("anus detail", VulvaRealism(analDetail = true), hoodBase)
         )
         for ((name, r, st) in cases) {
             val off = meshFingerprint(scene, st)
@@ -595,6 +639,28 @@ class BlossomExperimentalVulvaTest {
         val ca = kotlin.math.cos(a); val sa = kotlin.math.sin(a)
         fun z(r: Float) = scene.evaluateVulvaDetailForTest(0.024f * r * ca, -0.21f + 0.118f * r * sa, st)[0]
         z(1.04f) - 0.5f * (z(0.84f) + z(1.24f))
+    }
+
+    @Test
+    fun anusDetailIsASoftFunnelWithoutTheEvenMeshStar() {
+        val scene = VulvaAnatomySceneMesh()
+        val on = hoodWith(VulvaRealism(analDetail = true))
+        val cy = anusCenterYFor(on)
+        fun sample(st: VulvaDeformationState, r: Float, a: Double) =
+            scene.evaluateVulvaDetailForTest((0.072 * r * Math.cos(a)).toFloat(), cy + (0.084 * r * Math.sin(a)).toFloat(), st)
+        fun ring(st: VulvaDeformationState, r: Float) = FloatArray(44) { sample(st, r, 2.0 * Math.PI * it / 44)[0] }
+        // The shipped anus carves an even eleven-fold star into a mesh too coarse to hold it. The detail switch
+        // draws its uneven creases per pixel instead, so the mesh ring no longer carries that one harmonic.
+        val starOff = harmonicShare(ring(hoodBase, 0.5f), 11)
+        val starOn = harmonicShare(ring(on, 0.5f), 11)
+        assertTrue("mesh star: off=$starOff on=$starOn", starOn < 0.5f * starOff)
+        // A soft funnel: the centre sits below the cushion around it, and AO and pigment gather at the centre.
+        val centre = sample(on, 0f, 0.0)
+        val cushion = ring(on, 0.6f).average().toFloat()
+        assertTrue("centre ${centre[0]} must sit below the cushion $cushion", centre[0] < cushion - 0.01f)
+        val outer = sample(on, 1.6f, 1.0)
+        assertTrue("AO must deepen toward the centre", centre[3] < outer[3])
+        assertTrue("pigment must gather at the centre", centre[4] > outer[4])
     }
 
     /** Share of the rim's height variation carried by its [h]-lobe harmonic (1 = one pure sine). */

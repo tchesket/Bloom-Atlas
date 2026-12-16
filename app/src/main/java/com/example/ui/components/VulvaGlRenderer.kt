@@ -328,6 +328,7 @@ class VulvaGlTextureView(
     private var uBetaV81FlagsLoc = -1
     private var uHeadOriginalLoc = -1
     private var uVulvaExperimentalLoc = -1
+    private var uVulvaRealism2Loc = -1
     private var uRefinedHeadLoc = -1
     private var uPortraitDetailLoc = -1
     private var uHeadrestCompressionLoc = -1
@@ -756,6 +757,7 @@ class VulvaGlTextureView(
         uBetaV81FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV81Flags")
         uHeadOriginalLoc = GLES20.glGetUniformLocation(program, "uHeadOriginal")
         uVulvaExperimentalLoc = GLES20.glGetUniformLocation(program, "uVulvaExperimental")
+        uVulvaRealism2Loc = GLES20.glGetUniformLocation(program, "uVulvaRealism2")
         uRefinedHeadLoc = GLES20.glGetUniformLocation(program, "uRefinedHead")
         uPortraitDetailLoc = GLES20.glGetUniformLocation(program, "uPortraitDetail")
         uHeadrestCompressionLoc = GLES20.glGetUniformLocation(program, "uHeadrestCompression")
@@ -1196,6 +1198,16 @@ class VulvaGlTextureView(
         }
         if (uVulvaExperimentalLoc >= 0) {
             GLES20.glUniform1f(uVulvaExperimentalLoc, if (currentDeform.vulvaRealism.lifelikeTissue) 1.0f else 0.0f)
+        }
+        if (uVulvaRealism2Loc >= 0) {
+            val vr = currentDeform.vulvaRealism
+            GLES20.glUniform4f(
+                uVulvaRealism2Loc,
+                if (vr.analDetail && !currentDeform.showButtPlug) 1f else 0f,
+                anusCenterYFor(currentDeform),
+                if (vr.tissueTexture) 1f else 0f,
+                if (vr.naturalHood) 1f else 0f
+            )
         }
         if (uHeadOriginalLoc >= 0) {
             GLES20.glUniform1f(uHeadOriginalLoc, headOriginalUniform(currentDeform, legsMode))
@@ -3229,6 +3241,7 @@ class VulvaGlTextureView(
             uniform float uRefinedHead;
             uniform float uPortraitDetail;
             uniform float uVulvaExperimental; // Beta Lab "Lifelike tissue" (0 = shipped look)
+            uniform vec4 uVulvaRealism2; // x anus detail, y anus centre y, z texture, w hood
             uniform float uHeadOriginal;      // Beta Heads picker: 1 = Original v84 (shading as of 1d9e4d2)
             uniform vec4 uBetaV81Flags;       // v81.0 x=eyelidAndEyeRealism, y=noseAndLipMouth, z=facialContourAndSkin
             uniform vec4 uBetaV82Flags;       // v82.0 x=facialSculptAndNose, y=eyelidEyeIntegration, z=openMouthAndSkin
@@ -3296,7 +3309,8 @@ class VulvaGlTextureView(
                 float creaseWave = sin(p.y * 58.0 + w15 + p.x * 22.0);
                 float fineLabialStriae = sin(p.y * 132.0 + w28 - abs(p.x) * 46.0);
                 float creaseRidges = ((0.5 + 0.5 * creaseWave) * 0.72 + (0.5 + 0.5 * fineLabialStriae) * 0.28) *
-                                     (0.24 + 0.76 * pigment) * (1.0 - stretch * 0.38);
+                                     (0.24 + 0.76 * pigment) * (1.0 - stretch * 0.38) *
+                                     (1.0 - uVulvaRealism2.z * 0.9 * step(abs(p.x), 0.9) * step(abs(p.y), 1.3));
                 if (mucosa < 0.01) {
                     float pores = vnoise3(p * 84.0) * 0.42 + vnoise3(p * 178.0) * 0.30;
                     float fineWeave = vnoise3(p * vec3(215.0, 160.0, 215.0)) * 0.14 + vnoise3(p * 330.0) * 0.14;
@@ -4849,6 +4863,38 @@ class VulvaGlTextureView(
                     rawGrad = (vec3(center) - vec3(hX, hY, hZ)) * resolved;
                     hC = mix(hC, center, resolved);
                 }
+                // Beta Lab "Tissue texture": follicles, pores and fine crinkle on the outer labia, mons and groin skin,
+                // in place of the horizontal crease bands masked off above.
+                if (uVulvaRealism2.z > 0.5 && resolved > 0.0 && pelvicSkinZone > 0.01) {
+                    float t0 = 0.0, tx = 0.0, ty = 0.0;
+                    for (int sp = 0; sp < 3; sp++) {
+                        vec3 q = skinPos + (sp == 1 ? vec3(0.0025, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.0025, 0.0) : vec3(0.0)));
+                        float fol = smoothstep(0.68, 0.92, vnoise3(q * 150.0 + vec3(3.7, 1.9, 0.0)));
+                        float crk = 1.0 - abs(2.0 * vnoise3(q * vec3(92.0, 58.0, 92.0) + vec3(7.1, 0.0, 3.3)) - 1.0);
+                        float t = fol * 0.55 + crk * crk * 0.40 + vnoise3(q * 260.0) * 0.18;
+                        if (sp == 0) t0 = t; else if (sp == 1) tx = t; else ty = t;
+                    }
+                    rawGrad += vec3(t0 - tx, t0 - ty, 0.0) * (pelvicSkinZone * resolved * 0.9);
+                    hC = mix(hC, hC * (0.94 + 0.10 * t0), pelvicSkinZone * resolved);
+                }
+                // Beta Lab "Tissue texture": papillary grain and soft, irregular folds on the vestibule and inner
+                // labia, so the mucosa reads as living tissue rather than a smooth, glassy shell.
+                float mucoGrain = 0.5;
+                float mucoTex = uVulvaRealism2.z * mucosa * (1.0 - uIsGlansMesh) * uMeshSurfaceFlags.z *
+                    (1.0 - smoothstep(1.2, 2.0, vRestPos.y));
+                if (mucoTex > 0.01) {
+                    vec3 warp = vec3(vnoise3(skinPos * 21.0), vnoise3(skinPos * 21.0 + vec3(5.2, 1.3, 0.0)), 0.0) * 0.03;
+                    float m0 = 0.0, mx = 0.0, my = 0.0;
+                    for (int sp = 0; sp < 3; sp++) {
+                        vec3 q = skinPos + (sp == 1 ? vec3(0.0018, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.0018, 0.0) : vec3(0.0)));
+                        float fold = 1.0 - abs(2.0 * vnoise3((q + warp) * vec3(70.0, 46.0, 70.0)) - 1.0);
+                        float gran = vnoise3(q * 240.0) * 0.6 + vnoise3(q * 410.0 + vec3(2.3, 0.7, 1.1)) * 0.4;
+                        float m = fold * fold * 0.55 + gran * 0.45;
+                        if (sp == 0) m0 = m; else if (sp == 1) mx = m; else my = m;
+                    }
+                    rawGrad += vec3(m0 - mx, m0 - my, 0.0) * (mucoTex * 9.0);
+                    mucoGrain = m0;
+                }
                 float microFade = 1.0 - bodySkin * smoothstep(0.007, 0.018, pixelSpan);
                 float nMicro = (microFade > 0.0001) ? mix(0.5, vnoise3(skinPos * 62.0), microFade) : 0.5;
 
@@ -5220,10 +5266,32 @@ class VulvaGlTextureView(
                     }
                 }
 
+                // Beta Lab "Anus detail": uneven radial creases drawn per pixel (the patch mesh is far too coarse here).
+                float anusShade = 0.0;
+                if (uVulvaRealism2.x > 0.5 && uIsLabiaArchMesh < 0.5 && uIsGlansMesh < 0.5) {
+                    vec2 a0 = vec2(vWorldPos.x / 0.072, (vWorldPos.y - uVulvaRealism2.y) / 0.084);
+                    if (dot(a0, a0) < 2.56) {
+                        float h0 = 0.0, hx = 0.0, hy = 0.0;
+                        for (int sp = 0; sp < 3; sp++) {
+                            vec2 aq = a0 + (sp == 1 ? vec2(0.02, 0.0) : (sp == 2 ? vec2(0.0, 0.02) : vec2(0.0)));
+                            float aR = length(aq);
+                            float aA = atan(aq.y, aq.x);
+                            float h = 0.0, d, t;
+${analCreaseGlsl()}
+                            h *= smoothstep(0.04, 0.20, aR);
+                            if (sp == 0) h0 = h; else if (sp == 1) hx = h; else hy = h;
+                        }
+                        // Creases are valleys: the surface drops by h * depth, so its slope points into them.
+                        vec3 creaseGrad = vec3((hx - h0) / (0.02 * 0.072), (hy - h0) / (0.02 * 0.084), 0.0) * 0.013;
+                        microGrad += (creaseGrad - N * dot(creaseGrad, N)) * 0.80;
+                        anusShade = clamp(h0 * 1.1, 0.0, 1.0) * (1.0 - smoothstep(0.9, 1.5, length(a0)));
+                    }
+                }
+
                 N = normalize(N + microGrad);
 
                 // Subtle cavity micro-occlusion inside pores & delicate labial folds (softer on facial skin)
-                float microAo = mix(mix(0.895, 0.958, faceVelvet), 1.032, hC);
+                float microAo = mix(mix(0.895, 0.958, faceVelvet), 1.032, hC) * (1.0 - 0.22 * anusShade);
 
                 // Harmonized organic skin & mucosa albedo — keeps body, areolae, face, outer labia & inner lips living & cohesive
                 vec3 skinMottle = mix(uSkinBase * 0.94, uSkinBase * 1.05, nMacro * 0.60 + nMid * 0.40);
@@ -5318,6 +5386,11 @@ class VulvaGlTextureView(
                 float mucosaVarLo = mix(0.93, 0.97, labiaInnerMask);
                 float mucosaVarHi = mix(1.07, 1.03, labiaInnerMask);
                 vec3 mucosaVar = mix(baseMucosaTone * mucosaVarLo, baseMucosaTone * mucosaVarHi, nMid * 0.45 + nHemo * 0.35 + 0.15);
+                if (mucoTex > 0.01) {
+                    float mot = vnoise3(skinPos * vec3(34.0, 22.0, 34.0) + vec3(1.7, 8.2, 0.4));
+                    vec3 mott = mix(vec3(1.05, 1.03, 1.03), vec3(0.95, 0.88, 0.91), mot) * (0.97 + 0.06 * mucoGrain);
+                    mucosaVar *= mix(vec3(1.0), mott, mucoTex);
+                }
                 vec3 mucosaRich = mix(mucosaVar, uMucosaDeep, (1.0 - ringSoftAo) * (0.50 - 0.18 * isHeadRegion - 0.28 * isChestRegion) * (1.0 - archWarmMask * 0.65));
                 // Natural darker pigmentation concentrated subtly along the labia minora free edge (strictly pelvic region)
                 float isPelvicMucosa = (1.0 - smoothstep(1.2, 2.0, vRestPos.y)) * uMeshSurfaceFlags.z;
@@ -6724,6 +6797,12 @@ class VulvaGlTextureView(
                     wetSharpSpec = mix(wetSharpSpec, compressedWet, activeMoistBoost);
                     float compressedBroad = broadSpec / (1.0 + broadSpec * 0.55);
                     broadSpec = mix(broadSpec, compressedBroad, activeMoistBoost);
+                }
+                // Beta Lab "Tissue texture": satin rather than glassy inner tissue; the glans keeps its wet glint.
+                if (uVulvaRealism2.z > 0.5) {
+                    float satin = mucosa * (1.0 - uIsGlansMesh);
+                    wetSharpSpec *= (1.0 - 0.50 * satin) * mix(1.0, 0.40 + 1.1 * smoothstep(0.30, 0.75, mucoGrain), mucoTex);
+                    broadSpec *= 1.0 - 0.20 * satin;
                 }
 
                 // Soft studio rim light + subtle matte-velvet peach-fuzz Fresnel wrap across dry skin silhouettes

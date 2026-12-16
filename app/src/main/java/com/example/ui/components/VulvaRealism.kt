@@ -27,12 +27,24 @@ data class VulvaRealism(
     val closedOpening: Boolean = false,
     /** Plumper, rounder outer labia rolling into the groove beside the inner labia, darker skin, no ripple bands. */
     val fullerOuterLabia: Boolean = false,
+    /** Spreading the legs wide parts the labia a little; closing the legs presses them together a little. */
+    val legsMoveLabia: Boolean = false,
+    /** A broader, rounder hood with a rolled free edge, and a less glassy, slightly darker glans in deeper shadow. */
+    val naturalHood: Boolean = false,
+    /**
+     * Textured, satin tissue: fine grain, soft folds, scattered glints and colour mottling on the vestibule and inner
+     * labia; pores and fine crinkle instead of horizontal bands on the outer labia and mons.
+     */
+    val tissueTexture: Boolean = false,
+    /** Uneven radial folds and a puckered centre at the anus, with a gradual pigment ring instead of a regular star. */
+    val analDetail: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
         get() = listOf(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
-            pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia
+            pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
+            legsMoveLabia, naturalHood, tissueTexture, analDetail
         ).count { it }
 
     companion object {
@@ -40,7 +52,8 @@ data class VulvaRealism(
         val ALL = VulvaRealism(
             hoodedClitoris = true, lifelikeTissue = true, spreadKeepsAnatomy = true, followThrough = true,
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
-            openingDetail = true, closedOpening = true, fullerOuterLabia = true
+            openingDetail = true, closedOpening = true, fullerOuterLabia = true,
+            legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true
         )
 
         /** What the app starts with: every switch on except the smoother inner labia. */

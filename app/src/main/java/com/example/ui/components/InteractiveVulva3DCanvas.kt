@@ -7021,11 +7021,16 @@ fun InteractiveVulva3DCanvas(
                                         var cachedLiveDeform: VulvaDeformationState? = null
                                         fun getLiveDeform(): VulvaDeformationState {
                                             cachedLiveDeform?.let { return it }
+                                            val legLabia = legCoupledLabia(
+                                                leftOuterSpread.value, rightOuterSpread.value, leftInnerOpen.value, rightInnerOpen.value,
+                                                leftLegSpread.value, rightLegSpread.value, latestVulvaRealism.legsMoveLabia,
+                                                latestVulvaRealism.pressTogether, vulvaElasticMaxSpread(latestBetaVulvaElasticity)
+                                            )
                                             return VulvaDeformationState(
-                                                leftOuter = leftOuterSpread.value,
-                                                rightOuter = rightOuterSpread.value,
-                                                leftInner = leftInnerOpen.value,
-                                                rightInner = rightInnerOpen.value,
+                                                leftOuter = legLabia[0],
+                                                rightOuter = legLabia[1],
+                                                leftInner = legLabia[2],
+                                                rightInner = legLabia[3],
                                                 hoodRetract = hoodRetraction.value,
                                                 leftPullX = leftPullX.value,
                                                 leftPullY = leftPullY.value,
@@ -9320,7 +9325,23 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
         VulvaRealismRow(
             "Fuller outer labia", "Plumper, rounder outer labia that roll down into the groove beside the inner labia, with darker skin and no ripple bands",
             "toggle_vr_fuller_outer_labia", realism.fullerOuterLabia
-        ) { realism.copy(fullerOuterLabia = it) }
+        ) { realism.copy(fullerOuterLabia = it) },
+        VulvaRealismRow(
+            "Legs move the labia", "Spreading her legs wide parts the labia a little; closing them presses the labia together a little",
+            "toggle_vr_legs_move_labia", realism.legsMoveLabia
+        ) { realism.copy(legsMoveLabia = it) },
+        VulvaRealismRow(
+            "Natural clitoral hood", "A broader, rounder hood with a rolled edge, and a less glassy glans in its shadow",
+            "toggle_vr_natural_hood", realism.naturalHood
+        ) { realism.copy(naturalHood = it) },
+        VulvaRealismRow(
+            "Tissue texture", "Fine grain, soft folds and uneven colour on the vestibule and inner labia; pores instead of lines on the outer labia",
+            "toggle_vr_tissue_texture", realism.tissueTexture
+        ) { realism.copy(tissueTexture = it) },
+        VulvaRealismRow(
+            "Anus detail", "Uneven radial folds and a puckered centre with a gradual darker ring, instead of an even star",
+            "toggle_vr_anal_detail", realism.analDetail
+        ) { realism.copy(analDetail = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {
@@ -9826,11 +9847,18 @@ private fun BlossomGlViewportSync(
             .coerceIn(activeLegMinSpread, 1f)
     }
 
+    // Beta "Legs move the labia": each leg's spread pulls lightly on its side's labia.
+    val legLabia = legCoupledLabia(
+        animatables.leftOuterSpread.value, animatables.rightOuterSpread.value,
+        animatables.leftInnerOpen.value, animatables.rightInnerOpen.value,
+        effectiveLeftLegSpread, effectiveRightLegSpread, sessionState.vulvaRealism.legsMoveLabia,
+        sessionState.vulvaRealism.pressTogether, vulvaElasticMaxSpread(sessionState.effectiveVulvaElasticity)
+    )
     val currentDeform = VulvaDeformationState(
-        leftOuter = animatables.leftOuterSpread.value,
-        rightOuter = animatables.rightOuterSpread.value,
-        leftInner = animatables.leftInnerOpen.value,
-        rightInner = animatables.rightInnerOpen.value,
+        leftOuter = legLabia[0],
+        rightOuter = legLabia[1],
+        leftInner = legLabia[2],
+        rightInner = legLabia[3],
         hoodRetract = animatables.hoodRetraction.value,
         leftPullX = animatables.leftPullX.value,
         leftPullY = animatables.leftPullY.value,

@@ -3419,6 +3419,8 @@ class VulvaAnatomySceneMesh {
         // Experimental (fuller outer labia): a plumper cushion whose top stays full toward the cleft and then rolls down
         // into the groove beside the inner labia, with faint broken creases across it instead of ripple bands.
         val fullerV = s.vulvaRealism.fullerOuterLabia
+        // Experimental (tissue texture): the skin texture is drawn per pixel; the mesh ripples read as stripes here.
+        val rippleV = !s.vulvaRealism.tissueTexture
         if (fullnessL > 1e-6f && lDist < 4.3f) {
             if (fullerV) {
                 dz += fullerCushionProfile(lDist, medial = x > w.leftCrestX) * FULLER_OUTER_HEIGHT *
@@ -3426,7 +3428,7 @@ class VulvaAnatomySceneMesh {
             } else {
                 dz += fastCushionProfile(lDist) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
             }
-            if (lDist2 < 11f) {
+            if (rippleV && lDist2 < 11f) {
                 val dxL = x - w.leftCrestX
                 val asymPhaseL = asymS * 1.15f
                 dz += if (fullerV) {
@@ -3445,7 +3447,7 @@ class VulvaAnatomySceneMesh {
             } else {
                 dz += fastCushionProfile(rDist) * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
             }
-            if (rDist2 < 11f) {
+            if (rippleV && rDist2 < 11f) {
                 val dxR = x - w.rightCrestX
                 val asymPhaseR = asymS * 2.42f
                 dz += if (fullerV) {
@@ -3939,6 +3941,8 @@ class VulvaAnatomySceneMesh {
                 w.anusWetnessHint = 0f
                 w.anusPigmentCore = 0f
             }
+        } else if (s.vulvaRealism.analDetail) {
+            dz += analDetailDz(x, y - aCenterY, w)
         } else {
             val aDx = x / 0.068f
             val aDy = (y - aCenterY) / 0.080f
@@ -3963,6 +3967,39 @@ class VulvaAnatomySceneMesh {
             }
         }
         return dz
+    }
+
+    /**
+     * Experimental (anus detail): the resting anus as soft gathered cushions around a closed funnel with a short
+     * front-to-back slit, and a pigment ring that fades out unevenly. Replaces the shipped 11-lobed star and round
+     * central bowl. The radial creases are too fine for the patch mesh (about 4 rows per anus radius here), so the
+     * shader draws them per pixel from [analCreaseGlsl]. [dy] is measured from the anus centre.
+     */
+    private fun analDetailDz(x: Float, dy: Float, w: VulvaDetailWork): Float {
+        val aDx = x * (1f / 0.072f)
+        val aDy = dy * (1f / 0.084f)
+        val aR2 = aDx * aDx + aDy * aDy
+        if (aR2 >= 16f) {
+            w.anusMucosaHint = 0f
+            w.anusCenterAo = 0f
+            w.anusWetnessHint = 0f
+            w.anusPigmentCore = 0f
+            return 0f
+        }
+        val aR = sqrt(aR2)
+        val aAngle = fastAtan2(aDy, aDx)
+        // Soft cushions gathered between the creases, a narrow closed funnel and a short front-to-back slit.
+        val cushion = 0.0095f * fastExpNeg(((aR - 0.46f) / 0.34f).let { it * it })
+        val funnel = 0.030f * fastExpNeg(aR2 * 5.0f)
+        val sx = aDx * (1f / 0.10f)
+        val sy = aDy * (1f / 0.34f)
+        val slit = 0.008f * fastExpNeg(sx * sx + sy * sy)
+        val ringWobble = 0.86f + 0.14f * fastSin(aAngle * 3f + 0.9f) * fastCos(aAngle * 2f - 0.4f)
+        w.anusMucosaHint = fastExpNeg(aR2 * 7.5f) * 0.30f
+        w.anusCenterAo = fastExpNeg(aR2 * 4.5f) * 0.70f
+        w.anusWetnessHint = fastExpNeg(aR2 * 6.0f) * 0.04f
+        w.anusPigmentCore = fastExpNeg(aR2 * 1.05f / (ringWobble * ringWobble)) * 0.62f
+        return cushion - funnel - slit
     }
 
     private fun evalAlignedVestibuleMask(
@@ -4265,9 +4302,11 @@ class VulvaAnatomySceneMesh {
         // The floor sample above already carries the rub dent at the glans centre; the pads press the rest in.
         val rubP = syncDetailFrameParams(s)
         val rubCentre = if (rubP.rubW > 1e-5f) rubContactDz(0f, centerY, rubP) else 0f
-        val hoodShadowStrength = (if (s.vulvaRealism.hoodedClitoris) 0.70f else 0.58f) * (1f - s.hoodRetract * 0.82f)
-        val glansWetness = (0.94f + 0.06f * glansSwell).coerceIn(0f, 1f)
-        val glansPigment = (0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
+        val naturalHood = s.vulvaRealism.naturalHood
+        val hoodShadowStrength = (if (naturalHood) 0.80f else if (s.vulvaRealism.hoodedClitoris) 0.70f else 0.58f) * (1f - s.hoodRetract * 0.82f)
+        // Experimental (natural hood): a satin, deeper-rose glans instead of a glassy pearl.
+        val glansWetness = (if (naturalHood) 0.50f + 0.14f * glansSwell else 0.94f + 0.06f * glansSwell).coerceIn(0f, 1f)
+        val glansPigment = (if (naturalHood) 0.24f + 0.08f * glansSwell else 0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
 
         for (r in 0 until glansRows) {
             val v = r.toFloat() / (glansRows - 1)
@@ -4563,9 +4602,13 @@ class VulvaAnatomySceneMesh {
                 0.0030f * sin(absS * 58.7f + asymPhase * 1.65f)) * labiaMidArch * labiaMask * wrinkleTension * crestWaveGain
 
             val foldShift = 1.45f * sin(absS * 9.4f + asymPhase) + 0.65f * cos(absS * 16.2f - asymPhase)
-            val hoodDorsalArcGain = if (hoodMask > 1e-5f) (0.0085f + surfS * 0.0022f) * exp(-((arcS / 0.085f).let { it * it })) * hoodMask else 0f
+            // Experimental (natural hood): a broad rounded dome over the glans instead of a narrow ridge that tents it.
+            val hoodRidgeW = if (realism.naturalHood) 0.17f else 0.085f
+            val hoodRidgeGain = if (realism.naturalHood) 0.8f else 1f
+            val hoodDorsalArcGain = if (hoodMask > 1e-5f) (0.0085f + surfS * 0.0022f) * hoodRidgeGain * exp(-((arcS / hoodRidgeW).let { it * it })) * hoodMask else 0f
             val rimOrganicMod = 0.86f + 0.14f * sin(absS * 14.2f + asymPhase)
             val crestU = if (isLeft) 0.37f else 0.35f
+            val hoodRollRow = if (realism.naturalHood) 0.0090f * hoodMask * (1f - 0.6f * s.hoodRetract) else 0f
             // Experimental free-edge detail: an uneven, ruffled edge (one slow lobe plus faster ripples, each side
             // with its own phases), fine wrinkles running from the edge toward the base, a slightly rolled rim and a
             // faint crease on the outer face.
@@ -4738,7 +4781,12 @@ class VulvaAnatomySceneMesh {
                         EXP_RIM_BEAD * edgeDetailScale * fastExpNeg(rimD * rimD) -
                         outerCreaseRow * fastExpNeg(creaseD * creaseD)
                 } else 0f
-                var pz = groundZ + totalHeight * heightFracH + labiaFold + innerTangleZ + hoodRelief + innerTuck + archOuterTuck[c] + tipSink + edgeDetailZ
+                // Experimental (natural hood): the hood's free edge is a rounded roll of skin with thickness, not a blade.
+                val hoodRollZ = if (hoodRollRow > 1e-5f) {
+                    val rd = (u - crestU) * (1f / 0.085f)
+                    hoodRollRow * fastExpNeg(rd * rd)
+                } else 0f
+                var pz = groundZ + totalHeight * heightFracH + labiaFold + innerTangleZ + hoodRelief + innerTuck + archOuterTuck[c] + tipSink + edgeDetailZ + hoodRollZ
 
                 if (glansHoodSmooth > 0f) {
                     val gU = px * glansInvRx
@@ -5305,4 +5353,27 @@ class VulvaAnatomySceneMesh {
             }
         }
     }
+}
+
+/** Experimental (anus detail): the anus centre's y, as the perineum heightfield places it for [s]. */
+internal fun anusCenterYFor(s: VulvaDeformationState): Float =
+    -0.86f + (if (s.betaShortPerineum) 0.078f else 0f) +
+        (if (s.betaRealismPerinealProportion) BlossomSdfBodyBuilder.V64_PERINEAL_EXTRA_SHIFT_Y else 0f)
+
+// Experimental (anus detail): irregular radial creases, drawn per pixel by the shader. Angle (rad, 0 = her left,
+// counter-clockwise), relative depth, half-width (radians at one anus radius) and length (anus radii): no two alike,
+// so the ring never reads as an even star.
+internal val ANAL_FOLD_ANGLE = floatArrayOf(0.18f, 0.83f, 1.42f, 2.02f, 2.71f, 3.33f, 3.98f, 4.66f, 5.21f, 5.83f)
+internal val ANAL_FOLD_DEPTH = floatArrayOf(1.00f, 0.62f, 0.88f, 0.50f, 0.95f, 0.78f, 0.58f, 1.00f, 0.45f, 0.82f)
+internal val ANAL_FOLD_WIDTH = floatArrayOf(0.17f, 0.12f, 0.19f, 0.11f, 0.18f, 0.14f, 0.12f, 0.18f, 0.10f, 0.15f)
+internal val ANAL_FOLD_LENGTH = floatArrayOf(1.15f, 0.80f, 1.30f, 0.70f, 1.05f, 1.25f, 0.85f, 1.20f, 0.75f, 0.95f)
+
+/**
+ * GLSL statements adding every anal crease at anus-space point `aq` (radius `aR`, angle `aA`) into `h`, with
+ * scratch floats `d` and `t` declared by the caller. Unrolled because GLSL ES 1.00 has no constant arrays.
+ */
+internal fun analCreaseGlsl(): String = ANAL_FOLD_ANGLE.indices.joinToString("\n") { k ->
+    "                            d = aA - ${ANAL_FOLD_ANGLE[k]}; d -= 6.2831853 * floor((d + 3.1415927) / 6.2831853); " +
+        "t = d * max(aR, 0.12) / (${ANAL_FOLD_WIDTH[k]} * (0.55 + 0.65 * aR)); " +
+        "h += ${ANAL_FOLD_DEPTH[k]} * (1.0 - smoothstep(${0.40f * ANAL_FOLD_LENGTH[k]}, ${ANAL_FOLD_LENGTH[k]}, aR)) * exp(-t * t);"
 }
