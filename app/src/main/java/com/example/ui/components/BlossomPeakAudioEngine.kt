@@ -524,6 +524,63 @@ internal object BlossomVocalSynth {
         )
     }
 
+    /**
+     * A caught breath, no voice: a sharp breath in through parted lips, a short hold, then a shaky breath out.
+     * [strength] (0..1) makes it sharper, louder and the hold longer.
+     */
+    fun synthesizeBreathCatch(strength: Float, seed: Long): FloatArray {
+        val s = strength.coerceIn(0f, 1f)
+        val rng = Random(seed)
+        val inSec = 0.20f + 0.10f * s + rng.nextFloat() * 0.05f
+        val holdSec = 0.16f + 0.20f * s + rng.nextFloat() * 0.08f
+        val outSec = 0.55f + 0.25f * s + rng.nextFloat() * 0.15f
+        val nIn = (inSec * SAMPLE_RATE_HZ).toInt()
+        val nHold = (holdSec * SAMPLE_RATE_HZ).toInt()
+        val nOut = (outSec * SAMPLE_RATE_HZ).toInt()
+        val out = FloatArray(nIn + nHold + nOut)
+        val band = BreathBandPass()
+        val band2 = BreathBandPass()
+        var lp = 0.0
+        val tremorHz = 6.5 + rng.nextDouble() * 2.5
+        val tremorPhase = rng.nextDouble() * 2.0 * PI
+        fun noise(): Double {
+            val w = rng.nextDouble() * 2.0 - 1.0
+            lp += (w - lp) * 0.35
+            return 0.55 * w + 0.45 * lp
+        }
+        // Breath in: hard onset, airflow rising in pitch as the lips draw tight, cut off at the top.
+        for (i in 0 until nIn) {
+            if (i % 64 == 0) {
+                val u = i.toFloat() / nIn
+                band.tune(centerHz = 1350f + 1250f * u + 300f * s, bandwidthHz = 1300f)
+                band2.tune(centerHz = 3600f + 600f * u, bandwidthHz = 1500f)
+            }
+            val t = i.toDouble() / SAMPLE_RATE_HZ
+            val u = i.toDouble() / nIn
+            val env = (1.0 - exp(-t / (0.014 - 0.006 * s))) * (0.75 + 0.25 * u) * (1.0 - smoothStep(0.82f, 1f, u.toFloat()))
+            val n = noise()
+            out[i] = (env * (band.process(n) * 1.6 + band2.process(n) * 0.5)).toFloat()
+        }
+        // Breath out after the hold: lower, softer, a little shaky.
+        val base = nIn + nHold
+        for (i in 0 until nOut) {
+            if (i % 64 == 0) {
+                val u = i.toFloat() / nOut
+                band.tune(centerHz = 950f - 250f * u, bandwidthHz = 1000f)
+            }
+            val t = i.toDouble() / SAMPLE_RATE_HZ
+            val u = i.toDouble() / nOut
+            val tremor = 1.0 + 0.28 * sin(2.0 * PI * tremorHz * t + tremorPhase)
+            val env = 0.42 * (1.0 - exp(-t / 0.06)) * (1.0 - smoothStep(0.35f, 1f, u.toFloat())) * tremor
+            out[base + i] = (env * band.process(noise()) * 1.6).toFloat()
+        }
+        var peak = 1e-6f
+        for (v in out) peak = kotlin.math.max(peak, kotlin.math.abs(v))
+        val norm = (0.55f + 0.35f * s) / peak
+        for (i in out.indices) out[i] *= norm
+        return out
+    }
+
     private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
         if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
@@ -722,6 +779,51 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
                 sink.write(BlossomVocalSynth.synthesizePhrase(spec), gain = 0.58f)
             }
         }
+    }
+
+    private val breathCatchPlaying = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * A caught breath (no voice) laid over whatever is quietly playing: hums and sighs carry on under it. Skipped
+     * while she is moaning or climaxing, and while one is still playing.
+     */
+    fun playBreathCatch(enabled: Boolean, strength: Float, seed: Long) {
+        if (!enabled) return
+        when (activeMode.get()) {
+            AudioMode.PRE_EVENT_136, AudioMode.PEAK_CLIMAX_152, AudioMode.PLUG_MOAN -> return
+            else -> Unit
+        }
+        if (!breathCatchPlaying.compareAndSet(false, true)) return
+        Thread(
+            {
+                try {
+                    val pcm = BlossomVocalSynth.synthesizeBreathCatch(strength, seed)
+                    val track = openStreamingTrack() ?: return@Thread
+                    try {
+                        val pcm16 = ShortArray(pcm.size) { (pcm[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+                        var offset = 0
+                        while (offset < pcm16.size) {
+                            val written = track.write(pcm16, offset, min(WRITE_CHUNK, pcm16.size - offset))
+                            if (written <= 0) break
+                            offset += written
+                        }
+                        val deadline = System.currentTimeMillis() + 1_500L
+                        while (System.currentTimeMillis() < deadline &&
+                            (track.playbackHeadPosition.toLong() and 0xFFFFFFFFL) < offset
+                        ) {
+                            Thread.sleep(15L)
+                        }
+                    } finally {
+                        fadeOutAndRelease(track)
+                    }
+                } catch (_: Exception) {
+                    // No audio output (headless or a busy device): the breath is just skipped.
+                } finally {
+                    breathCatchPlaying.set(false)
+                }
+            },
+            "blossom_breath_catch"
+        ).apply { isDaemon = true }.start()
     }
 
     fun stopIfMode(mode: AudioMode) {

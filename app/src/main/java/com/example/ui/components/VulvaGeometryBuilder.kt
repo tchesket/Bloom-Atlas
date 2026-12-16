@@ -1273,7 +1273,7 @@ class VulvaAnatomySceneMesh {
     }
 
     fun update(requested: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
-        val state = withSpeculumSpread(requested)
+        val state = requested
         if (state.showSpeculum && speculumFrame != null) {
             speculumLight[6] = if (state.speculumLight) BlossomSpeculumBuilder.LIGHT_INTENSITY else 0f
         }
@@ -3221,6 +3221,19 @@ class VulvaAnatomySceneMesh {
             (abs(s.leftPullX) + abs(s.leftPullY) + abs(s.rightPullX) + abs(s.rightPullY)) > 1e-6f
         p.pullLX = s.leftPullX; p.pullLY = s.leftPullY; p.pullLA = s.leftPullAnchorY
         p.pullRX = s.rightPullX; p.pullRY = s.rightPullY; p.pullRA = s.rightPullAnchorY
+        if (s.showSpeculum) {
+            // The blades hold the labia apart where they pass: a local parting around the opening, on top of whatever
+            // the hands are doing. The spread itself (and so its elastic limits) is left alone; parted labia need less.
+            val inner = ((s.leftInner + s.rightInner) * 0.5f).coerceIn(0f, 1f)
+            val part = SPECULUM_PART * (1f - smoothStep(0f, SPECULUM_PART_SPREAD, inner))
+            if (part > 0f) {
+                if (abs(s.leftPullX) + abs(s.leftPullY) < 1e-6f) p.pullLA = SPECULUM_PART_ANCHOR_Y
+                if (abs(s.rightPullX) + abs(s.rightPullY) < 1e-6f) p.pullRA = SPECULUM_PART_ANCHOR_Y
+                p.pullLX -= part
+                p.pullRX += part
+                p.pullActive = true
+            }
+        }
         val cVal = if (s.betaV2AdjustableVestibularConcavity) s.betaV2VestibularConcavity.coerceIn(0f, 1f) else 1f
         p.concavityC = cVal
         p.concavityReduce = 1f - cVal
@@ -4357,20 +4370,6 @@ class VulvaAnatomySceneMesh {
         )
     }
 
-    /** With the speculum in, the labia are held parted at least this far (inner, outer), as in an exam. */
-    private fun withSpeculumSpread(s: VulvaDeformationState): VulvaDeformationState {
-        if (!s.showSpeculum) return s
-        if (s.leftInner >= SPECULUM_MIN_INNER && s.rightInner >= SPECULUM_MIN_INNER &&
-            s.leftOuter >= SPECULUM_MIN_OUTER && s.rightOuter >= SPECULUM_MIN_OUTER
-        ) return s
-        return s.copy(
-            leftInner = max(s.leftInner, SPECULUM_MIN_INNER),
-            rightInner = max(s.rightInner, SPECULUM_MIN_INNER),
-            leftOuter = max(s.leftOuter, SPECULUM_MIN_OUTER),
-            rightOuter = max(s.rightOuter, SPECULUM_MIN_OUTER)
-        )
-    }
-
     /** Builds the clear speculum in the canal's frame (set by [updateVaginalCanal]) and publishes its grip and light. */
     private fun updateSpeculum(s: VulvaDeformationState) {
         val frame = speculumFrame
@@ -4558,7 +4557,8 @@ class VulvaAnatomySceneMesh {
             val aoHere = 1f - smoothStep(0f, 1f, sp)
             val gAlong = (along - GSPOT_ALONG) / GSPOT_LEN
             val gL = fastExpNeg(gAlong * gAlong)
-            val gBulge = GSPOT_BULGE * (1f - 0.7f * hold) * smoothStep(0.012f, 0.04f, halfH)
+            // Pressed flat where the speculum's upper blade lies on it (no fuller than before there).
+            val gBulge = GSPOT_BULGE * (1f - 0.81f * hold) * smoothStep(0.012f, 0.04f, halfH)
             for (c in 0 until seg) {
                 val th = c * dTheta
                 val ct = cos(th)
@@ -4566,9 +4566,11 @@ class VulvaAnatomySceneMesh {
                 // Uneven transverse folds: wavy, breaking up around the wall, strongest on the front and back walls.
                 var ruga = fastSin(sp * 94.25f + 1.5f * fastSin(th * 2f + sp * 9f + 0.7f) + 0.7f * fastSin(th * 5f - sp * 4f)) *
                     (0.35f + 0.65f * abs(stt)) * (0.55f + 0.45f * fastSin(th * 3f + sp * 23f + 2.1f)) * rugaEnv
-                // G-spot: a slightly fuller, more deeply ridged patch on the front wall a few centimetres in.
+                // G-spot: a fuller, more deeply ridged patch on the front wall a few centimetres in, its ridges
+                // crowded with fine corrugations where the wall is free.
                 val gW = gL * (1f - smoothStep(0.25f, 0.6f, abs(th - 0.5f * PI.toFloat())))
                 ruga *= 1f + 0.8f * gW
+                ruga += gW * (1f - hold) * 0.9f * rugaEnv * fastSin(sp * 260f + 2f * fastSin(th * 7f + sp * 31f))
                 var nx = ct / wx
                 var ny = stt / wy
                 var nInv = 1f / sqrt(nx * nx + ny * ny).coerceAtLeast(1e-6f)
@@ -4621,9 +4623,9 @@ class VulvaAnatomySceneMesh {
                 data[i] = x; data[i + 1] = y; data[i + 2] = z
                 // Mucosa all the way in, unpigmented: pink-red walls darkening only with depth.
                 data[i + 6] = canalMouth[m + 6] + (1f - canalMouth[m + 6]) * taper
-                data[i + 7] = canalMouth[m + 3] + (0.9f - canalMouth[m + 3]) * taper - 0.10f * gW
+                data[i + 7] = canalMouth[m + 3] + (0.9f - canalMouth[m + 3]) * taper - 0.30f * gW
                 data[i + 8] = aoDeep + (canalMouth[m + 4] - aoDeep) * aoHere
-                data[i + 9] = canalMouth[m + 5] * (1f - taper) + CANAL_PIGMENT * taper + 0.06f * gW
+                data[i + 9] = canalMouth[m + 5] * (1f - taper) + CANAL_PIGMENT * taper + 0.16f * gW
             }
         }
 
@@ -5671,13 +5673,15 @@ class VulvaAnatomySceneMesh {
         /** Depth of the shut slit's crease below the vestibule floor (about a millimetre). */
         private const val SLIT_REST_DEPTH = 0.010f
 
-        /** Labia spread the speculum holds at least (inner, outer). */
-        private const val SPECULUM_MIN_INNER = 0.6f
-        private const val SPECULUM_MIN_OUTER = 0.4f
+        /** How far the blades push each side's labia out (about 8 mm), the inner spread that already clears them, and
+         *  the height the parting centres on (just above the opening). */
+        private const val SPECULUM_PART = 0.07f
+        private const val SPECULUM_PART_SPREAD = 0.6f
+        private const val SPECULUM_PART_ANCHOR_Y = -0.17f
         /** G-spot: depth along the front wall, its spread along and around the wall, and how far it bulges in. */
         private const val GSPOT_ALONG = 0.33f
         private const val GSPOT_LEN = 0.07f
-        private const val GSPOT_BULGE = 0.010f
+        private const val GSPOT_BULGE = 0.016f
         /** Cervix radius as it shows through the speculum (about 1.2 cm). */
         private const val CERVIX_RADIUS = 0.11f
         /** Vaginal canal: the opening's centre height, ring segments, and rows (flare, entry, canal, vault). */
