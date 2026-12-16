@@ -6061,11 +6061,11 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaV3HoodMonsUpperBlend)
         assertTrue(session.betaVulvaElasticityEnabled)
         assertTrue(session.betaBreastSizeBoostEnabled)
-        // v47.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 40%, Elastic resistance 57%
+        // v47.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 40%, Elastic resistance 69%
         assertEquals(0.30f, session.betaV3InnerTissueSheenStrength, 1e-5f)
         assertEquals(0.53f, session.betaV3IntroitusRoundness, 1e-5f)
         assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
-        assertEquals(0.57f, session.betaVulvaElasticity, 1e-5f)
+        assertEquals(0.69f, session.betaVulvaElasticity, 1e-5f)
         assertEquals(0f, session.arousalWetness, 0f)
 
         // Life tab toggles
