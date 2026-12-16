@@ -2474,11 +2474,6 @@ fun InteractiveVulva3DCanvas(
             }
             val strength = flinch.step(ins, dtSec, nowMs) ?: continue
             if (latestPeakEpisodeActive || latestPeakPreEventActive) continue
-            peakAudioEngine.playBreathCatch(
-                enabled = latestShowFullBody && latestPeakAudioEnabled,
-                strength = strength,
-                seed = nowNs
-            )
             // A sharp breath in through parted lips, then lips pressed together, and slowly let go.
             if (manualMouthOpen.value < 0.05f) {
                 launch {
