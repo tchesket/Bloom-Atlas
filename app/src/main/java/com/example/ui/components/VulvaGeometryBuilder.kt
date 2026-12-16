@@ -289,6 +289,12 @@ data class VulvaDeformationState(
     val showButtPlug: Boolean = false,
     // How far the plug is drawn out (0 = seated at the neck, 1 = widest bulb in the ring); press-and-hold drag
     val buttPlugWithdraw: Float = 0f,
+    // Clear speculum accessory (default false so baseline scene & tests stay bit-identical)
+    val showSpeculum: Boolean = false,
+    // How far it is in: 0 = tips just past the opening, 1 = tips at the vault (the blades part over the last stretch)
+    val speculumInsert: Float = 0f,
+    // Its built-in light, shining down the canal
+    val speculumLight: Boolean = true,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
@@ -743,6 +749,17 @@ class VulvaAnatomySceneMesh {
     }
     val glansMesh = DynamicGlMesh(glansCols * glansRows, (glansCols - 1) * (glansRows - 1) * 6)
 
+    /** Beta "Vaginal canal": the tube behind the opening, drawn only while the switch is on. */
+    val vaginalCanalMesh = DynamicGlMesh(CANAL_COLS * CANAL_ROWS, (CANAL_COLS - 1) * (CANAL_ROWS - 1) * 6)
+
+    /**
+     * Where the vestibule surface is cut away for the canal: (half-width, half-height, centre x, depth below which
+     * to cut), around y = [CANAL_OPENING_Y]. Half-width 0 means no cut.
+     */
+    val vaginalCanalCut = FloatArray(4)
+    var vaginalCanalVisible = false
+        private set
+
     // 3. ULTRA-HIGH-RES CONTINUOUS LABIA MINORA + CLITORAL HOOD ARCH MANIFOLD (48x216 = 10,368 vertices!)
     //    labiaHoodArchCcwIndexBuffer supplies true outward CCW triangle winding (used in Beta v1 mode)
     //    so gl_FrontFacing == true across the entire arch; labiaHoodArchMesh.indexBuffer preserves legacy CW winding.
@@ -921,6 +938,13 @@ class VulvaAnatomySceneMesh {
         var cavityOpen = 0f
         /** How far the vaginal opening itself parts: [cavityOpen], or a small share of it with "Closed vaginal opening". */
         var introGape = 0f
+        /** The opening is a potential space: at rest its sides meet in a slit, parting only as it gapes. */
+        var slitOpening = false
+        /** How far the slit has parted into a hole, 0 shut .. 1 the full gaping opening. */
+        var holeOpen = 1f
+        /** Smallest opening radii that hold the speculum's blades (0 without it). */
+        var specRx = 0f
+        var specRy = 0f
         var leftSpread = 0f
         var rightSpread = 0f
         var contBase = 0f
@@ -1005,12 +1029,16 @@ class VulvaAnatomySceneMesh {
         var uR2 = 0f
         var uSlitR2 = 0f
         var iR2 = 0f
+        /** [iR2] measured against the parted hole rather than the whole opening (the same unless [VulvaDetailFrameParams.slitOpening]). */
+        var iHoleR2 = 0f
         var anusShiftY = 0f
         var rapheSpan = 0f
         var anusMucosaHint = 0f
         var anusCenterAo = 0f
         var anusWetnessHint = 0f
         var anusPigmentCore = 0f
+        var introRx = 0f
+        var introRy = 0f
     }
 
     val coreMeshes: List<DynamicGlMesh> = listOf(
@@ -1041,6 +1069,17 @@ class VulvaAnatomySceneMesh {
     private var lastAppliedButtPlugShow = false
     private var lastVulvaButtPlugShow = false
     private var lastVulvaButtPlugWithdraw = 0f
+    var blossomSpeculumMesh: DynamicGlMesh? = null
+        private set
+    /** The clear speculum, drawn blended after the opaque scene (legs view only, like the canal). */
+    var blossomSpeculumMeshes: List<DynamicGlMesh> = emptyList()
+        private set
+    /** The speculum's light for the skin pass: position (xyz), beam axis (xyz), intensity (0 = off or hidden). */
+    val speculumLight = FloatArray(7)
+    private var speculumFrame: BlossomSpeculumBuilder.SpeculumFrame? = null
+    private val specSection = FloatArray(5)
+    private var lastVulvaSpeculumShow = false
+    private var lastVulvaSpeculumInsert = 0f
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -1171,17 +1210,8 @@ class VulvaAnatomySceneMesh {
         // v64.0 Front-to-back opaque draw order maximizes GPU Early-Z rejection in vulva close-up
         // (eliminating shaded overdraw of occluded body pixels behind vulva patch, breasts & limbs)
         // while keeping labiaHoodArchMesh last so its Pass 2 alpha-blended skirt composites over skin.
-        blossomSkinMeshes = listOf(
-            glansMesh,
-            blossomVulvaPatchMesh,
-            blossomBreastsMesh,
-            blossomPalmsMesh,
-            blossomHandsMesh,
-            blossomToesMesh,
-            blossomHeadMesh,
-            blossomBodyMesh,
-            labiaHoodArchMesh
-        )
+        vaginalCanalMesh.setIndices(buildGridIndices(CANAL_COLS, CANAL_ROWS))
+        blossomSkinMeshes = skinMeshList()
         blossomEyeMeshes = listOf(blossomEyesMesh)
         blossomEyelidRimMeshes = listOf(blossomEyelidRimsMesh)
         blossomMouthInteriorMeshes = listOf(blossomMouthInteriorMesh)
@@ -1248,7 +1278,11 @@ class VulvaAnatomySceneMesh {
         blossomBodyBindHoleVersion++
     }
 
-    fun update(state: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
+    fun update(requested: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
+        val state = withSpeculumSpread(requested)
+        if (state.showSpeculum && speculumFrame != null) {
+            speculumLight[6] = if (state.speculumLight) BlossomSpeculumBuilder.LIGHT_INTENSITY else 0f
+        }
         if (includeLithotomyBody) {
             val initialBodyVersion = blossomBodyMesh.vertexVersion
             val betaChanged = state.betaShortPerineum != lastBetaShortPerineum ||
@@ -1503,17 +1537,7 @@ class VulvaAnatomySceneMesh {
                         blossomHeadMesh.commitVertices()
                     } else if (rebuiltHead !== blossomHeadMesh) {
                         blossomHeadMesh = rebuiltHead
-                        blossomSkinMeshes = listOf(
-                            glansMesh,
-                            blossomVulvaPatchMesh,
-                            blossomBreastsMesh,
-                            blossomPalmsMesh,
-                            blossomHandsMesh,
-                            blossomToesMesh,
-                            blossomHeadMesh,
-                            blossomBodyMesh,
-                            labiaHoodArchMesh
-                        )
+                        blossomSkinMeshes = skinMeshList()
                     }
 
                     val rebuiltEyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(
@@ -1933,6 +1957,8 @@ class VulvaAnatomySceneMesh {
                 state.betaV3IntroitusRoundness != lastVulvaBetaV3IntroitusRoundness ||
                 state.showButtPlug != lastVulvaButtPlugShow ||
                 (state.showButtPlug && state.buttPlugWithdraw != lastVulvaButtPlugWithdraw) ||
+                state.showSpeculum != lastVulvaSpeculumShow ||
+                (state.showSpeculum && state.speculumInsert != lastVulvaSpeculumInsert) ||
                 rubContactChanged(state) ||
                 (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
@@ -1946,6 +1972,8 @@ class VulvaAnatomySceneMesh {
                             state.betaRealismProximalMedialFemoralInfluence > 1e-4f
                         ))
                 updateBlossomVulvaPatch(state, commitPatch = !deferPatchCommit)
+                updateVaginalCanal(state)
+                updateSpeculum(state)
                 updateClitoralGlans(state, includeLithotomy = true)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                 markVulvaClean(state, includeLithotomy = true)
@@ -2942,6 +2970,8 @@ class VulvaAnatomySceneMesh {
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
         lastVulvaButtPlugShow = state.showButtPlug
         lastVulvaButtPlugWithdraw = state.buttPlugWithdraw
+        lastVulvaSpeculumShow = state.showSpeculum
+        lastVulvaSpeculumInsert = state.speculumInsert
         lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
         val rubW = clitoralRubContactWeight(state)
         lastVulvaRubW = rubW
@@ -3143,6 +3173,20 @@ class VulvaAnatomySceneMesh {
         // Closed vaginal opening: the vagina is a potential space, so spreading the labia exposes the vestibule but the
         // opening stays a closed slit, widening only a little.
         p.introGape = if (s.vulvaRealism.closedOpening) p.cavityOpen * CLOSED_OPENING_GAPE else p.cavityOpen
+        p.slitOpening = s.vulvaRealism.closedOpening || s.vulvaRealism.vaginalCanal
+        p.holeOpen = if (p.slitOpening) smoothStep(0f, SLIT_FULL_GAPE, p.introGape) else 1f
+        if (s.showSpeculum) {
+            // The speculum stretches the opening around its blades: wide enough for their width, tall enough for
+            // their parting where they pass through it.
+            val sec = specSection
+            BlossomSpeculumBuilder.sectionAt(s.speculumInsert, 0f, sec)
+            p.specRx = (sec[0] + BlossomSpeculumBuilder.EDGE_CLEAR) * 1.15f / CANAL_CUT_R
+            p.specRy = (max(sec[1], -sec[3]) + BlossomSpeculumBuilder.WALL_CLEAR) * 1.05f / CANAL_CUT_R
+            p.holeOpen = 1f
+        } else {
+            p.specRx = 0f
+            p.specRy = 0f
+        }
         p.leftSpread = s.leftOuter * 0.22f + s.leftInner * 0.048f
         p.rightSpread = s.rightOuter * 0.22f + s.rightInner * 0.048f
         if (s.vulvaRealism.pressTogether) {
@@ -3195,8 +3239,10 @@ class VulvaAnatomySceneMesh {
         p.concavityActive = s.betaV2AdjustableVestibularConcavity && p.concavityReduce > 1e-6f
         p.concavityDepthScale = 0.22f + 0.78f * cVal
         p.useUpperFloorTaper = s.betaV2BalancedUpperVulvaDepth || s.betaV2BalancedUpperVulvaDepthWithCrest
-        p.baseIntroRx = 0.024f + p.introGape * 0.068f
-        p.baseIntroRy = 0.118f + p.introGape * 0.056f
+        // Closed vaginal opening: the opening is a little larger overall (its shut slit a little longer).
+        val introSize = if (s.vulvaRealism.closedOpening) CLOSED_OPENING_SIZE else 1f
+        p.baseIntroRx = (0.024f + p.introGape * 0.068f) * introSize
+        p.baseIntroRy = (0.118f + p.introGape * 0.056f) * introSize
         p.introGeoR = sqrt(p.baseIntroRx * p.baseIntroRy) * 1.03f
         p.introRoundBase = s.betaV3IntroitusRoundness.coerceIn(0f, 1f)
         p.apexY = hoodApexYFor(s)
@@ -3431,6 +3477,8 @@ class VulvaAnatomySceneMesh {
         // Experimental (fuller outer labia): a plumper cushion whose top stays full toward the cleft and then rolls down
         // into the groove beside the inner labia, with faint broken creases across it instead of ripple bands.
         val fullerV = s.vulvaRealism.fullerOuterLabia
+        // Experimental (tissue texture): the skin texture is drawn per pixel; the mesh ripples read as stripes here.
+        val rippleV = !s.vulvaRealism.tissueTexture
         if (fullnessL > 1e-6f && lDist < 4.3f) {
             if (fullerV) {
                 dz += fullerCushionProfile(lDist, medial = x > w.leftCrestX) * FULLER_OUTER_HEIGHT *
@@ -3438,7 +3486,7 @@ class VulvaAnatomySceneMesh {
             } else {
                 dz += fastCushionProfile(lDist) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
             }
-            if (lDist2 < 11f) {
+            if (rippleV && lDist2 < 11f) {
                 val dxL = x - w.leftCrestX
                 val asymPhaseL = asymS * 1.15f
                 dz += if (fullerV) {
@@ -3457,7 +3505,7 @@ class VulvaAnatomySceneMesh {
             } else {
                 dz += fastCushionProfile(rDist) * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
             }
-            if (rDist2 < 11f) {
+            if (rippleV && rDist2 < 11f) {
                 val dxR = x - w.rightCrestX
                 val asymPhaseR = asymS * 2.42f
                 dz += if (fullerV) {
@@ -3635,14 +3683,19 @@ class VulvaAnatomySceneMesh {
         val foldS = w.foldS
 
         val concaveBowl = 1f - vestEllipse.coerceIn(0f, 1f)
-        val baseCleftRecess = (0.098f + 0.032f * cavityOpen) * insideVestibule + 0.032f * concaveBowl
+        // Shallower vestibule: the basin's floor sits higher and its sides slope up over a wider band, instead of a
+        // deep trench walled in by a steep step under each inner labium.
+        val shallow = s.vulvaRealism.shallowVestibule
+        val wallMask = if (shallow) (1f - smoothStep(SHALLOW_WALL_START, SHALLOW_WALL_END, vestEllipse)).coerceIn(0f, 1f) else insideVestibule
+        val shallowMul = if (shallow) SHALLOW_DEPTH else 1f
+        val baseCleftRecess = ((0.098f + 0.032f * cavityOpen) * wallMask + 0.032f * concaveBowl) * shallowMul
         val basinRecess: Float
         val softVestContour: Float
         if (p.concavityActive) {
             val reduce = p.concavityReduce
             val softVestWall = (1f - smoothStep(0.16f, 1.36f, vestEllipse)).coerceIn(0f, 1f)
-            val rimWall = insideVestibule * (1f - 0.68f * reduce) + softVestWall * (0.68f * reduce)
-            basinRecess = ((0.098f + 0.032f * cavityOpen) * rimWall + 0.032f * concaveBowl * p.concavityC) * p.concavityDepthScale
+            val rimWall = if (shallow) wallMask else insideVestibule * (1f - 0.68f * reduce) + softVestWall * (0.68f * reduce)
+            basinRecess = ((0.098f + 0.032f * cavityOpen) * rimWall + 0.032f * concaveBowl * p.concavityC) * p.concavityDepthScale * shallowMul
             softVestContour = if (insideVestibule > 1e-6f) {
                 val puDx = (x - vestCenter * 0.35f) / 0.062f
                 val puDy = (y - 0.04f) / 0.135f
@@ -3658,6 +3711,12 @@ class VulvaAnatomySceneMesh {
         val cleftRecess = basinRecess * upperTaperMul
         val savedBasinDepthForIntroitus = ((baseCleftRecess * upperTaperMul) - cleftRecess).coerceAtLeast(0f)
         var dz = -cleftRecess
+        if (shallow) {
+            // Ease the edge where the floor meets the inner labia's slope, so it rounds over instead of breaking into a
+            // bright ridge running down each side.
+            val eD = (sqrt(vestEllipse) - SHALLOW_EDGE_R) * (1f / SHALLOW_EDGE_W)
+            if (eD * eD < 16f) dz -= SHALLOW_EDGE_EASE * fastExpNeg(eD * eD) * smoothBell(y, -0.42f, 0.22f, 0.10f)
+        }
 
         val sulcusLeftCenter: Float
         val sulcusRightCenter: Float
@@ -3753,25 +3812,40 @@ class VulvaAnatomySceneMesh {
             val geoR = p.introGeoR
             val targetRx = min(geoR, (vestHalfW * 0.78f).coerceAtLeast(p.baseIntroRx))
             val targetRy = max(targetRx * 1.05f, min(p.baseIntroRy, max(geoR * 1.06f, 0.062f)))
-            introRx = p.baseIntroRx + (targetRx - p.baseIntroRx) * roundS
-            introRy = p.baseIntroRy + (targetRy - p.baseIntroRy) * roundS
+            introRx = max(p.baseIntroRx + (targetRx - p.baseIntroRx) * roundS, p.specRx)
+            introRy = max(p.baseIntroRy + (targetRy - p.baseIntroRy) * roundS, p.specRy)
         } else {
-            introRx = p.baseIntroRx
-            introRy = p.baseIntroRy
+            introRx = max(p.baseIntroRx, p.specRx)
+            introRy = max(p.baseIntroRy, p.specRy)
         }
         val iDx = (x - vestCenter * 0.45f) / introRx
         val iDy = (y - (-0.21f)) / introRy
         val iR2 = iDx * iDx + iDy * iDy
         w.iR2 = iR2
+        // Closed or canal: the well, its folds, its shadow and the canal's cut follow the hole, which is a thin slit
+        // at rest (the sides meeting) and opens out to the whole opening only as it gapes.
+        // Fully parted, the hole is the whole opening, exactly as without the slit.
+        val slit = p.slitOpening && p.holeOpen < 1f
+        val holeOpen = p.holeOpen
+        val holeRx = if (slit) introRx * (SLIT_REST_WIDTH + (1f - SLIT_REST_WIDTH) * holeOpen) else introRx
+        val holeRy = if (slit) introRy * (SLIT_REST_LENGTH + (1f - SLIT_REST_LENGTH) * holeOpen) else introRy
+        w.introRx = holeRx
+        w.introRy = holeRy
+        val hDx = if (slit) (x - vestCenter * 0.45f) / holeRx else iDx
+        val hDy = if (slit) (y - (-0.21f)) / holeRy else iDy
+        val iHoleR2 = if (slit) hDx * hDx + hDy * hDy else iR2
+        w.iHoleR2 = iHoleR2
         var introEnvelope = 0f
-        if (iR2 < 16f) {
+        if (iR2 < 16f || iHoleR2 < 16f) {
             val iAngle = fastAtan2(iDy, iDx)
             // Experimental: the opening's outline follows the same uneven tags as its rim, not an even star.
             val coronaWave = if (s.vulvaRealism.openingDetail) {
                 1f - 0.10f * (introitusTags(iAngle) - 0.30f)
             } else 1f + 0.12f * fastSin(iAngle * 5f + 0.5f) + 0.06f * fastCos(iAngle * 9f - 0.4f)
-            introEnvelope = fastExpNeg((iR2 / (coronaWave * coronaWave)) * 1.75f)
-            dz -= ((0.135f + 0.24f * introGape) + savedBasinDepthForIntroitus) * introEnvelope
+            introEnvelope = fastExpNeg((iHoleR2 / (coronaWave * coronaWave)) * 1.75f)
+            val wellDepth = (0.135f + 0.24f * introGape) + savedBasinDepthForIntroitus
+            // Shut, the slit is only a shallow crease, nearly flush with the floor; it sinks as it parts.
+            dz -= (if (slit) SLIT_REST_DEPTH + (wellDepth - SLIT_REST_DEPTH) * holeOpen else wellDepth) * introEnvelope
             if (insideVestibule > 1e-6f) {
                 val iR = sqrt(iR2)
                 val tissueV = s.vulvaRealism.lifelikeTissue
@@ -3784,15 +3858,16 @@ class VulvaAnatomySceneMesh {
                     val rimRelief = if (detailV) {
                         0.020f + INTRO_TAG_HEIGHT * (introitusTags(iAngle) - 0.30f)
                     } else (if (tissueV) 0.025f else 0.018f) + 0.010f * fastSin(iAngle * 6f + 0.3f)
-                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (detailV) 0.55f + 0.45f * introGape else 0.40f + 0.60f * introGape)
+                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (detailV) 0.55f + 0.45f * introGape else 0.40f + 0.60f * introGape) *
+                        (if (slit) 0.35f + 0.65f * holeOpen else 1f)
                 }
             }
-            if (iR2 < 0.88f) {
+            if (iHoleR2 < 0.88f) {
                 // Experimental: soft transverse folds (rugae) just inside, wavy and uneven, instead of straight stripes.
                 val inner = if (s.vulvaRealism.openingDetail) {
-                    0.007f * fastSin(iDy * 7.5f + 1.2f * fastSin(iDx * 3.1f + iDy * 1.7f) + 0.4f * fastSin(iDy * 17f))
+                    0.007f * fastSin(hDy * 7.5f + 1.2f * fastSin(hDx * 3.1f + hDy * 1.7f) + 0.4f * fastSin(hDy * 17f))
                 } else 0.008f * fastSin(y * 62f + x * 12f)
-                dz += inner * (1f - iR2) * (0.35f + 0.65f * introGape)
+                dz += inner * (1f - iHoleR2) * (0.35f + 0.65f * introGape)
             }
         }
 
@@ -3951,6 +4026,8 @@ class VulvaAnatomySceneMesh {
                 w.anusWetnessHint = 0f
                 w.anusPigmentCore = 0f
             }
+        } else if (s.vulvaRealism.analDetail) {
+            dz += analDetailDz(x, y - aCenterY, w)
         } else {
             val aDx = x / 0.068f
             val aDy = (y - aCenterY) / 0.080f
@@ -3975,6 +4052,40 @@ class VulvaAnatomySceneMesh {
             }
         }
         return dz
+    }
+
+    /**
+     * Experimental (anus detail): the resting anus as soft gathered cushions around a closed funnel with a short
+     * front-to-back slit, and a pigment ring that fades out unevenly. Replaces the shipped 11-lobed star and round
+     * central bowl. The radial creases are too fine for the patch mesh (about 4 rows per anus radius here), so the
+     * shader draws them per pixel from [analCreaseGlsl]. [dy] is measured from the anus centre.
+     */
+    private fun analDetailDz(x: Float, dy: Float, w: VulvaDetailWork): Float {
+        val aDx = x * (1f / 0.072f)
+        val aDy = dy * (1f / 0.084f)
+        val aR2 = aDx * aDx + aDy * aDy
+        if (aR2 >= 16f) {
+            w.anusMucosaHint = 0f
+            w.anusCenterAo = 0f
+            w.anusWetnessHint = 0f
+            w.anusPigmentCore = 0f
+            return 0f
+        }
+        val aR = sqrt(aR2)
+        val aAngle = fastAtan2(aDy, aDx)
+        // Soft cushions gathered between the creases, a narrow closed funnel and a short front-to-back slit.
+        val cushion = 0.0095f * fastExpNeg(((aR - 0.46f) / 0.34f).let { it * it })
+        // A deeper centre inside a shallow dish, so the anus sits in its own small hollow.
+        val funnel = 0.044f * fastExpNeg(aR2 * 5.0f) + 0.014f * fastExpNeg(aR2 * 16f) + 0.007f * fastExpNeg(aR2 * 1.6f)
+        val sx = aDx * (1f / 0.10f)
+        val sy = aDy * (1f / 0.34f)
+        val slit = 0.008f * fastExpNeg(sx * sx + sy * sy)
+        val ringWobble = 0.86f + 0.14f * fastSin(aAngle * 3f + 0.9f) * fastCos(aAngle * 2f - 0.4f)
+        w.anusMucosaHint = fastExpNeg(aR2 * 7.5f) * 0.30f
+        w.anusCenterAo = fastExpNeg(aR2 * 4.5f) * 0.80f + fastExpNeg(aR2 * 16f) * 0.10f
+        w.anusWetnessHint = fastExpNeg(aR2 * 6.0f) * 0.04f
+        w.anusPigmentCore = fastExpNeg(aR2 * 1.05f / (ringWobble * ringWobble)) * 0.62f
+        return cushion - funnel - slit
     }
 
     private fun evalAlignedVestibuleMask(
@@ -4055,9 +4166,13 @@ class VulvaAnatomySceneMesh {
 
         val closedCleftDarkening = (1f - p.cavityOpen * 0.72f) * effVestMask * 0.42f
         // Experimental: the opening's darkness stays inside the opening (lit rim) and the meatus shadow is a slit.
-        val introAo = if (s.vulvaRealism.lifelikeTissue) {
-            if (w.iR2 < 6f) fastExpNeg(w.iR2 * 2.6f) * 0.92f else 0f
-        } else if (w.iR2 < 10.4f) fastExpNeg(w.iR2 * 1.55f) * 0.84f else 0f
+        // A shut slit casts only a thin crease of shadow, not a dark pit.
+        val introAo = (if (s.vulvaRealism.lifelikeTissue) {
+            if (w.iHoleR2 < 6f) fastExpNeg(w.iHoleR2 * 2.6f) * 0.92f else 0f
+        } else if (w.iHoleR2 < 10.4f) fastExpNeg(w.iHoleR2 * 1.55f) * 0.84f else 0f) *
+            (if (p.slitOpening && p.holeOpen < 1f) 0.55f + 0.45f * p.holeOpen else 1f) *
+            // With the canal modelled, its own depth supplies the darkness; the opening needs only half the painted shadow.
+            (if (s.vulvaRealism.vaginalCanal) 0.5f else 1f)
         val urethralAo = if (s.vulvaRealism.lifelikeTissue) {
             if (effVestMask > 1e-6f && w.uSlitR2 < 3f) fastExpNeg(w.uSlitR2 * 5.0f) * 0.50f * effVestMask else 0f
         } else if (effVestMask > 1e-6f && w.uR2 < 1.35f) fastExpNeg(w.uR2 * 12.0f) * 0.44f * effVestMask else 0f
@@ -4240,6 +4355,428 @@ class VulvaAnatomySceneMesh {
     }
 
     // -------------------------------------------------------------------------
+    // BETA: VAGINAL CANAL
+    // -------------------------------------------------------------------------
+    private fun skinMeshList(): List<DynamicGlMesh> = if (vaginalCanalVisible) {
+        listOf(
+            glansMesh, blossomVulvaPatchMesh, vaginalCanalMesh, blossomBreastsMesh, blossomPalmsMesh,
+            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
+        )
+    } else {
+        listOf(
+            glansMesh, blossomVulvaPatchMesh, blossomBreastsMesh, blossomPalmsMesh,
+            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
+        )
+    }
+
+    /** With the speculum in, the labia are held parted at least this far (inner, outer), as in an exam. */
+    private fun withSpeculumSpread(s: VulvaDeformationState): VulvaDeformationState {
+        if (!s.showSpeculum) return s
+        if (s.leftInner >= SPECULUM_MIN_INNER && s.rightInner >= SPECULUM_MIN_INNER &&
+            s.leftOuter >= SPECULUM_MIN_OUTER && s.rightOuter >= SPECULUM_MIN_OUTER
+        ) return s
+        return s.copy(
+            leftInner = max(s.leftInner, SPECULUM_MIN_INNER),
+            rightInner = max(s.rightInner, SPECULUM_MIN_INNER),
+            leftOuter = max(s.leftOuter, SPECULUM_MIN_OUTER),
+            rightOuter = max(s.rightOuter, SPECULUM_MIN_OUTER)
+        )
+    }
+
+    /** Builds the clear speculum in the canal's frame (set by [updateVaginalCanal]) and publishes its grip and light. */
+    private fun updateSpeculum(s: VulvaDeformationState) {
+        val frame = speculumFrame
+        if (!s.showSpeculum || frame == null) {
+            if (blossomSpeculumMeshes.isNotEmpty()) blossomSpeculumMeshes = emptyList()
+            BlossomSpeculumBuilder.publishedAnchor = null
+            speculumLight.fill(0f)
+            return
+        }
+        val mesh = blossomSpeculumMesh ?: BlossomSpeculumBuilder.createEmptySpeculumMesh().also { blossomSpeculumMesh = it }
+        BlossomSpeculumBuilder.updateSpeculumMesh(mesh, frame, s.speculumInsert)
+        BlossomSpeculumBuilder.writeLight(frame, s.speculumInsert, s.speculumLight, speculumLight)
+        BlossomSpeculumBuilder.publishedAnchor = BlossomSpeculumBuilder.anchorFor(frame, s.speculumInsert)
+        if (blossomSpeculumMeshes.isEmpty()) blossomSpeculumMeshes = listOf(mesh)
+    }
+
+    private val canalWallPoint = FloatArray(3)
+
+    /**
+     * The canal wall around the speculum at angle [th], from its section [sec] (half-width and the front and back
+     * walls, clearance included) and the side walls' reach at mid-height in [out]`[2]`: writes (x, v) into [out].
+     * Quarter by quarter: the right side wall, the front wall over the upper blade, the left side wall, the back
+     * wall under the lower blade.
+     */
+    private fun speculumWallPoint(th: Float, sec: FloatArray, out: FloatArray) {
+        val xE = sec[0]
+        val xLat = out[2]
+        val vMid = (sec[2] + sec[4]) * 0.5f
+        val halfGap = (sec[2] - sec[4]) * 0.5f
+        val q = th * (4f / PI.toFloat())
+        val halfPi = 0.5f * PI.toFloat()
+        // The side walls sag in only between the blades, never across the band of the blades' own edges.
+        val s0 = max(0f, (halfGap - BlossomSpeculumBuilder.WALL_CLEAR - BlossomSpeculumBuilder.BLADE_THICK - 0.004f) / halfGap)
+        when {
+            q < 1f || q >= 7f -> {
+                val ang = (if (q >= 7f) q - 8f else q) * halfPi
+                val sn = sin(ang)
+                out[0] = xE + (xLat - xE) * sideSag(sn, s0)
+                out[1] = vMid + halfGap * sn
+            }
+            q < 3f -> {
+                val x = xE * cos((q - 1f) * halfPi)
+                out[0] = x
+                out[1] = sec[2] + (sec[1] - sec[2]) * (1f - (x / xE) * (x / xE))
+            }
+            q < 5f -> {
+                val ang = (q - 4f) * halfPi
+                val sn = sin(ang)
+                out[0] = -(xE + (xLat - xE) * sideSag(sn, s0))
+                out[1] = vMid - halfGap * sn
+            }
+            else -> {
+                val x = -xE * cos((q - 5f) * halfPi)
+                out[0] = x
+                out[1] = sec[4] + (sec[3] - sec[4]) * (1f - (x / xE) * (x / xE))
+            }
+        }
+    }
+
+    /** How far a side wall sags in at [sn] (sine of its angle round from mid-height): fully at mid-height, none past [s0]. */
+    private fun sideSag(sn: Float, s0: Float): Float = if (s0 > 1e-3f) 1f - smoothStep(0f, s0, abs(sn)) else 0f
+
+    private val canalMouth = FloatArray(CANAL_SEGMENTS * 7)
+    private val canalMouthN = FloatArray(CANAL_SEGMENTS * 3)
+
+    /**
+     * Beta "Vaginal canal": a tube from just inside the opening back into the body, about 7 cm long and tilted a
+     * little toward the back, ending in the vault around the cervix. Its mouth is sampled from the vestibule surface
+     * along the opening's own outline, and the renderer cuts the vestibule away inside that outline, so surface and
+     * canal meet without a seam. At rest it is a collapsed slit, front and back walls almost touching; it opens as
+     * the opening gapes. Transverse folds (rugae) line the walls and flatten as it opens.
+     */
+    private fun updateVaginalCanal(s: VulvaDeformationState) {
+        // The speculum needs the canal to sit in, so it shows the canal even with the switch off.
+        val spec = s.showSpeculum
+        val on = s.vulvaRealism.vaginalCanal || spec
+        if (on != vaginalCanalVisible) {
+            vaginalCanalVisible = on
+            blossomSkinMeshes = skinMeshList()
+        }
+        if (!on) {
+            vaginalCanalCut.fill(0f)
+            speculumFrame = null
+            return
+        }
+        val p = syncDetailFrameParams(s)
+        val w = detailWork
+        evaluateVulvaDetail(0f, CANAL_OPENING_Y, s, scratchDetailSample, false)
+        val cx = w.vestCenter * 0.45f
+        val cy = CANAL_OPENING_Y
+        evaluateVulvaDetail(cx, cy, s, scratchDetailSample, false)
+        val ex = w.introRx * CANAL_CUT_R
+        val ey = w.introRy * CANAL_CUT_R
+        val data = vaginalCanalMesh.vertexData
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val seg = CANAL_SEGMENTS
+        val dTheta = 2f * PI.toFloat() / seg
+
+        // The mouth: the entry ring on the vestibule surface at the cut, and a wider flare ring tucked under the
+        // uncut surface, both a hair behind it.
+        var zSum = 0f
+        var zMax = -1e9f
+        for (row in 0..1) {
+            val rf = if (row == 0) 1.30f else 1f
+            for (c in 0 until seg) {
+                val th = c * dTheta
+                val x = cx + ex * rf * cos(th)
+                val y = cy + ey * rf * sin(th)
+                val z = sampleBodySurfaceZ(x, y, s, true) - CANAL_SURFACE_GAP
+                val i = (row * CANAL_COLS + c) * st
+                data[i] = x; data[i + 1] = y; data[i + 2] = z
+                data[i + 6] = scratchDetailSample.mucosa
+                data[i + 7] = scratchDetailSample.wetness.coerceIn(0.5f, 1f)
+                data[i + 8] = scratchDetailSample.ao.coerceIn(0.2f, 1f)
+                data[i + 9] = scratchDetailSample.pigment
+                if (row == 1) {
+                    // The vestibule's own normal here, so the mouth shades on from the cut surface without a step.
+                    val h = 0.004f
+                    val zx = (sampleBodySurfaceZ(x + h, y, s, true) - sampleBodySurfaceZ(x - h, y, s, true)) / (2f * h)
+                    val zy = (sampleBodySurfaceZ(x, y + h, s, true) - sampleBodySurfaceZ(x, y - h, s, true)) / (2f * h)
+                    val nInv = 1f / sqrt(zx * zx + zy * zy + 1f)
+                    canalMouthN[c * 3] = -zx * nInv
+                    canalMouthN[c * 3 + 1] = -zy * nInv
+                    canalMouthN[c * 3 + 2] = nInv
+                    val m = c * 7
+                    canalMouth[m] = x; canalMouth[m + 1] = y; canalMouth[m + 2] = z
+                    canalMouth[m + 3] = data[i + 7]; canalMouth[m + 4] = data[i + 8]; canalMouth[m + 5] = data[i + 9]
+                    canalMouth[m + 6] = data[i + 6]
+                    zSum += z
+                    if (z > zMax) zMax = z
+                }
+            }
+        }
+        val z0 = zSum / seg
+
+        // The axis runs into the body (-z) and a little toward the back (-y); e2 is its "up" across the lumen.
+        val inv = 1f / sqrt(1f + CANAL_BACK_TILT * CANAL_BACK_TILT)
+        val dy = -CANAL_BACK_TILT * inv
+        val dz = -inv
+        val e2y = -dz
+        val e2z = dy
+        val open = p.introGape
+        val deepX = 0.050f + 0.10f * open
+        val deepY = 0.011f + 0.060f * open
+        val aoDeep = 0.42f
+        speculumFrame = if (spec) BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz) else null
+        val insert = s.speculumInsert
+        val sec = specSection
+        val wall = canalWallPoint
+        var lastHalfW = 0f
+        var lastTop = 0f
+        var lastBot = 0f
+        for (j in 1..CANAL_TUBE_RINGS) {
+            val sp = j.toFloat() / CANAL_TUBE_RINGS
+            val row = 1 + j
+            val along = CANAL_LENGTH * sp
+            val ay = cy + dy * along
+            val az = z0 + dz * along
+            val taper = smoothStep(0f, 0.35f, sp)
+            val wx = (ex + (deepX - ex) * taper) * (1f + 0.25f * smoothStep(0.5f, 1f, sp))
+            val wy = (ey + (deepY - ey) * taper) * (1f + 0.35f * smoothStep(0.55f, 1f, sp))
+            val follow = 1f - smoothStep(0f, 0.18f, sp)
+            // Speculum: along the blades the wall is held off them, the front and back walls on the blades and the
+            // side walls sagging in between them as they part; just past the tips it eases back to its own shape.
+            val hold = if (spec) BlossomSpeculumBuilder.wallHold(insert, along) else 0f
+            if (hold > 0f) {
+                BlossomSpeculumBuilder.sectionAt(insert, along, sec)
+                val halfGap = (sec[2] - sec[4]) * 0.5f + BlossomSpeculumBuilder.WALL_CLEAR
+                val sagIn = min(
+                    0.35f * sec[0],
+                    0.45f * max(0f, halfGap - (BlossomSpeculumBuilder.BLADE_GAP + BlossomSpeculumBuilder.BLADE_THICK +
+                        BlossomSpeculumBuilder.WALL_CLEAR))
+                )
+                sec[0] += BlossomSpeculumBuilder.EDGE_CLEAR
+                sec[1] += BlossomSpeculumBuilder.WALL_CLEAR
+                sec[2] += BlossomSpeculumBuilder.WALL_CLEAR
+                sec[3] -= BlossomSpeculumBuilder.WALL_CLEAR
+                sec[4] -= BlossomSpeculumBuilder.WALL_CLEAR
+                wall[2] = sec[0] + 0.008f - sagIn
+            }
+            val halfH = wy + ((if (hold > 0f) (sec[1] - sec[3]) * 0.5f else wy) - wy) * hold
+            // The ridges stay up under the speculum (stretching flattens them only a little) and stand out more.
+            val rugaEnv = smoothStep(0.02f, 0.10f, sp) * (1f - smoothStep(0.80f, 1f, sp)) * (1f - 0.55f * open * (1f - hold))
+            val rugaDepth = 0.0038f * max(min(1f, wy / 0.012f), hold) * (1f + 0.45f * hold)
+            val aoHere = 1f - smoothStep(0f, 1f, sp)
+            val gAlong = (along - GSPOT_ALONG) / GSPOT_LEN
+            val gL = fastExpNeg(gAlong * gAlong)
+            val gBulge = GSPOT_BULGE * (1f - 0.7f * hold) * smoothStep(0.012f, 0.04f, halfH)
+            for (c in 0 until seg) {
+                val th = c * dTheta
+                val ct = cos(th)
+                val stt = sin(th)
+                // Uneven transverse folds: wavy, breaking up around the wall, strongest on the front and back walls.
+                var ruga = fastSin(sp * 94.25f + 1.5f * fastSin(th * 2f + sp * 9f + 0.7f) + 0.7f * fastSin(th * 5f - sp * 4f)) *
+                    (0.35f + 0.65f * abs(stt)) * (0.55f + 0.45f * fastSin(th * 3f + sp * 23f + 2.1f)) * rugaEnv
+                // G-spot: a slightly fuller, more deeply ridged patch on the front wall a few centimetres in.
+                val gW = gL * (1f - smoothStep(0.25f, 0.6f, abs(th - 0.5f * PI.toFloat())))
+                ruga *= 1f + 0.8f * gW
+                var nx = ct / wx
+                var ny = stt / wy
+                var nInv = 1f / sqrt(nx * nx + ny * ny).coerceAtLeast(1e-6f)
+                nx *= nInv; ny *= nInv
+                var bx = wx * ct
+                var by = wy * stt
+                if (hold > 0f) {
+                    speculumWallPoint(th, sec, wall)
+                    bx += (wall[0] - bx) * hold
+                    by += (wall[1] - by) * hold
+                    // Ridges pressed on the blades flatten a little; the free side walls keep them.
+                    ruga *= 1f - 0.25f * hold * smoothStep(0.6f, 0.8f, abs(stt))
+                    val rx = wall[0]
+                    val ry = wall[1] - (sec[2] + sec[4]) * 0.5f
+                    val rInv = 1f / sqrt(rx * rx + ry * ry).coerceAtLeast(1e-6f)
+                    nx += (rx * rInv - nx) * hold
+                    ny += (ry * rInv - ny) * hold
+                    nInv = 1f / sqrt(nx * nx + ny * ny).coerceAtLeast(1e-6f)
+                    nx *= nInv; ny *= nInv
+                }
+                val off = rugaDepth * ruga + gBulge * gW
+                val lx = bx - nx * off
+                val ly = by - ny * off
+                var x = cx + lx
+                var y = ay + e2y * ly
+                var z = az + e2z * ly
+                val m = c * 7
+                if (follow > 0f) {
+                    x += (canalMouth[m] - x) * follow
+                    y += (canalMouth[m + 1] + dy * along - y) * follow
+                    z += (canalMouth[m + 2] + dz * along - z) * follow
+                    if (hold > 0f) {
+                        // Easing into the mouth must not pull the wall in over the blades.
+                        val sx = wall[0] * hold
+                        val sy = wall[1] * hold
+                        if (abs(sx) > abs(x - cx) && sx * (x - cx) >= 0f) x = cx + sx
+                        val fy = (y - ay) * e2y + (z - az) * e2z
+                        if ((stt > 0f && sy > fy) || (stt < 0f && sy < fy)) {
+                            y += e2y * (sy - fy)
+                            z += e2z * (sy - fy)
+                        }
+                    }
+                }
+                if (j == CANAL_TUBE_RINGS) {
+                    lastHalfW = max(lastHalfW, abs(lx))
+                    lastTop = max(lastTop, ly)
+                    lastBot = min(lastBot, ly)
+                }
+                val i = (row * CANAL_COLS + c) * st
+                data[i] = x; data[i + 1] = y; data[i + 2] = z
+                // Mucosa all the way in, unpigmented: pink-red walls darkening only with depth.
+                data[i + 6] = canalMouth[m + 6] + (1f - canalMouth[m + 6]) * taper
+                data[i + 7] = canalMouth[m + 3] + (0.9f - canalMouth[m + 3]) * taper - 0.10f * gW
+                data[i + 8] = aoDeep + (canalMouth[m + 4] - aoDeep) * aoHere
+                data[i + 9] = canalMouth[m + 5] * (1f - taper) + CANAL_PIGMENT * taper + 0.06f * gW
+            }
+        }
+
+        // The vault: the end of the tube closes in a dome around the cervix, a rounded knob reaching back toward
+        // the opening with a small dimple (the os) at its centre.
+        val endY = cy + dy * CANAL_LENGTH
+        val endZ = z0 + dz * CANAL_LENGTH
+        val lastTube = 1 + CANAL_TUBE_RINGS
+        if (spec) {
+            // Held open by the speculum: the vault spreads to the blades' reach, and the cervix sits in it at its
+            // real size, a smooth rounded knob about 2.5 cm across with the os at its centre.
+            // The fornices round out past the blades' edges around the cervix.
+            val vHalfW = max(deepX * 1.25f, lastHalfW * 1.35f)
+            val vHalfH = max(deepY * 1.35f, (lastTop - lastBot) * 0.5f)
+            val vOff = (lastTop + lastBot) * 0.5f
+            val rc = min(CERVIX_RADIUS, 0.75f * min(vHalfW, vHalfH))
+            val ks = rc / CERVIX_RADIUS
+            for (k in 1..CANAL_VAULT_RINGS) {
+                val u = k.toFloat() / CANAL_VAULT_RINGS
+                val rx: Float
+                val ry: Float
+                val h: Float
+                var ao = aoDeep
+                when {
+                    u <= 0.4f -> {
+                        val w = smoothStep(0f, 1f, u / 0.4f)
+                        rx = vHalfW + (rc * 1.2f - vHalfW) * w
+                        ry = vHalfH + (rc * 1.2f - vHalfH) * w
+                        h = 0.06f * ks * sin(u / 0.4f * 0.5f * PI.toFloat())
+                    }
+                    u <= 0.6f -> {
+                        val w = smoothStep(0f, 1f, (u - 0.4f) / 0.2f)
+                        rx = rc * (1.2f - 0.2f * w)
+                        ry = rx
+                        h = (0.06f - 0.09f * w) * ks
+                        ao = aoDeep + 0.10f * w
+                    }
+                    else -> {
+                        val w = (u - 0.6f) / 0.4f
+                        rx = rc * sqrt(max(0f, 1f - w * w)) * (1f - 0.15f * w)
+                        ry = rx
+                        h = (-0.03f - 0.012f * (1f - (1f - w) * (1f - w)) + 0.014f * smoothStep(0.8f, 1f, w)) * ks
+                        ao = aoDeep + 0.16f - 0.22f * smoothStep(0.82f, 1f, w)
+                    }
+                }
+                val row = lastTube + k
+                for (c in 0 until seg) {
+                    val th = c * dTheta
+                    val ly = vOff + ry * sin(th)
+                    val i = (row * CANAL_COLS + c) * st
+                    data[i] = cx + rx * cos(th)
+                    data[i + 1] = endY + dy * h + e2y * ly
+                    data[i + 2] = endZ + dz * h + e2z * ly
+                    data[i + 6] = 1f
+                    data[i + 7] = 0.92f
+                    data[i + 8] = ao
+                    data[i + 9] = CANAL_PIGMENT * (if (u > 0.5f) 0.6f else 1f)
+                }
+            }
+        } else {
+            val wx1 = deepX * 1.25f
+            val wy1 = deepY * 1.35f
+            val capY = max(wy1, 0.55f * wx1)
+            for (k in 1..CANAL_VAULT_RINGS) {
+                val u = k.toFloat() / CANAL_VAULT_RINGS
+                val row = lastTube + k
+                val f = 1f - u
+                val wyc = wy1 + (capY - wy1) * smoothStep(0f, 0.25f, u)
+                val h = 0.05f * (1f - f * f) - 0.065f * smoothStep(0.30f, 0.70f, u) + 0.008f * smoothStep(0.88f, 1f, u)
+                for (c in 0 until seg) {
+                    val th = c * dTheta
+                    val ly = wyc * f * sin(th)
+                    val i = (row * CANAL_COLS + c) * st
+                    data[i] = cx + wx1 * f * cos(th)
+                    data[i + 1] = endY + dy * h + e2y * ly
+                    data[i + 2] = endZ + dz * h + e2z * ly
+                    data[i + 6] = 1f
+                    data[i + 7] = 0.9f
+                    data[i + 8] = aoDeep + 0.10f * smoothStep(0.35f, 0.8f, u)
+                    data[i + 9] = CANAL_PIGMENT
+                }
+            }
+        }
+        computeCanalNormals(data)
+        for (row in 0 until 2 + CANAL_TUBE_RINGS) {
+            val sp = (row - 1).coerceAtLeast(0).toFloat() / CANAL_TUBE_RINGS
+            val follow = 1f - smoothStep(0f, 0.2f, sp)
+            if (follow <= 0f) break
+            for (c in 0..seg) {
+                val i = (row * CANAL_COLS + c) * st
+                val n = (c % seg) * 3
+                val nx = data[i + 3] + (canalMouthN[n] - data[i + 3]) * follow
+                val ny = data[i + 4] + (canalMouthN[n + 1] - data[i + 4]) * follow
+                val nz = data[i + 5] + (canalMouthN[n + 2] - data[i + 5]) * follow
+                val nInv = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
+                data[i + 3] = nx * nInv; data[i + 4] = ny * nInv; data[i + 5] = nz * nInv
+            }
+        }
+        vaginalCanalMesh.commitVertices()
+        vaginalCanalCut[0] = ex
+        vaginalCanalCut[1] = ey
+        vaginalCanalCut[2] = cx
+        vaginalCanalCut[3] = zMax + CANAL_SURFACE_GAP + 0.004f
+    }
+
+    /** Grid normals for the canal (wrapping around the ring), then the seam column copied from the first. */
+    private fun computeCanalNormals(data: FloatArray) {
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val seg = CANAL_SEGMENTS
+        for (r in 0 until CANAL_ROWS) {
+            val rd = max(r - 1, 0)
+            val ru = min(r + 1, CANAL_ROWS - 1)
+            for (c in 0 until seg) {
+                val iL = (r * CANAL_COLS + (c + seg - 1) % seg) * st
+                val iR = (r * CANAL_COLS + (c + 1) % seg) * st
+                val iD = (rd * CANAL_COLS + c) * st
+                val iU = (ru * CANAL_COLS + c) * st
+                val ux = data[iR] - data[iL]
+                val uy = data[iR + 1] - data[iL + 1]
+                val uz = data[iR + 2] - data[iL + 2]
+                val vx = data[iU] - data[iD]
+                val vy = data[iU + 1] - data[iD + 1]
+                val vz = data[iU + 2] - data[iD + 2]
+                var nx = uy * vz - uz * vy
+                var ny = uz * vx - ux * vz
+                var nz = ux * vy - uy * vx
+                val len = sqrt(nx * nx + ny * ny + nz * nz)
+                val i = (r * CANAL_COLS + c) * st
+                if (len > 1e-10f) {
+                    nx /= len; ny /= len; nz /= len
+                } else {
+                    val prev = (rd * CANAL_COLS + c) * st
+                    nx = data[prev + 3]; ny = data[prev + 4]; nz = data[prev + 5]
+                }
+                data[i + 3] = nx; data[i + 4] = ny; data[i + 5] = nz
+            }
+            System.arraycopy(data, r * CANAL_COLS * st, data, (r * CANAL_COLS + seg) * st, st)
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // 2. SNUGLY TUCKED PEARL 3D CLITORAL GLANS (EXACT ANALYTIC NORMALS)
     // -------------------------------------------------------------------------
     // Experimental vulva: a smaller glans set deeper, so the hood can come down over its upper part and only
@@ -4277,9 +4814,11 @@ class VulvaAnatomySceneMesh {
         // The floor sample above already carries the rub dent at the glans centre; the pads press the rest in.
         val rubP = syncDetailFrameParams(s)
         val rubCentre = if (rubP.rubW > 1e-5f) rubContactDz(0f, centerY, rubP) else 0f
-        val hoodShadowStrength = (if (s.vulvaRealism.hoodedClitoris) 0.70f else 0.58f) * (1f - s.hoodRetract * 0.82f)
-        val glansWetness = (0.94f + 0.06f * glansSwell).coerceIn(0f, 1f)
-        val glansPigment = (0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
+        val naturalHood = s.vulvaRealism.naturalHood
+        val hoodShadowStrength = (if (naturalHood) 0.80f else if (s.vulvaRealism.hoodedClitoris) 0.70f else 0.58f) * (1f - s.hoodRetract * 0.82f)
+        // Experimental (natural hood): a satin, deeper-rose glans instead of a glassy pearl.
+        val glansWetness = (if (naturalHood) 0.50f + 0.14f * glansSwell else 0.94f + 0.06f * glansSwell).coerceIn(0f, 1f)
+        val glansPigment = (if (naturalHood) 0.24f + 0.08f * glansSwell else 0.12f + 0.08f * glansSwell).coerceIn(0f, 1f)
 
         for (r in 0 until glansRows) {
             val v = r.toFloat() / (glansRows - 1)
@@ -4575,9 +5114,13 @@ class VulvaAnatomySceneMesh {
                 0.0030f * sin(absS * 58.7f + asymPhase * 1.65f)) * labiaMidArch * labiaMask * wrinkleTension * crestWaveGain
 
             val foldShift = 1.45f * sin(absS * 9.4f + asymPhase) + 0.65f * cos(absS * 16.2f - asymPhase)
-            val hoodDorsalArcGain = if (hoodMask > 1e-5f) (0.0085f + surfS * 0.0022f) * exp(-((arcS / 0.085f).let { it * it })) * hoodMask else 0f
+            // Experimental (natural hood): a broad rounded dome over the glans instead of a narrow ridge that tents it.
+            val hoodRidgeW = if (realism.naturalHood) 0.17f else 0.085f
+            val hoodRidgeGain = if (realism.naturalHood) 0.8f else 1f
+            val hoodDorsalArcGain = if (hoodMask > 1e-5f) (0.0085f + surfS * 0.0022f) * hoodRidgeGain * exp(-((arcS / hoodRidgeW).let { it * it })) * hoodMask else 0f
             val rimOrganicMod = 0.86f + 0.14f * sin(absS * 14.2f + asymPhase)
             val crestU = if (isLeft) 0.37f else 0.35f
+            val hoodRollRow = if (realism.naturalHood) 0.0090f * hoodMask * (1f - 0.6f * s.hoodRetract) else 0f
             // Experimental free-edge detail: an uneven, ruffled edge (one slow lobe plus faster ripples, each side
             // with its own phases), fine wrinkles running from the edge toward the base, a slightly rolled rim and a
             // faint crease on the outer face.
@@ -4662,6 +5205,7 @@ class VulvaAnatomySceneMesh {
             val hasMedRoot = medRootS > 1e-5f
             val invMedRoot = 1f - medRootS
             val hasBlendS = blendS > 1e-5f
+            val seamlessRoots = s.vulvaRealism.seamlessInnerLabia
             val hoodClears = (nonInv || hoodV) && hoodMask > 0.02f
             // Experimental: the hood drapes over a wider footprint with real thickness instead of a skin-thin film.
             val clearReach = if (hoodV) 1.30f else 1.14f
@@ -4750,7 +5294,19 @@ class VulvaAnatomySceneMesh {
                         EXP_RIM_BEAD * edgeDetailScale * fastExpNeg(rimD * rimD) -
                         outerCreaseRow * fastExpNeg(creaseD * creaseD)
                 } else 0f
-                var pz = groundZ + totalHeight * heightFracH + labiaFold + innerTangleZ + hoodRelief + innerTuck + archOuterTuck[c] + tipSink + edgeDetailZ
+                // Experimental (natural hood): the hood's free edge is a rounded roll of skin with thickness, not a blade.
+                val hoodRollZ = if (hoodRollRow > 1e-5f) {
+                    val rd = (u - crestU) * (1f / 0.085f)
+                    hoodRollRow * fastExpNeg(rd * rd)
+                } else 0f
+                var pz = groundZ + totalHeight * heightFracH + labiaFold + innerTangleZ + hoodRelief + innerTuck + archOuterTuck[c] + tipSink + edgeDetailZ + hoodRollZ
+                if (seamlessRoots && u < SEAMLESS_ROOT_U && labiaMask > 1e-5f) {
+                    // Seamless inner labia: the inner face leaves the vestibule floor tangentially, a hair above it, instead
+                    // of diving under the floor and rising steeply out of it as a see-through film.
+                    val e = smoothStep(0f, SEAMLESS_ROOT_U, u)
+                    val filleted = groundZ + SEAMLESS_ROOT_LIFT + (pz - groundZ - SEAMLESS_ROOT_LIFT) * e
+                    pz += (filleted - pz) * labiaMask
+                }
 
                 if (glansHoodSmooth > 0f) {
                     val gU = px * glansInvRx
@@ -4805,7 +5361,11 @@ class VulvaAnatomySceneMesh {
 
                 val archAlpha = if (hasSoftArchEdge) {
                     val uAlpha = archSoftEdgeUAlpha[c]
-                    val innerRootAlpha = if (hasBlendS) 1f - archInnerRootAlphaU[c] * rowInnerRootAlphaScale else 1f
+                    val legacyRootAlpha = if (hasBlendS) 1f - archInnerRootAlphaU[c] * rowInnerRootAlphaScale else 1f
+                    // Lying on the floor, the root can fade out completely without showing the floor through a raised film.
+                    val innerRootAlpha = if (seamlessRoots) {
+                        legacyRootAlpha + (smoothStep(0f, SEAMLESS_ROOT_ALPHA_U, u) - legacyRootAlpha) * labiaMask
+                    } else legacyRootAlpha
                     val tipElevAlpha = if (tipGate > 1e-5f) {
                         1f - tipGate * (1f - smoothStep(SEAM_E_ARCH_TIP_ELEV_START, SEAM_E_ARCH_TIP_ELEV_END, pz - groundZ))
                     } else 1f
@@ -5099,7 +5659,54 @@ class VulvaAnatomySceneMesh {
         private const val FOURCHETTE_Y = -0.445f
         private const val LABIA_PULL_SOLVE_STEPS = 12
         /** Share of the spread that reaches the vaginal opening with "Closed vaginal opening" on. */
-        private const val CLOSED_OPENING_GAPE = 0.12f
+        private const val CLOSED_OPENING_GAPE = 0.20f
+        /** Scale of the opening's outline with "Closed vaginal opening" on. */
+        private const val CLOSED_OPENING_SIZE = 1.12f
+        /** Shallower vestibule: share of the basin's depth kept, and where its sloping sides start and end (vestibule ellipse). */
+        private const val SHALLOW_DEPTH = 0.62f
+        private const val SHALLOW_WALL_START = 0.05f
+        private const val SHALLOW_WALL_END = 1.50f
+        /** Shallower vestibule: the soft trough that rounds over the floor's edge (depth, ring radius and width, ellipse units). */
+        private const val SHALLOW_EDGE_EASE = 0.006f
+        private const val SHALLOW_EDGE_R = 1.14f
+        private const val SHALLOW_EDGE_W = 0.17f
+        /** Seamless inner labia: share of the arch (from its inner root) over which the face eases off the floor, where it
+         *  is fully faded in, and its lift above the floor there. */
+        private const val SEAMLESS_ROOT_U = 0.16f
+        private const val SEAMLESS_ROOT_ALPHA_U = 0.05f
+        private const val SEAMLESS_ROOT_LIFT = 0.0025f
+        /** Gape at which the slit has fully parted into the open hole. */
+        private const val SLIT_FULL_GAPE = 0.30f
+        /** The shut slit's half-width and half-length as shares of the opening's. */
+        private const val SLIT_REST_WIDTH = 0.28f
+        private const val SLIT_REST_LENGTH = 0.80f
+        /** Depth of the shut slit's crease below the vestibule floor (about a millimetre). */
+        private const val SLIT_REST_DEPTH = 0.010f
+
+        /** Labia spread the speculum holds at least (inner, outer). */
+        private const val SPECULUM_MIN_INNER = 0.6f
+        private const val SPECULUM_MIN_OUTER = 0.4f
+        /** G-spot: depth along the front wall, its spread along and around the wall, and how far it bulges in. */
+        private const val GSPOT_ALONG = 0.33f
+        private const val GSPOT_LEN = 0.07f
+        private const val GSPOT_BULGE = 0.010f
+        /** Cervix radius as it shows through the speculum (about 1.2 cm). */
+        private const val CERVIX_RADIUS = 0.11f
+        /** Vaginal canal: the opening's centre height, ring segments, and rows (flare, entry, canal, vault). */
+        internal const val CANAL_OPENING_Y = -0.21f
+        internal const val CANAL_SEGMENTS = 40
+        internal const val CANAL_COLS = CANAL_SEGMENTS + 1
+        internal const val CANAL_TUBE_RINGS = 60
+        private const val CANAL_VAULT_RINGS = 12
+        internal const val CANAL_ROWS = 2 + CANAL_TUBE_RINGS + CANAL_VAULT_RINGS
+        /** The cut, in units of the opening's own radii (its outer rim sits near 1). */
+        internal const val CANAL_CUT_R = 0.72f
+        /** How far the canal sits behind the cut surface, so the cut edge never shows a gap. */
+        internal const val CANAL_SURFACE_GAP = 0.008f
+        /** Canal length (about 7 cm) and its tilt toward the back. */
+        internal const val CANAL_LENGTH = 0.62f
+        internal const val CANAL_BACK_TILT = 0.30f
+        private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
         private const val FRENULUM_END_X = 0.055f
@@ -5271,18 +5878,18 @@ class VulvaAnatomySceneMesh {
         /** 1/|nz| of the perineal skin at the anus (anchor normal ≈ (0, -0.75, 0.66)): a skin distance along y projects to 0.66 of it. */
         internal const val ANUS_SKIN_Y_FORESHORTEN_INV = 1.5f
         internal const val RUB_PAD_HALF_SPAN_X = 0.026f
-        internal const val RUB_PRESS_DEPTH = 0.0068f
+        internal const val RUB_PRESS_DEPTH = 0.0080f
         internal const val RUB_PRESS_SIGMA_X = 0.020f
         internal const val RUB_PRESS_SIGMA_Y = 0.024f
-        internal const val RUB_BUNCH_HEIGHT = 0.0030f
+        internal const val RUB_BUNCH_HEIGHT = 0.0040f
         internal const val RUB_BUNCH_LEAD = 0.046f
         internal const val RUB_BUNCH_SIGMA_ALONG = 0.014f
         internal const val RUB_BUNCH_SIGMA_ACROSS = 0.048f
         /** Fraction of the fingers' circling offset the hood skin follows (it is held by the pads, tethered at its root). */
-        internal const val RUB_DRAG_GAIN = 0.60f
+        internal const val RUB_DRAG_GAIN = 0.85f
         internal const val RUB_DRAG_CENTRE_Y = 0.280f
-        internal const val RUB_DRAG_SIGMA_X = 0.090f
-        internal const val RUB_DRAG_SIGMA_Y = 0.100f
+        internal const val RUB_DRAG_SIGMA_X = 0.100f
+        internal const val RUB_DRAG_SIGMA_Y = 0.112f
         /** Pad midpoint height above the pressed skin: the pads rest in their dents instead of hovering. */
         internal const val RUB_CONTACT_LIFT = 0.0012f
         private val CONTACT_ALMOND_CURVE: Float = run {
@@ -5317,4 +5924,27 @@ class VulvaAnatomySceneMesh {
             }
         }
     }
+}
+
+/** Experimental (anus detail): the anus centre's y, as the perineum heightfield places it for [s]. */
+internal fun anusCenterYFor(s: VulvaDeformationState): Float =
+    -0.86f + (if (s.betaShortPerineum) 0.078f else 0f) +
+        (if (s.betaRealismPerinealProportion) BlossomSdfBodyBuilder.V64_PERINEAL_EXTRA_SHIFT_Y else 0f)
+
+// Experimental (anus detail): irregular radial creases, drawn per pixel by the shader. Angle (rad, 0 = her left,
+// counter-clockwise), relative depth, half-width (radians at one anus radius) and length (anus radii): no two alike,
+// so the ring never reads as an even star.
+internal val ANAL_FOLD_ANGLE = floatArrayOf(0.18f, 0.83f, 1.42f, 2.02f, 2.71f, 3.33f, 3.98f, 4.66f, 5.21f, 5.83f)
+internal val ANAL_FOLD_DEPTH = floatArrayOf(1.00f, 0.62f, 0.88f, 0.50f, 0.95f, 0.78f, 0.58f, 1.00f, 0.45f, 0.82f)
+internal val ANAL_FOLD_WIDTH = floatArrayOf(0.17f, 0.12f, 0.19f, 0.11f, 0.18f, 0.14f, 0.12f, 0.18f, 0.10f, 0.15f)
+internal val ANAL_FOLD_LENGTH = floatArrayOf(1.15f, 0.80f, 1.30f, 0.70f, 1.05f, 1.25f, 0.85f, 1.20f, 0.75f, 0.95f)
+
+/**
+ * GLSL statements adding every anal crease at anus-space point `aq` (radius `aR`, angle `aA`) into `h`, with
+ * scratch floats `d` and `t` declared by the caller. Unrolled because GLSL ES 1.00 has no constant arrays.
+ */
+internal fun analCreaseGlsl(): String = ANAL_FOLD_ANGLE.indices.joinToString("\n") { k ->
+    "                            d = aA - ${ANAL_FOLD_ANGLE[k]}; d -= 6.2831853 * floor((d + 3.1415927) / 6.2831853); " +
+        "t = d * max(aR, 0.12) / (${ANAL_FOLD_WIDTH[k]} * (0.55 + 0.65 * aR)); " +
+        "h += ${ANAL_FOLD_DEPTH[k]} * (1.0 - smoothstep(${0.40f * ANAL_FOLD_LENGTH[k]}, ${ANAL_FOLD_LENGTH[k]}, aR)) * exp(-t * t);"
 }

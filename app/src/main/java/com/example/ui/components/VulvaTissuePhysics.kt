@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import kotlin.math.min
 import kotlin.math.pow
 
 /**
@@ -43,12 +44,12 @@ internal fun vulvaPressMin(maxSpread: Float, pressTogether: Boolean): Float =
 internal const val VULVA_PULL_OUT_MAX = 0.05f
 /** Base reach inward, over the vestibule: the labia barely give that way. */
 internal const val VULVA_PULL_IN_MAX = 0.015f
-/** Base reach up or down: about two thirds of outward, as each labium is attached at both ends. */
-internal const val VULVA_PULL_VERT_MAX = 0.032f
+/** Base reach up or down: most of outward, though each labium is attached at both ends. */
+internal const val VULVA_PULL_VERT_MAX = 0.041f
 /** Tissue travel per unit of sideways finger travel (local vulva frame), before resistance. */
 internal const val VULVA_PULL_SIDE_GAIN = 0.5f
-/** Tissue travel per unit of up/down finger travel: a little less than sideways. */
-internal const val VULVA_PULL_VERT_GAIN = 0.45f
+/** Tissue travel per unit of up/down finger travel: a little under sideways, so up/down drags stay stiffer. */
+internal const val VULVA_PULL_VERT_GAIN = 0.47f
 
 private fun vulvaPullNormR(resistance: Float): Float =
     (resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.5f)
@@ -89,3 +90,73 @@ internal fun vulvaPullStep(curX: Float, curY: Float, dx: Float, dy: Float, resis
 
 /** Model height on the labia for a touch at local vulva height [normY] (0.08 mons .. 0.92 perineum). */
 internal fun vulvaPullAnchorY(normY: Float): Float = (0.03f - (normY - 0.5f) * 1.69f).coerceIn(-0.44f, 0.22f)
+
+/** Beta "Legs move the labia": outer-labia spread one leg puts on its own side when spread fully outward. */
+internal const val LEG_LABIA_OPEN = 0.20f
+
+/** Beta "Legs move the labia": outer-labia spread (negative: pressed together) from that leg fully closed. */
+internal const val LEG_LABIA_CLOSE = 0.10f
+
+/** Share of the leg's pull that reaches the inner labia, which hang off the outer ones rather than off the thigh. */
+internal const val LEG_LABIA_INNER_SHARE = 0.4f
+
+/**
+ * Beta "Legs move the labia": how far one side's labia part from that leg's spread alone ([legSpread] -1 closed to
+ * 1 fully open; 0 is her resting stance). A light, soft coupling: nothing for small movements, easing in as the thigh
+ * nears either end of its travel, the way the groin skin only pulls on the labia once the thigh takes up its slack.
+ */
+internal fun legLabiaBias(legSpread: Float): Float {
+    fun ease(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    val open = ease((legSpread - 0.15f) / 0.85f)
+    val close = ease((-legSpread - 0.15f) / 0.85f)
+    return LEG_LABIA_OPEN * open - LEG_LABIA_CLOSE * close
+}
+
+/**
+ * A side's spread value with the leg's pull added. The pull is elastic: it fades as the hand-held spread nears its
+ * stretch limit [maxSpread] (the tissue is already taut), and it never presses the labia past [floor] (0 unless
+ * "Press together" allows more). [share] scales the pull for the inner labia.
+ */
+internal fun legCoupledSpread(manual: Float, legSpread: Float, maxSpread: Float, floor: Float, share: Float = 1f): Float {
+    val bias = legLabiaBias(legSpread) * share
+    if (bias == 0f) return manual
+    val room = if (bias > 0f) (1f - manual / maxSpread.coerceAtLeast(0.05f)).coerceIn(0f, 1f) else 1f
+    return (manual + bias * room).coerceAtLeast(min(manual, floor))
+}
+
+/**
+ * Beta "Legs move the labia": the [outerL, outerR, innerL, innerR] spread values a frame shows, given the hand-held
+ * values and each leg's spread. Off ([on] false) returns the hand-held values unchanged.
+ */
+internal fun legCoupledLabia(
+    outerL: Float, outerR: Float, innerL: Float, innerR: Float,
+    legL: Float, legR: Float, on: Boolean, pressTogether: Boolean, maxSpread: Float,
+    restClose: Boolean = false
+): FloatArray {
+    val floor = vulvaPressMin(maxSpread, pressTogether)
+    val oL = if (restClose) restClosedSpread(outerL, floor) else outerL
+    val oR = if (restClose) restClosedSpread(outerR, floor) else outerR
+    val iL = if (restClose) restClosedSpread(innerL, floor) else innerL
+    val iR = if (restClose) restClosedSpread(innerR, floor) else innerR
+    if (!on) return floatArrayOf(oL, oR, iL, iR)
+    return floatArrayOf(
+        legCoupledSpread(oL, legL, maxSpread, floor),
+        legCoupledSpread(oR, legR, maxSpread, floor),
+        legCoupledSpread(iL, legL, maxSpread, floor, LEG_LABIA_INNER_SHARE),
+        legCoupledSpread(iR, legR, maxSpread, floor, LEG_LABIA_INNER_SHARE)
+    )
+}
+
+/** Beta "Closer resting labia": how far past closed the labia sit at rest, outer and inner alike. */
+internal const val LABIA_REST_CLOSE = 0.075f
+
+/**
+ * Beta "Closer resting labia": the spread a frame shows for a hand-held spread [v]. At rest (0) the labia sit a little
+ * closed. The closure eases off as they are spread, so a full spread (1) is unchanged. Pressing ([v] < 0) starts from
+ * the closer rest and ends at the same press limit [pressMin] as before.
+ */
+internal fun restClosedSpread(v: Float, pressMin: Float): Float = when {
+    v >= 0f -> v - LABIA_REST_CLOSE * (1f - v).coerceAtLeast(0f)
+    pressMin >= 0f -> v - LABIA_REST_CLOSE
+    else -> min(v - LABIA_REST_CLOSE * (1f - v / pressMin).coerceIn(0f, 1f), -LABIA_REST_CLOSE)
+}

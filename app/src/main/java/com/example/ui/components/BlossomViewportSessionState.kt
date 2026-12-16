@@ -219,6 +219,13 @@ class BlossomViewportSessionState {
     internal val showButtPlugState = mutableStateOf(false)
     var showButtPlug: Boolean by showButtPlugState
 
+    internal val showSpeculumState = mutableStateOf(false)
+    var showSpeculum: Boolean by showSpeculumState
+
+    /** The speculum's built-in light (on by default whenever the speculum is in). */
+    internal val speculumLightState = mutableStateOf(true)
+    var speculumLight: Boolean by speculumLightState
+
     internal val showBraState = mutableStateOf(false)
     var showBra: Boolean by showBraState
 
