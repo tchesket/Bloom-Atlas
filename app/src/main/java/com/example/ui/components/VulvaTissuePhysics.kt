@@ -11,7 +11,7 @@ import kotlin.math.pow
  * [resistanceNorm] is the elasticity resistance divided by the curve reference; stiffer tissue damps more.
  */
 internal fun vulvaTissueReleaseDampingRatio(resistanceNorm: Float, followThrough: Boolean): Float =
-    (if (followThrough) 0.50f else 0.76f) + 0.06f * resistanceNorm.coerceIn(0f, 1.5f)
+    (if (followThrough) 0.50f else 0.76f) + 0.06f * resistanceNorm.coerceIn(0f, VULVA_ELASTIC_MAX_NORM)
 
 /**
  * Lowest value the labia spreads may take while springing back after a release: closed (0) unless "Press together" is
@@ -27,7 +27,7 @@ internal fun vulvaReleaseFloor(pressTogether: Boolean): Float? = if (pressTogeth
 internal fun vulvaElasticStep(current: Float, delta: Float, maxLimit: Float, resistance: Float, minLimit: Float = 0f): Float {
     val r = resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
     val resist = if (delta > 0f && r > 0.0001f) {
-        val normR = (r / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.50f)
+        val normR = (r / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, VULVA_ELASTIC_MAX_NORM)
         val frac = (current / maxLimit.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
         (1f - (0.32f * normR) * frac).coerceAtLeast(0.42f)
     } else {
@@ -52,7 +52,7 @@ internal const val VULVA_PULL_SIDE_GAIN = 0.5f
 internal const val VULVA_PULL_VERT_GAIN = 0.47f
 
 private fun vulvaPullNormR(resistance: Float): Float =
-    (resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.5f)
+    (resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, VULVA_ELASTIC_MAX_NORM)
 
 /**
  * How far the local pull can carry the labia at this elasticity [resistance]: (outward, inward, up/down) in model

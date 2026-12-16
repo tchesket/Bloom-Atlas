@@ -141,12 +141,13 @@ import kotlin.math.sqrt
 /**
  * Vulva soft-tissue elasticity Beta slider helpers (Version 21.0):
  *  - `0f` = OFF / exact pre-elastic baseline
- *  - `0.57f` = v38.0 default (+57% elastic resistance -> 0.43 max spread)
- *  - `0.60f` = maximum (+60% elastic resistance -> 0.40 max spread)
+ *  - `0.69f` = default and maximum (+69% elastic resistance -> 0.31 max spread)
  */
-internal const val VULVA_ELASTIC_DEFAULT_RESISTANCE = 0.57f
-internal const val VULVA_ELASTIC_MAX_RESISTANCE = 0.60f
+internal const val VULVA_ELASTIC_DEFAULT_RESISTANCE = 0.69f
+internal const val VULVA_ELASTIC_MAX_RESISTANCE = 0.69f
 internal const val VULVA_ELASTIC_CURVE_REF = 0.40f
+/** The highest resistance over [VULVA_ELASTIC_CURVE_REF]: where the elastic curves stop growing stiffer. */
+internal const val VULVA_ELASTIC_MAX_NORM = VULVA_ELASTIC_MAX_RESISTANCE / VULVA_ELASTIC_CURVE_REF
 
 /**
  * Peak physiological sequence timings (v23.0):
@@ -2444,7 +2445,63 @@ fun InteractiveVulva3DCanvas(
     // stimulus and moans; let go and the ring draws it back in (BlossomButtPlugDrag.settle), moans easing as it seats.
     LaunchedEffect(showSpeculum) {
         // Each time it is added it starts barely in, tips just past the opening.
-        if (!showSpeculum) speculumInsert.snapTo(0f)
+        if (!showSpeculum) {
+            speculumInsert.snapTo(0f)
+            return@LaunchedEffect
+        }
+        // While it is moved: a mild stimulus (a third of the plug's), and no moans. A quick push, the blades
+        // starting to open or the tips reaching the cervix make her catch her breath and wince.
+        val flinch = BlossomSpeculumFlinch()
+        var lastNs = System.nanoTime()
+        var lastIns = speculumInsert.value
+        var speed = 0f
+        var lastStimMs = 0L
+        while (true) {
+            delay(16L)
+            val nowNs = System.nanoTime()
+            val dtSec = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastNs = nowNs
+            val ins = speculumInsert.value
+            speed += ((ins - lastIns) / dtSec - speed) * min(1f, dtSec * 10f)
+            lastIns = ins
+            val nowMs = System.currentTimeMillis()
+            if (abs(speed) > 0.02f && nowMs - lastStimMs >= 42L) {
+                lastStimMs = nowMs
+                registerPhysiologicalStimulus(
+                    BlossomSpeculumBuilder.stimulusLevel(ins, speed),
+                    isDragMotion = abs(speed) > 0.05f
+                )
+            }
+            val strength = flinch.step(ins, dtSec, nowMs) ?: continue
+            if (latestPeakEpisodeActive || latestPeakPreEventActive) continue
+            peakAudioEngine.playBreathCatch(
+                enabled = latestShowFullBody && latestPeakAudioEnabled,
+                strength = strength,
+                seed = nowNs
+            )
+            // A sharp breath in through parted lips, then lips pressed together, and slowly let go.
+            if (manualMouthOpen.value < 0.05f) {
+                launch {
+                    peakMouthOpen.animateTo(0.20f + 0.14f * strength, tween(110, easing = FastOutSlowInEasing))
+                    delay(150L)
+                    peakMouthOpen.animateTo(0.01f, tween(200, easing = FastOutSlowInEasing))
+                    delay((420 + 320 * strength).toLong())
+                    peakMouthOpen.animateTo(0.10f, tween(480, easing = FastOutSlowInEasing))
+                    peakMouthOpen.animateTo(0f, tween(620, easing = FastOutSlowInEasing))
+                }
+            }
+            // Brows drawn down and together, and a small jerk of the head.
+            launch {
+                val browBefore = faceBrow.value
+                faceBrow.animateTo(-0.65f * strength, tween(120, easing = FastOutSlowInEasing))
+                delay((520 + 300 * strength).toLong())
+                faceBrow.animateTo(browBefore, tween(900, easing = FastOutSlowInEasing))
+            }
+            launch {
+                peakHeadPitch.animateTo(-0.10f * strength, tween(140, easing = FastOutSlowInEasing))
+                peakHeadPitch.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
+            }
+        }
     }
     LaunchedEffect(showButtPlug, buttPlugHeld) {
         if (!showButtPlug) {
@@ -3471,22 +3528,15 @@ fun InteractiveVulva3DCanvas(
             }
         }
 
-        // 4. Mouth (Bonus #2): smoothly opens right at the start of the 16-second event and modulates
-        //    organically with breath/gasp waves before softening cleanly at the end
+        // 4. Mouth: gasps open at the leg-slam, then keeps moving (gasps that fall back, panting, lips
+        //    pressing together between waves, slow breaths out) and fades toward closed; never held wide.
         val mouthJob = launch {
-            peakMouthOpen.animateTo(0.94f, tween(340, easing = FastOutSlowInEasing))
-            delay(480L)
-            while (System.currentTimeMillis() < endMs) {
-                val remainFrac = ((endMs - System.currentTimeMillis()).toFloat() / PEAK_EPISODE_DURATION_MS.toFloat()).coerceIn(0f, 1f)
-                val targetOpen = if (remainFrac < 0.12f) {
-                    0.35f + mouthRng.nextFloat() * 0.25f
-                } else {
-                    0.62f + mouthRng.nextFloat() * 0.38f
-                }
-                peakMouthOpen.animateTo(targetOpen, tween(540 + mouthRng.nextInt(560), easing = FastOutSlowInEasing))
-                if (mouthRng.nextFloat() < 0.30f && System.currentTimeMillis() < endMs) {
-                    delay((140 + mouthRng.nextInt(260)).toLong())
-                }
+            val keys = buildPeakMouthKeys(mouthRng, (endMs - System.currentTimeMillis()).coerceAtLeast(0L))
+            for (key in keys) {
+                if (System.currentTimeMillis() >= endMs) break
+                peakMouthOpen.animateTo(key.open, tween(key.moveMs, easing = FastOutSlowInEasing))
+                val holdMs = key.holdMs.toLong().coerceAtMost((endMs - System.currentTimeMillis()).coerceAtLeast(0L))
+                if (holdMs > 0L) delay(holdMs)
             }
         }
 
@@ -5635,7 +5685,7 @@ fun InteractiveVulva3DCanvas(
                             )
                             VulvaBetaToggleRow(
                                 title = "Vulva elastic resistance",
-                                subtitle = "Firms labial pull resistance & lowers max spread up to 60%",
+                                subtitle = "Firms labial pull resistance & lowers max spread up to 69%",
                                 checked = betaVulvaElasticityEnabled,
                                 tag = "toggle_beta_vulva_elasticity",
                                 compact = true,

@@ -856,10 +856,8 @@ class VulvaGlTextureView(
         GLES20.glUniform3f(uTouchColorLoc, glow.color.red, glow.color.green, glow.color.blue)
         GLES20.glUniform1f(uTouchIntensityLoc, glow.intensity)
 
-        val rawStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
+        val avgStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
-        // The speculum holds the labia parted (see the scene's speculum spread), so the tissue reads stretched too.
-        val avgStretch = if (currentDeform.showSpeculum && legsMode) maxOf(rawStretch, 0.5f) else rawStretch
         GLES20.glUniform1f(uStretchLoc, avgStretch)
         if (uSpecLightLoc >= 0) {
             val sl = mesh.speculumLight
@@ -5065,21 +5063,24 @@ class VulvaGlTextureView(
                 // Beta Lab "Tissue texture": fine, uneven creases across the inner tissue, faint at rest and clearer as the
                 // labia are spread: wavy, broken and irregularly spaced, never even stripes across the skin.
                 float stretchLine = 0.0;
-                float stretchW = uVulvaRealism2.z * (0.40 + 0.60 * smoothstep(0.10, 0.80, uStretch)) * uMeshSurfaceFlags.z *
+                float stretchW = uVulvaRealism2.z * (0.55 + 0.45 * smoothstep(0.05, 0.60, uStretch)) * uMeshSurfaceFlags.z *
                     (1.0 - uIsGlansMesh) * smoothstep(0.30, 0.80, mucosa) * (1.0 - smoothstep(0.30, 0.42, abs(skinPos.x))) *
                     smoothstep(-0.62, -0.50, skinPos.y) * (1.0 - smoothstep(0.22, 0.34, skinPos.y)) *
                     (0.4 + 0.6 * smoothstep(0.03, 0.15, abs(skinPos.x)));
                 if (stretchW > 0.01) {
+                    // About 3 mm apart and under a millimetre wide, bent and broken by a slow warp so each crease
+                    // wanders, forks and fades on its own.
+                    vec3 sWarp = vec3(0.0, (vnoise3(skinPos * vec3(9.0, 5.0, 9.0) + vec3(2.7, 8.1, 0.4)) - 0.5) * 0.05, 0.0);
                     float s0 = 0.0, sx = 0.0, sy = 0.0;
                     for (int sp = 0; sp < 3; sp++) {
-                        vec3 q = skinPos + (sp == 1 ? vec3(0.0015, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.0015, 0.0) : vec3(0.0)));
-                        float r = 1.0 - abs(2.0 * vnoise3(q * vec3(24.0, 92.0, 24.0) + vec3(1.9, 0.0, 6.1)) - 1.0);
-                        float dash = smoothstep(0.48, 0.78, vnoise3(q * vec3(30.0, 64.0, 30.0) + vec3(4.4, 1.0, 2.0))) *
-                            smoothstep(0.28, 0.68, vnoise3(q * vec3(11.0, 20.0, 11.0) + vec3(0.7, 3.3, 9.1)));
-                        float v = pow(r, 9.0) * dash;
+                        vec3 q = skinPos + sWarp + (sp == 1 ? vec3(0.002, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.002, 0.0) : vec3(0.0)));
+                        float r = 1.0 - abs(2.0 * vnoise3(q * vec3(6.5, 34.0, 6.5) + vec3(1.9, 0.0, 6.1)) - 1.0);
+                        float dash = smoothstep(0.28, 0.56, vnoise3(q * vec3(9.0, 15.0, 9.0) + vec3(4.4, 1.0, 2.0))) *
+                            smoothstep(0.12, 0.48, vnoise3(q * vec3(4.0, 7.0, 4.0) + vec3(0.7, 3.3, 9.1)));
+                        float v = pow(r, 5.0) * dash;
                         if (sp == 0) s0 = v; else if (sp == 1) sx = v; else sy = v;
                     }
-                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 10.0);
+                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 26.0);
                     stretchLine = s0 * stretchW;
                 }
                 // Beta Lab "Tissue texture": gentle broad undulation, so wide stretches of skin and mucosa do not shade
@@ -5713,7 +5714,7 @@ ${analCreaseGlsl()}
                     albedo *= mix(vec3(1.0), mix(vec3(1.05, 1.04, 1.03), vec3(0.91, 0.87, 0.86), blot) * (0.96 + 0.08 * fleck), pelvicSkinZone * 0.9);
                     albedo *= mix(vec3(1.0), mix(vec3(1.05, 1.02, 1.03), vec3(0.94, 0.86, 0.89), blot), mucoTex);
                     albedo = mix(albedo, albedo * vec3(1.10, 1.05, 1.06), clamp(stretchW * 0.12, 0.0, 1.0));
-                    albedo = mix(albedo, albedo * vec3(0.80, 0.74, 0.77), clamp(stretchLine * 0.85, 0.0, 1.0));
+                    albedo = mix(albedo, albedo * vec3(0.62, 0.47, 0.55), clamp(stretchLine * 1.5, 0.0, 1.0));
                     // Paler follicle tops, shaved stubble in some, and a few short fine hairs on the outer labia and perineum.
                     float hz = pelvicSkinZone * (1.0 - smoothstep(0.36, 0.56, abs(vRestPos.x))) *
                         smoothstep(-1.15, -0.95, vRestPos.y) * (1.0 - smoothstep(0.55, 0.85, vRestPos.y));
