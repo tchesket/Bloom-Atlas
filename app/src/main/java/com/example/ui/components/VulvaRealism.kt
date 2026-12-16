@@ -38,13 +38,20 @@ data class VulvaRealism(
     val tissueTexture: Boolean = false,
     /** Uneven radial folds and a puckered centre at the anus, with a gradual pigment ring instead of a regular star. */
     val analDetail: Boolean = false,
+    /** At rest the labia sit a little closer together; a full spread still opens them as far as before. */
+    val closerRest: Boolean = false,
+    /**
+     * Beta: the vaginal canal behind the opening, a tube with folded walls ending at the cervix, so a gaping opening
+     * shows the canal instead of a dark hole. With the closed opening on it stays a collapsed slit, as in life.
+     */
+    val vaginalCanal: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
         get() = listOf(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
-            legsMoveLabia, naturalHood, tissueTexture, analDetail
+            legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal
         ).count { it }
 
     companion object {
@@ -53,10 +60,11 @@ data class VulvaRealism(
             hoodedClitoris = true, lifelikeTissue = true, spreadKeepsAnatomy = true, followThrough = true,
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
             openingDetail = true, closedOpening = true, fullerOuterLabia = true,
-            legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true
+            legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true, closerRest = true,
+            vaginalCanal = true
         )
 
-        /** What the app starts with: every switch on except the smoother inner labia. */
-        val DEFAULT = ALL.copy(smoothInnerLabia = false)
+        /** What the app starts with: every switch on except the smoother inner labia and the vaginal canal. */
+        val DEFAULT = ALL.copy(smoothInnerLabia = false, vaginalCanal = false)
     }
 }

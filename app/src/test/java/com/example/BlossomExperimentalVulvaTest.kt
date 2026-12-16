@@ -15,6 +15,8 @@ import com.example.ui.components.vulvaPullReach
 import com.example.ui.components.vulvaPullDragDelta
 import com.example.ui.components.LEG_LABIA_CLOSE
 import com.example.ui.components.anusCenterYFor
+import com.example.ui.components.LABIA_REST_CLOSE
+import com.example.ui.components.restClosedSpread
 import com.example.ui.components.LEG_LABIA_OPEN
 import com.example.ui.components.legCoupledLabia
 import com.example.ui.components.legCoupledSpread
@@ -37,13 +39,36 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(15, VulvaRealism.ALL.enabledCount)
-        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false), VulvaRealism.DEFAULT)
+        assertEquals(17, VulvaRealism.ALL.enabledCount)
+        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false, vaginalCanal = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
         session.disableAllBetaToggles()
         assertEquals("All off must clear every realism switch", VulvaRealism(), session.vulvaRealism)
+    }
+
+    @Test
+    fun closerRestClosesTheRestingLabiaButNotAFullSpread() {
+        val pressMin = vulvaPressMin(1f, pressTogether = true)
+        assertEquals(-LABIA_REST_CLOSE, restClosedSpread(0f, pressMin), 1e-6f)
+        assertEquals("a full spread opens as wide as before", 1f, restClosedSpread(1f, pressMin), 1e-6f)
+        assertEquals("pressing ends at the same limit", pressMin, restClosedSpread(pressMin, pressMin), 1e-6f)
+        // Smooth and monotone from the press limit to a full spread: no jump at rest.
+        var prev = restClosedSpread(pressMin, pressMin)
+        var v = pressMin + 0.01f
+        while (v <= 1f) {
+            val now = restClosedSpread(v, pressMin)
+            assertTrue("monotone at $v", now > prev)
+            assertTrue("smooth at $v", now - prev < 0.02f)
+            prev = now; v += 0.01f
+        }
+        // Without "Press together" the hand can't press, and rest still closes a little.
+        assertEquals(-LABIA_REST_CLOSE, restClosedSpread(0f, 0f), 1e-6f)
+        val shown = legCoupledLabia(0f, 0f, 0f, 0f, 0f, 0f, on = true, pressTogether = true, maxSpread = 1f, restClose = true)
+        shown.forEach { assertEquals(-LABIA_REST_CLOSE, it, 1e-6f) }
+        val off = legCoupledLabia(0.3f, 0.3f, 0.2f, 0.2f, 0f, 0f, on = false, pressTogether = true, maxSpread = 1f, restClose = false)
+        assertArrayEquals(floatArrayOf(0.3f, 0.3f, 0.2f, 0.2f), off, 0f)
     }
 
     @Test
@@ -152,8 +177,9 @@ class BlossomExperimentalVulvaTest {
     fun everySwitchOnKeepsItsRecordedLook() {
         val scene = VulvaAnatomySceneMesh()
         // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the natural
-        // hood, tissue texture and anus detail went in; re-record only for an intended change.
-        val recorded = doubleArrayOf(271100.96499140875, 280197.57619876927, 272676.60536744306, 271207.6222634968, 275326.4747524168, 273224.38250522217)
+        // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow;
+        // re-record only for an intended change.
+        val recorded = doubleArrayOf(271231.4276379946, 280367.39429407835, 272807.1281621414, 271344.5382500617, 275456.9373990026, 273354.8496562502)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals("state $k: every switch on must keep its recorded look", recorded[k], got, abs(recorded[k]) * 1e-7)
@@ -782,7 +808,7 @@ class BlossomExperimentalVulvaTest {
         for (res in floatArrayOf(0f, 0.30f, 0.57f)) {
             val reach = vulvaPullReach(res)
             assertTrue("vertical reach ${reach[2]} vs outward ${reach[0]} at $res",
-                reach[2] >= 0.55f * reach[0] && reach[2] <= 0.75f * reach[0])
+                reach[2] >= 0.55f * reach[0] && reach[2] <= 0.85f * reach[0])
             assertTrue("inward reach ${reach[1]} is the smallest sideways", reach[1] < reach[0])
             // One huge drag lands exactly on the limit, and never past it.
             assertEquals(reach[2], vulvaPullStep(0f, 0f, 0f, 1f, res, -1f)[1], 1e-6f)
@@ -903,5 +929,102 @@ class BlossomExperimentalVulvaTest {
         for (x in floatArrayOf(-0.36f, -0.30f, 0.30f, 0.36f)) {
             assertEquals(scene.evaluateVulvaDetailForTest(x, -0.05f, off)[0], scene.evaluateVulvaDetailForTest(x, -0.05f, on)[0], 1e-4f)
         }
+    }
+
+    // ---- Beta: vaginal canal ----
+
+    private val canalOpen = hoodBase.copy(
+        vulvaRealism = VulvaRealism.DEFAULT.copy(vaginalCanal = true, closedOpening = false),
+        leftOuter = 1f, rightOuter = 1f, leftInner = 1f, rightInner = 1f
+    )
+
+    /** (x, y, z) of canal vertex [col] in [row]. */
+    private fun canalVertex(scene: VulvaAnatomySceneMesh, row: Int, col: Int): FloatArray {
+        val i = (row * VulvaAnatomySceneMesh.CANAL_COLS + col) * DynamicGlMesh.FLOATS_PER_VERTEX
+        val d = scene.vaginalCanalMesh.vertexData
+        return floatArrayOf(d[i], d[i + 1], d[i + 2])
+    }
+
+    private fun insideCut(scene: VulvaAnatomySceneMesh, x: Float, y: Float): Float {
+        val c = scene.vaginalCanalCut
+        val qx = (x - c[2]) / c[0]
+        val qy = (y - VulvaAnatomySceneMesh.CANAL_OPENING_Y) / c[1]
+        return qx * qx + qy * qy
+    }
+
+    @Test
+    fun vaginalCanalIsAnOffByDefaultBetaThatLeavesTheShapeAlone() {
+        assertFalse(VulvaRealism.DEFAULT.vaginalCanal)
+        val scene = VulvaAnatomySceneMesh()
+        val off = canalOpen.copy(vulvaRealism = canalOpen.vulvaRealism.copy(vaginalCanal = false))
+        scene.update(off, includeLithotomyBody = true)
+        assertFalse(scene.vaginalCanalVisible)
+        assertFalse(scene.vaginalCanalMesh in scene.blossomSkinMeshes)
+        assertEquals(0f, scene.vaginalCanalCut[0], 0f)
+        val shapes = listOf(scene.blossomVulvaPatchMesh, scene.labiaHoodArchMesh, scene.glansMesh).map { m ->
+            val d = m.vertexData
+            FloatArray(d.size / DynamicGlMesh.FLOATS_PER_VERTEX * 3) { d[it / 3 * DynamicGlMesh.FLOATS_PER_VERTEX + it % 3] }
+        }
+
+        scene.update(canalOpen, includeLithotomyBody = true)
+        assertTrue(scene.vaginalCanalVisible)
+        val skin = scene.blossomSkinMeshes
+        assertEquals("the canal draws right after the vestibule it opens from",
+            skin.indexOf(scene.blossomVulvaPatchMesh) + 1, skin.indexOf(scene.vaginalCanalMesh))
+        assertTrue(scene.vaginalCanalCut[0] > 0f && scene.vaginalCanalCut[1] > 0f)
+        listOf(scene.blossomVulvaPatchMesh, scene.labiaHoodArchMesh, scene.glansMesh).forEachIndexed { k, m ->
+            val d = m.vertexData
+            val now = FloatArray(d.size / DynamicGlMesh.FLOATS_PER_VERTEX * 3) { d[it / 3 * DynamicGlMesh.FLOATS_PER_VERTEX + it % 3] }
+            assertArrayEquals("mesh $k: the canal must not move the vulva", shapes[k], now, 0f)
+        }
+
+        scene.update(off, includeLithotomyBody = true)
+        assertFalse(scene.vaginalCanalMesh in scene.blossomSkinMeshes)
+        assertEquals(0f, scene.vaginalCanalCut[0], 0f)
+    }
+
+    @Test
+    fun theCanalMouthSitsJustUnderTheCutOpening() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(canalOpen, includeLithotomyBody = true)
+        for (c in 0 until VulvaAnatomySceneMesh.CANAL_SEGMENTS) {
+            val v = canalVertex(scene, 1, c)
+            assertEquals("entry ring lies on the cut ellipse", 1f, insideCut(scene, v[0], v[1]), 1e-3f)
+            val surface = scene.sampleBodySurfaceZForTest(v[0], v[1], canalOpen)
+            assertEquals("entry ring hugs the vestibule surface", surface - VulvaAnatomySceneMesh.CANAL_SURFACE_GAP, v[2], 1e-3f)
+        }
+    }
+
+    @Test
+    fun theCanalRunsBackBehindTheVestibuleToADeepVault() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(canalOpen, includeLithotomyBody = true)
+        val mouthZ = (0 until VulvaAnatomySceneMesh.CANAL_SEGMENTS).maxOf { canalVertex(scene, 1, it)[2] }
+        var deepest = Float.MAX_VALUE
+        for (row in 0 until VulvaAnatomySceneMesh.CANAL_ROWS) for (c in 0 until VulvaAnatomySceneMesh.CANAL_SEGMENTS) {
+            val v = canalVertex(scene, row, c)
+            deepest = minOf(deepest, v[2])
+            if (insideCut(scene, v[0], v[1]) > 1.001f) {
+                assertTrue("row $row col $c pokes through the skin",
+                    v[2] < scene.sampleBodySurfaceZForTest(v[0], v[1], canalOpen) - 0.002f)
+            }
+        }
+        assertTrue("canal reaches about 7 cm in (depth ${mouthZ - deepest})", mouthZ - deepest > 0.4f)
+    }
+
+    @Test
+    fun aGapingOpeningShowsAWiderCanal() {
+        val scene = VulvaAnatomySceneMesh()
+        fun midLumen(st: VulvaDeformationState): Float {
+            scene.update(st, includeLithotomyBody = true)
+            val row = 2 + VulvaAnatomySceneMesh.CANAL_TUBE_RINGS / 2
+            val ys = (0 until VulvaAnatomySceneMesh.CANAL_SEGMENTS).map { canalVertex(scene, row, it)[1] }
+            return ys.max() - ys.min()
+        }
+        val rest = midLumen(canalOpen.copy(leftOuter = 0f, rightOuter = 0f, leftInner = 0f, rightInner = 0f))
+        val gaping = midLumen(canalOpen)
+        val closed = midLumen(canalOpen.copy(vulvaRealism = canalOpen.vulvaRealism.copy(closedOpening = true)))
+        assertTrue("spread opening widens the canal ($rest -> $gaping)", gaping > rest * 1.5f)
+        assertTrue("closed opening keeps it a slit ($closed vs $gaping)", closed < gaping * 0.6f)
     }
 }

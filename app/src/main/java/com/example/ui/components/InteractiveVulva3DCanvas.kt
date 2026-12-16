@@ -7024,7 +7024,8 @@ fun InteractiveVulva3DCanvas(
                                             val legLabia = legCoupledLabia(
                                                 leftOuterSpread.value, rightOuterSpread.value, leftInnerOpen.value, rightInnerOpen.value,
                                                 leftLegSpread.value, rightLegSpread.value, latestVulvaRealism.legsMoveLabia,
-                                                latestVulvaRealism.pressTogether, vulvaElasticMaxSpread(latestBetaVulvaElasticity)
+                                                latestVulvaRealism.pressTogether, vulvaElasticMaxSpread(latestBetaVulvaElasticity),
+                                                latestVulvaRealism.closerRest
                                             )
                                             return VulvaDeformationState(
                                                 leftOuter = legLabia[0],
@@ -9341,7 +9342,16 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
         VulvaRealismRow(
             "Anus detail", "Uneven radial folds and a puckered centre with a gradual darker ring, instead of an even star",
             "toggle_vr_anal_detail", realism.analDetail
-        ) { realism.copy(analDetail = it) }
+        ) { realism.copy(analDetail = it) },
+        VulvaRealismRow(
+            "Closer resting labia", "At rest the labia sit a little closer together; a full spread still opens them as wide",
+            "toggle_vr_closer_rest", realism.closerRest
+        ) { realism.copy(closerRest = it) },
+        VulvaRealismRow(
+            "Vaginal canal", "Models the canal behind the opening, with folded walls and the cervix at its end. " +
+                "Best seen with \"Closed vaginal opening\" off; with it on, the canal stays a closed slit",
+            "toggle_vr_vaginal_canal", realism.vaginalCanal
+        ) { realism.copy(vaginalCanal = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {
@@ -9847,12 +9857,13 @@ private fun BlossomGlViewportSync(
             .coerceIn(activeLegMinSpread, 1f)
     }
 
-    // Beta "Legs move the labia": each leg's spread pulls lightly on its side's labia.
+    // Beta "Legs move the labia" and "Closer resting labia": the spread each side of the labia shows.
     val legLabia = legCoupledLabia(
         animatables.leftOuterSpread.value, animatables.rightOuterSpread.value,
         animatables.leftInnerOpen.value, animatables.rightInnerOpen.value,
         effectiveLeftLegSpread, effectiveRightLegSpread, sessionState.vulvaRealism.legsMoveLabia,
-        sessionState.vulvaRealism.pressTogether, vulvaElasticMaxSpread(sessionState.effectiveVulvaElasticity)
+        sessionState.vulvaRealism.pressTogether, vulvaElasticMaxSpread(sessionState.effectiveVulvaElasticity),
+        sessionState.vulvaRealism.closerRest
     )
     val currentDeform = VulvaDeformationState(
         leftOuter = legLabia[0],

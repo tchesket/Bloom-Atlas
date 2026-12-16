@@ -737,6 +737,17 @@ class VulvaAnatomySceneMesh {
     }
     val glansMesh = DynamicGlMesh(glansCols * glansRows, (glansCols - 1) * (glansRows - 1) * 6)
 
+    /** Beta "Vaginal canal": the tube behind the opening, drawn only while the switch is on. */
+    val vaginalCanalMesh = DynamicGlMesh(CANAL_COLS * CANAL_ROWS, (CANAL_COLS - 1) * (CANAL_ROWS - 1) * 6)
+
+    /**
+     * Where the vestibule surface is cut away for the canal: (half-width, half-height, centre x, depth below which
+     * to cut), around y = [CANAL_OPENING_Y]. Half-width 0 means no cut.
+     */
+    val vaginalCanalCut = FloatArray(4)
+    var vaginalCanalVisible = false
+        private set
+
     // 3. ULTRA-HIGH-RES CONTINUOUS LABIA MINORA + CLITORAL HOOD ARCH MANIFOLD (48x216 = 10,368 vertices!)
     //    labiaHoodArchCcwIndexBuffer supplies true outward CCW triangle winding (used in Beta v1 mode)
     //    so gl_FrontFacing == true across the entire arch; labiaHoodArchMesh.indexBuffer preserves legacy CW winding.
@@ -1005,6 +1016,8 @@ class VulvaAnatomySceneMesh {
         var anusCenterAo = 0f
         var anusWetnessHint = 0f
         var anusPigmentCore = 0f
+        var introRx = 0f
+        var introRy = 0f
     }
 
     val coreMeshes: List<DynamicGlMesh> = listOf(
@@ -1165,17 +1178,8 @@ class VulvaAnatomySceneMesh {
         // v64.0 Front-to-back opaque draw order maximizes GPU Early-Z rejection in vulva close-up
         // (eliminating shaded overdraw of occluded body pixels behind vulva patch, breasts & limbs)
         // while keeping labiaHoodArchMesh last so its Pass 2 alpha-blended skirt composites over skin.
-        blossomSkinMeshes = listOf(
-            glansMesh,
-            blossomVulvaPatchMesh,
-            blossomBreastsMesh,
-            blossomPalmsMesh,
-            blossomHandsMesh,
-            blossomToesMesh,
-            blossomHeadMesh,
-            blossomBodyMesh,
-            labiaHoodArchMesh
-        )
+        vaginalCanalMesh.setIndices(buildGridIndices(CANAL_COLS, CANAL_ROWS))
+        blossomSkinMeshes = skinMeshList()
         blossomEyeMeshes = listOf(blossomEyesMesh)
         blossomEyelidRimMeshes = listOf(blossomEyelidRimsMesh)
         blossomMouthInteriorMeshes = listOf(blossomMouthInteriorMesh)
@@ -1497,17 +1501,7 @@ class VulvaAnatomySceneMesh {
                         blossomHeadMesh.commitVertices()
                     } else if (rebuiltHead !== blossomHeadMesh) {
                         blossomHeadMesh = rebuiltHead
-                        blossomSkinMeshes = listOf(
-                            glansMesh,
-                            blossomVulvaPatchMesh,
-                            blossomBreastsMesh,
-                            blossomPalmsMesh,
-                            blossomHandsMesh,
-                            blossomToesMesh,
-                            blossomHeadMesh,
-                            blossomBodyMesh,
-                            labiaHoodArchMesh
-                        )
+                        blossomSkinMeshes = skinMeshList()
                     }
 
                     val rebuiltEyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(
@@ -1940,6 +1934,7 @@ class VulvaAnatomySceneMesh {
                             state.betaRealismProximalMedialFemoralInfluence > 1e-4f
                         ))
                 updateBlossomVulvaPatch(state, commitPatch = !deferPatchCommit)
+                updateVaginalCanal(state)
                 updateClitoralGlans(state, includeLithotomy = true)
                 updateContinuousLabiaHoodArch(state, includeLithotomy = true)
                 markVulvaClean(state, includeLithotomy = true)
@@ -3749,6 +3744,8 @@ class VulvaAnatomySceneMesh {
             introRx = p.baseIntroRx
             introRy = p.baseIntroRy
         }
+        w.introRx = introRx
+        w.introRy = introRy
         val iDx = (x - vestCenter * 0.45f) / introRx
         val iDy = (y - (-0.21f)) / introRy
         val iR2 = iDx * iDx + iDy * iDy
@@ -3990,13 +3987,14 @@ class VulvaAnatomySceneMesh {
         val aAngle = fastAtan2(aDy, aDx)
         // Soft cushions gathered between the creases, a narrow closed funnel and a short front-to-back slit.
         val cushion = 0.0095f * fastExpNeg(((aR - 0.46f) / 0.34f).let { it * it })
-        val funnel = 0.030f * fastExpNeg(aR2 * 5.0f)
+        // A deeper centre inside a shallow dish, so the anus sits in its own small hollow.
+        val funnel = 0.044f * fastExpNeg(aR2 * 5.0f) + 0.014f * fastExpNeg(aR2 * 16f) + 0.007f * fastExpNeg(aR2 * 1.6f)
         val sx = aDx * (1f / 0.10f)
         val sy = aDy * (1f / 0.34f)
         val slit = 0.008f * fastExpNeg(sx * sx + sy * sy)
         val ringWobble = 0.86f + 0.14f * fastSin(aAngle * 3f + 0.9f) * fastCos(aAngle * 2f - 0.4f)
         w.anusMucosaHint = fastExpNeg(aR2 * 7.5f) * 0.30f
-        w.anusCenterAo = fastExpNeg(aR2 * 4.5f) * 0.70f
+        w.anusCenterAo = fastExpNeg(aR2 * 4.5f) * 0.80f + fastExpNeg(aR2 * 16f) * 0.10f
         w.anusWetnessHint = fastExpNeg(aR2 * 6.0f) * 0.04f
         w.anusPigmentCore = fastExpNeg(aR2 * 1.05f / (ringWobble * ringWobble)) * 0.62f
         return cushion - funnel - slit
@@ -4080,9 +4078,11 @@ class VulvaAnatomySceneMesh {
 
         val closedCleftDarkening = (1f - p.cavityOpen * 0.72f) * effVestMask * 0.42f
         // Experimental: the opening's darkness stays inside the opening (lit rim) and the meatus shadow is a slit.
-        val introAo = if (s.vulvaRealism.lifelikeTissue) {
+        val introAo = (if (s.vulvaRealism.lifelikeTissue) {
             if (w.iR2 < 6f) fastExpNeg(w.iR2 * 2.6f) * 0.92f else 0f
-        } else if (w.iR2 < 10.4f) fastExpNeg(w.iR2 * 1.55f) * 0.84f else 0f
+        } else if (w.iR2 < 10.4f) fastExpNeg(w.iR2 * 1.55f) * 0.84f else 0f) *
+            // With the canal modelled, its own depth supplies the darkness; the opening needs only half the painted shadow.
+            (if (s.vulvaRealism.vaginalCanal) 0.5f else 1f)
         val urethralAo = if (s.vulvaRealism.lifelikeTissue) {
             if (effVestMask > 1e-6f && w.uSlitR2 < 3f) fastExpNeg(w.uSlitR2 * 5.0f) * 0.50f * effVestMask else 0f
         } else if (effVestMask > 1e-6f && w.uR2 < 1.35f) fastExpNeg(w.uR2 * 12.0f) * 0.44f * effVestMask else 0f
@@ -4262,6 +4262,230 @@ class VulvaAnatomySceneMesh {
             betaPerinealProportion = s.betaRealismPerinealProportion,
             commitPatch = commitPatch
         )
+    }
+
+    // -------------------------------------------------------------------------
+    // BETA: VAGINAL CANAL
+    // -------------------------------------------------------------------------
+    private fun skinMeshList(): List<DynamicGlMesh> = if (vaginalCanalVisible) {
+        listOf(
+            glansMesh, blossomVulvaPatchMesh, vaginalCanalMesh, blossomBreastsMesh, blossomPalmsMesh,
+            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
+        )
+    } else {
+        listOf(
+            glansMesh, blossomVulvaPatchMesh, blossomBreastsMesh, blossomPalmsMesh,
+            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
+        )
+    }
+
+    private val canalMouth = FloatArray(CANAL_SEGMENTS * 7)
+    private val canalMouthN = FloatArray(CANAL_SEGMENTS * 3)
+
+    /**
+     * Beta "Vaginal canal": a tube from just inside the opening back into the body, about 7 cm long and tilted a
+     * little toward the back, ending in the vault around the cervix. Its mouth is sampled from the vestibule surface
+     * along the opening's own outline, and the renderer cuts the vestibule away inside that outline, so surface and
+     * canal meet without a seam. At rest it is a collapsed slit, front and back walls almost touching; it opens as
+     * the opening gapes. Transverse folds (rugae) line the walls and flatten as it opens.
+     */
+    private fun updateVaginalCanal(s: VulvaDeformationState) {
+        val on = s.vulvaRealism.vaginalCanal
+        if (on != vaginalCanalVisible) {
+            vaginalCanalVisible = on
+            blossomSkinMeshes = skinMeshList()
+        }
+        if (!on) {
+            vaginalCanalCut.fill(0f)
+            return
+        }
+        val p = syncDetailFrameParams(s)
+        val w = detailWork
+        evaluateVulvaDetail(0f, CANAL_OPENING_Y, s, scratchDetailSample, false)
+        val cx = w.vestCenter * 0.45f
+        val cy = CANAL_OPENING_Y
+        evaluateVulvaDetail(cx, cy, s, scratchDetailSample, false)
+        val ex = w.introRx * CANAL_CUT_R
+        val ey = w.introRy * CANAL_CUT_R
+        val data = vaginalCanalMesh.vertexData
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val seg = CANAL_SEGMENTS
+        val dTheta = 2f * PI.toFloat() / seg
+
+        // The mouth: the entry ring on the vestibule surface at the cut, and a wider flare ring tucked under the
+        // uncut surface, both a hair behind it.
+        var zSum = 0f
+        var zMax = -1e9f
+        for (row in 0..1) {
+            val rf = if (row == 0) 1.30f else 1f
+            for (c in 0 until seg) {
+                val th = c * dTheta
+                val x = cx + ex * rf * cos(th)
+                val y = cy + ey * rf * sin(th)
+                val z = sampleBodySurfaceZ(x, y, s, true) - CANAL_SURFACE_GAP
+                val i = (row * CANAL_COLS + c) * st
+                data[i] = x; data[i + 1] = y; data[i + 2] = z
+                data[i + 6] = scratchDetailSample.mucosa
+                data[i + 7] = scratchDetailSample.wetness.coerceIn(0.5f, 1f)
+                data[i + 8] = scratchDetailSample.ao.coerceIn(0.2f, 1f)
+                data[i + 9] = scratchDetailSample.pigment
+                if (row == 1) {
+                    // The vestibule's own normal here, so the mouth shades on from the cut surface without a step.
+                    val h = 0.004f
+                    val zx = (sampleBodySurfaceZ(x + h, y, s, true) - sampleBodySurfaceZ(x - h, y, s, true)) / (2f * h)
+                    val zy = (sampleBodySurfaceZ(x, y + h, s, true) - sampleBodySurfaceZ(x, y - h, s, true)) / (2f * h)
+                    val nInv = 1f / sqrt(zx * zx + zy * zy + 1f)
+                    canalMouthN[c * 3] = -zx * nInv
+                    canalMouthN[c * 3 + 1] = -zy * nInv
+                    canalMouthN[c * 3 + 2] = nInv
+                    val m = c * 7
+                    canalMouth[m] = x; canalMouth[m + 1] = y; canalMouth[m + 2] = z
+                    canalMouth[m + 3] = data[i + 7]; canalMouth[m + 4] = data[i + 8]; canalMouth[m + 5] = data[i + 9]
+                    canalMouth[m + 6] = data[i + 6]
+                    zSum += z
+                    if (z > zMax) zMax = z
+                }
+            }
+        }
+        val z0 = zSum / seg
+
+        // The axis runs into the body (-z) and a little toward the back (-y); e2 is its "up" across the lumen.
+        val inv = 1f / sqrt(1f + CANAL_BACK_TILT * CANAL_BACK_TILT)
+        val dy = -CANAL_BACK_TILT * inv
+        val dz = -inv
+        val e2y = -dz
+        val e2z = dy
+        val open = p.introGape
+        val deepX = 0.050f + 0.10f * open
+        val deepY = 0.011f + 0.060f * open
+        val aoDeep = 0.42f
+        for (j in 1..CANAL_TUBE_RINGS) {
+            val sp = j.toFloat() / CANAL_TUBE_RINGS
+            val row = 1 + j
+            val along = CANAL_LENGTH * sp
+            val ay = cy + dy * along
+            val az = z0 + dz * along
+            val taper = smoothStep(0f, 0.35f, sp)
+            val wx = (ex + (deepX - ex) * taper) * (1f + 0.25f * smoothStep(0.5f, 1f, sp))
+            val wy = (ey + (deepY - ey) * taper) * (1f + 0.35f * smoothStep(0.55f, 1f, sp))
+            val follow = 1f - smoothStep(0f, 0.18f, sp)
+            val rugaEnv = smoothStep(0.02f, 0.10f, sp) * (1f - smoothStep(0.80f, 1f, sp)) * (1f - 0.55f * open)
+            val rugaDepth = 0.0038f * min(1f, wy / 0.012f)
+            val aoHere = 1f - smoothStep(0f, 1f, sp)
+            for (c in 0 until seg) {
+                val th = c * dTheta
+                val ct = cos(th)
+                val stt = sin(th)
+                // Uneven transverse folds: wavy, breaking up around the wall, strongest on the front and back walls.
+                val ruga = fastSin(sp * 94.25f + 1.5f * fastSin(th * 2f + sp * 9f + 0.7f) + 0.7f * fastSin(th * 5f - sp * 4f)) *
+                    (0.35f + 0.65f * abs(stt)) * (0.55f + 0.45f * fastSin(th * 3f + sp * 23f + 2.1f)) * rugaEnv
+                val nx = ct / wx
+                val ny = stt / wy
+                val nInv = 1f / sqrt(nx * nx + ny * ny).coerceAtLeast(1e-6f)
+                val off = rugaDepth * ruga
+                val lx = wx * ct - nx * nInv * off
+                val ly = wy * stt - ny * nInv * off
+                var x = cx + lx
+                var y = ay + e2y * ly
+                var z = az + e2z * ly
+                val m = c * 7
+                if (follow > 0f) {
+                    x += (canalMouth[m] - x) * follow
+                    y += (canalMouth[m + 1] + dy * along - y) * follow
+                    z += (canalMouth[m + 2] + dz * along - z) * follow
+                }
+                val i = (row * CANAL_COLS + c) * st
+                data[i] = x; data[i + 1] = y; data[i + 2] = z
+                // Mucosa all the way in, unpigmented: pink-red walls darkening only with depth.
+                data[i + 6] = canalMouth[m + 6] + (1f - canalMouth[m + 6]) * taper
+                data[i + 7] = canalMouth[m + 3] + (0.9f - canalMouth[m + 3]) * taper
+                data[i + 8] = aoDeep + (canalMouth[m + 4] - aoDeep) * aoHere
+                data[i + 9] = canalMouth[m + 5] * (1f - taper) + CANAL_PIGMENT * taper
+            }
+        }
+
+        // The vault: the end of the tube closes in a dome around the cervix, a rounded knob reaching back toward
+        // the opening with a small dimple (the os) at its centre.
+        val wx1 = deepX * 1.25f
+        val wy1 = deepY * 1.35f
+        val capY = max(wy1, 0.55f * wx1)
+        val endY = cy + dy * CANAL_LENGTH
+        val endZ = z0 + dz * CANAL_LENGTH
+        val lastTube = 1 + CANAL_TUBE_RINGS
+        for (k in 1..CANAL_VAULT_RINGS) {
+            val u = k.toFloat() / CANAL_VAULT_RINGS
+            val row = lastTube + k
+            val f = 1f - u
+            val wyc = wy1 + (capY - wy1) * smoothStep(0f, 0.25f, u)
+            val h = 0.05f * (1f - f * f) - 0.065f * smoothStep(0.30f, 0.70f, u) + 0.008f * smoothStep(0.88f, 1f, u)
+            for (c in 0 until seg) {
+                val th = c * dTheta
+                val ly = wyc * f * sin(th)
+                val i = (row * CANAL_COLS + c) * st
+                data[i] = cx + wx1 * f * cos(th)
+                data[i + 1] = endY + dy * h + e2y * ly
+                data[i + 2] = endZ + dz * h + e2z * ly
+                data[i + 6] = 1f
+                data[i + 7] = 0.9f
+                data[i + 8] = aoDeep + 0.10f * smoothStep(0.35f, 0.8f, u)
+                data[i + 9] = CANAL_PIGMENT
+            }
+        }
+        computeCanalNormals(data)
+        for (row in 0 until 2 + CANAL_TUBE_RINGS) {
+            val sp = (row - 1).coerceAtLeast(0).toFloat() / CANAL_TUBE_RINGS
+            val follow = 1f - smoothStep(0f, 0.2f, sp)
+            if (follow <= 0f) break
+            for (c in 0..seg) {
+                val i = (row * CANAL_COLS + c) * st
+                val n = (c % seg) * 3
+                val nx = data[i + 3] + (canalMouthN[n] - data[i + 3]) * follow
+                val ny = data[i + 4] + (canalMouthN[n + 1] - data[i + 4]) * follow
+                val nz = data[i + 5] + (canalMouthN[n + 2] - data[i + 5]) * follow
+                val nInv = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
+                data[i + 3] = nx * nInv; data[i + 4] = ny * nInv; data[i + 5] = nz * nInv
+            }
+        }
+        vaginalCanalMesh.commitVertices()
+        vaginalCanalCut[0] = ex
+        vaginalCanalCut[1] = ey
+        vaginalCanalCut[2] = cx
+        vaginalCanalCut[3] = zMax + CANAL_SURFACE_GAP + 0.004f
+    }
+
+    /** Grid normals for the canal (wrapping around the ring), then the seam column copied from the first. */
+    private fun computeCanalNormals(data: FloatArray) {
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val seg = CANAL_SEGMENTS
+        for (r in 0 until CANAL_ROWS) {
+            val rd = max(r - 1, 0)
+            val ru = min(r + 1, CANAL_ROWS - 1)
+            for (c in 0 until seg) {
+                val iL = (r * CANAL_COLS + (c + seg - 1) % seg) * st
+                val iR = (r * CANAL_COLS + (c + 1) % seg) * st
+                val iD = (rd * CANAL_COLS + c) * st
+                val iU = (ru * CANAL_COLS + c) * st
+                val ux = data[iR] - data[iL]
+                val uy = data[iR + 1] - data[iL + 1]
+                val uz = data[iR + 2] - data[iL + 2]
+                val vx = data[iU] - data[iD]
+                val vy = data[iU + 1] - data[iD + 1]
+                val vz = data[iU + 2] - data[iD + 2]
+                var nx = uy * vz - uz * vy
+                var ny = uz * vx - ux * vz
+                var nz = ux * vy - uy * vx
+                val len = sqrt(nx * nx + ny * ny + nz * nz)
+                val i = (r * CANAL_COLS + c) * st
+                if (len > 1e-10f) {
+                    nx /= len; ny /= len; nz /= len
+                } else {
+                    val prev = (rd * CANAL_COLS + c) * st
+                    nx = data[prev + 3]; ny = data[prev + 4]; nz = data[prev + 5]
+                }
+                data[i + 3] = nx; data[i + 4] = ny; data[i + 5] = nz
+            }
+            System.arraycopy(data, r * CANAL_COLS * st, data, (r * CANAL_COLS + seg) * st, st)
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -5136,6 +5360,22 @@ class VulvaAnatomySceneMesh {
         private const val LABIA_PULL_SOLVE_STEPS = 12
         /** Share of the spread that reaches the vaginal opening with "Closed vaginal opening" on. */
         private const val CLOSED_OPENING_GAPE = 0.12f
+
+        /** Vaginal canal: the opening's centre height, ring segments, and rows (flare, entry, canal, vault). */
+        internal const val CANAL_OPENING_Y = -0.21f
+        internal const val CANAL_SEGMENTS = 40
+        internal const val CANAL_COLS = CANAL_SEGMENTS + 1
+        internal const val CANAL_TUBE_RINGS = 60
+        private const val CANAL_VAULT_RINGS = 12
+        internal const val CANAL_ROWS = 2 + CANAL_TUBE_RINGS + CANAL_VAULT_RINGS
+        /** The cut, in units of the opening's own radii (its outer rim sits near 1). */
+        internal const val CANAL_CUT_R = 0.72f
+        /** How far the canal sits behind the cut surface, so the cut edge never shows a gap. */
+        internal const val CANAL_SURFACE_GAP = 0.008f
+        /** Canal length (about 7 cm) and its tilt toward the back. */
+        internal const val CANAL_LENGTH = 0.62f
+        internal const val CANAL_BACK_TILT = 0.30f
+        private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
         private const val FRENULUM_END_X = 0.055f
