@@ -4486,8 +4486,8 @@ class VulvaAnatomySceneMesh(
     private fun sideSag(sn: Float, s0: Float): Float = if (s0 > 1e-3f) 1f - smoothStep(0f, s0, abs(sn)) else 0f
 
     /**
-     * Beta "Vaginal canal": a tube from just inside the opening back into the body, about 7 cm long and tilted a
-     * little toward the back, ending in the vault around the cervix. Its mouth is sampled from the vestibule surface
+     * Beta "Vaginal canal": a tube from just inside the opening back into the body, about 7 cm long and climbing
+     * into the pelvis as it runs back, ending in the vault around the cervix. Its mouth is sampled from the vestibule surface
      * along the opening's own outline, and the renderer cuts the vestibule away inside that outline, so surface and
      * canal meet without a seam. At rest it is a collapsed slit, front and back walls almost touching; it opens as
      * the opening gapes. Transverse folds (rugae) line the walls and flatten as it opens.
@@ -4555,9 +4555,10 @@ class VulvaAnatomySceneMesh(
         }
         val z0 = zSum / seg
 
-        // The axis runs into the body (-z) and a little toward the back (-y); e2 is its "up" across the lumen.
-        val inv = 1f / sqrt(1f + CANAL_BACK_TILT * CANAL_BACK_TILT)
-        val dy = -CANAL_BACK_TILT * inv
+        // She is upright, so the axis runs into the body (-z) and up into the pelvis (+y); e2 is across the lumen,
+        // toward the front wall.
+        val inv = 1f / sqrt(1f + CANAL_UP_TILT * CANAL_UP_TILT)
+        val dy = CANAL_UP_TILT * inv
         val dz = -inv
         val e2y = -dz
         val e2z = dy
@@ -5745,9 +5746,9 @@ class VulvaAnatomySceneMesh(
         internal const val CANAL_CUT_R = 0.72f
         /** How far the canal sits behind the cut surface, so the cut edge never shows a gap. */
         internal const val CANAL_SURFACE_GAP = 0.008f
-        /** Canal length (about 7 cm) and its tilt toward the back. */
+        /** Canal length (about 7 cm) and how steeply it climbs into the pelvis as it runs back (about 35 degrees). */
         internal const val CANAL_LENGTH = 0.62f
-        internal const val CANAL_BACK_TILT = 0.30f
+        internal const val CANAL_UP_TILT = 0.70f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f

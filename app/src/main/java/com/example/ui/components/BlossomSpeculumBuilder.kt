@@ -50,10 +50,10 @@ internal object BlossomSpeculumBuilder {
     const val EDGE_CLEAR = 0.006f
 
     private const val HANDLE_LEN = 0.60f
-    private const val HANDLE_TILT = 0.45f
+    private const val HANDLE_TILT = 0.80f
     private const val LEVER_LEN = 0.26f
     /** The thumb lever runs out and down behind the handle; pressing it down swings the upper blade open. */
-    private const val LEVER_TILT = 2.50f
+    private const val LEVER_TILT = 2.20f
     /** The clear collar the blades hinge on, just outside the opening: half-sizes across and up/down, tube radius. */
     private const val COLLAR_HALF_U = 0.094f
     private const val COLLAR_HALF_V = 0.056f

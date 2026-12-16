@@ -31,10 +31,10 @@ class BlossomSpeculumTest {
 
     private fun copyOf(mesh: DynamicGlMesh) = mesh.vertexData.copyOf(mesh.vertexCount * st)
 
-    /** The canal frame as the scene sets it: centred on the mouth ring, axis tilted back into the body. */
+    /** The canal frame as the scene sets it: centred on the mouth ring, axis climbing back into the body. */
     private class Frame(val cx: Float, val cy: Float, val cz: Float) {
-        val inv = 1f / sqrt(1f + VulvaAnatomySceneMesh.CANAL_BACK_TILT * VulvaAnatomySceneMesh.CANAL_BACK_TILT)
-        val dy = -VulvaAnatomySceneMesh.CANAL_BACK_TILT * inv
+        val inv = 1f / sqrt(1f + VulvaAnatomySceneMesh.CANAL_UP_TILT * VulvaAnatomySceneMesh.CANAL_UP_TILT)
+        val dy = VulvaAnatomySceneMesh.CANAL_UP_TILT * inv
         val dz = -inv
         fun a(y: Float, z: Float) = (y - cy) * dy + (z - cz) * dz
         fun v(y: Float, z: Float) = (y - cy) * (-dz) + (z - cz) * dy

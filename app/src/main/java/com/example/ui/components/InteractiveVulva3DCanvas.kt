@@ -9530,6 +9530,11 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
             "toggle_vr_seamless_inner_labia", realism.seamlessInnerLabia
         ) { realism.copy(seamlessInnerLabia = it) },
         VulvaRealismRow(
+            "Vestibule detail", "Branching folds fanning out from the opening, small papillae near its rim, folds round the " +
+                "urethra, gland openings, fine capillaries and uneven sheen, in place of the even creases across the vestibule",
+            "toggle_vr_vestibule_detail", realism.vestibuleDetail
+        ) { realism.copy(vestibuleDetail = it) },
+        VulvaRealismRow(
             "Vaginal canal", "Models the canal behind the opening, with folded walls and the cervix at its end. " +
                 "At rest the opening is a shut slit; the canal shows only as far as it gapes, so best seen with \"Closed vaginal opening\" off",
             "toggle_vr_vaginal_canal", realism.vaginalCanal

@@ -330,6 +330,7 @@ class VulvaGlTextureView(
     private var uHeadOriginalLoc = -1
     private var uVulvaExperimentalLoc = -1
     private var uVulvaRealism2Loc = -1
+    private var uVestDetailLoc = -1
     private var uVaginalCanalLoc = -1
     private var uSpecLightLoc = -1
     private var uSpecLightDirLoc = -1
@@ -779,6 +780,7 @@ class VulvaGlTextureView(
         uHeadOriginalLoc = GLES20.glGetUniformLocation(program, "uHeadOriginal")
         uVulvaExperimentalLoc = GLES20.glGetUniformLocation(program, "uVulvaExperimental")
         uVulvaRealism2Loc = GLES20.glGetUniformLocation(program, "uVulvaRealism2")
+        uVestDetailLoc = GLES20.glGetUniformLocation(program, "uVestDetail")
         uVaginalCanalLoc = GLES20.glGetUniformLocation(program, "uVaginalCanal")
         uSpecLightLoc = GLES20.glGetUniformLocation(program, "uSpecLight")
         uSpecLightDirLoc = GLES20.glGetUniformLocation(program, "uSpecLightDir")
@@ -1249,6 +1251,9 @@ class VulvaGlTextureView(
                 if (vr.tissueTexture) 1f else 0f,
                 if (vr.naturalHood) 1f else 0f
             )
+        }
+        if (uVestDetailLoc >= 0) {
+            GLES20.glUniform1f(uVestDetailLoc, if (currentDeform.vulvaRealism.vestibuleDetail) 1f else 0f)
         }
         if (uHeadOriginalLoc >= 0) {
             GLES20.glUniform1f(uHeadOriginalLoc, headOriginalUniform(currentDeform, legsMode))
@@ -3343,6 +3348,7 @@ class VulvaGlTextureView(
             uniform float uPortraitDetail;
             uniform float uVulvaExperimental; // Beta Lab "Lifelike tissue" (0 = shipped look)
             uniform vec4 uVulvaRealism2; // x anus detail, y anus centre y, z texture, w hood
+            uniform float uVestDetail; // Beta Lab "Vestibule detail"
             uniform vec4 uVaginalCanal;
             uniform vec4 uSpecLight;
             uniform vec3 uSpecLightDir;
@@ -3406,6 +3412,51 @@ class VulvaGlTextureView(
                 float nxy0 = mix(nx00, nx10, f.y);
                 float nxy1 = mix(nx01, nx11, f.y);
                 return mix(nxy0, nxy1, f.z);
+            }
+
+            // Beta Lab "Vestibule detail": the vestibule floor's own relief, in rest coordinates (1 unit is about 11 cm).
+            // x: height; y: redness (capillaries, flushed patches); z: pallor (papilla tops, stretched ridges);
+            // w: shade in the gland openings. [full] false returns the height alone, for the slope samples.
+            vec4 vestDetail(vec3 p, float stretch, bool full) {
+                vec3 w = vec3(vnoise3(p * 24.0 + vec3(1.7, 4.2, 0.3)), vnoise3(p * 24.0 + vec3(8.3, 0.9, 5.1)), 0.0) - 0.5;
+                vec3 q = p + w * 0.024;
+                // Folds fan out from the opening's rim (1 on the rim), branching and wandering; a finer, less ordered
+                // net runs across them. Directions come from the unit vector, so there is no seam round the circle.
+                vec2 dn = (q.xy - vec2(0.0, -0.21)) / vec2(0.050, 0.128);
+                float rr = max(length(dn), 1e-3);
+                vec2 u = dn / rr;
+                float n1 = vnoise3(vec3(u * 3.4, rr * 2.3) + vec3(2.1, 7.3, 0.6));
+                float n2 = vnoise3(vec3(u * 7.9, rr * 4.6) + vec3(5.5, 1.2, 3.9));
+                float f = pow(1.0 - abs(2.0 * n1 - 1.0), 2.2) * 1.1 + pow(1.0 - abs(2.0 * n2 - 1.0), 3.0) * 0.6;
+                f *= smoothstep(0.85, 1.25, rr) * (0.55 + 0.45 * vnoise3(q * 9.0 + vec3(0.4, 6.6, 2.2)));
+                float net = 1.0 - abs(2.0 * vnoise3(q * vec3(58.0, 44.0, 58.0) + vec3(3.3, 0.2, 7.1)) - 1.0);
+                net = net * net * net * 0.30;
+                // Small folds round the urethral opening, crowding in on it.
+                vec2 du = (q.xy - vec2(0.0, 0.055)) / vec2(0.030, 0.036);
+                float ru = max(length(du), 1e-3);
+                float uf = pow(1.0 - abs(2.0 * vnoise3(vec3(du / ru * 2.6, ru * 1.8) + vec3(9.1, 2.8, 4.4)) - 1.0), 3.0) *
+                    smoothstep(0.45, 0.9, ru) * (1.0 - smoothstep(1.6, 2.6, ru)) * 0.65;
+                // Papillae: small domes, crowded in a band just outside the rim, sparse elsewhere, each its own size.
+                vec2 g = q.xy * 118.0;
+                vec2 cell = floor(g);
+                float hc = hash31(vec3(cell, 4.7));
+                vec2 cc = cell + 0.5 + (vec2(hash31(vec3(cell, 1.3)), hash31(vec3(cell, 9.2))) - 0.5) * 0.25;
+                float dens = (0.015 + 0.42 * exp(-(rr - 1.35) * (rr - 1.35) * 6.0) * (0.5 + 0.5 * step(dn.y, 0.4))) *
+                    smoothstep(0.30, 0.70, vnoise3(q * 21.0 + vec3(4.1, 0.6, 8.8)));
+                float pr = 0.22 + 0.16 * hash31(vec3(cell, 6.1));
+                float pd = length(g - cc) / pr;
+                float pap = step(1.0 - dens, hc) * max(0.0, 1.0 - pd * pd);
+                pap = pap * pap * (0.35 + 0.45 * fract(hc * 13.7)) * smoothstep(1.0, 1.15, rr);
+                // Gland openings: the greater vestibular glands' ducts low beside the opening, Skene's beside the urethra.
+                vec2 bx = vec2(abs(q.x), q.y);
+                float gl = exp(-dot(bx - vec2(0.050, -0.300), bx - vec2(0.050, -0.300)) * 32000.0) +
+                    0.8 * exp(-dot(bx - vec2(0.015, 0.038), bx - vec2(0.015, 0.038)) * 80000.0);
+                float h = (f * (1.0 - 0.45 * stretch) + net + uf) * 0.8 + pap - 0.9 * gl;
+                if (!full) return vec4(h, 0.0, 0.0, 0.0);
+                float cap = pow(1.0 - abs(2.0 * vnoise3(q * 52.0 + vec3(6.2, 3.1, 0.8)) - 1.0), 14.0) +
+                    0.6 * pow(1.0 - abs(2.0 * vnoise3(q * vec3(95.0, 70.0, 95.0) + vec3(1.4, 8.8, 2.6)) - 1.0), 18.0);
+                float flush = smoothstep(0.35, 0.85, vnoise3(q * 13.0 + vec3(7.7, 2.4, 1.9)));
+                return vec4(h, cap * 0.55 + flush * 0.30 + uf * 0.25 + (1.0 - min(f, 1.0)) * 0.10, pap * 0.8 + f * (0.30 + 0.35 * stretch) + net * 0.6, gl);
             }
 
             // Procedural multi-scale skin, velvety mucosal & fine labial crease micro-heightfield in true 3D object space.
@@ -5063,7 +5114,7 @@ class VulvaGlTextureView(
                 // Beta Lab "Tissue texture": fine, uneven creases across the inner tissue, faint at rest and clearer as the
                 // labia are spread: wavy, broken and irregularly spaced, never even stripes across the skin.
                 float stretchLine = 0.0;
-                float stretchW = uVulvaRealism2.z * (0.55 + 0.45 * smoothstep(0.05, 0.60, uStretch)) * uMeshSurfaceFlags.z *
+                float stretchW = uVulvaRealism2.z * (1.0 - uVestDetail) * (0.55 + 0.45 * smoothstep(0.05, 0.60, uStretch)) * uMeshSurfaceFlags.z *
                     (1.0 - uIsGlansMesh) * smoothstep(0.30, 0.80, mucosa) * (1.0 - smoothstep(0.30, 0.42, abs(skinPos.x))) *
                     smoothstep(-0.62, -0.50, skinPos.y) * (1.0 - smoothstep(0.22, 0.34, skinPos.y)) *
                     (0.4 + 0.6 * smoothstep(0.03, 0.15, abs(skinPos.x)));
@@ -5082,6 +5133,18 @@ class VulvaGlTextureView(
                     }
                     rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 26.0);
                     stretchLine = s0 * stretchW;
+                }
+                // Beta Lab "Vestibule detail" (vestDetail above); mucus pools in the grooves, so they shine more.
+                float vestW = uVestDetail * uMeshSurfaceFlags.z * (1.0 - uIsGlansMesh) * smoothstep(0.30, 0.80, mucosa) *
+                    (1.0 - smoothstep(0.11, 0.21, abs(skinPos.x))) * smoothstep(-0.47, -0.37, skinPos.y) *
+                    (1.0 - smoothstep(0.15, 0.25, skinPos.y));
+                vec4 vestTone = vec4(0.0);
+                if (vestW > 0.01) {
+                    vestTone = vestDetail(skinPos, uStretch, true);
+                    float vhx = vestDetail(skinPos + vec3(0.0015, 0.0, 0.0), uStretch, false).x;
+                    float vhy = vestDetail(skinPos + vec3(0.0, 0.0015, 0.0), uStretch, false).x;
+                    rawGrad += vec3(vestTone.x - vhx, vestTone.x - vhy, 0.0) * (vestW * 21.0);
+                    wetness = clamp(wetness + vestW * 0.22 * (0.45 - vestTone.x), 0.0, 1.0);
                 }
                 // Beta Lab "Tissue texture": gentle broad undulation, so wide stretches of skin and mucosa do not shade
                 // as one even sheet with a single smooth highlight.
@@ -5715,6 +5778,13 @@ ${analCreaseGlsl()}
                     albedo *= mix(vec3(1.0), mix(vec3(1.05, 1.02, 1.03), vec3(0.94, 0.86, 0.89), blot), mucoTex);
                     albedo = mix(albedo, albedo * vec3(1.10, 1.05, 1.06), clamp(stretchW * 0.12, 0.0, 1.0));
                     albedo = mix(albedo, albedo * vec3(0.62, 0.47, 0.55), clamp(stretchLine * 1.5, 0.0, 1.0));
+                }
+                if (vestW > 0.01) {
+                    albedo *= mix(vec3(1.0), vec3(0.84, 0.62, 0.70), clamp(vestTone.y * vestW, 0.0, 1.0));
+                    albedo = mix(albedo, albedo * vec3(1.12, 1.07, 1.08), clamp(vestTone.z * vestW, 0.0, 1.0));
+                    albedo *= 1.0 - 0.6 * clamp(vestTone.w * vestW, 0.0, 1.0);
+                }
+                if (uVulvaRealism2.z > 0.5 && uMeshSurfaceFlags.z > 0.5) {
                     // Paler follicle tops, shaved stubble in some, and a few short fine hairs on the outer labia and perineum.
                     float hz = pelvicSkinZone * (1.0 - smoothstep(0.36, 0.56, abs(vRestPos.x))) *
                         smoothstep(-1.15, -0.95, vRestPos.y) * (1.0 - smoothstep(0.55, 0.85, vRestPos.y));
