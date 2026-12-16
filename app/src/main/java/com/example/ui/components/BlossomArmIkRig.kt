@@ -750,13 +750,14 @@ internal object BlossomArmIkRig {
             }
 
             BlossomArmPose.HOLD_TOY -> {
-                // Reaching down beside the hip to the toy: the shoulder drops and comes forward a little for the reach.
+                // Reaching down beside the hip to the toy's base: she leans in a little, the shoulder dropping and
+                // coming forward for the reach.
                 val reachT = smoothStep(0.05f, 0.65f, p)
                 val grip = ctx.toyGrip ?: Vec3(0f, -0.25f, w0.z + 0.6f)
                 shoulder = Vec3(
-                    s0.x - side * 0.10f * reachT + side * 0.010f * microArm * microFade,
-                    s0.y - 0.24f * reachT + 0.020f * abs(microArm) * microFade,
-                    s0.z + 0.42f * reachT + 0.018f * abs(microArm) * microFade
+                    s0.x - side * 0.12f * reachT + side * 0.010f * microArm * microFade,
+                    s0.y - 0.32f * reachT + 0.020f * abs(microArm) * microFade,
+                    s0.z + 0.56f * reachT + 0.018f * abs(microArm) * microFade
                 )
                 val uArc = smoothStep(0.0f, 0.64f, p)
                 val arcSin = sin(uArc * PI.toFloat())

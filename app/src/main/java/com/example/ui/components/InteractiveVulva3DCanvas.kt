@@ -1034,6 +1034,31 @@ private const val TOY_STROKE_HZ_START = 0.55f
 private const val TOY_STROKE_HZ_END = 1.25f
 private const val TOY_STROKE_RAMP_SEC = 25f
 
+/** Moans: a touch counts as sensitive from this stimulus level; she must have been touched so within this long, with
+ *  her heart rate at least this. */
+private const val TOUCH_MOAN_SENSITIVE_LEVEL = 0.40f
+private const val TOUCH_MOAN_HOLD_MS = 1600L
+private const val TOUCH_MOAN_MIN_BPM = 100f
+
+/** Her mouth with a moan: how far it opens (least, and more with a stronger moan), and how early it starts. */
+private const val MOAN_MOUTH_MIN = 0.16f
+private const val MOAN_MOUTH_RANGE = 0.30f
+private const val MOAN_MOUTH_LEAD_MS = 60L
+
+/** The other hand while one works a toy: how long between changes, and how long a rub or a hold lasts. */
+private const val OTHER_HAND_WAIT_MIN_MS = 5000L
+private const val OTHER_HAND_WAIT_JITTER_MS = 7000L
+private const val OTHER_HAND_HOLD_MIN_MS = 6000L
+private const val OTHER_HAND_HOLD_JITTER_MS = 9000L
+
+/** Watching herself: head pitch and gaze at the most, how long between looks, and how long she looks. */
+private const val WATCH_HEAD_PITCH = 0.85f
+private const val WATCH_GAZE_DOWN = 0.55f
+private const val WATCH_WAIT_MIN_MS = 3000L
+private const val WATCH_WAIT_JITTER_MS = 7000L
+private const val WATCH_HOLD_MIN_MS = 1800L
+private const val WATCH_HOLD_JITTER_MS = 4200L
+
 /** "Urinate": how long a full puddle takes to form, and how long it takes to soak away. */
 private const val URINE_PUDDLE_FILL_SEC = 6.5f
 private const val URINE_SOAK_SEC = 30f
@@ -1134,6 +1159,15 @@ fun InteractiveVulva3DCanvas(
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
+    // Moans: when she was last touched somewhere sensitive (wall clock) and how strongly (decaying); whether a moan
+    // may come now (heart rate up and that touch recent) and how intense; her mouth opening with a moan; and how far
+    // she has looked down to watch herself.
+    val sensitiveTouchMs = remember { LongArray(1) }
+    val sensitiveLevel = remember { FloatArray(1) }
+    var touchMoanArmed by remember(sessionState) { mutableStateOf(false) }
+    var touchMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
+    val moanMouth = remember(sessionState) { mutableFloatStateOf(0f) }
+    val watchDown = remember(sessionState) { mutableFloatStateOf(0f) }
     var plugMoanActive by remember(sessionState) { mutableStateOf(false) }
     var plugMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     // Subtle elastic buttock soft-tissue channels + natural interval eyelid blink
@@ -1535,6 +1569,8 @@ fun InteractiveVulva3DCanvas(
             urineFlow = urineFlow,
             urinePhase = urinePhase,
             urinePuddle = urinePuddle,
+            moanMouth = moanMouth,
+            watchDown = watchDown,
             leftGluteX = leftGluteX,
             leftGluteY = leftGluteY,
             rightGluteX = rightGluteX,
@@ -1716,6 +1752,10 @@ fun InteractiveVulva3DCanvas(
         val clamped = level.coerceIn(0f, 1f)
         val nowMs = System.currentTimeMillis()
         lastStimulusTouchMs = nowMs
+        if (clamped >= TOUCH_MOAN_SENSITIVE_LEVEL) {
+            sensitiveTouchMs[0] = nowMs
+            sensitiveLevel[0] = max(sensitiveLevel[0], clamped)
+        }
         touchStimulus = max(touchStimulus, clamped)
         // During the 7s autonomous pre-event, 12s peak episode, or post-peak drop down to 125 BPM,
         // let the physiological sequence control heart rate cleanly without stray touch jumps
@@ -2687,9 +2727,16 @@ fun InteractiveVulva3DCanvas(
     // Holding the vibrator or dildo (HOLD_TOY, by dragging her hand onto it): once her hand has hold of it she works it
     // in and out, slowly at first and quickening; the toy loop turns that motion into stimulus and moans like the plug's.
     // Taking the toy away makes her let go.
-    LaunchedEffect(leftArmPose, rightArmPose, canalToy) {
-        val left = leftArmPose == BlossomArmPose.HOLD_TOY
-        val right = rightArmPose == BlossomArmPose.HOLD_TOY
+    // Which hand holds the toy (-1 left, +1 right, 0 neither): the stroke and the other hand's play key on this, so a
+    // change to the other hand does not restart the stroke.
+    val toyHandSide = when {
+        rightArmPose == BlossomArmPose.HOLD_TOY -> 1
+        leftArmPose == BlossomArmPose.HOLD_TOY -> -1
+        else -> 0
+    }
+    LaunchedEffect(toyHandSide, canalToy) {
+        val left = toyHandSide < 0
+        val right = toyHandSide > 0
         if (!left && !right) return@LaunchedEffect
         if (!BlossomCanalToyBuilder.isToy(canalToy)) {
             if (left) setSideArmPose(isLeft = true, targetPose = BlossomArmPose.REST)
@@ -2715,6 +2762,74 @@ fun InteractiveVulva3DCanvas(
             val e = min(1f, t / 0.9f)
             val ease = e * e * (3f - 2f * e)
             canalToyInsert.snapTo((start + (stroke - start) * ease).coerceIn(0f, 1f))
+        }
+    }
+
+    // While one hand works the toy, the other now and then rubs her clitoris or holds a breast for a while, then
+    // rests. A hand you have moved yourself is left alone; while she climaxes nothing changes.
+    LaunchedEffect(toyHandSide, canalToy) {
+        if (toyHandSide == 0 || !BlossomCanalToyBuilder.isToy(canalToy)) return@LaunchedEffect
+        val otherLeft = toyHandSide > 0
+        val rng = kotlin.random.Random(System.nanoTime())
+        var mine: BlossomArmPose? = null
+        try {
+            while (true) {
+                delay(OTHER_HAND_WAIT_MIN_MS + rng.nextLong(OTHER_HAND_WAIT_JITTER_MS))
+                if (peakPreEventActive || peakEpisodeActive) continue
+                val current = if (otherLeft) leftArmPose else rightArmPose
+                if (current != BlossomArmPose.REST && current != mine) continue
+                val roll = rng.nextFloat()
+                val next = when {
+                    current != BlossomArmPose.REST -> BlossomArmPose.REST
+                    roll < 0.50f -> BlossomArmPose.RUB_CLITORIS
+                    roll < 0.82f -> BlossomArmPose.GRAB_BREAST
+                    else -> BlossomArmPose.REST
+                }
+                if (next != current) {
+                    setSideArmPose(isLeft = otherLeft, targetPose = next)
+                    mine = next
+                }
+                if (next != BlossomArmPose.REST) delay(OTHER_HAND_HOLD_MIN_MS + rng.nextLong(OTHER_HAND_HOLD_JITTER_MS))
+            }
+        } finally {
+            // Letting go of the toy: a hand that was busy because of it comes back to rest.
+            val current = if (otherLeft) leftArmPose else rightArmPose
+            if (mine != null && mine != BlossomArmPose.REST && current == mine) {
+                setSideArmPose(isLeft = otherLeft, targetPose = BlossomArmPose.REST)
+            }
+        }
+    }
+
+    // While she plays with a toy or rubs herself she now and then tips her head down and looks to watch, then back.
+    val selfPlaying = showExperimentalLegs && (
+        leftArmPose == BlossomArmPose.HOLD_TOY || rightArmPose == BlossomArmPose.HOLD_TOY ||
+            leftArmPose == BlossomArmPose.RUB_CLITORIS || rightArmPose == BlossomArmPose.RUB_CLITORIS
+        )
+    LaunchedEffect(selfPlaying) {
+        suspend fun easeWatch(to: Float, ms: Long) {
+            val from = watchDown.floatValue
+            val steps = (ms / 16L).coerceAtLeast(1L)
+            for (i in 1..steps) {
+                val q = i.toFloat() / steps
+                watchDown.floatValue = from + (to - from) * (q * q * (3f - 2f * q))
+                delay(16L)
+            }
+        }
+        if (!selfPlaying) {
+            if (watchDown.floatValue > 0f) easeWatch(0f, 700L)
+            return@LaunchedEffect
+        }
+        val rng = kotlin.random.Random(System.nanoTime() xor 0x5EED_7A7CL)
+        try {
+            while (true) {
+                delay(WATCH_WAIT_MIN_MS + rng.nextLong(WATCH_WAIT_JITTER_MS))
+                if (peakEpisodeActive) continue
+                easeWatch(0.75f + 0.25f * rng.nextFloat(), 650L + rng.nextLong(450L))
+                delay(WATCH_HOLD_MIN_MS + rng.nextLong(WATCH_HOLD_JITTER_MS))
+                easeWatch(0f, 850L + rng.nextLong(400L))
+            }
+        } finally {
+            watchDown.floatValue = 0f
         }
     }
 
@@ -3157,10 +3272,56 @@ fun InteractiveVulva3DCanvas(
     //  - HR > 100 BPM: soft "mmm" hums
     //  - 136 -> 152 BPM (Phase 1 pre-event): higher-pitched buildup moans (+ rare HR-scaled word)
     //  - 152 BPM leg-slam & climax (Phase 2): immediate pleasurable screams/moans + occasional random HR-scaled words
-    // The vibrator's moans share the plug's voice.
-    val anyMoanActive = plugMoanActive || toyMoanActive
+    // Moans come only while her heart rate is up and someone (you or she) is touching her somewhere sensitive, and
+    // then only now and then (see playPlugMoans), not with every movement.
+    LaunchedEffect(showExperimentalLegs) {
+        if (!showExperimentalLegs) {
+            touchMoanArmed = false
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(150L)
+            val now = System.currentTimeMillis()
+            val hr = sessionState.heartRateBpm
+            val armed = now - sensitiveTouchMs[0] < TOUCH_MOAN_HOLD_MS && hr >= TOUCH_MOAN_MIN_BPM &&
+                !peakPreEventActive && !peakEpisodeActive
+            if (armed != touchMoanArmed) touchMoanArmed = armed
+            touchMoanIntensity = (0.55f * sensitiveLevel[0] +
+                0.45f * ((hr - TOUCH_MOAN_MIN_BPM) / (PEAK_EPISODE_TRIGGER_BPM - TOUCH_MOAN_MIN_BPM))).coerceIn(0f, 1f)
+            sensitiveLevel[0] *= 0.94f
+        }
+    }
+    // Her mouth opens with each moan, in time with the sound: a little ahead of it, swelling through it, closing
+    // softly after. (The climax has its own mouth choreography.)
+    LaunchedEffect(showExperimentalLegs) {
+        if (!showExperimentalLegs) {
+            moanMouth.floatValue = 0f
+            return@LaunchedEffect
+        }
+        var lastNs = System.nanoTime()
+        while (true) {
+            delay(24L)
+            val nowNs = System.nanoTime()
+            val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+            lastNs = nowNs
+            val now = System.currentTimeMillis()
+            val start = peakAudioEngine.moanStartMs
+            val end = peakAudioEngine.moanEndMs
+            val speaking = !peakEpisodeActive && now >= start - MOAN_MOUTH_LEAD_MS && now <= end
+            val target = if (speaking) {
+                val q = ((now - start).toFloat() / max(1L, end - start).toFloat()).coerceIn(0f, 1f)
+                (MOAN_MOUTH_MIN + MOAN_MOUTH_RANGE * peakAudioEngine.moanStrength) * (0.72f + 0.28f * sin(q * PI.toFloat()))
+            } else {
+                0f
+            }
+            val cur = moanMouth.floatValue
+            val next = cur + (target - cur) * min(1f, dt * (if (target > cur) 16f else 5f))
+            moanMouth.floatValue = if (!speaking && next < 0.003f) 0f else next
+        }
+    }
+    val anyMoanActive = touchMoanArmed
     val latestPlugMoanActive by rememberUpdatedState(anyMoanActive)
-    val latestPlugMoanIntensity by rememberUpdatedState(maxOf(plugMoanIntensity, toyMoanIntensity))
+    val latestPlugMoanIntensity by rememberUpdatedState(touchMoanIntensity)
     LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive, anyMoanActive) {
         peakAudioEngine.voiceClipSet = voiceClipSet
         if (!showExperimentalLegs || !peakAudioEnabled) {
@@ -7318,9 +7479,10 @@ fun InteractiveVulva3DCanvas(
                                                 clitoralRubAngleRad = clitoralRubAngleState.floatValue,
                                                 clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue,
                                                 headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
-                                                headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
+                                                headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value +
+                                                    WATCH_HEAD_PITCH * watchDown.floatValue).coerceIn(-1f, 1f),
                                                 headRollOffset = idleHeadRoll.value + settleHeadRoll.value + peakHeadRoll.value,
-                                                mouthOpen = max(peakMouthOpen.value, manualMouthOpen.value).coerceIn(0f, 1f),
+                                                mouthOpen = max(max(peakMouthOpen.value, manualMouthOpen.value), moanMouth.floatValue).coerceIn(0f, 1f),
                                                 eyeBlink = eyeBlink.value,
                                                 leftGluteX = leftGluteX.value,
                                                 leftGluteY = leftGluteY.value,
@@ -10254,6 +10416,8 @@ private class BlossomViewportAnimatables(
     val urineFlow: androidx.compose.runtime.MutableFloatState,
     val urinePhase: androidx.compose.runtime.MutableFloatState,
     val urinePuddle: androidx.compose.runtime.MutableFloatState,
+    val moanMouth: androidx.compose.runtime.MutableFloatState,
+    val watchDown: androidx.compose.runtime.MutableFloatState,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
     val leftGluteY: Animatable<Float, AnimationVector1D>,
     val rightGluteX: Animatable<Float, AnimationVector1D>,
@@ -10396,7 +10560,8 @@ private fun BlossomGlViewportSync(
             ).coerceIn(-1f, 1f),
         headPitch = (
             animatables.headPitch.value + animatables.idleHeadPitch.value +
-                animatables.settleHeadPitch.value + animatables.peakHeadPitch.value
+                animatables.settleHeadPitch.value + animatables.peakHeadPitch.value +
+                WATCH_HEAD_PITCH * animatables.watchDown.floatValue
             ).coerceIn(-1f, 1f),
         eyeBlink = animatables.eyeBlink.value,
         leftGluteX = animatables.leftGluteX.value,
@@ -10425,7 +10590,8 @@ private fun BlossomGlViewportSync(
         vulvaRealism = sessionState.vulvaRealism,
         betaBreastSizeBoost = sessionState.effectiveBreastSizeBoost,
         eyeGazeX = (animatables.eyeGazeX.value + animatables.anticipationGazeX.value).coerceIn(-1f, 1f),
-        eyeGazeY = (animatables.eyeGazeY.value + animatables.anticipationGazeY.value).coerceIn(-1f, 1f),
+        eyeGazeY = (animatables.eyeGazeY.value + animatables.anticipationGazeY.value -
+            WATCH_GAZE_DOWN * animatables.watchDown.floatValue).coerceIn(-1f, 1f),
         headRollOffset = animatables.idleHeadRoll.value + animatables.settleHeadRoll.value + animatables.peakHeadRoll.value,
         faceWarmth = animatables.faceWarmth.value,
         faceBrow = animatables.faceBrow.value,
@@ -10460,7 +10626,7 @@ private fun BlossomGlViewportSync(
         rightArmShift = animatables.peakArmShiftR.value,
         leftFingerCurl = animatables.peakFingerCurlL.value,
         rightFingerCurl = animatables.peakFingerCurlR.value,
-        mouthOpen = max(animatables.peakMouthOpen.value, animatables.manualMouthOpen.value).coerceIn(0f, 1f),
+        mouthOpen = max(max(animatables.peakMouthOpen.value, animatables.manualMouthOpen.value), animatables.moanMouth.floatValue).coerceIn(0f, 1f),
         betaRealismLayeredHair = sessionState.betaRealismLayeredHair,
         betaRealismEyesAndLashes = sessionState.betaRealismEyesAndLashes,
         betaRealismContactShadows = sessionState.betaRealismContactShadows,

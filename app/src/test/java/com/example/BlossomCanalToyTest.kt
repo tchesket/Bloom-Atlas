@@ -152,21 +152,19 @@ class BlossomCanalToyTest {
     }
 
     @Test
-    fun theVibratorStirsHerLikeThePlugAndTheTamponDoesNot() {
+    fun theToysStirHerEnoughToClimaxAndTheTamponDoesNot() {
         for (ins in floatArrayOf(0f, 0.5f, 1f)) {
             assertEquals(0f, BlossomCanalToyBuilder.stimulusLevel(tamp, ins, 1f, false), 0f)
+            // Held still and off: more the deeper it is.
+            assertEquals(0.36f + 0.44f * ins, BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0f, false), 1e-6f)
             // The dildo stirs her exactly as the vibrator does when it is switched off.
             assertEquals(BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0.7f, false), BlossomCanalToyBuilder.stimulusLevel(dildo, ins, 0.7f, false), 0f)
-            // Held still and off: the plug's resting level for that depth; vibrating counts as full motion.
-            assertEquals(0.30f + 0.48f * ins, BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0f, false), 1e-6f)
-            assertEquals((0.52f + 0.48f * ins).coerceAtMost(1f), BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0f, true), 1e-6f)
             // Far more than the speculum's mild, clinical share.
-            assertEquals(
-                1f / BlossomSpeculumBuilder.AROUSAL_SHARE,
-                BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0.5f, false) / BlossomSpeculumBuilder.stimulusLevel(ins, 0.5f),
-                1e-4f
-            )
+            assertTrue(BlossomCanalToyBuilder.stimulusLevel(vib, ins, 0.5f, false) > 2.5f * BlossomSpeculumBuilder.stimulusLevel(ins, 0.5f))
         }
+        // Deep and vigorous, or a running vibrator held deep: full stimulation (climax needs about 0.9).
+        assertEquals(1f, BlossomCanalToyBuilder.stimulusLevel(dildo, 0.8f, 2f, false), 1e-6f)
+        assertEquals(1f, BlossomCanalToyBuilder.stimulusLevel(vib, 0.8f, 0f, true), 1e-6f)
     }
 
     @Test

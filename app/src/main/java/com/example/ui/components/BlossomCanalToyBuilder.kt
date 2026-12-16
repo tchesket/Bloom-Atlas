@@ -478,13 +478,14 @@ internal object BlossomCanalToyBuilder {
     fun applyDrag(insert: Float, delta: Float): Float = (insert.coerceIn(0f, 1f) + delta).coerceIn(0f, 1f)
 
     /**
-     * Stimulus from the vibrator or dildo, the same as the butt plug's for the same depth and motion; while the
-     * vibrator vibrates it counts as full motion even when held still. The tampon gives none.
+     * Stimulus from the vibrator or dildo: deeper and faster is more, and deep, vigorous use (or a running vibrator
+     * held deep) reaches full stimulation, enough to take her to climax. While the vibrator vibrates it counts as
+     * full motion even when held still. The tampon gives none.
      */
     fun stimulusLevel(kind: Int, insert: Float, speedPerSec: Float, vibrating: Boolean): Float {
         if (!isToy(kind)) return 0f
         val motion = if (vibrating) 1f else min(1f, abs(speedPerSec) * 0.6f)
-        return (0.30f + 0.48f * insert.coerceIn(0f, 1f) + 0.22f * motion).coerceIn(0f, 1f)
+        return (0.36f + 0.44f * insert.coerceIn(0f, 1f) + 0.30f * motion).coerceIn(0f, 1f)
     }
 
     private fun put(d: FloatArray, i: Int, f: BlossomSpeculumBuilder.SpeculumFrame, a: Float, u: Float, v: Float, mu: Float, mv: Float, zone: Float) {
