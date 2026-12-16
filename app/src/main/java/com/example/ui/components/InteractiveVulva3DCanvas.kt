@@ -9348,8 +9348,12 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
             "toggle_vr_closer_rest", realism.closerRest
         ) { realism.copy(closerRest = it) },
         VulvaRealismRow(
+            "Shallower vestibule", "A shallower vestibule whose sides slope gently up to the inner labia, instead of a deep, steep-walled trench",
+            "toggle_vr_shallow_vestibule", realism.shallowVestibule
+        ) { realism.copy(shallowVestibule = it) },
+        VulvaRealismRow(
             "Vaginal canal", "Models the canal behind the opening, with folded walls and the cervix at its end. " +
-                "Best seen with \"Closed vaginal opening\" off; with it on, the canal stays a closed slit",
+                "At rest the opening is a shut slit; the canal shows only as far as it gapes, so best seen with \"Closed vaginal opening\" off",
             "toggle_vr_vaginal_canal", realism.vaginalCanal
         ) { realism.copy(vaginalCanal = it) }
     )

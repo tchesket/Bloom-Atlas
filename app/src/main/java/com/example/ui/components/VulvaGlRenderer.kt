@@ -4947,24 +4947,36 @@ class VulvaGlTextureView(
                     mucoGrain = m0;
                     mucoWet = vnoise3(skinPos * vec3(15.0, 10.0, 15.0) + vec3(9.3, 2.2, 5.0));
                 }
-                // Beta Lab "Tissue texture": fine tension lines running with the stretch while the labia are spread.
+                // Beta Lab "Tissue texture": a few fine, uneven creases running with the stretch on the inner tissue while
+                // the labia are spread: wavy, broken and irregularly spaced, never even stripes across the skin.
                 float stretchLine = 0.0;
                 float stretchW = uVulvaRealism2.z * smoothstep(0.15, 0.85, uStretch) * uMeshSurfaceFlags.z *
-                    (1.0 - uIsGlansMesh) * (0.45 + 0.55 * mucosa) * (1.0 - smoothstep(0.30, 0.42, abs(skinPos.x))) *
+                    (1.0 - uIsGlansMesh) * smoothstep(0.30, 0.80, mucosa) * (1.0 - smoothstep(0.30, 0.42, abs(skinPos.x))) *
                     smoothstep(-0.62, -0.50, skinPos.y) * (1.0 - smoothstep(0.22, 0.34, skinPos.y)) *
                     (0.4 + 0.6 * smoothstep(0.03, 0.15, abs(skinPos.x)));
                 if (stretchW > 0.01) {
                     float s0 = 0.0, sx = 0.0, sy = 0.0;
                     for (int sp = 0; sp < 3; sp++) {
                         vec3 q = skinPos + (sp == 1 ? vec3(0.0015, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.0015, 0.0) : vec3(0.0)));
-                        float yy = q.y * 240.0 + vnoise3(q * vec3(6.0, 18.0, 6.0) + vec3(1.9, 0.0, 6.1)) * 7.0;
-                        float dash = smoothstep(0.34, 0.66, vnoise3(q * vec3(34.0, 85.0, 34.0) + vec3(4.4, 1.0, 2.0))) *
-                            smoothstep(0.12, 0.50, vnoise3(q * vec3(13.0, 26.0, 13.0) + vec3(0.7, 3.3, 9.1)));
-                        float v = pow(abs(sin(yy)), 5.0) * dash;
+                        float r = 1.0 - abs(2.0 * vnoise3(q * vec3(24.0, 92.0, 24.0) + vec3(1.9, 0.0, 6.1)) - 1.0);
+                        float dash = smoothstep(0.58, 0.84, vnoise3(q * vec3(30.0, 64.0, 30.0) + vec3(4.4, 1.0, 2.0))) *
+                            smoothstep(0.35, 0.75, vnoise3(q * vec3(11.0, 20.0, 11.0) + vec3(0.7, 3.3, 9.1)));
+                        float v = pow(r, 9.0) * dash;
                         if (sp == 0) s0 = v; else if (sp == 1) sx = v; else sy = v;
                     }
-                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 14.0);
-                    stretchLine = s0 * stretchW;
+                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 3.0);
+                    stretchLine = s0 * stretchW * 0.4;
+                }
+                // Beta Lab "Tissue texture": gentle broad undulation, so wide stretches of skin and mucosa do not shade
+                // as one even sheet with a single smooth highlight.
+                float undW = uVulvaRealism2.z * uMeshSurfaceFlags.z * (1.0 - uIsGlansMesh) * max(mucoTex, pelvicSkinZone) * resolved;
+                if (undW > 0.01) {
+                    vec3 uf = vec3(11.0, 7.0, 11.0);
+                    vec3 uo = vec3(3.3, 1.7, 8.2);
+                    float u0 = vnoise3(skinPos * uf + uo);
+                    float ux = vnoise3((skinPos + vec3(0.006, 0.0, 0.0)) * uf + uo);
+                    float uy = vnoise3((skinPos + vec3(0.0, 0.006, 0.0)) * uf + uo);
+                    rawGrad += vec3(u0 - ux, u0 - uy, 0.0) * (undW * mix(1.2, 6.0, mucosa));
                 }
                 float microFade = 1.0 - bodySkin * smoothstep(0.007, 0.018, pixelSpan);
                 float nMicro = (microFade > 0.0001) ? mix(0.5, vnoise3(skinPos * 62.0), microFade) : 0.5;
@@ -5579,9 +5591,14 @@ ${analCreaseGlsl()}
                     // Paler follicle tops, shaved stubble in some, and a few short fine hairs on the outer labia and perineum.
                     float hz = pelvicSkinZone * (1.0 - smoothstep(0.36, 0.56, abs(vRestPos.x))) *
                         smoothstep(-1.15, -0.95, vRestPos.y) * (1.0 - smoothstep(0.55, 0.85, vRestPos.y));
+                    // The pubic hair slider: bare follicles at 0, stubble and short fine hairs at the default, and more,
+                    // longer, darker hairs above it.
+                    float hairS = clamp(uPubicHair, 0.0, 1.0);
+                    float hGrow = smoothstep(0.02, 0.45, hairS);
+                    float hBush = clamp((hairS - 0.45) / 0.55, 0.0, 1.0);
                     albedo *= 1.0 + 0.10 * min(folH, 1.0) * pelvicSkinZone;
-                    albedo = mix(albedo, albedo * vec3(0.55, 0.50, 0.47), folStub * hz * 0.45);
-                    if (hz > 0.02 && pixelSpan < 0.006) {
+                    albedo = mix(albedo, albedo * vec3(0.55, 0.50, 0.47), folStub * hz * 0.45 * hGrow);
+                    if (hz * hGrow > 0.02 && pixelSpan < 0.006) {
                         vec2 hp = vRestPos.xy * 17.0;
                         vec2 hb = floor(hp);
                         float hw = max(0.009, pixelSpan * 12.0);
@@ -5591,17 +5608,17 @@ ${analCreaseGlsl()}
                             float r1 = hash31(vec3(c, 3.1));
                             float r2 = hash31(vec3(c, 5.7));
                             float r3 = hash31(vec3(c, 8.9));
-                            if (r3 < 0.5) {
+                            if (r3 < 0.5 + 0.35 * hBush) {
                                 float ang = -1.5708 + (r1 - 0.5) * 1.9 - sign(vRestPos.x) * 0.25;
                                 vec2 dir = vec2(cos(ang), sin(ang));
                                 vec2 d = hp - c - vec2(r1, r2);
-                                float len = 0.3 + 0.5 * r2;
+                                float len = min((0.3 + 0.5 * r2) * (0.6 + 0.4 * hGrow + 0.35 * hBush), 0.98);
                                 float t = clamp(dot(d, dir), 0.0, len);
                                 vec2 off = d - dir * t - vec2(-dir.y, dir.x) * (r3 - 0.25) * 1.4 * t * t;
                                 hm = max(hm, (1.0 - smoothstep(hw * 0.5, hw, length(off))) * (1.0 - 0.6 * t / len));
                             }
                         }
-                        albedo = mix(albedo, albedo * vec3(0.30, 0.25, 0.22), hm * hz * clamp(0.016 / hw, 0.3, 0.85));
+                        albedo = mix(albedo, albedo * vec3(0.30, 0.25, 0.22), hm * hz * clamp(0.016 / hw, 0.3, 0.85) * min(hGrow * (1.0 + 0.25 * hBush), 1.0));
                     }
                 }
                 // Apply Option #8 (dorsal hood) & Option #9 (upper hood–mons patch + shoulders) harmonization into surrounding mons pubis skin
@@ -6909,9 +6926,11 @@ ${analCreaseGlsl()}
                 // Beta Lab "Tissue texture": satin rather than glassy inner tissue; the glans keeps its wet glint.
                 if (uVulvaRealism2.z > 0.5) {
                     float satin = mucosa * (1.0 - uIsGlansMesh);
-                    wetSharpSpec *= (1.0 - 0.50 * satin) * mix(1.0, 0.40 + 1.1 * smoothstep(0.30, 0.75, mucoGrain), mucoTex) *
-                        mix(1.0, 0.40 + 1.2 * smoothstep(0.25, 0.80, mucoWet), mucoTex);
-                    broadSpec *= 1.0 - 0.20 * satin;
+                    // Gloss varies over broad patches, so highlights break up instead of lying evenly over whole surfaces.
+                    float glossVar = 0.35 + 0.95 * vnoise3(skinPos * vec3(6.5, 4.2, 6.5) + vec3(2.7, 8.1, 0.6));
+                    wetSharpSpec *= (1.0 - 0.62 * satin) * mix(1.0, 0.40 + 1.1 * smoothstep(0.30, 0.75, mucoGrain), mucoTex) *
+                        mix(1.0, 0.40 + 1.2 * smoothstep(0.25, 0.80, mucoWet), mucoTex) * mix(1.0, glossVar, satin);
+                    broadSpec *= (1.0 - 0.28 * satin) * mix(1.0, 0.55 + 0.6 * glossVar, max(satin, pelvicSkinZone * 0.6));
                 }
 
                 // Soft studio rim light + subtle matte-velvet peach-fuzz Fresnel wrap across dry skin silhouettes

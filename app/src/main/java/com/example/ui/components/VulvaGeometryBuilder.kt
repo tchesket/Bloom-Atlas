@@ -926,6 +926,10 @@ class VulvaAnatomySceneMesh {
         var cavityOpen = 0f
         /** How far the vaginal opening itself parts: [cavityOpen], or a small share of it with "Closed vaginal opening". */
         var introGape = 0f
+        /** The opening is a potential space: at rest its sides meet in a slit, parting only as it gapes. */
+        var slitOpening = false
+        /** How far the slit has parted into a hole, 0 shut .. 1 the full gaping opening. */
+        var holeOpen = 1f
         var leftSpread = 0f
         var rightSpread = 0f
         var contBase = 0f
@@ -1010,6 +1014,8 @@ class VulvaAnatomySceneMesh {
         var uR2 = 0f
         var uSlitR2 = 0f
         var iR2 = 0f
+        /** [iR2] measured against the parted hole rather than the whole opening (the same unless [VulvaDetailFrameParams.slitOpening]). */
+        var iHoleR2 = 0f
         var anusShiftY = 0f
         var rapheSpan = 0f
         var anusMucosaHint = 0f
@@ -3126,6 +3132,8 @@ class VulvaAnatomySceneMesh {
         // Closed vaginal opening: the vagina is a potential space, so spreading the labia exposes the vestibule but the
         // opening stays a closed slit, widening only a little.
         p.introGape = if (s.vulvaRealism.closedOpening) p.cavityOpen * CLOSED_OPENING_GAPE else p.cavityOpen
+        p.slitOpening = s.vulvaRealism.closedOpening || s.vulvaRealism.vaginalCanal
+        p.holeOpen = if (p.slitOpening) smoothStep(0f, SLIT_FULL_GAPE, p.introGape) else 1f
         p.leftSpread = s.leftOuter * 0.22f + s.leftInner * 0.048f
         p.rightSpread = s.rightOuter * 0.22f + s.rightInner * 0.048f
         if (s.vulvaRealism.pressTogether) {
@@ -3620,14 +3628,19 @@ class VulvaAnatomySceneMesh {
         val foldS = w.foldS
 
         val concaveBowl = 1f - vestEllipse.coerceIn(0f, 1f)
-        val baseCleftRecess = (0.098f + 0.032f * cavityOpen) * insideVestibule + 0.032f * concaveBowl
+        // Shallower vestibule: the basin's floor sits higher and its sides slope up over a wider band, instead of a
+        // deep trench walled in by a steep step under each inner labium.
+        val shallow = s.vulvaRealism.shallowVestibule
+        val wallMask = if (shallow) (1f - smoothStep(SHALLOW_WALL_START, SHALLOW_WALL_END, vestEllipse)).coerceIn(0f, 1f) else insideVestibule
+        val shallowMul = if (shallow) SHALLOW_DEPTH else 1f
+        val baseCleftRecess = ((0.098f + 0.032f * cavityOpen) * wallMask + 0.032f * concaveBowl) * shallowMul
         val basinRecess: Float
         val softVestContour: Float
         if (p.concavityActive) {
             val reduce = p.concavityReduce
             val softVestWall = (1f - smoothStep(0.16f, 1.36f, vestEllipse)).coerceIn(0f, 1f)
-            val rimWall = insideVestibule * (1f - 0.68f * reduce) + softVestWall * (0.68f * reduce)
-            basinRecess = ((0.098f + 0.032f * cavityOpen) * rimWall + 0.032f * concaveBowl * p.concavityC) * p.concavityDepthScale
+            val rimWall = if (shallow) wallMask else insideVestibule * (1f - 0.68f * reduce) + softVestWall * (0.68f * reduce)
+            basinRecess = ((0.098f + 0.032f * cavityOpen) * rimWall + 0.032f * concaveBowl * p.concavityC) * p.concavityDepthScale * shallowMul
             softVestContour = if (insideVestibule > 1e-6f) {
                 val puDx = (x - vestCenter * 0.35f) / 0.062f
                 val puDy = (y - 0.04f) / 0.135f
@@ -3643,6 +3656,12 @@ class VulvaAnatomySceneMesh {
         val cleftRecess = basinRecess * upperTaperMul
         val savedBasinDepthForIntroitus = ((baseCleftRecess * upperTaperMul) - cleftRecess).coerceAtLeast(0f)
         var dz = -cleftRecess
+        if (shallow) {
+            // Ease the edge where the floor meets the inner labia's slope, so it rounds over instead of breaking into a
+            // bright ridge running down each side.
+            val eD = (sqrt(vestEllipse) - SHALLOW_EDGE_R) * (1f / SHALLOW_EDGE_W)
+            if (eD * eD < 16f) dz -= SHALLOW_EDGE_EASE * fastExpNeg(eD * eD) * smoothBell(y, -0.42f, 0.22f, 0.10f)
+        }
 
         val sulcusLeftCenter: Float
         val sulcusRightCenter: Float
@@ -3744,21 +3763,34 @@ class VulvaAnatomySceneMesh {
             introRx = p.baseIntroRx
             introRy = p.baseIntroRy
         }
-        w.introRx = introRx
-        w.introRy = introRy
         val iDx = (x - vestCenter * 0.45f) / introRx
         val iDy = (y - (-0.21f)) / introRy
         val iR2 = iDx * iDx + iDy * iDy
         w.iR2 = iR2
+        // Closed or canal: the well, its folds, its shadow and the canal's cut follow the hole, which is a thin slit
+        // at rest (the sides meeting) and opens out to the whole opening only as it gapes.
+        // Fully parted, the hole is the whole opening, exactly as without the slit.
+        val slit = p.slitOpening && p.holeOpen < 1f
+        val holeOpen = p.holeOpen
+        val holeRx = if (slit) introRx * (SLIT_REST_WIDTH + (1f - SLIT_REST_WIDTH) * holeOpen) else introRx
+        val holeRy = if (slit) introRy * (SLIT_REST_LENGTH + (1f - SLIT_REST_LENGTH) * holeOpen) else introRy
+        w.introRx = holeRx
+        w.introRy = holeRy
+        val hDx = if (slit) (x - vestCenter * 0.45f) / holeRx else iDx
+        val hDy = if (slit) (y - (-0.21f)) / holeRy else iDy
+        val iHoleR2 = if (slit) hDx * hDx + hDy * hDy else iR2
+        w.iHoleR2 = iHoleR2
         var introEnvelope = 0f
-        if (iR2 < 16f) {
+        if (iR2 < 16f || iHoleR2 < 16f) {
             val iAngle = fastAtan2(iDy, iDx)
             // Experimental: the opening's outline follows the same uneven tags as its rim, not an even star.
             val coronaWave = if (s.vulvaRealism.openingDetail) {
                 1f - 0.10f * (introitusTags(iAngle) - 0.30f)
             } else 1f + 0.12f * fastSin(iAngle * 5f + 0.5f) + 0.06f * fastCos(iAngle * 9f - 0.4f)
-            introEnvelope = fastExpNeg((iR2 / (coronaWave * coronaWave)) * 1.75f)
-            dz -= ((0.135f + 0.24f * introGape) + savedBasinDepthForIntroitus) * introEnvelope
+            introEnvelope = fastExpNeg((iHoleR2 / (coronaWave * coronaWave)) * 1.75f)
+            val wellDepth = (0.135f + 0.24f * introGape) + savedBasinDepthForIntroitus
+            // Shut, the slit is only a shallow crease, nearly flush with the floor; it sinks as it parts.
+            dz -= (if (slit) SLIT_REST_DEPTH + (wellDepth - SLIT_REST_DEPTH) * holeOpen else wellDepth) * introEnvelope
             if (insideVestibule > 1e-6f) {
                 val iR = sqrt(iR2)
                 val tissueV = s.vulvaRealism.lifelikeTissue
@@ -3771,15 +3803,16 @@ class VulvaAnatomySceneMesh {
                     val rimRelief = if (detailV) {
                         0.020f + INTRO_TAG_HEIGHT * (introitusTags(iAngle) - 0.30f)
                     } else (if (tissueV) 0.025f else 0.018f) + 0.010f * fastSin(iAngle * 6f + 0.3f)
-                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (detailV) 0.55f + 0.45f * introGape else 0.40f + 0.60f * introGape)
+                    dz += fastExpNeg(cRimD * cRimD) * rimRelief * insideVestibule * (if (detailV) 0.55f + 0.45f * introGape else 0.40f + 0.60f * introGape) *
+                        (if (slit) 0.35f + 0.65f * holeOpen else 1f)
                 }
             }
-            if (iR2 < 0.88f) {
+            if (iHoleR2 < 0.88f) {
                 // Experimental: soft transverse folds (rugae) just inside, wavy and uneven, instead of straight stripes.
                 val inner = if (s.vulvaRealism.openingDetail) {
-                    0.007f * fastSin(iDy * 7.5f + 1.2f * fastSin(iDx * 3.1f + iDy * 1.7f) + 0.4f * fastSin(iDy * 17f))
+                    0.007f * fastSin(hDy * 7.5f + 1.2f * fastSin(hDx * 3.1f + hDy * 1.7f) + 0.4f * fastSin(hDy * 17f))
                 } else 0.008f * fastSin(y * 62f + x * 12f)
-                dz += inner * (1f - iR2) * (0.35f + 0.65f * introGape)
+                dz += inner * (1f - iHoleR2) * (0.35f + 0.65f * introGape)
             }
         }
 
@@ -4078,9 +4111,11 @@ class VulvaAnatomySceneMesh {
 
         val closedCleftDarkening = (1f - p.cavityOpen * 0.72f) * effVestMask * 0.42f
         // Experimental: the opening's darkness stays inside the opening (lit rim) and the meatus shadow is a slit.
+        // A shut slit casts only a thin crease of shadow, not a dark pit.
         val introAo = (if (s.vulvaRealism.lifelikeTissue) {
-            if (w.iR2 < 6f) fastExpNeg(w.iR2 * 2.6f) * 0.92f else 0f
-        } else if (w.iR2 < 10.4f) fastExpNeg(w.iR2 * 1.55f) * 0.84f else 0f) *
+            if (w.iHoleR2 < 6f) fastExpNeg(w.iHoleR2 * 2.6f) * 0.92f else 0f
+        } else if (w.iHoleR2 < 10.4f) fastExpNeg(w.iHoleR2 * 1.55f) * 0.84f else 0f) *
+            (if (p.slitOpening && p.holeOpen < 1f) 0.55f + 0.45f * p.holeOpen else 1f) *
             // With the canal modelled, its own depth supplies the darkness; the opening needs only half the painted shadow.
             (if (s.vulvaRealism.vaginalCanal) 0.5f else 1f)
         val urethralAo = if (s.vulvaRealism.lifelikeTissue) {
@@ -5360,6 +5395,21 @@ class VulvaAnatomySceneMesh {
         private const val LABIA_PULL_SOLVE_STEPS = 12
         /** Share of the spread that reaches the vaginal opening with "Closed vaginal opening" on. */
         private const val CLOSED_OPENING_GAPE = 0.12f
+        /** Shallower vestibule: share of the basin's depth kept, and where its sloping sides start and end (vestibule ellipse). */
+        private const val SHALLOW_DEPTH = 0.62f
+        private const val SHALLOW_WALL_START = 0.05f
+        private const val SHALLOW_WALL_END = 1.50f
+        /** Shallower vestibule: the soft trough that rounds over the floor's edge (depth, ring radius and width, ellipse units). */
+        private const val SHALLOW_EDGE_EASE = 0.006f
+        private const val SHALLOW_EDGE_R = 1.14f
+        private const val SHALLOW_EDGE_W = 0.17f
+        /** Gape at which the slit has fully parted into the open hole. */
+        private const val SLIT_FULL_GAPE = 0.30f
+        /** The shut slit's half-width and half-length as shares of the opening's. */
+        private const val SLIT_REST_WIDTH = 0.28f
+        private const val SLIT_REST_LENGTH = 0.80f
+        /** Depth of the shut slit's crease below the vestibule floor (about a millimetre). */
+        private const val SLIT_REST_DEPTH = 0.010f
 
         /** Vaginal canal: the opening's centre height, ring segments, and rows (flare, entry, canal, vault). */
         internal const val CANAL_OPENING_Y = -0.21f
@@ -5547,18 +5597,18 @@ class VulvaAnatomySceneMesh {
         /** 1/|nz| of the perineal skin at the anus (anchor normal ≈ (0, -0.75, 0.66)): a skin distance along y projects to 0.66 of it. */
         internal const val ANUS_SKIN_Y_FORESHORTEN_INV = 1.5f
         internal const val RUB_PAD_HALF_SPAN_X = 0.026f
-        internal const val RUB_PRESS_DEPTH = 0.0068f
+        internal const val RUB_PRESS_DEPTH = 0.0080f
         internal const val RUB_PRESS_SIGMA_X = 0.020f
         internal const val RUB_PRESS_SIGMA_Y = 0.024f
-        internal const val RUB_BUNCH_HEIGHT = 0.0030f
+        internal const val RUB_BUNCH_HEIGHT = 0.0040f
         internal const val RUB_BUNCH_LEAD = 0.046f
         internal const val RUB_BUNCH_SIGMA_ALONG = 0.014f
         internal const val RUB_BUNCH_SIGMA_ACROSS = 0.048f
         /** Fraction of the fingers' circling offset the hood skin follows (it is held by the pads, tethered at its root). */
-        internal const val RUB_DRAG_GAIN = 0.60f
+        internal const val RUB_DRAG_GAIN = 0.85f
         internal const val RUB_DRAG_CENTRE_Y = 0.280f
-        internal const val RUB_DRAG_SIGMA_X = 0.090f
-        internal const val RUB_DRAG_SIGMA_Y = 0.100f
+        internal const val RUB_DRAG_SIGMA_X = 0.100f
+        internal const val RUB_DRAG_SIGMA_Y = 0.112f
         /** Pad midpoint height above the pressed skin: the pads rest in their dents instead of hovering. */
         internal const val RUB_CONTACT_LIFT = 0.0012f
         private val CONTACT_ALMOND_CURVE: Float = run {

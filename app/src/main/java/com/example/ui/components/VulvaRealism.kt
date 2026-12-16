@@ -42,16 +42,18 @@ data class VulvaRealism(
     val closerRest: Boolean = false,
     /**
      * Beta: the vaginal canal behind the opening, a tube with folded walls ending at the cervix, so a gaping opening
-     * shows the canal instead of a dark hole. With the closed opening on it stays a collapsed slit, as in life.
+     * shows the canal instead of a dark hole. At rest the opening is a shut slit, showing the canal only as it parts.
      */
     val vaginalCanal: Boolean = false,
+    /** A shallower vestibule whose sides slope gently up to the inner labia, instead of a deep, steep-walled trench. */
+    val shallowVestibule: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
         get() = listOf(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
-            legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal
+            legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule
         ).count { it }
 
     companion object {
@@ -61,10 +63,10 @@ data class VulvaRealism(
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
             openingDetail = true, closedOpening = true, fullerOuterLabia = true,
             legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true, closerRest = true,
-            vaginalCanal = true
+            vaginalCanal = true, shallowVestibule = true
         )
 
-        /** What the app starts with: every switch on except the smoother inner labia and the vaginal canal. */
-        val DEFAULT = ALL.copy(smoothInnerLabia = false, vaginalCanal = false)
+        /** What the app starts with: every switch on except the smoother inner labia. */
+        val DEFAULT = ALL.copy(smoothInnerLabia = false)
     }
 }

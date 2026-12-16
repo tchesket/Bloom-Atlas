@@ -39,8 +39,8 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(17, VulvaRealism.ALL.enabledCount)
-        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false, vaginalCanal = false), VulvaRealism.DEFAULT)
+        assertEquals(18, VulvaRealism.ALL.enabledCount)
+        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
@@ -177,9 +177,9 @@ class BlossomExperimentalVulvaTest {
     fun everySwitchOnKeepsItsRecordedLook() {
         val scene = VulvaAnatomySceneMesh()
         // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the natural
-        // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow;
-        // re-record only for an intended change.
-        val recorded = doubleArrayOf(271231.4276379946, 280367.39429407835, 272807.1281621414, 271344.5382500617, 275456.9373990026, 273354.8496562502)
+        // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow,
+        // and again for the shut slit opening, the shallower vestibule and the stronger rub; re-record only for an intended change.
+        val recorded = doubleArrayOf(273214.602797957, 282861.22509434016, 274366.4516339586, 273353.2120558125, 277535.1806462801, 275294.54362158454)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals("state $k: every switch on must keep its recorded look", recorded[k], got, abs(recorded[k]) * 1e-7)
@@ -205,7 +205,8 @@ class BlossomExperimentalVulvaTest {
             Triple("fuller outer labia", VulvaRealism(fullerOuterLabia = true), hoodBase),
             Triple("natural clitoral hood", VulvaRealism(naturalHood = true), hoodBase),
             Triple("tissue texture", VulvaRealism(tissueTexture = true), hoodBase),
-            Triple("anus detail", VulvaRealism(analDetail = true), hoodBase)
+            Triple("anus detail", VulvaRealism(analDetail = true), hoodBase),
+            Triple("shallower vestibule", VulvaRealism(shallowVestibule = true), hoodBase)
         )
         for ((name, r, st) in cases) {
             val off = meshFingerprint(scene, st)
@@ -880,19 +881,50 @@ class BlossomExperimentalVulvaTest {
 
     private fun spreadFully(st: VulvaDeformationState) = st.copy(leftOuter = 1f, rightOuter = 1f, leftInner = 1f, rightInner = 1f)
 
+    /** How far the opening's lowest point (within 1 mm of the midline) sits below the floor 0.03 out to the sides, at y = -0.21. */
+    private fun openingDip(scene: VulvaAnatomySceneMesh, st: VulvaDeformationState): Float {
+        val low = (-10..10).minOf { scene.evaluateVulvaDetailForTest(it * 0.001f, -0.21f, st)[0] }
+        val side = minOf(scene.evaluateVulvaDetailForTest(-0.03f, -0.21f, st)[0], scene.evaluateVulvaDetailForTest(0.03f, -0.21f, st)[0])
+        return side - low
+    }
+
     @Test
-    fun aClosedOpeningBarelyOpensWhenSpread() {
+    fun aClosedOpeningIsAShutSlitThatOnlyPartsALittleWhenSpread() {
         val scene = VulvaAnatomySceneMesh()
         for (others in listOf(VulvaRealism(), VulvaRealism.ALL)) {
-            val closed = hoodWith(others.copy(closedOpening = true))
-            val rest = openingProfile(scene, closed)
+            val closed = hoodWith(others.copy(closedOpening = true, vaginalCanal = false))
+            val gaping = hoodWith(others.copy(closedOpening = false, vaginalCanal = false))
+            // At rest the sides meet: a shallow crease nearly flush with the floor, not a pit.
+            val shut = openingDip(scene, closed)
+            val hole = openingDip(scene, gaping)
+            // (0.03 out takes in the vestibule's own curve as well, about 3 mm of it.)
+            assertTrue("shut, the opening is only a shallow dip ($shut)", shut <= 0.045f)
+            assertTrue("shut, it is far shallower than the gaping opening ($shut vs $hole)", shut < 0.25f * hole)
+            // Spread, it parts a little: deeper than shut, but far short of the gaping opening.
             val open = openingProfile(scene, spreadFully(closed))
-            assertTrue("closed opening widens ${open[1] / rest[1]}x (rest ${rest[1]}, spread ${open[1]})", open[1] <= 1.40f * rest[1])
-            assertTrue("closed opening deepens ${open[0] / rest[0]}x (rest ${rest[0]}, spread ${open[0]})", open[0] <= 1.25f * rest[0])
-            val gaping = hoodWith(others.copy(closedOpening = false))
-            val gRest = openingProfile(scene, gaping)
             val gOpen = openingProfile(scene, spreadFully(gaping))
+            assertTrue("spread, it parts a little (${open[0]} vs shut $shut)", open[0] > shut)
+            assertTrue("spread, it stays far shallower than gaping (${open[0]} vs ${gOpen[0]})", open[0] < 0.4f * gOpen[0])
+            assertTrue("spread, it stays far narrower than gaping (${open[1]} vs ${gOpen[1]})", open[1] < 0.6f * gOpen[1])
+            val gRest = openingProfile(scene, gaping)
             assertTrue("without the switch the opening still gapes: ${gOpen[1] / gRest[1]}x", gOpen[1] >= 2f * gRest[1])
+        }
+    }
+
+    @Test
+    fun aShallowerVestibuleRaisesTheFloorAndSoftensItsSides() {
+        val scene = VulvaAnatomySceneMesh()
+        val on = hoodWith(VulvaRealism.DEFAULT)
+        val off = hoodWith(VulvaRealism.DEFAULT.copy(shallowVestibule = false))
+        fun z(x: Float, y: Float, s: VulvaDeformationState) = scene.sampleBodySurfaceZForTest(x, y, s)
+        fun steepest(y: Float, s: VulvaDeformationState) = (0 until 16).maxOf { i ->
+            val x = 0.02f + i * 0.0025f
+            (z(x + 0.0025f, y, s) - z(x, y, s)) / 0.0025f
+        }
+        for (y in floatArrayOf(0.05f, -0.05f, -0.15f)) {
+            assertTrue("the floor rises at y=$y (${z(0.015f, y, off)} -> ${z(0.015f, y, on)})", z(0.015f, y, on) > z(0.015f, y, off) + 0.010f)
+            assertTrue("the sides slope more gently at y=$y (${steepest(y, off)} -> ${steepest(y, on)})", steepest(y, on) < 0.8f * steepest(y, off))
+            assertEquals("the outer labia stay where they were at y=$y", z(0.14f, y, off), z(0.14f, y, on), 1e-4f)
         }
     }
 
@@ -953,8 +985,8 @@ class BlossomExperimentalVulvaTest {
     }
 
     @Test
-    fun vaginalCanalIsAnOffByDefaultBetaThatLeavesTheShapeAlone() {
-        assertFalse(VulvaRealism.DEFAULT.vaginalCanal)
+    fun vaginalCanalIsAnOnByDefaultBetaThatLeavesTheShapeAlone() {
+        assertTrue(VulvaRealism.DEFAULT.vaginalCanal)
         val scene = VulvaAnatomySceneMesh()
         val off = canalOpen.copy(vulvaRealism = canalOpen.vulvaRealism.copy(vaginalCanal = false))
         scene.update(off, includeLithotomyBody = true)
@@ -1026,5 +1058,29 @@ class BlossomExperimentalVulvaTest {
         val closed = midLumen(canalOpen.copy(vulvaRealism = canalOpen.vulvaRealism.copy(closedOpening = true)))
         assertTrue("spread opening widens the canal ($rest -> $gaping)", gaping > rest * 1.5f)
         assertTrue("closed opening keeps it a slit ($closed vs $gaping)", closed < gaping * 0.6f)
+    }
+
+    @Test
+    fun theCanalCutIsAThinSlitWhenShutAndOpensWithTheGape() {
+        val scene = VulvaAnatomySceneMesh()
+        fun cut(spread: Float, closed: Boolean): FloatArray {
+            val st = canalOpen.copy(
+                vulvaRealism = canalOpen.vulvaRealism.copy(closedOpening = closed),
+                leftOuter = spread, rightOuter = spread, leftInner = spread, rightInner = spread
+            )
+            scene.update(st, includeLithotomyBody = true)
+            return scene.vaginalCanalCut.copyOf()
+        }
+        val shut = cut(0f, false)
+        assertTrue("shut, the cut is a thin slit (${shut[0]} wide, ${shut[1]} long)", shut[0] < 0.008f && shut[0] < 0.15f * shut[1])
+        var prev = shut[0]
+        for (sp in floatArrayOf(0.1f, 0.2f, 0.35f, 0.6f, 1f)) {
+            val w = cut(sp, false)[0]
+            assertTrue("the cut widens with the gape (spread $sp: $prev -> $w)", w >= prev)
+            prev = w
+        }
+        assertTrue("gaping, the cut is the whole opening ($prev vs shut ${shut[0]})", prev > 5f * shut[0])
+        val closedSpread = cut(1f, true)[0]
+        assertTrue("with the closed opening a full spread parts it only a little ($closedSpread)", closedSpread > shut[0] && closedSpread < 0.4f * prev)
     }
 }
