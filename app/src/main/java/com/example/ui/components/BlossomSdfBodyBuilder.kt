@@ -1987,11 +1987,12 @@ internal object BlossomSdfBodyBuilder {
 
     // Gracefully clustered feminine Egyptian toe cascade (natural hallux -> gently curled lesser toes, ZERO splayed pegs!)
     internal val BLOSSOM_TOE_SPECS: List<BlossomToeSpec> = listOf(
-        BlossomToeSpec(rootAx = 1.676f, rootY = -5.22f, rootZ = -1.034f, length = 0.405f, rLat = 0.077f, rZ = 0.063f, yawOut = 0.085f, archLift = 0.012f),
-        BlossomToeSpec(rootAx = 1.812f, rootY = -5.19f, rootZ = -1.040f, length = 0.375f, rLat = 0.049f, rZ = 0.049f, yawOut = 0.105f, archLift = 0.024f),
-        BlossomToeSpec(rootAx = 1.918f, rootY = -5.14f, rootZ = -1.044f, length = 0.320f, rLat = 0.046f, rZ = 0.046f, yawOut = 0.115f, archLift = 0.025f),
-        BlossomToeSpec(rootAx = 2.018f, rootY = -5.08f, rootZ = -1.048f, length = 0.268f, rLat = 0.043f, rZ = 0.043f, yawOut = 0.095f, archLift = 0.022f),
-        BlossomToeSpec(rootAx = 2.114f, rootY = -5.01f, rootZ = -1.052f, length = 0.215f, rLat = 0.040f, rZ = 0.039f, yawOut = 0.045f, archLift = 0.017f)
+        // Round 11: shorter, stubbier lesser toes and a broader hallux; the old lengths (0.405..0.215) read as fingers.
+        BlossomToeSpec(rootAx = 1.676f, rootY = -5.22f, rootZ = -1.034f, length = 0.350f, rLat = 0.083f, rZ = 0.066f, yawOut = 0.085f, archLift = 0.012f),
+        BlossomToeSpec(rootAx = 1.812f, rootY = -5.19f, rootZ = -1.040f, length = 0.300f, rLat = 0.052f, rZ = 0.050f, yawOut = 0.105f, archLift = 0.022f),
+        BlossomToeSpec(rootAx = 1.918f, rootY = -5.14f, rootZ = -1.044f, length = 0.262f, rLat = 0.049f, rZ = 0.047f, yawOut = 0.115f, archLift = 0.022f),
+        BlossomToeSpec(rootAx = 2.018f, rootY = -5.08f, rootZ = -1.048f, length = 0.222f, rLat = 0.046f, rZ = 0.044f, yawOut = 0.095f, archLift = 0.019f),
+        BlossomToeSpec(rootAx = 2.114f, rootY = -5.01f, rootZ = -1.052f, length = 0.182f, rLat = 0.043f, rZ = 0.040f, yawOut = 0.045f, archLift = 0.015f)
     )
 
     internal fun toeTipStartS(spec: BlossomToeSpec, isHallux: Boolean): Float {
@@ -5734,7 +5735,7 @@ internal object BlossomSdfBodyBuilder {
         val latFrac = ((ax - 1.676f) / 0.438f).coerceIn(0f, 1f)
         val hingeY = -5.22f + latFrac * 0.21f
         val hingeZ = -1.034f - latFrac * 0.018f
-        val toeLen = (0.405f - latFrac * 0.190f).coerceAtLeast(0.18f)
+        val toeLen = (0.350f - latFrac * 0.168f).coerceAtLeast(0.16f)
         val distFromMtp = (hingeY - y).coerceAtLeast(0f)
         if (distFromMtp <= 0.0005f) {
             out6[0] = x; out6[1] = y; out6[2] = z

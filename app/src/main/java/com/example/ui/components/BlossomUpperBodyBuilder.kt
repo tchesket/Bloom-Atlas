@@ -629,13 +629,14 @@ internal object BlossomUpperBodyBuilder {
                         val tendonSpan = smoothBell(s, 0.26f, 0.76f, 0.16f)
                         var knuckleLift = 0f
                         for (i in knuckleX.indices) {
-                            val dx = (handX - knuckleX[i]) / 0.073f
+                            val dx = (handX - knuckleX[i]) / 0.064f
                             val dy = (cyBase + knuckleSlantY - fingers[i].rootY - 0.093f) / 0.106f
                             knuckleLift += exp(-(dx * dx + dy * dy))
                             val ray = (knuckleX[i] - 2.44f) * (0.52f + 0.48f * smoothStep(0.18f, 0.82f, s))
-                            dorsalTendonRidge += exp(-((localLat - ray) / 0.043f).let { it * it }) * tendonSpan
+                            dorsalTendonRidge += exp(-((localLat - ray) / 0.036f).let { it * it }) * tendonSpan
                         }
-                        localZ += (0.029f * knuckleLift + 0.010f * dorsalTendonRidge -
+                        // Round 11: knuckles and extensor tendons a little prouder, so the back of the hand is not a smooth mitt.
+                        localZ += (0.037f * knuckleLift + 0.016f * dorsalTendonRidge -
                             0.012f * interdigitalValley - 0.009f * smoothStep(0.22f, 0.72f, s)) * dorsMask
                     }
 
@@ -1367,7 +1368,7 @@ internal object BlossomUpperBodyBuilder {
                 for (r in 0 until nailRows) {
                     val v = r.toFloat() / (nailRows - 1)
                     // Natural short broad toenails sitting flush on distal toe dorsal bed
-                    val s = if (isHallux) 0.61f + v * 0.29f else 0.64f + v * 0.25f
+                    val s = if (isHallux) 0.61f + v * 0.29f else 0.665f + v * 0.225f
 
                     // Match shared hemispherical rounded toe profile so toenails stay 100% flush with distal tips
                     val (radScale, tipAngle) = BlossomSdfBodyBuilder.toeRadiusProfile(s, spec, isHallux)

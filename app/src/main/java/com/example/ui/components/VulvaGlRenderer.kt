@@ -4303,7 +4303,7 @@ class VulvaGlTextureView(
                     float uMid = abs(nailU - 0.5) * 2.0;
                     // Luminous warm rosy-pink translucent keratin over living capillary nailbed
                     vec3 warmPinkTint = vec3(0.99, 0.57, 0.53);
-                    vec3 nailBed = mix(uSkinBase * vec3(1.08, 0.80, 0.75), warmPinkTint, 0.46);
+                    vec3 nailBed = mix(uSkinBase * vec3(1.08, 0.80, 0.75), warmPinkTint, 0.36 - 0.12 * isToe);
                     // Subtle warm capillary blush deeper under center nailbed & delicate proximal cuticle seam
                     float bedCenterBlush = (1.0 - smoothstep(0.18, 0.86, uMid)) * smoothstep(0.18, 0.46, nailV) * (1.0 - smoothstep(0.68, 0.86, nailV));
                     nailBed = mix(nailBed, nailBed * vec3(1.04, 0.90, 0.90), bedCenterBlush * 0.24);
@@ -4319,15 +4319,15 @@ class VulvaGlTextureView(
                     nailAlbedo = mix(nailAlbedo, nailBed * vec3(0.95, 0.84, 0.83), onychodermalBand * 0.28);
                     nailAlbedo = mix(nailAlbedo, warmIvory, freeEdge * mix(0.30, 0.26, isToe));
                     // Delicate warm proximal cuticle fold & lateral nail-wall crevice shadow
-                    float cuticleCrease = (1.0 - smoothstep(0.0, 0.095, nailV)) * 0.09;
-                    float lateralFold = smoothstep(0.74, 1.0, uMid) * 0.08;
+                    float cuticleCrease = (1.0 - smoothstep(0.0, 0.095, nailV)) * 0.13;
+                    float lateralFold = smoothstep(0.74, 1.0, uMid) * 0.17;
                     nailAlbedo *= (1.0 - cuticleCrease - lateralFold);
 
                     // Fine longitudinal keratin micro-ridges with gentle normal shimmer
-                    float nailMicroRidge = sin(nailU * 62.0 + vnoise3(vRestPos * 95.0) * 2.0) * 0.5 + 0.5;
-                    float ridgeSlope = cos(nailU * 62.0 + vnoise3(vRestPos * 95.0) * 2.0);
+                    float nailMicroRidge = sin(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0) * 0.5 + 0.5;
+                    float ridgeSlope = cos(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0);
                     vec3 nailSideAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.018 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
+                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.010 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
                     if (uBetaRealismFlags3.w > 0.5) {
                         nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.30), lunulaMask * 0.15);
                         nailAlbedo *= mix(0.978, 1.022, nailMicroRidge);
