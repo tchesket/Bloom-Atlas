@@ -3528,18 +3528,35 @@ class VulvaGlTextureView(
                 // PASS K: CLEAR POLYCARBONATE SPECULUM (+ LED LIGHT MODULE)
                 // -----------------------------------------------------------------
                 if (uMaterialType > 10.5) {
-                    // Vibrator or tampon. vMat: x round, y along; w zone: 0 silicone, 1 trim, 2 cotton, 3 string.
+                    // Vibrator, dildo or tampon. vMat: x round, y along (0 tip), z the tampon's blood (0..1);
+                    // w zone: 0 silicone, 1 trim, 2 cotton, 3 string, 4 the dildo's glans, 5 its scrotum.
                     vec3 Nt = dot(N, V) < 0.0 ? -N : N;
                     float zt = vMat.w;
-                    vec3 albT = zt < 0.5 ? vec3(0.55, 0.17, 0.38) : (zt < 1.5 ? vec3(0.80, 0.78, 0.84) : vec3(0.92, 0.91, 0.88));
-                    if (zt > 1.5) {
+                    bool glossT = zt < 1.5 || zt > 3.5;
+                    vec3 albT = zt > 4.5 ? vec3(0.50, 0.15, 0.35) : zt > 3.5 ? vec3(0.70, 0.27, 0.52) :
+                        (zt < 0.5 ? vec3(0.55, 0.17, 0.38) : (zt < 1.5 ? vec3(0.80, 0.78, 0.84) : vec3(0.92, 0.91, 0.88)));
+                    if (zt > 4.5) {
+                        // Scrotum: fine wrinkles running round it, a little darker in their folds.
+                        float wr = vnoise3(vec3(vMat.x * 46.0, vMat.y * 14.0, 5.1)) * 0.65 + vnoise3(vec3(vMat.x * 110.0, vMat.y * 30.0, 2.7)) * 0.35;
+                        albT *= 0.86 + 0.22 * wr;
+                    }
+                    if (!glossT) {
                         // Cotton: fine fibre streaks and soft blotches; the string a little greyer.
                         float fib = vnoise3(vec3(vMat.x * 60.0, vMat.y * 220.0, zt)) * 0.6 + vnoise3(vec3(vMat.x * 150.0, vMat.y * 30.0, 1.7)) * 0.4;
                         albT *= (zt > 2.5 ? 0.90 : 0.95) + 0.08 * fib;
+                        if (zt < 2.5) {
+                            // Blood soaked in from the tip back, a ragged edge with a paler fringe.
+                            float cov = clamp(vMat.z, 0.0, 1.0) * 0.9;
+                            float edgeN = vMat.y + 0.18 * (vnoise3(vec3(vMat.x * 9.0, vMat.y * 7.0, 3.3)) - 0.5);
+                            float soak = (1.0 - smoothstep(cov - 0.06, cov + 0.04, edgeN)) * smoothstep(0.0, 0.05, vMat.z);
+                            float fringe = (1.0 - smoothstep(cov, cov + 0.12, edgeN)) * smoothstep(0.0, 0.05, vMat.z) * (1.0 - soak);
+                            albT = mix(albT, albT * vec3(1.0, 0.78, 0.78), fringe * 0.7);
+                            albT = mix(albT, mix(vec3(0.38, 0.03, 0.05), vec3(0.60, 0.09, 0.09), fib), soak * 0.92);
+                        }
                     }
                     float difT = max(dot(Nt, Lkey), 0.0) * 0.78 + max(dot(Nt, Lfill), 0.0) * 0.30 + 0.24;
-                    float specT = zt < 1.5
-                        ? pow(max(dot(Nt, normalize(Lkey + V)), 0.0), zt < 0.5 ? 46.0 : 90.0) * (zt < 0.5 ? 0.30 : 0.55) +
+                    float specT = glossT
+                        ? pow(max(dot(Nt, normalize(Lkey + V)), 0.0), zt > 0.5 && zt < 1.5 ? 90.0 : 46.0) * (zt > 0.5 && zt < 1.5 ? 0.55 : 0.30) +
                           pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 4.0) * 0.12
                         : pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 3.0) * 0.10;
                     vec3 colT = albT * difT + vec3(specT);

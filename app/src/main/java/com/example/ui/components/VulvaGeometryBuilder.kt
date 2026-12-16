@@ -301,6 +301,8 @@ data class VulvaDeformationState(
     val canalToyInsert: Float = 0f,
     // Changes every frame while the vibrator vibrates (shakes it); 0 when still
     val canalToyBuzz: Float = 0f,
+    // Blood the tampon has picked up (0 clean .. 1 soaked), a little more each time it is pulled out
+    val canalToyStain: Float = 0f,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
@@ -1132,11 +1134,12 @@ class VulvaAnatomySceneMesh(
     /** The vibrator or tampon in the canal (opaque, legs view only), its mesh per kind, and what it was built at. */
     var blossomCanalToyMeshes: List<DynamicGlMesh> = emptyList()
         private set
-    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(3)
+    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(4)
     private val canalToyWall = FloatArray(2)
     private var lastVulvaCanalToy = 0
     private var lastVulvaCanalToyInsert = 0f
     private var lastCanalToyBuzz = 0f
+    private var lastCanalToyStain = 0f
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -2023,8 +2026,10 @@ class VulvaAnatomySceneMesh(
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
             val effectiveEngorgement = resolveClitoralEngorgement(state)
-            if (!vulvaNeedsUpdate && state.canalToy != 0 && state.canalToyBuzz != lastCanalToyBuzz) {
-                // Vibrating: only the vibrator moves.
+            if (!vulvaNeedsUpdate && state.canalToy != 0 &&
+                (state.canalToyBuzz != lastCanalToyBuzz || state.canalToyStain != lastCanalToyStain)
+            ) {
+                // Vibrating, or the tampon's stain growing: only the item changes.
                 updateCanalToy(state)
             }
             if (vulvaNeedsUpdate) {
@@ -3309,8 +3314,8 @@ class VulvaAnatomySceneMesh(
         p.pullRX = s.rightPullX; p.pullRY = s.rightPullY; p.pullRA = s.rightPullAnchorY
         val partBase = when {
             s.showSpeculum -> SPECULUM_PART
-            // The vibrator, about as wide as the speculum's blades, parts them a little less.
-            s.canalToy == BlossomCanalToyBuilder.VIBRATOR && p.specRx > 0f -> SPECULUM_PART * 0.85f
+            // The vibrator and dildo, about as wide as the speculum's blades, part them a little less.
+            BlossomCanalToyBuilder.isToy(s.canalToy) && p.specRx > 0f -> SPECULUM_PART * 0.85f
             else -> 0f
         }
         if (partBase > 0f) {
@@ -4528,13 +4533,14 @@ class VulvaAnatomySceneMesh(
         val frame = speculumFrame
         val kind = if (s.showSpeculum) BlossomCanalToyBuilder.NONE else s.canalToy
         lastCanalToyBuzz = s.canalToyBuzz
+        lastCanalToyStain = s.canalToyStain
         if (kind == BlossomCanalToyBuilder.NONE || frame == null) {
             if (blossomCanalToyMeshes.isNotEmpty()) blossomCanalToyMeshes = emptyList()
             BlossomCanalToyBuilder.publishedAnchor = null
             return
         }
         val mesh = canalToyMeshByKind[kind] ?: BlossomCanalToyBuilder.createEmptyMesh(kind).also { canalToyMeshByKind[kind] = it }
-        BlossomCanalToyBuilder.updateMesh(mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz)
+        BlossomCanalToyBuilder.updateMesh(mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain)
         BlossomCanalToyBuilder.publishedAnchor = BlossomCanalToyBuilder.anchorFor(kind, frame, s.canalToyInsert, mesh)
         if (blossomCanalToyMeshes.singleOrNull() !== mesh) blossomCanalToyMeshes = listOf(mesh)
     }

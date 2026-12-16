@@ -1022,6 +1022,11 @@ private data class Pointer3DTrack(
     val downMs: Long = System.currentTimeMillis()
 )
 
+/** Tampon: well in past this insertion, pulled out below this one; each such pull-out adds this much blood. */
+private const val TAMPON_WELL_IN = 0.35f
+private const val TAMPON_PULLED_OUT = 0.05f
+private const val TAMPON_STAIN_PER_PULL = 0.22f
+
 @Composable
 fun InteractiveVulva3DCanvas(
     parts: List<AnatomyPart>,
@@ -1110,6 +1115,7 @@ fun InteractiveVulva3DCanvas(
     val speculumInsert = remember(sessionState) { Animatable(0f) }
     val canalToyInsert = remember(sessionState) { Animatable(0f) }
     val canalToyBuzz = remember(sessionState) { mutableFloatStateOf(0f) }
+    val canalToyStain = remember(sessionState) { mutableFloatStateOf(0f) }
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
@@ -1508,6 +1514,7 @@ fun InteractiveVulva3DCanvas(
             speculumInsert = speculumInsert,
             canalToyInsert = canalToyInsert,
             canalToyBuzz = canalToyBuzz,
+            canalToyStain = canalToyStain,
             leftGluteX = leftGluteX,
             leftGluteY = leftGluteY,
             rightGluteX = rightGluteX,
@@ -2511,10 +2518,23 @@ fun InteractiveVulva3DCanvas(
             }
         }
     }
-    // Vibrator or tampon: each starts barely in; only the vibrator can vibrate.
+    // Vibrator, dildo or tampon: each starts barely in; only the vibrator can vibrate. A fresh tampon is clean, and
+    // picks up a little blood each time it is pulled back out after being well in.
     LaunchedEffect(canalToy) {
         canalToyInsert.snapTo(0f)
+        canalToyStain.floatValue = 0f
         if (canalToy != BlossomCanalToyBuilder.VIBRATOR && vibratorOn) vibratorOn = false
+        if (canalToy != BlossomCanalToyBuilder.TAMPON) return@LaunchedEffect
+        var wasIn = false
+        while (true) {
+            delay(50L)
+            val ins = canalToyInsert.value
+            if (ins > TAMPON_WELL_IN) wasIn = true
+            if (wasIn && ins < TAMPON_PULLED_OUT) {
+                wasIn = false
+                canalToyStain.floatValue = min(1f, canalToyStain.floatValue + TAMPON_STAIN_PER_PULL)
+            }
+        }
     }
     // The vibrator stirs her like the butt plug does: moving it, or letting it vibrate (which counts as steady
     // motion even when it is held still), drives heart-rate stimulus and moans. It shakes on screen and the phone
@@ -2522,7 +2542,7 @@ fun InteractiveVulva3DCanvas(
     LaunchedEffect(canalToy, vibratorOn) {
         val vib = canalToy == BlossomCanalToyBuilder.VIBRATOR && vibratorOn
         if (!vib) canalToyBuzz.floatValue = 0f
-        if (canalToy != BlossomCanalToyBuilder.VIBRATOR) {
+        if (!BlossomCanalToyBuilder.isToy(canalToy)) {
             toyMoanActive = false
             toyMoanIntensity = 0f
             return@LaunchedEffect
@@ -7229,6 +7249,7 @@ fun InteractiveVulva3DCanvas(
                                                 canalToy = if (showSpeculum) BlossomCanalToyBuilder.NONE else canalToy,
                                                 canalToyInsert = canalToyInsert.value,
                                                 canalToyBuzz = canalToyBuzz.floatValue,
+                                                canalToyStain = canalToyStain.floatValue,
                                                 showBra = showBra
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -7994,6 +8015,19 @@ fun InteractiveVulva3DCanvas(
                                     vibratorOn = !vibratorOn
                                     tap()
                                 }
+                            }
+                            VulvaBetaToggleRow(
+                                "Dildo", "Purple, shaped like a penis. Press and hold its base, then drag to slide it in",
+                                canalToy == BlossomCanalToyBuilder.DILDO, "toggle_blossom_dildo", compact = true
+                            ) {
+                                if (canalToy == BlossomCanalToyBuilder.DILDO) {
+                                    canalToy = BlossomCanalToyBuilder.NONE
+                                } else {
+                                    canalToy = BlossomCanalToyBuilder.DILDO
+                                    showSpeculum = false
+                                    showExperimentalLegs = true
+                                }
+                                tap()
                             }
                             VulvaBetaToggleRow(
                                 "Tampon", "Press and hold its string, then drag to slide it in or out",
@@ -8979,7 +9013,7 @@ fun InteractiveVulva3DCanvas(
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "Open the Items menu: butt plug, speculum, vibrator and tampon",
+                            contentDescription = "Open the Items menu: butt plug, speculum, vibrator, dildo and tampon",
                             modifier = Modifier.size(16.dp)
                         )
                     },
@@ -10103,6 +10137,7 @@ private class BlossomViewportAnimatables(
     val speculumInsert: Animatable<Float, AnimationVector1D>,
     val canalToyInsert: Animatable<Float, AnimationVector1D>,
     val canalToyBuzz: androidx.compose.runtime.MutableFloatState,
+    val canalToyStain: androidx.compose.runtime.MutableFloatState,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
     val leftGluteY: Animatable<Float, AnimationVector1D>,
     val rightGluteX: Animatable<Float, AnimationVector1D>,
@@ -10393,6 +10428,7 @@ private fun BlossomGlViewportSync(
         canalToy = if (sessionState.showSpeculum) BlossomCanalToyBuilder.NONE else sessionState.canalToy,
         canalToyInsert = animatables.canalToyInsert.value,
         canalToyBuzz = animatables.canalToyBuzz.floatValue,
+        canalToyStain = animatables.canalToyStain.floatValue,
         showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(
