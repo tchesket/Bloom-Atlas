@@ -9040,6 +9040,10 @@ private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit
         options.feet, "beta_astra_feet", compact = true
     ) { update(options.copy(feet = !options.feet)) }
     VulvaBetaToggleRow(
+        "Body realism", "Refine abdominal and limb contours, joint definition and skin shading",
+        options.bodyRealism, "beta_astra_body", compact = true
+    ) { update(options.copy(bodyRealism = !options.bodyRealism)) }
+    VulvaBetaToggleRow(
         "Softer neck and shoulders", "Ease muscle definition while keeping the collarbones visible",
         options.softShoulders, "beta_astra_shoulders", compact = true
     ) { update(options.copy(softShoulders = !options.softShoulders)) }

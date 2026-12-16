@@ -14,7 +14,7 @@ import kotlin.math.abs
 class BlossomAstraTest {
     private val all = AstraOptions(
         hands = true, feet = true, asymmetry = true, face = true,
-        softShoulders = true, chestBlend = true
+        softShoulders = true, chestBlend = true, bodyRealism = true
     )
 
     @Test fun astraStartsOnAndParticipatesInReset() {
@@ -22,7 +22,7 @@ class BlossomAstraTest {
         val session = BlossomViewportSessionState()
         assertEquals("the app starts with every Astra switch on", all, session.astra)
         session.astra = all
-        assertEquals(6, session.astra.activeCount)
+        assertEquals(7, session.astra.activeCount)
         session.disableAllBetaToggles()
         assertEquals(AstraOptions(), session.astra)
     }
@@ -43,6 +43,45 @@ class BlossomAstraTest {
         assertEquals(version, chest.vertexVersion)
         scene.update(rest, includeLithotomyBody = true)
         assertTrue(original.contentEquals(chest.vertexData))
+    }
+
+    @Test fun bodyRealismLeavesPelvisAndFaceUntouchedInMotion() {
+        val scene = VulvaAnatomySceneMesh()
+        val pose = VulvaDeformationState(
+            astra = all.copy(bodyRealism = false),
+            rightArmPose = BlossomArmPose.UPPER_CHEST_REST, rightArmProgress = 1f,
+            rightLegExtend = 0.66f, headTurn = 0.32f
+        )
+        fun DynamicGlMesh.upload() = FloatArray(vertexData.size).also { values ->
+            vertexBuffer.duplicate().apply { position(0) }.get(values)
+        }
+        scene.update(pose, includeLithotomyBody = true)
+        val body = scene.blossomBodyMesh
+        val before = body.upload()
+        val unchanged = listOf(scene.blossomHeadMesh, scene.pelvisMesh,
+            scene.blossomVulvaPatchMesh, scene.labiaHoodArchMesh, scene.glansMesh)
+        val snapshots = unchanged.map { it.upload() }
+        scene.update(pose.copy(astra = all), includeLithotomyBody = true)
+        unchanged.forEachIndexed { i, m -> assertTrue(snapshots[i].contentEquals(m.upload())) }
+        val after = body.upload()
+        var arms = 0
+        var legs = 0
+        var abdomen = 0
+        for (v in 0 until body.vertexCount) {
+            val offset = v * DynamicGlMesh.FLOATS_PER_VERTEX
+            if ((0..5).all { before[offset + it] == after[offset + it] }) continue
+            val x = abs(scene.blossomBodyBindHoleData[v * 4] * 0.64f)
+            val y = scene.blossomBodyBindHoleData[v * 4 + 1] * 1.02f - 0.06f
+            when {
+                y < -1.18f && x > 0.82f -> legs++
+                y > 0.60f && x > 1.35f -> arms++
+                y > 1.10f && y < 3.08f -> abdomen++
+                else -> error("Unexpected displacement at ($x, $y)")
+            }
+        }
+        assertTrue(arms > 100 && legs > 100 && abdomen > 100)
+        scene.update(pose, includeLithotomyBody = true)
+        assertTrue(before.contentEquals(body.upload()))
     }
 
     @Test fun switchesAreIndependentAndRestoreTheSamePose() {
@@ -72,6 +111,7 @@ class BlossomAstraTest {
         checkSwitch(AstraOptions(face = true), "head")
         checkSwitch(AstraOptions(softShoulders = true), "body")
         checkSwitch(AstraOptions(chestBlend = true), "chest")
+        checkSwitch(AstraOptions(bodyRealism = true), "body")
         checkSwitch(AstraOptions())
 
         val pose = rest.copy(

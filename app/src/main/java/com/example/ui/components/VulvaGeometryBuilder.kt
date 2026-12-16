@@ -303,15 +303,19 @@ data class AstraOptions(
     val asymmetry: Boolean = false,
     val face: Boolean = false,
     val softShoulders: Boolean = false,
-    val chestBlend: Boolean = false
+    val chestBlend: Boolean = false,
+    val bodyRealism: Boolean = false
 ) {
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
         (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
-        (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0)
+        (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0)
 
     companion object {
         /** Every Astra switch on: what the app starts with (All off turns them off). */
-        val ALL = AstraOptions(hands = true, feet = true, asymmetry = true, face = true, softShoulders = true, chestBlend = true)
+        val ALL = AstraOptions(
+            hands = true, feet = true, asymmetry = true, face = true,
+            softShoulders = true, chestBlend = true, bodyRealism = true
+        )
     }
 }
 
@@ -635,6 +639,8 @@ class VulvaAnatomySceneMesh {
     private var lastAstraHands = false
     private var lastAstraAsymmetry = false
     private var lastChestBlend = false
+    private var lastBodyRealism = false
+    private val contours by lazy { AstraBodyContours(blossomBodyMesh, blossomBodyBindHoleData) }
     private var lastSoftShoulders = false
     private val shoulders by lazy { AstraShoulders(blossomBodyMesh, blossomBodyBindHoleData) }
     private var footContours: AstraFootContours? = null
@@ -2724,10 +2730,16 @@ class VulvaAnatomySceneMesh {
             }
             // A head swap can also commit the torso directly when restoring the seam.
             if (bodyMeshDirty || state.astra.softShoulders != lastSoftShoulders ||
-                (state.astra.softShoulders && initialBodyVersion != blossomBodyMesh.vertexVersion)
+                state.astra.bodyRealism != lastBodyRealism ||
+                ((state.astra.softShoulders || state.astra.bodyRealism) && initialBodyVersion != blossomBodyMesh.vertexVersion)
             ) {
-                if (state.astra.softShoulders) shoulders.commit(blossomBodyMesh)
-                else blossomBodyMesh.commitVertices()
+                val shoulderPass = if (state.astra.softShoulders) shoulders else null
+                when {
+                    state.astra.bodyRealism -> contours.commit(blossomBodyMesh, shoulderPass)
+                    shoulderPass != null -> shoulderPass.commit(blossomBodyMesh)
+                    else -> blossomBodyMesh.commitVertices()
+                }
+                lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }
             if (nailsMeshDirty) {
