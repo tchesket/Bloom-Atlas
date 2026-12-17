@@ -1175,7 +1175,7 @@ class VulvaAnatomySceneMesh(
     /** The vibrator or tampon in the canal (opaque, legs view only), its mesh per kind, and what it was built at. */
     var blossomCanalToyMeshes: List<DynamicGlMesh> = emptyList()
         private set
-    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(4)
+    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(BlossomCanalToyBuilder.REAL_DILDO + 1)
     private val canalToyWall = FloatArray(2)
     private var lastVulvaCanalToy = 0
     private var lastVulvaCanalToyInsert = 0f

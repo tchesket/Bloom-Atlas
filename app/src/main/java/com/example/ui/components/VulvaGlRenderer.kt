@@ -3634,6 +3634,33 @@ class VulvaGlTextureView(
                     // w zone: 0 silicone, 1 trim, 2 cotton, 3 string, 4 the dildo's glans, 5 its scrotum.
                     vec3 Nt = dot(N, V) < 0.0 ? -N : N;
                     float zt = vMat.w;
+                    if (zt > 5.5) {
+                        // Realistic dildo (w 6 shaft, 7 glans, 8 scrotum; z how much vein lies under the shaft): skin tones
+                        // that vary along and round it, darker toward the base, a rosier glans, a browner, wrinkled scrotum,
+                        // veins showing blue-violet through the skin, a satin sheen and a warm glow through its edges.
+                        float angR = vMat.x * 6.2832;
+                        vec3 rq = vec3(cos(angR), sin(angR), vMat.y * 6.0);
+                        float mot = vnoise3(rq * 2.2 + zt) * 0.6 + vnoise3(rq * 7.0 + 3.1) * 0.4;
+                        vec3 albR = mix(vec3(0.93, 0.65, 0.51), vec3(0.82, 0.53, 0.41), smoothstep(0.35, 1.0, vMat.y));
+                        albR = mix(albR, albR * vec3(1.03, 0.92, 0.91), smoothstep(0.2, -0.9, sin(angR)) * 0.6);
+                        if (zt > 7.5) {
+                            float wrR = vnoise3(vec3(vMat.x * 46.0, vMat.y * 14.0, 5.1)) * 0.65 + vnoise3(vec3(vMat.x * 110.0, vMat.y * 30.0, 2.7)) * 0.35;
+                            albR = vec3(0.76, 0.49, 0.38) * (0.80 + 0.28 * wrR);
+                        } else if (zt > 6.5) {
+                            albR = mix(vec3(0.86, 0.50, 0.47), vec3(0.76, 0.41, 0.41), smoothstep(0.08, 0.17, vMat.y));
+                        }
+                        albR *= 0.93 + 0.12 * mot;
+                        albR = mix(albR, albR * vec3(0.84, 0.82, 1.04), clamp(vMat.z * 1.6, 0.0, 1.0) * step(zt, 6.5) * 0.5);
+                        vec3 wR = vec3(0.30, 0.16, 0.10);
+                        vec3 difR = clamp((vec3(dot(Nt, Lkey)) + wR) / (1.0 + wR), 0.0, 1.0) * 0.80 +
+                                    clamp((vec3(dot(Nt, Lfill)) + wR) / (1.0 + wR), 0.0, 1.0) * 0.28 + 0.16;
+                        float glR = (zt > 6.5 && zt < 7.5) ? 1.0 : 0.0;
+                        float rimR = 1.0 - clamp(dot(Nt, V), 0.0, 1.0);
+                        float spR = pow(max(dot(Nt, normalize(Lkey + V)), 0.0), mix(28.0, 60.0, glR)) * mix(0.14, 0.30, glR) + pow(rimR, 4.0) * 0.07;
+                        vec3 colR = albR * difR + vec3(spR) + vec3(0.10, 0.03, 0.02) * rimR * rimR;
+                        gl_FragColor = vec4(pow(clamp((colR / (colR + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), 1.0);
+                        return;
+                    }
                     bool glossT = zt < 1.5 || zt > 3.5;
                     vec3 albT = zt > 4.5 ? vec3(0.50, 0.15, 0.35) : zt > 3.5 ? vec3(0.70, 0.27, 0.52) :
                         (zt < 0.5 ? vec3(0.55, 0.17, 0.38) : (zt < 1.5 ? vec3(0.80, 0.78, 0.84) : vec3(0.92, 0.91, 0.88)));

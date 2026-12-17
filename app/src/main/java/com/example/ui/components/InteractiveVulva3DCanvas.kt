@@ -8370,6 +8370,19 @@ fun InteractiveVulva3DCanvas(
                                     tap()
                                 }
                                 VulvaBetaToggleRow(
+                                    "Realistic dildo", "Lifelike skin tones and veins, the same shape. Press and hold its base, then drag to slide it in",
+                                    canalToy == BlossomCanalToyBuilder.REAL_DILDO, "toggle_blossom_real_dildo", compact = true
+                                ) {
+                                    if (canalToy == BlossomCanalToyBuilder.REAL_DILDO) {
+                                        canalToy = BlossomCanalToyBuilder.NONE
+                                    } else {
+                                        canalToy = BlossomCanalToyBuilder.REAL_DILDO
+                                        showSpeculum = false
+                                        showExperimentalLegs = true
+                                    }
+                                    tap()
+                                }
+                                VulvaBetaToggleRow(
                                     "Tampon", "Press and hold its string, then drag to slide it in or out",
                                     canalToy == BlossomCanalToyBuilder.TAMPON, "toggle_blossom_tampon", compact = true
                                 ) {

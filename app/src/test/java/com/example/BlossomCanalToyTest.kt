@@ -152,6 +152,48 @@ class BlossomCanalToyTest {
     }
 
     @Test
+    fun theRealisticDildoIsThePurpleOneInLifelikeColours() {
+        val real = BlossomCanalToyBuilder.REAL_DILDO
+        assertTrue(BlossomCanalToyBuilder.isToy(real))
+        assertTrue(BlossomCanalToyBuilder.isDildo(real) && BlossomCanalToyBuilder.isDildo(dildo))
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(toy(dildo, 0.6f), includeLithotomyBody = true)
+        val purple = copyOf(scene.blossomCanalToyMeshes.single())
+        val purpleGrip = BlossomCanalToyBuilder.publishedHandGrip!!.copyOf()
+        val purpleAnchor = BlossomCanalToyBuilder.publishedAnchor!!
+        scene.update(toy(real, 0.6f), includeLithotomyBody = true)
+        val lifelike = scene.blossomCanalToyMeshes.single().vertexData
+        assertEquals(purple.size / st, scene.blossomCanalToyMeshes.single().vertexCount)
+        var veinMax = 0f
+        val zones = HashSet<Float>()
+        for (v in 0 until purple.size / st) {
+            val i = v * st
+            // The same shape, the same place, the same normals.
+            for (k in 0..5) assertEquals("vertex $v component $k", purple[i + k], lifelike[i + k], 1e-6f)
+            val zp = purple[i + 9]
+            val zr = lifelike[i + 9]
+            zones += zr
+            val expected = when (zp) {
+                BlossomCanalToyBuilder.ZONE_GLANS -> BlossomCanalToyBuilder.ZONE_REAL_GLANS
+                BlossomCanalToyBuilder.ZONE_SCROTUM -> BlossomCanalToyBuilder.ZONE_REAL_SCROTUM
+                else -> BlossomCanalToyBuilder.ZONE_REAL_SHAFT
+            }
+            assertEquals("vertex $v zone", expected, zr, 0f)
+            if (zr == BlossomCanalToyBuilder.ZONE_REAL_SHAFT) {
+                assertTrue("vein amount 0..1", lifelike[i + 8] in 0f..1f)
+                veinMax = maxOf(veinMax, lifelike[i + 8])
+            }
+        }
+        assertEquals(setOf(BlossomCanalToyBuilder.ZONE_REAL_SHAFT, BlossomCanalToyBuilder.ZONE_REAL_GLANS, BlossomCanalToyBuilder.ZONE_REAL_SCROTUM), zones)
+        assertTrue("its veins are marked for colouring: $veinMax", veinMax > 0.8f)
+        // She holds it, and it moves her, the same way.
+        assertArrayEquals(purpleGrip, BlossomCanalToyBuilder.publishedHandGrip!!, 1e-6f)
+        assertEquals(purpleAnchor.gripY, BlossomCanalToyBuilder.publishedAnchor!!.gripY, 1e-6f)
+        assertEquals(BlossomCanalToyBuilder.stimulusLevel(dildo, 0.7f, 1.5f, false), BlossomCanalToyBuilder.stimulusLevel(real, 0.7f, 1.5f, false), 0f)
+        assertEquals(BlossomCanalToyBuilder.openingRadius(dildo, 0.6f), BlossomCanalToyBuilder.openingRadius(real, 0.6f), 0f)
+    }
+
+    @Test
     fun theToysStirHerEnoughToClimaxAndTheTamponDoesNot() {
         for (ins in floatArrayOf(0f, 0.5f, 1f)) {
             assertEquals(0f, BlossomCanalToyBuilder.stimulusLevel(tamp, ins, 1f, false), 0f)
