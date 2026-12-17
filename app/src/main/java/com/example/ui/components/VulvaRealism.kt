@@ -54,6 +54,18 @@ data class VulvaRealism(
      * small papillae near its rim, folds round the urethra, gland openings, fine capillaries and uneven sheen.
      */
     val vestibuleDetail: Boolean = false,
+    /** Smooth symmetric clitoral hood cowl without midline step discontinuity, shelf creases, or glans-drape kinks. */
+    val smoothClitoralHood: Boolean = false,
+    /** Fleshy, rounded inner-labia cross-sections, fuller wings, and softer outer-labia medial roll. */
+    val fleshyLabialContours: Boolean = false,
+    /** Organic, non-uniform vestibule contour free of longitudinal ridges and parallel rails while preserving concavity. */
+    val organicVestibule: Boolean = false,
+    /** Seamless normal, material, and alpha transitions across medial labial roots, outer skirt, hood-mons, and glans base. */
+    val seamlessTransitions: Boolean = false,
+    /** Natural domain-warped curved pubic hair strands without grid repetition or angular sine-wave kinks. */
+    val naturalPubicHair: Boolean = false,
+    /** Refined pelvic shading and bounded specular highlights preserving skin microtexture and pigmentation. */
+    val refinedVulvaShading: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
@@ -61,7 +73,8 @@ data class VulvaRealism(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
             legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
-            seamlessInnerLabia, vestibuleDetail
+            seamlessInnerLabia, vestibuleDetail, smoothClitoralHood, fleshyLabialContours, organicVestibule,
+            seamlessTransitions, naturalPubicHair, refinedVulvaShading
         ).count { it }
 
     companion object {
@@ -71,10 +84,12 @@ data class VulvaRealism(
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
             openingDetail = true, closedOpening = true, fullerOuterLabia = true,
             legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true, closerRest = true,
-            vaginalCanal = true, shallowVestibule = true, seamlessInnerLabia = true, vestibuleDetail = true
+            vaginalCanal = true, shallowVestibule = true, seamlessInnerLabia = true, vestibuleDetail = true,
+            smoothClitoralHood = true, fleshyLabialContours = true, organicVestibule = true,
+            seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true
         )
 
-        /** What the app starts with: every switch on except the smoother inner labia. */
-        val DEFAULT = ALL.copy(smoothInnerLabia = false)
+        /** What the app starts with: every switch on except the smoother inner labia and organic vestibule contour. */
+        val DEFAULT = ALL.copy(smoothInnerLabia = false, organicVestibule = false)
     }
 }
