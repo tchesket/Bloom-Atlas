@@ -1,0 +1,46 @@
+package com.example
+
+import com.example.ui.components.VulvaGlTextureView
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Pins the round-11 skin fixes in the fragment shader: hair kept off a hand laid over the mons, follicles and
+ * body grain that no longer run in rows down the sides of the hips, the strand-based pubic hair, and the navel.
+ */
+class BlossomSkinDetailShaderTest {
+    private val fs = VulvaGlTextureView.FRAGMENT_SHADER
+
+    @Test
+    fun pubicHairFollowsUnposedBodyPositionSoAHandOverTheMonsStaysBare() {
+        assertTrue(
+            "body-mesh pubic hair must be gated by the vertex's bind position",
+            fs.contains("float pelvicBindOnly = isBodyMeshBind ? 1.0 - smoothstep(1.2, 1.5, abs(bindPos.x)) : 1.0;"),
+        )
+        assertTrue(
+            "the hair mask must use that gate",
+            fs.contains("float anteriorMask = uAllowPubicHair * pelvicZBand * pelvicBindOnly *"),
+        )
+    }
+
+    @Test
+    fun pubicHairIsDrawnAsStrandsNotNoiseBlotches() {
+        assertTrue("strands are drawn in layers", fs.contains("for (int lyr = 0; lyr < 3; lyr++)"))
+        assertTrue("strands fade out before they alias", fs.contains("float strandRes = 1.0 - smoothstep(0.0035, 0.009, pixelSpan);"))
+        assertFalse("the old mirrored noise coordinates (seam at the midline) are gone", fs.contains("vRestPos.y * 28.0 + ax * 18.0"))
+    }
+
+    @Test
+    fun hipSkinDetailDoesNotRunInRows() {
+        assertTrue("follicles are laid on the side plane where the skin faces sideways", fs.contains("(pl == 0 ? skinPos.xy : skinPos.zy) * 66.0"))
+        assertTrue("body grain uses rotated lattices", fs.contains("float bC = bodyGrain(bP);"))
+        assertFalse("the axis-aligned body grain is gone", fs.contains("vnoise3(bP * 165.0)"))
+    }
+
+    @Test
+    fun navelHasItsOwnRelief() {
+        assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
+        assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))
+    }
+}

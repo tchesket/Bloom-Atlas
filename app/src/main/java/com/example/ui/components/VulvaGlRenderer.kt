@@ -330,6 +330,9 @@ class VulvaGlTextureView(
     private var uHeadOriginalLoc = -1
     private var uVulvaExperimentalLoc = -1
     private var uVulvaRealism2Loc = -1
+    private var uVestDetailLoc = -1
+    private var uVulvaRefineLoc = -1
+    private var uHoodApexYLoc = -1
     private var uVaginalCanalLoc = -1
     private var uSpecLightLoc = -1
     private var uSpecLightDirLoc = -1
@@ -343,6 +346,7 @@ class VulvaGlTextureView(
     private var uLeftCalfShadowLoc = -1
     private var uRightCalfShadowLoc = -1
     private var uDiagWeightHeatmapLoc = -1
+    private var uFaceExprLoc = -1
 
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -549,21 +553,26 @@ class VulvaGlTextureView(
                 }
                 return@post
             }
-            // Brief yield after the first clear buffer swap so HWUI finishes initial frame composition
-            // before heavy procedural SDF anatomy meshes are generated.
+            // One-vsync yield after the first clear buffer swap so HWUI finishes initial frame composition
+            // before procedural SDF anatomy meshes are generated directly in the active UI configuration.
             handler.postDelayed({
                 if (session.generation != renderGeneration || session.teardownPosted ||
                     session.eglSurface == EGL14.EGL_NO_SURFACE
                 ) return@postDelayed
-                sceneMesh = VulvaAnatomySceneMesh()
-                lastAppliedDeformation = VulvaDeformationState()
-                lastAppliedLegsMode = true
+                val initDeform = deformationState
+                val initLegsMode = showExperimentalLegs
+                sceneMesh = VulvaAnatomySceneMesh(
+                    initialState = initDeform,
+                    includeLithotomyBody = initLegsMode
+                )
+                lastAppliedDeformation = initDeform
+                lastAppliedLegsMode = initLegsMode
                 lastBreathTimeNs = System.nanoTime()
                 isGlReady = true
                 if (isHostVisible && !isHostPaused && session.generation == renderGeneration && !session.teardownPosted) {
                     drawFrameInternal(session)
                 }
-            }, 60L)
+            }, 16L)
         }
     }
 
@@ -640,23 +649,33 @@ class VulvaGlTextureView(
         val version = IntArray(2)
         if (!EGL14.eglInitialize(display, version, 0, version, 1)) return false
 
-        val configAttribs = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8,
-            EGL14.EGL_GREEN_SIZE, 8,
-            EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_DEPTH_SIZE, 16,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_NONE
-        )
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfigs = IntArray(1)
-        if (!EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
-            numConfigs[0] <= 0 || configs[0] == null
-        ) {
-            return false
+        // Prefer 24-bit depth buffer (256x finer depth precision than 16-bit) so thin anatomical
+        // shells such as closed eyelids over the eyeball never Z-fight at full-body camera distances;
+        // gracefully fall back to 16-bit depth if an EGL driver only exposes 16-bit configs.
+        val depthCandidates = intArrayOf(24, 16)
+        var chosenConfig: EGLConfig? = null
+        for (depthBits in depthCandidates) {
+            val configAttribs = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, depthBits,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_NONE
+            )
+            numConfigs[0] = 0
+            configs[0] = null
+            if (EGL14.eglChooseConfig(display, configAttribs, 0, configs, 0, 1, numConfigs, 0) &&
+                numConfigs[0] > 0 && configs[0] != null
+            ) {
+                chosenConfig = configs[0]
+                break
+            }
         }
-        val config = configs[0]!!
+        val config = chosenConfig ?: return false
 
         val contextAttribs = intArrayOf(
             EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
@@ -763,6 +782,9 @@ class VulvaGlTextureView(
         uHeadOriginalLoc = GLES20.glGetUniformLocation(program, "uHeadOriginal")
         uVulvaExperimentalLoc = GLES20.glGetUniformLocation(program, "uVulvaExperimental")
         uVulvaRealism2Loc = GLES20.glGetUniformLocation(program, "uVulvaRealism2")
+        uVestDetailLoc = GLES20.glGetUniformLocation(program, "uVestDetail")
+        uVulvaRefineLoc = GLES20.glGetUniformLocation(program, "uVulvaRefine")
+        uHoodApexYLoc = GLES20.glGetUniformLocation(program, "uHoodApexY")
         uVaginalCanalLoc = GLES20.glGetUniformLocation(program, "uVaginalCanal")
         uSpecLightLoc = GLES20.glGetUniformLocation(program, "uSpecLight")
         uSpecLightDirLoc = GLES20.glGetUniformLocation(program, "uSpecLightDir")
@@ -776,6 +798,7 @@ class VulvaGlTextureView(
         uLeftCalfShadowLoc = GLES20.glGetUniformLocation(program, "uLeftCalfShadow")
         uRightCalfShadowLoc = GLES20.glGetUniformLocation(program, "uRightCalfShadow")
         uDiagWeightHeatmapLoc = GLES20.glGetUniformLocation(program, "uDiagWeightHeatmap")
+        uFaceExprLoc = GLES20.glGetUniformLocation(program, "uFaceExpr")
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
@@ -839,10 +862,8 @@ class VulvaGlTextureView(
         GLES20.glUniform3f(uTouchColorLoc, glow.color.red, glow.color.green, glow.color.blue)
         GLES20.glUniform1f(uTouchIntensityLoc, glow.intensity)
 
-        val rawStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
+        val avgStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
-        // The speculum holds the labia parted (see the scene's speculum spread), so the tissue reads stretched too.
-        val avgStretch = if (currentDeform.showSpeculum && legsMode) maxOf(rawStretch, 0.5f) else rawStretch
         GLES20.glUniform1f(uStretchLoc, avgStretch)
         if (uSpecLightLoc >= 0) {
             val sl = mesh.speculumLight
@@ -1195,6 +1216,15 @@ class VulvaGlTextureView(
                 currentDeform.mouthOpen.coerceIn(0f, 1f)
             )
         }
+        if (uFaceExprLoc >= 0) {
+            GLES20.glUniform4f(
+                uFaceExprLoc,
+                if (legsMode) currentDeform.faceBrow.coerceIn(-1f, 1f) else 0f,
+                if (legsMode) currentDeform.faceWarmth.coerceIn(0f, 1f) else 0f,
+                if (legsMode) currentDeform.faceLipSoft.coerceIn(0f, 1f) else 0f,
+                if (legsMode) currentDeform.nostrilBreath.coerceIn(0f, 1f) else 0f
+            )
+        }
         if (uBetaClassicFacePolishLoc >= 0) {
             GLES20.glUniform1f(
                 uBetaClassicFacePolishLoc,
@@ -1225,6 +1255,22 @@ class VulvaGlTextureView(
                 if (vr.tissueTexture) 1f else 0f,
                 if (vr.naturalHood) 1f else 0f
             )
+        }
+        if (uVestDetailLoc >= 0) {
+            GLES20.glUniform1f(uVestDetailLoc, if (currentDeform.vulvaRealism.vestibuleDetail) 1f else 0f)
+        }
+        if (uVulvaRefineLoc >= 0) {
+            val vr = currentDeform.vulvaRealism
+            GLES20.glUniform4f(
+                uVulvaRefineLoc,
+                if (vr.seamlessTransitions) 1f else 0f,
+                if (vr.naturalPubicHair) 1f else 0f,
+                if (vr.refinedVulvaShading) 1f else 0f,
+                if (vr.organicVestibule) 1f else 0f
+            )
+        }
+        if (uHoodApexYLoc >= 0) {
+            GLES20.glUniform1f(uHoodApexYLoc, hoodApexYFor(currentDeform))
         }
         if (uHeadOriginalLoc >= 0) {
             GLES20.glUniform1f(uHeadOriginalLoc, headOriginalUniform(currentDeform, legsMode))
@@ -2004,12 +2050,33 @@ class VulvaGlTextureView(
                 // Pass H (v75.0 / v76.0 / v81.0 / v82.0 / v83.0 / v84.0): 3D recessed oral vault, sculpted upper & lower teeth/gumlines, and moist 3D tongue
                 drawMeshList(mesh.blossomMouthInteriorMeshes, materialType = 7.0f)
             }
+            // Vibrator or tampon in the canal (opaque, like the canal itself)
+            if (mesh.blossomCanalToyMeshes.isNotEmpty()) {
+                drawMeshList(mesh.blossomCanalToyMeshes, materialType = 11.0f)
+            }
             // Pull 3D keratin nail plates cleanly forward in 16-bit depth buffer to prevent any finger-skin Z-fighting
             GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
             GLES20.glPolygonOffset(-2.0f, -2.0f)
             drawMeshList(mesh.blossomNailMeshes, materialType = 4.0f)
             GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            // Eyeballs are drawn after the head/eyelid skin pass. Use GL_LESS so any quantized
+            // depth tie resolves in favor of the already-drawn eyelid, and apply a gentle positive
+            // depth bias while blinking/closing so eyeballs never poke through closed eyelids at
+            // distant full-body camera views even on 16-bit depth fallback GPUs.
+            val eyeBlinkBiasActive = maxOf(
+                currentDeform.eyeBlink.coerceIn(0f, 1f),
+                (currentDeform.eyeBlink + currentDeform.eyeBlinkRightOffset).coerceIn(0f, 1f)
+            ) > 0.04f
+            GLES20.glDepthFunc(GLES20.GL_LESS)
+            if (eyeBlinkBiasActive) {
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(1.0f, 1.5f)
+            }
             drawMeshList(mesh.blossomEyeMeshes, materialType = 2.0f)
+            if (eyeBlinkBiasActive) {
+                GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
+            }
+            GLES20.glDepthFunc(GLES20.GL_LEQUAL)
             if (currentDeform.betaV4EyesAndEyelids || currentDeform.betaV5PortraitFace || currentDeform.betaV81EyelidAndEyeRealism || currentDeform.betaV82EyelidEyeIntegration || currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf) {
                 // Smooth parametric 3D upper & lower eyelid rim collars with flush waterline & inner caruncle
                 drawMeshList(mesh.blossomEyelidRimMeshes, materialType = 0.0f)
@@ -2045,6 +2112,24 @@ class VulvaGlTextureView(
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
                 drawMeshList(mesh.blossomSpeculumMeshes, materialType = 10.0f)
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
+            if (mesh.blossomUrineMeshes.isNotEmpty()) {
+                // "Urinate": the stream and puddle, clear liquid blended over the scene.
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+                drawMeshList(mesh.blossomUrineMeshes, materialType = 12.0f)
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
+            if (mesh.blossomCreampieMeshes.isNotEmpty()) {
+                // "Creampie": semen pooled at the opening and running down the perineum, thick translucent liquid.
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+                drawMeshList(mesh.blossomCreampieMeshes, materialType = 13.0f)
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
@@ -2328,6 +2413,15 @@ class VulvaGlTextureView(
             return out
         }
 
+        /**
+         * Scales the perspective near plane proportionally to camera orbit radius so distant
+         * full-body views preserve tight depth-buffer resolution (preventing closed eyelids from
+         * Z-fighting with the eyeball behind them) while macro close-ups retain zNear = 0.18f.
+         * Screen-space (x, y) projection is mathematically invariant to zNear.
+         */
+        internal fun computeNearPlaneForRadius(radius: Float): Float =
+            (radius * 0.08f).coerceIn(0.18f, 2.5f)
+
         fun computeMatricesInto(
             cam: VulvaCamera3D,
             aspect: Float,
@@ -2352,8 +2446,10 @@ class VulvaGlTextureView(
             val eyeZ = cam.targetZ + radius * cosPitch * cos(yawRad)
 
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, 0f, 1f, 0f)
-            // Extended far plane (115f) guarantees zero clipping even at telephoto 22° full-body distance compensation
-            Matrix.perspectiveM(proj, 0, clampedFov, aspect, 0.18f, 115f)
+            // Extended far plane (115f) guarantees zero clipping even at telephoto 22° full-body distance compensation.
+            // Distance-scaled near plane keeps 24-bit and 16-bit depth precision crisp at full-body range.
+            val zNear = computeNearPlaneForRadius(radius)
+            Matrix.perspectiveM(proj, 0, clampedFov, aspect, zNear, 115f)
             Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
             // model is identity, so mvp == vp (avoids a full 4x4 matrix multiply every frame)
             System.arraycopy(vp, 0, mvp, 0, 16)
@@ -3291,6 +3387,9 @@ class VulvaGlTextureView(
             uniform float uPortraitDetail;
             uniform float uVulvaExperimental; // Beta Lab "Lifelike tissue" (0 = shipped look)
             uniform vec4 uVulvaRealism2; // x anus detail, y anus centre y, z texture, w hood
+            uniform float uVestDetail; // Beta Lab "Vestibule detail"
+            uniform vec4 uVulvaRefine; // x seamless, y naturalPubicHair, z refinedShading, w organicVestibule
+            uniform float uHoodApexY; // Shared hood apex Y from geometry builder
             uniform vec4 uVaginalCanal;
             uniform vec4 uSpecLight;
             uniform vec3 uSpecLightDir;
@@ -3303,6 +3402,7 @@ class VulvaGlTextureView(
             uniform vec4 uLeftCalfShadow;     // x=calfX, y=calfY, z=calfClearance, w=calfDirY
             uniform vec4 uRightCalfShadow;    // x=calfX, y=calfY, z=calfClearance, w=calfDirY
             uniform float uDiagWeightHeatmap; // v57.0 optional diagnostic hip-weight heatmap (0=OFF, 1=ON)
+            uniform vec4 uFaceExpr;           // x=faceBrow (-1..1), y=faceWarmth (0..1), z=faceLipSoft (0..1), w=nostrilBreath (0..1)
 
             float sq(float x) {
                 return x * x;
@@ -3355,14 +3455,92 @@ class VulvaGlTextureView(
                 return mix(nxy0, nxy1, f.z);
             }
 
+            // Body micro-grain: two octaves of value noise on rotated, offset lattices. On the plain lattice the sides
+            // of the hips lie along its planes and the grain showed there as rows of dots.
+            float bodyGrain(vec3 p) {
+                vec3 a = mat3(0.80, 0.36, -0.48, -0.60, 0.48, -0.64, 0.0, 0.80, 0.60) * p * 165.0;
+                vec3 b = mat3(0.36, -0.80, 0.48, 0.48, 0.60, 0.64, -0.80, 0.0, 0.60) * p * 310.0;
+                return vnoise3(a + vec3(3.1, 7.7, 1.3)) * 0.55 + vnoise3(b + vec3(5.9, 2.2, 8.4)) * 0.45;
+            }
+
+            // Navel relief, outward height in body bind coordinates (1 unit is about 11 cm), q from its centre: a tall
+            // opening under a hooding upper fold, a softer lower rim, a small knot low in the cavity (shifted by d, so
+            // it moves against the rim as the view turns) and a few soft creases round it.
+            float navelH(vec2 q, vec2 d) {
+                vec2 o = q / vec2(0.034, 0.054);
+                float ang = atan(o.y, o.x + 1e-4);
+                float r = length(o) / (1.0 + 0.10 * sin(2.0 * ang + 0.5) + 0.06 * sin(3.0 * ang + 1.9));
+                float e = r * r;
+                float up = smoothstep(-0.3, 0.7, o.y);
+                float h = -0.020 * smoothstep(mix(1.7, 1.15, up), mix(0.15, 0.7, up), e);
+                h += 0.0070 * up * exp(-sq((e - 1.0) / 0.4));
+                vec2 k = (q + d) / vec2(0.013, 0.011) + vec2(0.0, 0.9);
+                h += 0.006 * exp(-dot(k, k)) * smoothstep(1.0, 0.4, e);
+                h -= 0.0014 * pow(abs(sin(ang * 3.0 + 0.7 + 0.5 * sin(ang * 2.0))), 6.0) * exp(-sq((r - 1.45) / 0.35));
+                return h;
+            }
+
+            // Beta Lab "Vestibule detail": the vestibule floor's own relief, in rest coordinates (1 unit is about 11 cm).
+            // x: height; y: redness (capillaries, flushed patches); z: pallor (papilla tops, stretched ridges);
+            // w: shade in the gland openings. [full] false returns the height alone, for the slope samples.
+            vec4 vestDetail(vec3 p, float stretch, bool full) {
+                vec3 w = vec3(vnoise3(p * 24.0 + vec3(1.7, 4.2, 0.3)), vnoise3(p * 24.0 + vec3(8.3, 0.9, 5.1)), 0.0) - 0.5;
+                vec3 q = p + w * 0.024;
+                // Folds fan out from the opening's rim (1 on the rim), branching and wandering; a finer, less ordered
+                // net runs across them. Directions come from the unit vector, so there is no seam round the circle.
+                vec2 vestScale = mix(vec2(0.050, 0.128), vec2(0.062, 0.124), step(0.5, uVulvaRefine.w));
+                vec2 dn = (q.xy - vec2(0.0, -0.21)) / vestScale;
+                float rr = max(length(dn), 1e-3);
+                vec2 u = dn / rr;
+                float n1 = vnoise3(vec3(u * 3.4, rr * 2.3) + vec3(2.1, 7.3, 0.6));
+                float n2 = vnoise3(vec3(u * 7.9, rr * 4.6) + vec3(5.5, 1.2, 3.9));
+                float fBase = pow(1.0 - abs(2.0 * n1 - 1.0), 2.2) * 1.1 + pow(1.0 - abs(2.0 * n2 - 1.0), 3.0) * 0.6;
+                float fSoft = pow(1.0 - abs(2.0 * n1 - 1.0), 2.0) * 0.90 + pow(1.0 - abs(2.0 * n2 - 1.0), 2.6) * 0.45;
+                float f = mix(fBase, fSoft, step(0.5, uVulvaRefine.w));
+                f *= smoothstep(0.85, 1.25, rr) * (0.55 + 0.45 * vnoise3(q * 9.0 + vec3(0.4, 6.6, 2.2)));
+                float net = 1.0 - abs(2.0 * vnoise3(q * vec3(58.0, 44.0, 58.0) + vec3(3.3, 0.2, 7.1)) - 1.0);
+                net = net * net * net * 0.30;
+                // Small folds round the urethral opening, crowding in on it.
+                vec2 du = (q.xy - vec2(0.0, 0.055)) / vec2(0.030, 0.036);
+                float ru = max(length(du), 1e-3);
+                float uf = pow(1.0 - abs(2.0 * vnoise3(vec3(du / ru * 2.6, ru * 1.8) + vec3(9.1, 2.8, 4.4)) - 1.0), 3.0) *
+                    smoothstep(0.45, 0.9, ru) * (1.0 - smoothstep(1.6, 2.6, ru)) * 0.65;
+                // Papillae: small domes, crowded in a band just outside the rim, sparse elsewhere, each its own size.
+                vec2 g = q.xy * 118.0;
+                vec2 cell = floor(g);
+                float hc = hash31(vec3(cell, 4.7));
+                vec2 cc = cell + 0.5 + (vec2(hash31(vec3(cell, 1.3)), hash31(vec3(cell, 9.2))) - 0.5) * 0.25;
+                float dens = (0.015 + 0.42 * exp(-(rr - 1.35) * (rr - 1.35) * 6.0) * (0.5 + 0.5 * step(dn.y, 0.4))) *
+                    smoothstep(0.30, 0.70, vnoise3(q * 21.0 + vec3(4.1, 0.6, 8.8)));
+                float pr = 0.22 + 0.16 * hash31(vec3(cell, 6.1));
+                float pd = length(g - cc) / pr;
+                float pap = step(1.0 - dens, hc) * max(0.0, 1.0 - pd * pd);
+                pap = pap * pap * (0.35 + 0.45 * fract(hc * 13.7)) * smoothstep(1.0, 1.15, rr);
+                // Gland openings: the greater vestibular glands' ducts low beside the opening, Skene's beside the urethra.
+                vec2 bx = vec2(abs(q.x), q.y);
+                float gl = exp(-dot(bx - vec2(0.050, -0.300), bx - vec2(0.050, -0.300)) * 32000.0) +
+                    0.8 * exp(-dot(bx - vec2(0.015, 0.038), bx - vec2(0.015, 0.038)) * 80000.0);
+                float h = (f * (1.0 - 0.45 * stretch) + net + uf) * 0.8 + pap - 0.9 * gl;
+                if (!full) return vec4(h, 0.0, 0.0, 0.0);
+                float cap = pow(1.0 - abs(2.0 * vnoise3(q * 52.0 + vec3(6.2, 3.1, 0.8)) - 1.0), 14.0) +
+                    0.6 * pow(1.0 - abs(2.0 * vnoise3(q * vec3(95.0, 70.0, 95.0) + vec3(1.4, 8.8, 2.6)) - 1.0), 18.0);
+                float flush = smoothstep(0.35, 0.85, vnoise3(q * 13.0 + vec3(7.7, 2.4, 1.9)));
+                return vec4(h, cap * 0.55 + flush * 0.30 + uf * 0.25 + (1.0 - min(f, 1.0)) * 0.10, pap * 0.8 + f * (0.30 + 0.35 * stretch) + net * 0.6, gl);
+            }
+
             // Procedural multi-scale skin, velvety mucosal & fine labial crease micro-heightfield in true 3D object space.
             // v64.0: Hoisted low-frequency crease warps (w15, w28) + clean mucosa branch skip 14-22 vnoise3 calls/pixel!
             float skinDetailHeightFast(vec3 p, float mucosa, float pigment, float stretch, float w15, float w28) {
                 float creaseWave = sin(p.y * 58.0 + w15 + p.x * 22.0);
                 float fineLabialStriae = sin(p.y * 132.0 + w28 - abs(p.x) * 46.0);
+                float detailBox = mix(
+                    step(abs(p.x), 0.9) * step(abs(p.y), 1.3),
+                    (1.0 - smoothstep(0.68, 1.08, abs(p.x))) * (1.0 - smoothstep(0.96, 1.36, abs(p.y))),
+                    step(0.5, max(uVulvaRefine.x, uVulvaRefine.z))
+                );
                 float creaseRidges = ((0.5 + 0.5 * creaseWave) * 0.72 + (0.5 + 0.5 * fineLabialStriae) * 0.28) *
                                      (0.24 + 0.76 * pigment) * (1.0 - stretch * 0.38) *
-                                     (1.0 - uVulvaRealism2.z * 0.9 * step(abs(p.x), 0.9) * step(abs(p.y), 1.3));
+                                     (1.0 - uVulvaRealism2.z * 0.9 * detailBox);
                 if (mucosa < 0.01) {
                     float pores = vnoise3(p * 84.0) * 0.42 + vnoise3(p * 178.0) * 0.30;
                     float fineWeave = vnoise3(p * vec3(215.0, 160.0, 215.0)) * 0.14 + vnoise3(p * 330.0) * 0.14;
@@ -3419,6 +3597,74 @@ class VulvaGlTextureView(
                 // -----------------------------------------------------------------
                 // PASS K: CLEAR POLYCARBONATE SPECULUM (+ LED LIGHT MODULE)
                 // -----------------------------------------------------------------
+                if (uMaterialType > 12.5) {
+                    // Semen: thick, pearly, faintly grey-yellow white; milkier where it lies thick (vMat.z), thin and
+                    // clear at its edges, with sharp wet highlights and a soft glow where light passes through it.
+                    vec3 Nc = dot(N, V) < 0.0 ? -N : N;
+                    float ndvC = clamp(dot(Nc, V), 0.0, 1.0);
+                    float thickC = clamp(vMat.z, 0.0, 1.0);
+                    float specC = pow(max(dot(Nc, normalize(Lkey + V)), 0.0), 150.0) * 1.6 +
+                                  pow(max(dot(Nc, normalize(Lfill + V)), 0.0), 70.0) * 0.45 +
+                                  pow(max(dot(Nc, normalize(Lkey + V)), 0.0), 18.0) * 0.10;
+                    float mottle = vnoise3(vRestPos * 140.0);
+                    vec3 baseC = mix(vec3(0.80, 0.80, 0.76), vec3(0.93, 0.92, 0.87), thickC) * (0.94 + 0.10 * mottle);
+                    float wrapC = clamp((dot(Nc, Lkey) + 0.45) / 1.45, 0.0, 1.0);
+                    vec3 colC = baseC * (0.42 + 0.58 * wrapC) + vec3(1.0, 0.97, 0.93) * 0.10 * thickC * (1.0 - wrapC) + vec3(specC);
+                    float alphaC = clamp(0.20 + 0.60 * thickC * thickC + 0.24 * pow(1.0 - ndvC, 3.0) + specC * 0.55, 0.0, 0.9) *
+                        smoothstep(0.0, 0.12, thickC + 0.04);
+                    gl_FragColor = vec4(pow(clamp((colC / (colC + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), alphaC);
+                    return;
+                }
+                if (uMaterialType > 11.5) {
+                    // Urine: pale yellow clear liquid, glinting; the stream (w 0) fuller, the puddle (w 1) a thin film.
+                    vec3 Nu = dot(N, V) < 0.0 ? -N : N;
+                    float ndvU = clamp(dot(Nu, V), 0.0, 1.0);
+                    float fresU = 0.04 + 0.96 * pow(1.0 - ndvU, 5.0);
+                    float specU = pow(max(dot(Nu, normalize(Lkey + V)), 0.0), 120.0) * 1.3 +
+                                  pow(max(dot(Nu, normalize(Lfill + V)), 0.0), 60.0) * 0.35;
+                    float puddleU = step(0.5, vMat.w);
+                    // Well hydrated: barely tinted pale straw, mostly clear, its edges and glints doing the work.
+                    vec3 colU = vec3(0.97, 0.94, 0.74) * (0.66 + 0.40 * max(dot(Nu, Lkey), 0.0)) + vec3(specU);
+                    float alphaU = clamp(mix(0.22 + 0.46 * fresU, 0.20 * (1.0 - smoothstep(0.75, 1.0, vMat.y)), puddleU) + specU * 0.6, 0.0, 0.85);
+                    gl_FragColor = vec4(pow(clamp((colU / (colU + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), alphaU);
+                    return;
+                }
+                if (uMaterialType > 10.5) {
+                    // Vibrator, dildo or tampon. vMat: x round, y along (0 tip), z the tampon's blood (0..1);
+                    // w zone: 0 silicone, 1 trim, 2 cotton, 3 string, 4 the dildo's glans, 5 its scrotum.
+                    vec3 Nt = dot(N, V) < 0.0 ? -N : N;
+                    float zt = vMat.w;
+                    bool glossT = zt < 1.5 || zt > 3.5;
+                    vec3 albT = zt > 4.5 ? vec3(0.50, 0.15, 0.35) : zt > 3.5 ? vec3(0.70, 0.27, 0.52) :
+                        (zt < 0.5 ? vec3(0.55, 0.17, 0.38) : (zt < 1.5 ? vec3(0.80, 0.78, 0.84) : vec3(0.92, 0.91, 0.88)));
+                    if (zt > 4.5) {
+                        // Scrotum: fine wrinkles running round it, a little darker in their folds.
+                        float wr = vnoise3(vec3(vMat.x * 46.0, vMat.y * 14.0, 5.1)) * 0.65 + vnoise3(vec3(vMat.x * 110.0, vMat.y * 30.0, 2.7)) * 0.35;
+                        albT *= 0.86 + 0.22 * wr;
+                    }
+                    if (!glossT) {
+                        // Cotton: fine fibre streaks and soft blotches; the string a little greyer.
+                        float fib = vnoise3(vec3(vMat.x * 60.0, vMat.y * 220.0, zt)) * 0.6 + vnoise3(vec3(vMat.x * 150.0, vMat.y * 30.0, 1.7)) * 0.4;
+                        albT *= (zt > 2.5 ? 0.90 : 0.95) + 0.08 * fib;
+                        if (zt < 2.5) {
+                            // Blood soaked in from the tip back, a ragged edge with a paler fringe.
+                            float cov = clamp(vMat.z, 0.0, 1.0) * 0.9;
+                            float edgeN = vMat.y + 0.18 * (vnoise3(vec3(vMat.x * 9.0, vMat.y * 7.0, 3.3)) - 0.5);
+                            float soak = (1.0 - smoothstep(cov - 0.06, cov + 0.04, edgeN)) * smoothstep(0.0, 0.05, vMat.z);
+                            float fringe = (1.0 - smoothstep(cov, cov + 0.12, edgeN)) * smoothstep(0.0, 0.05, vMat.z) * (1.0 - soak);
+                            albT = mix(albT, albT * vec3(1.0, 0.78, 0.78), fringe * 0.7);
+                            albT = mix(albT, mix(vec3(0.38, 0.03, 0.05), vec3(0.60, 0.09, 0.09), fib), soak * 0.92);
+                        }
+                    }
+                    float difT = max(dot(Nt, Lkey), 0.0) * 0.78 + max(dot(Nt, Lfill), 0.0) * 0.30 + 0.24;
+                    float specT = glossT
+                        ? pow(max(dot(Nt, normalize(Lkey + V)), 0.0), zt > 0.5 && zt < 1.5 ? 90.0 : 46.0) * (zt > 0.5 && zt < 1.5 ? 0.55 : 0.30) +
+                          pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 4.0) * 0.12
+                        : pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 3.0) * 0.10;
+                    vec3 colT = albT * difT + vec3(specT);
+                    gl_FragColor = vec4(pow(clamp((colT / (colT + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), 1.0);
+                    return;
+                }
                 if (uMaterialType > 9.5) {
                     vec3 Ns = dot(N, V) < 0.0 ? -N : N;
                     float ndv = clamp(dot(Ns, V), 0.0, 1.0);
@@ -3428,7 +3674,8 @@ class VulvaGlTextureView(
                                   pow(max(dot(Ns, normalize(Lfill + V)), 0.0), 90.0) * 0.35;
                     float lightOn = clamp(uSpecLight.w, 0.0, 1.0);
                     vec3 colS = vec3(0.80, 0.88, 0.95) * (0.45 + 0.55 * edgeS) + vec3(1.0) * specS;
-                    float alphaS = clamp(0.035 + 0.45 * fres + 0.22 * edgeS + specS * 0.8, 0.0, 0.92);
+                    // Clear plastic: faint face-on, only a little milkier edge-on, so stacked blade walls stay see-through.
+                    float alphaS = clamp(0.015 + 0.20 * fres + 0.08 * edgeS + specS * 0.6, 0.0, 0.55);
                     if (vMat.w > 10.5) {
                         // LED module: grey housing, glowing warm white when on
                         colS = mix(vec3(0.42, 0.45, 0.50) * (0.5 + 0.5 * edgeS) + vec3(specS), vec3(1.25, 1.22, 1.12), lightOn);
@@ -3437,7 +3684,7 @@ class VulvaGlTextureView(
                         // Light piped through the clear plastic: edges glow, brightest near the module
                         float pipe = lightOn * (1.0 - 0.6 * clamp(vMat.y, 0.0, 1.0));
                         colS += vec3(0.92, 0.96, 1.0) * pipe * (0.06 + 0.40 * edgeS);
-                        alphaS = clamp(alphaS + pipe * 0.10 * edgeS, 0.0, 0.95);
+                        alphaS = clamp(alphaS + pipe * 0.05 * edgeS, 0.0, 0.60);
                     }
                     vec3 mappedS = pow(clamp((colS / (colS + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01));
                     gl_FragColor = vec4(mappedS, alphaS);
@@ -4110,33 +4357,33 @@ class VulvaGlTextureView(
                     float uMid = abs(nailU - 0.5) * 2.0;
                     // Luminous warm rosy-pink translucent keratin over living capillary nailbed
                     vec3 warmPinkTint = vec3(0.99, 0.57, 0.53);
-                    vec3 nailBed = mix(uSkinBase * vec3(1.08, 0.80, 0.75), warmPinkTint, 0.46);
+                    vec3 nailBed = mix(uSkinBase * vec3(1.08, 0.80, 0.75), warmPinkTint, 0.36 - 0.12 * isToe);
                     // Subtle warm capillary blush deeper under center nailbed & delicate proximal cuticle seam
                     float bedCenterBlush = (1.0 - smoothstep(0.18, 0.86, uMid)) * smoothstep(0.18, 0.46, nailV) * (1.0 - smoothstep(0.68, 0.86, nailV));
                     nailBed = mix(nailBed, nailBed * vec3(1.04, 0.90, 0.90), bedCenterBlush * 0.24);
                     // Clearer delicate warm peach-ivory lunula half-moon near cuticle & crisp sheer ivory free edge
                     float lunulaCurve = 0.23 * (1.0 - 0.72 * uMid * uMid) * (1.0 - 0.34 * isToe);
                     float lunulaMask = (1.0 - smoothstep(lunulaCurve - 0.045, lunulaCurve + 0.045, nailV)) * smoothstep(0.01, 0.075, nailV);
-                    float tipCurve = 0.82 - 0.055 * uMid * uMid + 0.045 * isToe;
+                    float tipCurve = 0.87 - 0.055 * uMid * uMid + 0.03 * isToe;
                     float freeEdge = smoothstep(tipCurve - 0.042, tipCurve + 0.052, nailV);
                     float onychodermalBand = exp(-sq((nailV - (tipCurve - 0.045)) / 0.036)) * (1.0 - 0.35 * isToe);
                     vec3 warmIvory = vec3(1.00, 0.93, 0.87);
 
-                    vec3 nailAlbedo = mix(nailBed, mix(nailBed, warmIvory, 0.38), lunulaMask);
+                    vec3 nailAlbedo = mix(nailBed, mix(nailBed, warmIvory, 0.16), lunulaMask);
                     nailAlbedo = mix(nailAlbedo, nailBed * vec3(0.95, 0.84, 0.83), onychodermalBand * 0.28);
-                    nailAlbedo = mix(nailAlbedo, warmIvory, freeEdge * mix(0.46, 0.34, isToe));
+                    nailAlbedo = mix(nailAlbedo, warmIvory, freeEdge * mix(0.30, 0.26, isToe));
                     // Delicate warm proximal cuticle fold & lateral nail-wall crevice shadow
-                    float cuticleCrease = (1.0 - smoothstep(0.0, 0.095, nailV)) * 0.09;
-                    float lateralFold = smoothstep(0.74, 1.0, uMid) * 0.08;
+                    float cuticleCrease = (1.0 - smoothstep(0.0, 0.095, nailV)) * 0.13;
+                    float lateralFold = smoothstep(0.74, 1.0, uMid) * 0.17;
                     nailAlbedo *= (1.0 - cuticleCrease - lateralFold);
 
                     // Fine longitudinal keratin micro-ridges with gentle normal shimmer
-                    float nailMicroRidge = sin(nailU * 62.0 + vnoise3(vRestPos * 95.0) * 2.0) * 0.5 + 0.5;
-                    float ridgeSlope = cos(nailU * 62.0 + vnoise3(vRestPos * 95.0) * 2.0);
+                    float nailMicroRidge = sin(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0) * 0.5 + 0.5;
+                    float ridgeSlope = cos(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0);
                     vec3 nailSideAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.018 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
+                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.010 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
                     if (uBetaRealismFlags3.w > 0.5) {
-                        nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.46), lunulaMask * 0.45);
+                        nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.30), lunulaMask * 0.15);
                         nailAlbedo *= mix(0.978, 1.022, nailMicroRidge);
                     }
 
@@ -4965,25 +5212,35 @@ class VulvaGlTextureView(
                     // Rougher in some places than others, and not the same on both sides.
                     float tVar = 0.5 + vnoise3(skinPos * vec3(5.0, 3.6, 5.0) + vec3(8.3, 2.6, 4.1));
                     // Follicles: separate raised papules on a jittered grid, each its own size, some with a shaved hair.
-                    vec2 fp = skinPos.xy * 66.0;
-                    vec2 fb = floor(fp - 0.5);
-                    vec2 folG = vec2(0.0);
-                    for (int k = 0; k < 4; k++) {
-                        vec2 c = fb + vec2(mod(float(k), 2.0), floor(float(k) * 0.5));
-                        float h1 = hash31(vec3(c, 7.3));
-                        float h2 = hash31(vec3(c, 19.1));
-                        vec2 d = fp - c - 0.5 - (vec2(h1, h2) - 0.5) * 0.5;
-                        float r2 = 0.10 + 0.07 * h1;
-                        float u = dot(d, d) / r2;
-                        if (u < 1.0) {
-                            float a = (1.0 - u) * (0.45 + 0.55 * h2);
-                            folH += a * (1.0 - u);
-                            folG -= d * (4.0 * a / r2);
-                            folStub = max(folStub, step(0.86, h2) * (1.0 - smoothstep(0.03, 0.16, u)));
+                    // Laid on the plane the skin faces (front or side) on a tilted grid, so they never run in rows
+                    // or smear into dashes down the sides of the hips.
+                    vec3 folG = vec3(0.0);
+                    vec2 pw = clamp((abs(N.zx) - 0.3) * 2.5, 0.0, 1.0);
+                    pw /= max(1.0, pw.x + pw.y);
+                    for (int pl = 0; pl < 2; pl++) {
+                        float wpl = pl == 0 ? pw.x : pw.y;
+                        vec2 fp = (pl == 0 ? skinPos.xy : skinPos.zy) * 66.0;
+                        fp = vec2(0.88 * fp.x + 0.47 * fp.y, 0.88 * fp.y - 0.47 * fp.x);
+                        vec2 fb = floor(fp - 0.5);
+                        for (int k = 0; k < 4; k++) {
+                            vec2 c = fb + vec2(mod(float(k), 2.0), floor(float(k) * 0.5));
+                            float h1 = hash31(vec3(c, 7.3 + float(pl)));
+                            float h2 = hash31(vec3(c, 19.1));
+                            float h3 = hash31(vec3(c, 31.7));
+                            vec2 d = fp - c - 0.5 - (vec2(h3, fract(h3 * 7.13 + h1)) - 0.5) * 0.7;
+                            float r2 = 0.10 + 0.07 * h1;
+                            float u = dot(d, d) / r2;
+                            if (u < 1.0 && wpl > 0.01) {
+                                float a = (1.0 - u) * (0.45 + 0.55 * h2) * wpl;
+                                folH += a * (1.0 - u);
+                                d = vec2(0.88 * d.x - 0.47 * d.y, 0.47 * d.x + 0.88 * d.y) * (4.0 * a / r2);
+                                folG -= pl == 0 ? vec3(d, 0.0) : vec3(0.0, d.y, d.x);
+                                folStub = max(folStub, step(0.86, h2) * (1.0 - smoothstep(0.03, 0.16, u)) * wpl);
+                            }
                         }
                     }
                     rawGrad += vec3(t0 - tx, t0 - ty, 0.0) * (pelvicSkinZone * resolved * 1.45 * tVar);
-                    rawGrad.xy -= folG * (0.15 * pelvicSkinZone * resolved * (0.35 + 0.65 * tVar));
+                    rawGrad -= folG * (0.15 * pelvicSkinZone * resolved * (0.35 + 0.65 * tVar));
                     hC = mix(hC, hC * (0.91 + 0.16 * t0), pelvicSkinZone * resolved);
                 }
                 // Beta Lab "Tissue texture": papillary grain and soft, irregular folds on the vestibule and inner
@@ -5003,29 +5260,49 @@ class VulvaGlTextureView(
                         if (sp == 0) m0 = m; else if (sp == 1) mx = m; else my = m;
                     }
                     float gStr = 0.55 + 0.9 * vnoise3(skinPos * 8.5 + vec3(3.1, 7.7, 1.4));
-                    rawGrad += vec3(m0 - mx, m0 - my, 0.0) * (mucoTex * 9.0 * gStr);
+                    float mucoGain = mix(9.0, 6.8, step(0.5, uVulvaRefine.z));
+                    rawGrad += vec3(m0 - mx, m0 - my, 0.0) * (mucoTex * mucoGain * gStr);
                     mucoGrain = m0;
                     mucoWet = vnoise3(skinPos * vec3(15.0, 10.0, 15.0) + vec3(9.3, 2.2, 5.0));
                 }
                 // Beta Lab "Tissue texture": fine, uneven creases across the inner tissue, faint at rest and clearer as the
                 // labia are spread: wavy, broken and irregularly spaced, never even stripes across the skin.
                 float stretchLine = 0.0;
-                float stretchW = uVulvaRealism2.z * (0.40 + 0.60 * smoothstep(0.10, 0.80, uStretch)) * uMeshSurfaceFlags.z *
+                float stretchW = uVulvaRealism2.z * (1.0 - uVestDetail) * (0.55 + 0.45 * smoothstep(0.05, 0.60, uStretch)) * uMeshSurfaceFlags.z *
                     (1.0 - uIsGlansMesh) * smoothstep(0.30, 0.80, mucosa) * (1.0 - smoothstep(0.30, 0.42, abs(skinPos.x))) *
                     smoothstep(-0.62, -0.50, skinPos.y) * (1.0 - smoothstep(0.22, 0.34, skinPos.y)) *
                     (0.4 + 0.6 * smoothstep(0.03, 0.15, abs(skinPos.x)));
                 if (stretchW > 0.01) {
+                    // About 3 mm apart and under a millimetre wide, bent and broken by a slow warp so each crease
+                    // wanders, forks and fades on its own.
+                    vec3 sWarp = vec3(0.0, (vnoise3(skinPos * vec3(9.0, 5.0, 9.0) + vec3(2.7, 8.1, 0.4)) - 0.5) * 0.05, 0.0);
                     float s0 = 0.0, sx = 0.0, sy = 0.0;
                     for (int sp = 0; sp < 3; sp++) {
-                        vec3 q = skinPos + (sp == 1 ? vec3(0.0015, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.0015, 0.0) : vec3(0.0)));
-                        float r = 1.0 - abs(2.0 * vnoise3(q * vec3(24.0, 92.0, 24.0) + vec3(1.9, 0.0, 6.1)) - 1.0);
-                        float dash = smoothstep(0.48, 0.78, vnoise3(q * vec3(30.0, 64.0, 30.0) + vec3(4.4, 1.0, 2.0))) *
-                            smoothstep(0.28, 0.68, vnoise3(q * vec3(11.0, 20.0, 11.0) + vec3(0.7, 3.3, 9.1)));
-                        float v = pow(r, 9.0) * dash;
+                        vec3 q = skinPos + sWarp + (sp == 1 ? vec3(0.002, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.002, 0.0) : vec3(0.0)));
+                        float r = 1.0 - abs(2.0 * vnoise3(q * vec3(6.5, 34.0, 6.5) + vec3(1.9, 0.0, 6.1)) - 1.0);
+                        float dash = smoothstep(0.28, 0.56, vnoise3(q * vec3(9.0, 15.0, 9.0) + vec3(4.4, 1.0, 2.0))) *
+                            smoothstep(0.12, 0.48, vnoise3(q * vec3(4.0, 7.0, 4.0) + vec3(0.7, 3.3, 9.1)));
+                        float v = pow(r, 5.0) * dash;
                         if (sp == 0) s0 = v; else if (sp == 1) sx = v; else sy = v;
                     }
-                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 10.0);
+                    rawGrad += vec3(s0 - sx, s0 - sy, 0.0) * (stretchW * 26.0);
                     stretchLine = s0 * stretchW;
+                }
+                // Beta Lab "Vestibule detail" (vestDetail above); mucus pools in the grooves, so they shine more.
+                float vestX0 = mix(0.11, mix(0.12, 0.24, uStretch), step(0.5, uVulvaRefine.w));
+                float vestX1 = mix(0.21, mix(0.22, 0.36, uStretch), step(0.5, uVulvaRefine.w));
+                float vestArchDamp = mix(1.0, 1.0 - smoothstep(0.15, 0.55, pigment), uIsLabiaArchMesh * step(0.5, uVulvaRefine.w));
+                float vestW = uVestDetail * uMeshSurfaceFlags.z * (1.0 - uIsGlansMesh) * smoothstep(0.30, 0.80, mucosa) *
+                    (1.0 - smoothstep(vestX0, vestX1, abs(skinPos.x))) * smoothstep(-0.47, -0.37, skinPos.y) *
+                    (1.0 - smoothstep(0.15, 0.25, skinPos.y)) * vestArchDamp;
+                vec4 vestTone = vec4(0.0);
+                if (vestW > 0.01) {
+                    vestTone = vestDetail(skinPos, uStretch, true);
+                    float vhx = vestDetail(skinPos + vec3(0.0015, 0.0, 0.0), uStretch, false).x;
+                    float vhy = vestDetail(skinPos + vec3(0.0, 0.0015, 0.0), uStretch, false).x;
+                    float vestNormGain = mix(21.0, 14.5, step(0.5, uVulvaRefine.w));
+                    rawGrad += vec3(vestTone.x - vhx, vestTone.x - vhy, 0.0) * (vestW * vestNormGain);
+                    wetness = clamp(wetness + vestW * 0.22 * (0.45 - vestTone.x), 0.0, 1.0);
                 }
                 // Beta Lab "Tissue texture": gentle broad undulation, so wide stretches of skin and mucosa do not shade
                 // as one even sheet with a single smooth highlight.
@@ -5096,10 +5373,10 @@ class VulvaGlTextureView(
                     float closeFadeB = resolved * (1.0 - smoothstep(3.6, 5.4, camDist)) * (1.0 - isHeadRegion) * (1.0 - smoothstep(0.04, 0.16, mucosa));
                     float bEps = 0.0024;
                     vec3 bP = isBodyMeshBind ? bindPos : vRestPos;
-                    float bC = vnoise3(bP * 165.0) * 0.55 + vnoise3(bP * 310.0) * 0.45;
-                    float bX = vnoise3((bP + vec3(bEps, 0.0, 0.0)) * 165.0) * 0.55 + vnoise3((bP + vec3(bEps, 0.0, 0.0)) * 310.0) * 0.45;
-                    float bY = vnoise3((bP + vec3(0.0, bEps, 0.0)) * 165.0) * 0.55 + vnoise3((bP + vec3(0.0, bEps, 0.0)) * 310.0) * 0.45;
-                    float bZ = vnoise3((bP + vec3(0.0, 0.0, bEps)) * 165.0) * 0.55 + vnoise3((bP + vec3(0.0, 0.0, bEps)) * 310.0) * 0.45;
+                    float bC = bodyGrain(bP);
+                    float bX = bodyGrain(bP + vec3(bEps, 0.0, 0.0));
+                    float bY = bodyGrain(bP + vec3(0.0, bEps, 0.0));
+                    float bZ = bodyGrain(bP + vec3(0.0, 0.0, bEps));
                     vec3 bRaw = vec3(bC - bX, bC - bY, bC - bZ);
                     vec3 bTan = bRaw - N * dot(bRaw, N);
                     microGrad += bTan * (0.165 * closeFadeB);
@@ -5470,7 +5747,8 @@ ${analCreaseGlsl()}
                 // Seam F (betaWarmTransitionZone): labiaHoodArchMesh now uses outward CCW winding (gl_FrontFacing = true),
                 // plus a gentle warm-hue safeguard on its low-mucosa outer skin skirt so it converges
                 // cleanly into surrounding skin without lilac shift while keeping labia interior colors untouched.
-                float labiaInnerMask = uBetaRefineInnerLabia * smoothstep(0.06, 0.32, mucosa);
+                float refineLabiaAlpha = mix(1.0, smoothstep(0.02, 0.82, archAlpha), step(0.5, uVulvaRefine.x) * uIsLabiaArchMesh);
+                float labiaInnerMask = uBetaRefineInnerLabia * smoothstep(0.06, 0.32, mucosa) * refineLabiaAlpha;
                 float archWarmLower = mix(0.18, 0.10, uBetaRefineInnerLabia);
                 float archWarmUpper = mix(0.48, 0.28, uBetaRefineInnerLabia);
                 float archWarmMask = uBetaWarmTransitionZone * (1.0 - smoothstep(archWarmLower, archWarmUpper, mucosa));
@@ -5598,15 +5876,17 @@ ${analCreaseGlsl()}
                 float hoodMonsUpperStr = uBetaRealismFlags1.y * pelvicRegionMask;
                 float hoodMonsUpperW = 0.0;
                 if (hoodMonsUpperStr > 0.001 && uIsGlansMesh < 0.5) {
-                    float hApexY = 0.292 + uBetaRealismFlags3.z * 0.088;
+                    float hApexY = mix(0.292 + uBetaRealismFlags3.z * 0.088, uHoodApexY, step(0.5, uVulvaRefine.x));
                     float upperYBand = smoothstep(hApexY - 0.022, hApexY + 0.048, vRestPos.y) *
                                        (1.0 - smoothstep(hApexY + 0.215, hApexY + 0.355, vRestPos.y));
                     float upperApexT = clamp((vRestPos.y - hApexY) / 0.24, 0.0, 1.0);
                     float upperHalfW = mix(0.115, 0.165, upperApexT);
                     float upperXBand = 1.0 - smoothstep(upperHalfW * 0.54, upperHalfW * 1.18, abs(vRestPos.x));
+                    float patchRimGuard = 1.0 - smoothstep(0.76, 0.92, wetness);
+                    float archRimGuard = smoothstep(hApexY - 0.006, hApexY + 0.052, vRestPos.y) * (1.0 - smoothstep(0.62, 0.88, wetness));
                     float archInnerRimGuard = (uIsLabiaArchMesh > 0.5)
-                        ? smoothstep(hApexY - 0.006, hApexY + 0.052, vRestPos.y) * (1.0 - smoothstep(0.62, 0.88, wetness))
-                        : (1.0 - smoothstep(0.76, 0.92, wetness));
+                        ? mix(patchRimGuard, archRimGuard, mix(1.0, smoothstep(0.05, 0.85, archAlpha), step(0.5, uVulvaRefine.x)))
+                        : patchRimGuard;
                     hoodMonsUpperW = upperYBand * upperXBand * archInnerRimGuard * hoodMonsUpperStr;
                 }
                 float hoodAnyW = clamp(max(hoodMonsW, hoodMonsUpperW), 0.0, 1.0);
@@ -5616,8 +5896,9 @@ ${analCreaseGlsl()}
 
                 // Seam F (uBetaWarmTransitionZone): deepen the newly front-lit labiaHoodArchMesh by ~1 warm skin-tone
                 // shade (proportional across light and dark skin tones), fading cleanly to 0 along the outer Seam E skirt.
+                float refineArchAlphaFade = mix(1.0, smoothstep(0.02, 0.82, archAlpha), step(0.5, uVulvaRefine.x) * uIsLabiaArchMesh);
                 float seamFShadeFade = smoothstep(0.0, 0.55, archAlpha) * smoothstep(0.06, 0.28, mucosaColor + pigmentColor * 0.65);
-                seamFShadeFade *= seamFOuterSkirtFade;
+                seamFShadeFade *= seamFOuterSkirtFade * refineArchAlphaFade;
                 seamFShadeFade *= (1.0 - vestBaseMask * max(v3BlendStr, v3MedRootStr) * 0.94);
                 seamFShadeFade *= (1.0 - hoodAnyW * 0.95);
                 vec3 seamFShadeTarget = mix(albedo * vec3(0.84, 0.77, 0.72), uSkinShadow * vec3(0.96, 0.90, 0.86), 0.24 * (1.0 - mucosaColor));
@@ -5627,6 +5908,7 @@ ${analCreaseGlsl()}
                 float innerLabiaFade = smoothstep(0.05, 0.42, mucosaColor);
                 float freeEdgeWeight = smoothstep(0.14, 0.56, pigmentColor) * smoothstep(0.06, 0.34, mucosaColor);
                 float roseBrownStrength = uBetaRefineInnerLabia * clamp(innerLabiaFade * 0.11 + freeEdgeWeight * 0.19, 0.0, 0.28);
+                roseBrownStrength *= refineArchAlphaFade;
                 roseBrownStrength *= (1.0 - vestBaseMask * max(v3BlendStr, v3MedRootStr) * 0.92);
                 roseBrownStrength *= (1.0 - hoodAnyW * 0.95);
                 vec3 warmRoseBrown = mix(uSkinShadow * vec3(0.84, 0.64, 0.56), uMucosaDeep * vec3(0.96, 0.78, 0.70), 0.38);
@@ -5658,7 +5940,14 @@ ${analCreaseGlsl()}
                     albedo *= mix(vec3(1.0), mix(vec3(1.05, 1.04, 1.03), vec3(0.91, 0.87, 0.86), blot) * (0.96 + 0.08 * fleck), pelvicSkinZone * 0.9);
                     albedo *= mix(vec3(1.0), mix(vec3(1.05, 1.02, 1.03), vec3(0.94, 0.86, 0.89), blot), mucoTex);
                     albedo = mix(albedo, albedo * vec3(1.10, 1.05, 1.06), clamp(stretchW * 0.12, 0.0, 1.0));
-                    albedo = mix(albedo, albedo * vec3(0.80, 0.74, 0.77), clamp(stretchLine * 0.85, 0.0, 1.0));
+                    albedo = mix(albedo, albedo * vec3(0.62, 0.47, 0.55), clamp(stretchLine * 1.5, 0.0, 1.0));
+                }
+                if (vestW > 0.01) {
+                    albedo *= mix(vec3(1.0), vec3(0.84, 0.62, 0.70), clamp(vestTone.y * vestW, 0.0, 1.0));
+                    albedo = mix(albedo, albedo * vec3(1.12, 1.07, 1.08), clamp(vestTone.z * vestW, 0.0, 1.0));
+                    albedo *= 1.0 - 0.6 * clamp(vestTone.w * vestW, 0.0, 1.0);
+                }
+                if (uVulvaRealism2.z > 0.5 && uMeshSurfaceFlags.z > 0.5) {
                     // Paler follicle tops, shaved stubble in some, and a few short fine hairs on the outer labia and perineum.
                     float hz = pelvicSkinZone * (1.0 - smoothstep(0.36, 0.56, abs(vRestPos.x))) *
                         smoothstep(-1.15, -0.95, vRestPos.y) * (1.0 - smoothstep(0.55, 0.85, vRestPos.y));
@@ -5670,23 +5959,63 @@ ${analCreaseGlsl()}
                     albedo *= 1.0 + 0.10 * min(folH, 1.0) * pelvicSkinZone;
                     albedo = mix(albedo, albedo * vec3(0.55, 0.50, 0.47), folStub * hz * 0.45 * hGrow);
                     if (hz * hGrow > 0.02 && pixelSpan < 0.006) {
-                        vec2 hp = vRestPos.xy * 17.0;
-                        vec2 hb = floor(hp);
                         float hw = max(0.009, pixelSpan * 12.0);
                         float hm = 0.0;
-                        for (int k = 0; k < 9; k++) {
-                            vec2 c = hb + vec2(mod(float(k), 3.0), floor(float(k) / 3.0)) - 1.0;
-                            float r1 = hash31(vec3(c, 3.1));
-                            float r2 = hash31(vec3(c, 5.7));
-                            float r3 = hash31(vec3(c, 8.9));
-                            if (r3 < 0.5 + 0.35 * hBush) {
-                                float ang = -1.5708 + (r1 - 0.5) * 1.9 - sign(vRestPos.x) * 0.25;
-                                vec2 dir = vec2(cos(ang), sin(ang));
-                                vec2 d = hp - c - vec2(r1, r2);
-                                float len = min((0.3 + 0.5 * r2) * (0.6 + 0.4 * hGrow + 0.35 * hBush), 0.98);
-                                float t = clamp(dot(d, dir), 0.0, len);
-                                vec2 off = d - dir * t - vec2(-dir.y, dir.x) * (r3 - 0.25) * 1.4 * t * t;
-                                hm = max(hm, (1.0 - smoothstep(hw * 0.5, hw, length(off))) * (1.0 - 0.6 * t / len));
+                        if (uVulvaRefine.y > 0.5) {
+                            mat2 Rh = mat2(0.848, 0.530, -0.530, 0.848);
+                            vec2 hWarp = vec2(vnoise3(vec3(vRestPos.xy * 9.5, 4.2)) - 0.5, vnoise3(vec3(vRestPos.xy * 9.5, 8.7)) - 0.5) * 0.32;
+                            vec2 hp = Rh * (vRestPos.xy * 16.5) + hWarp;
+                            vec2 hb = floor(hp);
+                            float xBias = clamp(vRestPos.x / 0.12, -1.0, 1.0);
+                            for (int k = 0; k < 9; k++) {
+                                vec2 c = hb + vec2(mod(float(k), 3.0), floor(float(k) / 3.0)) - 1.0;
+                                float r1 = hash31(vec3(c, 3.1));
+                                float r2 = hash31(vec3(c, 5.7));
+                                float r3 = hash31(vec3(c, 8.9));
+                                if (r3 < 0.5 + 0.35 * hBush) {
+                                    float ang = -1.5708 + (r1 - 0.5) * 1.9 - xBias * 0.25;
+                                    vec2 dir = Rh * vec2(cos(ang), sin(ang));
+                                    vec2 nrm = vec2(-dir.y, dir.x);
+                                    vec2 ctr = c + 0.5 + (vec2(r1, r2) - 0.5) * 0.72;
+                                    vec2 d = hp - ctr;
+                                    if (dot(d, d) > 1.25) continue;
+                                    float len = min((0.28 + 0.42 * r2) * (0.58 + 0.42 * hGrow + 0.30 * hBush), 0.78);
+                                    float kap = (r3 - 0.35) * 2.1;
+                                    float d2 = dot(d, d);
+                                    float uArc = dot(d, dir);
+                                    float vArc = dot(d, nrm);
+                                    float detA = max(1.0 + kap * kap * d2 - 2.0 * kap * vArc, 1e-4);
+                                    float arcD = (2.0 * vArc - kap * d2) / (1.0 + sqrt(detA));
+                                    if (abs(arcD) < hw * 1.15) {
+                                        float cyA = 1.0 - kap * vArc;
+                                        float cxA = kap * uArc;
+                                        float sArc = (abs(kap) > 0.05) ? atan(cxA, (abs(cyA) + abs(cxA) < 1e-4) ? 1e-4 : cyA) / kap : uArc;
+                                        float sNorm = sArc / len;
+                                        if (sNorm >= 0.0 && sNorm <= 1.0) {
+                                            float endFade = smoothstep(0.0, 0.16, sNorm) * (1.0 - smoothstep(0.55, 1.0, sNorm));
+                                            float wArc = hw * mix(0.95, 0.42, sNorm);
+                                            hm = max(hm, (1.0 - smoothstep(wArc * 0.35, wArc, abs(arcD))) * endFade);
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            vec2 hp = vRestPos.xy * 17.0;
+                            vec2 hb = floor(hp);
+                            for (int k = 0; k < 9; k++) {
+                                vec2 c = hb + vec2(mod(float(k), 3.0), floor(float(k) / 3.0)) - 1.0;
+                                float r1 = hash31(vec3(c, 3.1));
+                                float r2 = hash31(vec3(c, 5.7));
+                                float r3 = hash31(vec3(c, 8.9));
+                                if (r3 < 0.5 + 0.35 * hBush) {
+                                    float ang = -1.5708 + (r1 - 0.5) * 1.9 - sign(vRestPos.x) * 0.25;
+                                    vec2 dir = vec2(cos(ang), sin(ang));
+                                    vec2 d = hp - c - vec2(r1, r2);
+                                    float len = min((0.3 + 0.5 * r2) * (0.6 + 0.4 * hGrow + 0.35 * hBush), 0.98);
+                                    float t = clamp(dot(d, dir), 0.0, len);
+                                    vec2 off = d - dir * t - vec2(-dir.y, dir.x) * (r3 - 0.25) * 1.4 * t * t;
+                                    hm = max(hm, (1.0 - smoothstep(hw * 0.5, hw, length(off))) * (1.0 - 0.6 * t / len));
+                                }
                             }
                         }
                         albedo = mix(albedo, albedo * vec3(0.30, 0.25, 0.22), hm * hz * clamp(0.016 / hw, 0.3, 0.85) * min(hGrow * (1.0 + 0.25 * hBush), 1.0));
@@ -6009,8 +6338,8 @@ ${analCreaseGlsl()}
                             float orbitY = 0.008 * orbitU + 0.032 * orbitU * orbitU;
                             float underEyeR = exp(-sq(orbitU * 0.91) - sq((hlyC - orbitY + 0.019) / 0.036)) * antMaskC;
                             float socketR = exp(-sq((axC - 0.250) / 0.137) - sq((hlyC - 0.071) / 0.104)) * antMaskC;
-                            albedo = mix(albedo, albedo * vec3(1.085, 0.835, 0.865), blushR * 0.54);
-                            albedo = mix(albedo, albedo * vec3(1.045, 0.885, 0.880), noseWarmR * 0.48);
+                            albedo = mix(albedo, albedo * vec3(1.085, 0.835, 0.865), blushR * (0.54 + 0.14 * uFaceExpr.y));
+                            albedo = mix(albedo, albedo * vec3(1.045, 0.885, 0.880), noseWarmR * (0.48 + 0.08 * uFaceExpr.y));
                             albedo = mix(albedo, albedo * vec3(0.930, 0.860, 0.850), lidTaupeR * 0.40);
                             albedo = mix(albedo, albedo * vec3(1.000, 0.820, 0.830), canthusR * 0.45);
                             albedo = mix(albedo, albedo * vec3(0.960, 0.905, 0.880), clamp(edgeR * 0.32 + hollowR * 0.10, 0.0, 0.5));
@@ -6044,7 +6373,8 @@ ${analCreaseGlsl()}
                             float lipUC = clamp(axC / lipHalfWC, 0.0, 1.35);
                             // Match BlossomCraniofacialV84Builder.lipPartYAt on the Refined head.
                             float cornerRise = mix(mix(0.0140, 0.0115, v83Face), mix(0.0135, ${BlossomCraniofacialV84Builder.LIP_CORNER_RISE}, uRefinedHead), v84Face);
-                            float lipPartYC = mix(mix(-0.440, -0.414, v83Face), -0.415, v84Face) + cornerRise * lipUC * lipUC;
+                            float lipPartYC = mix(mix(-0.440, -0.414, v83Face), -0.415, v84Face) + cornerRise * lipUC * lipUC +
+                                uFaceExpr.y * 0.013 * smoothstep(0.32, 0.96, lipUC);
                             float cupidC = mix(0.0088, mix(0.0114, 0.0130, v84Face), v83Face) * exp(-sq((axC - mix(0.043, mix(0.037, 0.035, v84Face), v83Face)) / mix(0.028, 0.022, v83Face))) -
                                            mix(0.0068, mix(0.0088, 0.0102, v84Face), v83Face) * exp(-sq(axC / mix(0.027, 0.020, v83Face)));
                             // Refined head: a gentler cupid's bow (low rounded peaks, shallow dip) instead of a drawn-on "M"
@@ -6064,7 +6394,7 @@ ${analCreaseGlsl()}
                             );
                             float openAmt83 = v83Face * smoothstep(0.04, 0.20, mouthOpenC);
                             float uInnerC = lipPartYC + openShiftU;
-                            float lInnerC = lipPartYC - openShiftL;
+                            float lInnerC = lipPartYC - openShiftL - uFaceExpr.z * 0.005 * lowerSpanC;
                             float uTopC = mix(uInnerC + (mix(0.046, mix(0.048, 0.056, v84Face), v83Face) + cupidC) * (mix(0.22, mix(0.24, 0.18, v84Face), v83Face) + mix(0.78, mix(0.76, 0.82, v84Face), v83Face) * archSpanC), uInnerC + (mix(0.046, mix(0.048, 0.040, v84Face), v83Face) + cupidC) * (mix(0.22, mix(0.24, 0.18, v84Face), v83Face) + mix(0.78, mix(0.76, 0.82, v84Face), v83Face) * archSpanC), uHeadOriginal);
                             float lBotC = mix(lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.074, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC), lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.049, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC), uHeadOriginal);
                             // Refined head: lips fade into the corners over a longer span instead of stopping
@@ -6219,13 +6549,23 @@ ${analCreaseGlsl()}
         private const val FRAGMENT_SHADER_PART_3A_EYES = """
                         // 2. Per-Pixel Silky Feathered Chestnut Eyebrows aligned with Blossom's Brow Arch (graceful feminine arch in v84!)
                         float v82BrowOn = max(uBetaV82Flags.y, v83Face);
-                        if ((uBetaClassicFacePolish > 0.5 || v82BrowOn > 0.5) && hlyC > 0.10 && hlyC < 0.30 && axC > 0.060 && axC < 0.50 && antMaskC > 0.02) {
+                        if ((uBetaClassicFacePolish > 0.5 || v82BrowOn > 0.5) && hlyC > 0.08 && hlyC < 0.33 && axC < 0.50 && antMaskC > 0.02) {
+                          float browInnerC = exp(-sq((axC - 0.165) / 0.085));
+                          float browShiftYC = uFaceExpr.x * (0.018 + 0.010 * browInnerC);
+                          if (uFaceExpr.x < -0.02 && axC < 0.115 && hlyC > 0.11 && hlyC < 0.22) {
+                              // Soft glabella vertical tension shadow when brows knit/furrow (strictly 0 at rest)
+                              float furrowAmt = clamp(-uFaceExpr.x, 0.0, 1.0);
+                              float furrowCrease = (exp(-sq((axC - 0.036) / 0.016)) + 0.55 * exp(-sq(axC / 0.022))) *
+                                  exp(-sq((hlyC - 0.155) / 0.036)) * antMaskC;
+                              albedo *= 1.0 - vec3(0.10, 0.14, 0.15) * furrowAmt * furrowCrease;
+                          }
+                          if (axC > 0.060) {
                           if (v84Face > 0.5 && uHeadOriginal < 0.5) {
                             // Refined head: an arched, tapered brow drawn as hair strokes — a feathery head that rises to a peak
                             // above the outer iris (~2/3 along), then a fine tail; crisper lower edge, softer upper edge.
                             float riseB = smoothstep(0.120, 0.325, axC);
                             float fallB = smoothstep(0.275, 0.464, axC);
-                            float ycB = 0.157 + 0.016 * riseB - 0.024 * fallB + 0.002 * sin(hlxC * 15.0);
+                            float ycB = 0.157 + 0.016 * riseB - 0.024 * fallB + 0.002 * sin(hlxC * 15.0) + browShiftYC;
                             float thB = mix(mix(0.017, 0.013, smoothstep(0.13, 0.335, axC)), 0.0045, smoothstep(0.335, 0.472, axC));
                             ycB += uPortraitDetail * (0.012 * riseB - 0.006 - 0.006 * fallB);
                             thB += uPortraitDetail * (0.0008 - 0.001 * fallB);
@@ -6239,10 +6579,10 @@ ${analCreaseGlsl()}
                                 float wHeadB = 1.0 - smoothstep(0.12, 0.20, axC);
                                 float wTailB = smoothstep(0.32, 0.42, axC);
                                 float wBodyB = max(1.0 - wHeadB - wTailB, 0.0);
-                                vec2 pB = vec2(axC, hlyC);
+                                vec2 pB = vec2(axC, hlyC - browShiftYC);
                                 // Fan individual hairs across the arch, with different spacing on each side.
                                 if (uPortraitDetail > 0.5) {
-                                    pB.y -= 0.31 * (ycB - 0.15) + 0.002 * sin(74.0 * axC + 0.32 * sign(hlxC));
+                                    pB.y -= 0.31 * (ycB - browShiftYC - 0.15) + 0.002 * sin(74.0 * axC + 0.32 * sign(hlxC));
                                     pB.x += dyB * (5.0 * dyB - 0.16) + 0.005 * sign(hlxC);
                                 }
                                 float sH = 0.0;
@@ -6267,7 +6607,7 @@ ${analCreaseGlsl()}
                             float bArchLegacy = mix(0.156, 0.152, uBetaV82Flags.y) + mix(0.032, 0.036, uBetaV82Flags.y) * exp(-sq((axC - 0.320) / 0.106)) -
                                                 mix(0.044, 0.040, uBetaV82Flags.y) * smoothstep(0.338, 0.478, axC);
                             float bArchV83 = mix(mix(0.158, 0.180, v84Face) + mix(0.030, 0.022, v84Face) * exp(-sq((axC - mix(0.305, 0.300, v84Face)) / mix(0.108, 0.140, v84Face))) - mix(0.034, 0.036, v84Face) * smoothstep(mix(0.335, 0.338, v84Face), mix(0.468, 0.456, v84Face), axC), mix(0.158, 0.168, v84Face) + mix(0.030, 0.036, v84Face) * exp(-sq((axC - mix(0.305, 0.308, v84Face)) / mix(0.108, 0.098, v84Face))) - mix(0.034, 0.036, v84Face) * smoothstep(mix(0.335, 0.338, v84Face), mix(0.468, 0.456, v84Face), axC), uHeadOriginal);
-                            float bArchYC = mix(bArchLegacy, bArchV83, v83Face);
+                            float bArchYC = mix(bArchLegacy, bArchV83, v83Face) + browShiftYC;
                             float bThickC = mix(mix(0.0185, 0.0205, v82BrowOn), mix(0.0148, mix(0.0250, 0.0156, uHeadOriginal), v84Face), v83Face) *
                                             (1.0 - mix(0.54, 0.58, v83Face) * smoothstep(mix(0.285, 0.295, v83Face), mix(0.468, 0.458, v83Face), axC)) *
                                             (mix(0.76, 0.78, v83Face) + mix(0.24, 0.22, v83Face) * smoothstep(mix(0.090, 0.076, v83Face), mix(0.150, 0.132, v83Face), axC));
@@ -6278,7 +6618,7 @@ ${analCreaseGlsl()}
                             float bMaskC = clamp(bVertC * bHorizC * antMaskC, 0.0, 1.0);
                             if (bMaskC > 0.005) {
                                 float archSlopeC = mix(0.36, 1.42, smoothstep(0.10, 0.44, axC));
-                                vec3 bCoordC = vec3(axC * mix(108.0, 124.0, v83Face) - hlyC * (64.0 * archSlopeC), hlyC * mix(195.0, 215.0, v83Face) + axC * 34.0, hlzC * 28.0);
+                                vec3 bCoordC = vec3(axC * mix(108.0, 124.0, v83Face) - (hlyC - browShiftYC) * (64.0 * archSlopeC), (hlyC - browShiftYC) * mix(195.0, 215.0, v83Face) + axC * 34.0, hlzC * 28.0);
                                 float bh1C = vnoise3(bCoordC);
                                 float bh2C = vnoise3(bCoordC * vec3(2.2, 1.9, 1.5) + vec3(2.7, -1.9, 1.3));
                                 float bHairsC = clamp(bh1C * 0.58 + bh2C * 0.42, 0.0, 1.0);
@@ -6289,6 +6629,7 @@ ${analCreaseGlsl()}
                                 albedo = mix(albedo, bUnderC, bMaskC * mix(mix(0.64, 0.70, v82BrowOn), 0.72, v83Face) * medFeatherC);
                                 albedo = mix(albedo, bTopC, bMaskC * mix(0.40, mix(0.86, 0.88, v83Face), smoothstep(0.20, 0.72, bHairsC)) * medFeatherC);
                             }
+                          }
                           }
                         }
 
@@ -6502,9 +6843,9 @@ ${analCreaseGlsl()}
                     albedo = mix(albedo, lashTone, lashMaskFace * 0.92);
                 }
 
-                // Customizable pubic hair (0.0 = Cleanly Shaven, 0.45 = Natural default, 1.0 = Very Bushy)
-                // Organic inverted-teardrop density gradient tapering smoothly onto upper labia majora (zero hard rectangular edge!)
-                // Fast-path guard: skip 6-10 3D noise evaluations outside pelvic hair region or when cleanly shaven.
+                // Pubic hair slider (0 shaven, 0.45 natural, 1 full): curly strands in three layers over a soft undercoat
+                // that stands for the hairs too fine or too deep to draw. They grow down and in toward the cleft, each
+                // layer sits a little off the skin and shifts with the view, and the edge thins out into single hairs.
                 float ax = abs(vRestPos.x);
                 float hairCoverage = 0.0;
                 float hairAmt = clamp(uPubicHair, 0.0, 1.0);
@@ -6514,7 +6855,10 @@ ${analCreaseGlsl()}
 
                     // Strictly isolate pubic hair to pelvic skin meshes & pelvic surface Z (ZERO bleeding onto posed hands/fingers!)
                     float pelvicZBand = smoothstep(-0.18, 0.04, vRestPos.z) * (1.0 - smoothstep(0.42, 0.54, vRestPos.z));
-                    float anteriorMask = uAllowPubicHair * pelvicZBand * (1.0 - smoothstep(0.54 + 0.16 * hairBush, 0.86 + 0.18 * hairBush, ax));
+                    // A hand or forearm laid over the mons is body mesh too: keep the hair to skin that is at the pelvis
+                    // unposed, not wherever the arm has been moved to.
+                    float pelvicBindOnly = isBodyMeshBind ? 1.0 - smoothstep(1.2, 1.5, abs(bindPos.x)) : 1.0;
+                    float anteriorMask = uAllowPubicHair * pelvicZBand * pelvicBindOnly * (1.0 - smoothstep(0.54 + 0.16 * hairBush, 0.86 + 0.18 * hairBush, ax));
                     float edgeNoise = (nMid - 0.5) * (0.14 + 0.06 * hairBush) + (nMicro - 0.5) * 0.045;
 
                     // Softly arched upper mons border + organic V-tapered lower contour flowing smoothly onto upper labia majora
@@ -6537,36 +6881,183 @@ ${analCreaseGlsl()}
                                             mix(0.32, 1.0, verticalDensity) * (1.0 - mucosa) * anteriorMask;
                     float totalHairMask = clamp(upperLabiaTaper * (0.88 + 0.26 * hairBush), 0.0, 1.0) * smoothstep(0.015, 0.14, hairAmt);
 
-                    if (totalHairMask > 0.0) {
-                        // Natural downward-and-slightly-inward hair growth direction + multi-scale strand-thickness variation
-                        float flowInward = sign(vRestPos.x) * (0.26 * smoothstep(0.30, 0.78, vRestPos.y) - 0.12 * (1.0 - smoothstep(0.10, 0.45, vRestPos.y)));
-                        float curl1 = vnoise3(vRestPos * 19.0) * 2.5;
-                        float curl2 = vnoise3(vRestPos * 46.0) * 1.15;
-                        vec3 hairCoord = vec3(
-                            (vRestPos.x + vRestPos.y * flowInward) * 76.0 + curl1 + curl2,
-                            vRestPos.y * 28.0 + ax * 18.0 - curl1 * 0.55,
-                            vRestPos.z * 28.0
-                        );
-                        // Multi-thickness strand hierarchy: fine wispy border hairs, medium curly shafts, and denser core curls
-                        float fineWisps = smoothstep(0.56 - 0.14 * hairBush, 0.90 - 0.10 * hairBush, vnoise3(hairCoord * 1.95 + vec3(1.4, -0.8, 0.5)));
-                        float mediumStrands = smoothstep(0.48 - 0.18 * hairBush, 0.86 - 0.14 * hairBush, vnoise3(hairCoord * 1.28));
-                        float coarseCore = smoothstep(0.30 - 0.12 * hairBush, 0.76 - 0.16 * hairBush, vnoise3(hairCoord * 0.62)) * smoothstep(0.18, 0.68, totalHairMask);
-                        float hairDenseLayer = smoothstep(0.32, 0.72, vnoise3(hairCoord * 0.92 + vec3(3.1, -1.7, 2.4))) * hairBush * 0.40 * smoothstep(0.22, 0.72, totalHairMask);
-                        float rawCoverage = totalHairMask * (fineWisps * 0.34 + mediumStrands * (0.44 + 0.20 * hairBush) + coarseCore * (0.34 + 0.22 * hairBush) + hairDenseLayer);
-                        hairCoverage = clamp(rawCoverage * hairGrow, 0.0, 0.64 + 0.32 * hairBush);
-
-                        // Subtle 3D coarse curly-hair relief when fuller so pubic hair catches realistic studio depth
-                        if (hairCoverage > 0.04) {
-                            float reliefGain = hairCoverage * (0.09 + 0.20 * hairBush);
-                            float hcX = vnoise3((hairCoord + vec3(0.45, 0.0, 0.0)) * 1.15) - vnoise3((hairCoord - vec3(0.45, 0.0, 0.0)) * 1.15);
-                            float hcY = vnoise3((hairCoord + vec3(0.0, 0.45, 0.0)) * 1.15) - vnoise3((hairCoord - vec3(0.0, 0.45, 0.0)) * 1.15);
-                            N = normalize(N + vec3(hcX, hcY, 0.0) * reliefGain);
+                    if (totalHairMask > 0.002) {
+                        vec3 Ng = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+                        vec2 par = (V.xy - Ng.xy * dot(V, Ng)) / max(dot(V, Ng), 0.3);
+                        vec2 flowP = normalize(vec2(-clamp(vRestPos.x * 1.7, -0.95, 0.95), -1.0 + 0.4 * smoothstep(0.5, 0.95, vRestPos.y)));
+                        vec3 hairDark = mix(uHairBase * 0.62, vec3(0.045, 0.033, 0.027), 0.35);
+                        float keep = clamp(totalHairMask * 1.6, 0.0, 1.0) * (0.36 + 0.40 * hairGrow + 0.24 * hairBush);
+                        float strandRes = 1.0 - smoothstep(0.0035, 0.009, pixelSpan);
+                        // Undercoat: darker and denser in the middle, clumped, with fine streaks along the growth
+                        // that fade out before they would alias. It takes over the strands' share as they fade with distance.
+                        float under = smoothstep(0.05, 0.85, totalHairMask) * (0.06 + 0.16 * hairGrow + 0.32 * hairBush) * hairGrow;
+                        under *= 0.72 + 0.56 * vnoise3(vRestPos * 23.0 + vec3(5.1, 1.7, 3.9));
+                        under += (1.0 - strandRes) * keep * 0.14;
+                        float fineRes = 1.0 - smoothstep(0.0012, 0.004, pixelSpan);
+                        if (fineRes > 0.0) {
+                            vec2 sq = vRestPos.xy + par * 0.006;
+                            float streak = vnoise3(vec3(dot(sq, flowP) * 55.0, dot(sq, vec2(-flowP.y, flowP.x)) * 420.0, vRestPos.z * 30.0));
+                            under *= mix(1.0, 0.8 + 0.4 * streak, fineRes);
                         }
+                        under = clamp(under, 0.0, 0.92);
+                        albedo = mix(albedo, mix(albedo * 0.62, hairDark * 1.15, 0.65), under);
+                        float strandCov = 0.0;
+                        if (strandRes > 0.0) {
+                            vec3 topT = vec3(0.0);
+                            float topOff = 0.0;
+                            float topCov = 0.0;
+                            for (int lyr = 0; lyr < 3; lyr++) {
+                                float lf = float(lyr);
+                                float lc = 0.0, lo = 0.0, lsh = 1.0;
+                                vec2 ld = vec2(0.0);
+                                mat2 R;
+                                if (uVulvaRefine.y > 0.5) {
+                                    float cs = (lyr == 0) ? 0.029 : ((lyr == 1) ? 0.037 : 0.049);
+                                    float ca = 0.28 + 1.0472 * lf;
+                                    R = mat2(cos(ca), sin(ca), -sin(ca), cos(ca));
+                                    vec2 warpUv = vec2(
+                                        vnoise3(vec3(vRestPos.xy * 11.0, 2.3 + lf * 3.1)) - 0.5,
+                                        vnoise3(vec3(vRestPos.xy * 11.0, 6.7 + lf * 3.1)) - 0.5
+                                    ) * (0.011 * (0.4 + 0.6 * hairBush));
+                                    vec2 p = (R * (vRestPos.xy + warpUv + par * ((0.004 + 0.014 * lf) * (0.3 + 0.7 * hairBush) * hairGrow))) / cs;
+                                    vec2 pb = floor(p);
+                                    float pc = pixelSpan / cs;
+                                    float clump = mix(0.76, 1.24,
+                                        0.62 * vnoise3(vec3(vRestPos.xy * 16.0, 1.9)) +
+                                        0.38 * vnoise3(vec3(vRestPos.xy * 34.0, 5.4)));
+                                    float clumpKeep = clamp(keep * clump, 0.0, 1.0);
+                                    for (int k = 0; k < 9; k++) {
+                                        vec2 c = pb + vec2(mod(float(k), 3.0), floor(float(k) / 3.0)) - 1.0;
+                                        float h1 = hash31(vec3(c, 11.3 + lf * 7.0));
+                                        float h2 = hash31(vec3(c, 23.9 + lf * 7.0));
+                                        float h3 = hash31(vec3(c, 41.7 + lf * 7.0));
+                                        float h4 = fract(h1 * 31.7 + h3 * 17.3);
+                                        if (h4 >= clumpKeep + 0.1) continue;
+                                        vec2 ctr = c + 0.5 + (vec2(h1, h2) - 0.5) * 0.78;
+                                        vec2 d = p - ctr;
+                                        float d2 = dot(d, d);
+                                        if (d2 > 0.92) continue;
+                                        vec2 wp = ctr * cs * R;
+                                        float fx = -0.95 * (wp.x * 1.7 * inversesqrt(1.0 + wp.x * wp.x * 2.89));
+                                        vec2 f = normalize(vec2(fx, -1.0 + 0.4 * smoothstep(0.5, 0.95, wp.y)));
+                                        float ang = (h3 - 0.5) * 0.95 + (h1 - 0.5) * 0.35;
+                                        vec2 dir = R * vec2(f.x * cos(ang) - f.y * sin(ang), f.x * sin(ang) + f.y * cos(ang));
+                                        vec2 nrm = vec2(-dir.y, dir.x);
+                                        float hl = min((0.36 + 0.24 * h2) * (0.58 + 0.42 * hairGrow + 0.28 * hairBush), 0.56);
+                                        float kap = ((h2 - 0.5) * 3.2 + (h1 - 0.5) * 1.4) * (0.55 + 0.45 * hairBush);
+                                        float uArc = dot(d, dir);
+                                        float vArc = dot(d, nrm);
+                                        float detA = max(1.0 + kap * kap * d2 - 2.0 * kap * vArc, 1e-4);
+                                        float arcD = (2.0 * vArc - kap * d2) / (1.0 + sqrt(detA));
+                                        if (abs(arcD) < max(0.0020 / cs, pc) + 0.06) {
+                                            float cyA = 1.0 - kap * vArc;
+                                            float cxA = kap * uArc;
+                                            float sArc = (abs(kap) > 0.05) ? atan(cxA, (abs(cyA) + abs(cxA) < 1e-4) ? 1e-4 : cyA) / kap : uArc;
+                                            if (abs(sArc) < hl) {
+                                                float uNorm = sArc / hl;
+                                                float waveAmp = 0.045 * h4 * (0.5 + 0.5 * cos(clamp(uNorm, -1.0, 1.0) * 1.5708));
+                                                float om = 2.6 + 1.4 * h1;
+                                                float ph = h3 * 6.2832 + sArc * om;
+                                                float dn = arcD - waveAmp * sin(ph);
+                                                float wc = (0.00145 / cs) * (0.85 + 0.30 * h3) * mix(1.12, 0.48, smoothstep(-0.35, 1.0, uNorm));
+                                                float rw = max(wc, pc);
+                                                float endFade = smoothstep(-1.0, -0.72, uNorm) * (1.0 - smoothstep(0.54, 1.0, uNorm));
+                                                float cov = clamp((rw * 0.5 - abs(dn)) / pc + 0.5, 0.0, 1.0) * (wc / rw) *
+                                                    endFade * smoothstep(h4, h4 + 0.1, clumpKeep);
+                                                if (cov > lc) {
+                                                    lc = cov;
+                                                    lo = clamp(dn / (rw * 0.5), -1.0, 1.0);
+                                                    vec2 rawLocT = vec2(cyA, cxA) + vec2(0.0, waveAmp * om * cos(ph));
+                                                    vec2 locT = rawLocT * inversesqrt(max(dot(rawLocT, rawLocT), 1e-6));
+                                                    ld = dir * locT.x + nrm * locT.y;
+                                                    lsh = (0.56 + 0.22 * lf) * (0.72 + 0.68 * h2 * h2) * mix(0.92, 1.08, smoothstep(-0.3, 1.0, uNorm));
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    float cs = 0.028 + 0.009 * lf;
+                                    float ca = 0.3 + 0.62 * lf;
+                                    R = mat2(cos(ca), sin(ca), -sin(ca), cos(ca));
+                                    vec2 p = (R * (vRestPos.xy + par * ((0.004 + 0.014 * lf) * (0.3 + 0.7 * hairBush) * hairGrow))) / cs;
+                                    vec2 pb = floor(p);
+                                    float wc = 0.0017 / cs;
+                                    float pc = pixelSpan / cs;
+                                    float rw = max(wc, pc);
+                                    for (int k = 0; k < 9; k++) {
+                                        vec2 c = pb + vec2(mod(float(k), 3.0), floor(float(k) / 3.0)) - 1.0;
+                                        float h1 = hash31(vec3(c, 11.3 + lf * 7.0));
+                                        float h2 = hash31(vec3(c, 23.9 + lf * 7.0));
+                                        float h3 = hash31(vec3(c, 41.7 + lf * 7.0));
+                                        float h4 = fract(h1 * 31.7 + h3 * 17.3);
+                                        vec2 ctr = c + 0.5 + (vec2(h1, h2) - 0.5) * 0.5;
+                                        vec2 wp = ctr * cs * R;
+                                        vec2 f = normalize(vec2(-clamp(wp.x * 1.7, -0.95, 0.95), -1.0 + 0.4 * smoothstep(0.5, 0.95, wp.y)));
+                                        float ang = (h3 - 0.5) * 1.1 + (h1 - 0.5) * 0.4;
+                                        vec2 dir = R * vec2(f.x * cos(ang) - f.y * sin(ang), f.x * sin(ang) + f.y * cos(ang));
+                                        vec2 d = p - ctr;
+                                        float t = dot(d, dir);
+                                        float hl = min((0.42 + 0.30 * h2) * (0.58 + 0.42 * hairGrow + 0.30 * hairBush), 0.74);
+                                        if (abs(t) < hl && h4 < keep + 0.1) {
+                                            // Wiry, uneven curls: a main wave with a smaller one riding on it, some hairs
+                                            // nearly straight and bent, others in tight kinks.
+                                            float amp = (0.03 + 0.22 * h2 * h2) * (0.6 + 0.5 * hairBush);
+                                            float om = 3.2 + 3.4 * h1;
+                                            float ph = h3 * 6.2832 + om * t;
+                                            float a2 = amp * (0.15 + 0.45 * h4);
+                                            float ph2 = 2.3 * ph + h4 * 6.2832;
+                                            float bend = (h1 - 0.5) * 1.1;
+                                            float sl = amp * om * cos(ph) + a2 * 2.3 * om * cos(ph2) + 2.0 * bend * t;
+                                            float dn = (dot(d, vec2(-dir.y, dir.x)) - amp * sin(ph) - a2 * sin(ph2) - bend * t * t) * inversesqrt(1.0 + sl * sl);
+                                            float cov = clamp((rw * 0.5 - abs(dn)) / pc + 0.5, 0.0, 1.0) * (wc / rw) *
+                                                (1.0 - smoothstep(hl * 0.6, hl, abs(t))) * smoothstep(h4, h4 + 0.1, keep);
+                                            if (cov > lc) {
+                                                lc = cov;
+                                                lo = clamp(dn / (rw * 0.5), -1.0, 1.0);
+                                                ld = dir;
+                                                lsh = (0.55 + 0.22 * lf) * (0.70 + 0.75 * h2 * h2);
+                                            }
+                                        }
+                                    }
+                                }
+                                lc *= strandRes;
+                                albedo = mix(albedo, hairDark * lsh, lc);
+                                strandCov = 1.0 - (1.0 - strandCov) * (1.0 - lc);
+                                if (lc > 0.05) {
+                                    topCov = lc;
+                                    topOff = lo;
+                                    topT = vec3(ld * R, 0.0);
+                                }
+                            }
+                            if (topCov > 0.0) {
+                                // Round strands: the normal turns across each one, with a thin highlight along it.
+                                vec3 T = normalize(topT - Ng * dot(topT, Ng));
+                                N = normalize(N + cross(Ng, T) * (topOff * 0.7 * topCov));
+                                float tH = dot(T, normalize(Lkey + V));
+                                float hairLitScale = mix(0.50, 0.22 * max(dot(Ng, Lkey), 0.18), step(0.5, uVulvaRefine.y));
+                                albedo += uHairHighlight * (hairLitScale * topCov * (1.0 - topOff * topOff) * pow(max(1.0 - tH * tH, 0.0), 16.0));
+                            }
+                        }
+                        hairCoverage = 1.0 - (1.0 - under) * (1.0 - strandCov);
+                    }
+                }
 
-                        vec3 hairColor = mix(uSkinShadow * 0.34, uHairBase * 0.85, 0.60);
-                        // Subtle warm strand variation inside fuller bush so it never looks like a flat dark decal
-                        vec3 bushyHairColor = mix(hairColor * 0.84, mix(uHairBase, uHairHighlight, 0.28), (mediumStrands * 0.6 + fineWisps * 0.4) * (0.20 + 0.35 * hairBush));
-                        albedo = mix(albedo, bushyHairColor, hairCoverage * (0.64 + 0.28 * hairBush));
+                // Navel: the opening, its hood and creases as relief on the soft dimple of the mesh, shaded deeper under
+                // the hood, with the lower rim catching a little light.
+                if (isBodyMeshBind) {
+                    vec2 nq = bindPos.xy - vec2(0.0, 2.05);
+                    if (dot(nq, nq) < 0.025) {
+                        vec3 Nn = normalize(vNormal);
+                        vec2 nd = (V.xy - Nn.xy * dot(V, Nn)) / max(dot(V, Nn), 0.3) * 0.012;
+                        float h0 = navelH(nq, nd);
+                        vec2 ng = vec2(navelH(nq + vec2(0.0012, 0.0), nd) - h0, navelH(nq + vec2(0.0, 0.0012), nd) - h0) / 0.0012;
+                        float nFade = 1.0 - smoothstep(0.12, 0.158, length(nq));
+                        N = normalize(N - vec3(ng, 0.0) * (0.9 * nFade));
+                        vec2 no = nq / vec2(0.034, 0.054);
+                        float ne = dot(no, no);
+                        float cav = smoothstep(1.3, 0.3, ne) * (0.30 + 0.55 * smoothstep(-0.6, 0.8, no.y));
+                        albedo *= mix(vec3(1.0), vec3(0.62, 0.50, 0.48), cav * nFade);
+                        albedo *= 1.0 + 0.06 * exp(-sq((ne - 1.15) / 0.3)) * smoothstep(0.2, -0.6, no.y);
                     }
                 }
 
@@ -6603,6 +7094,9 @@ ${analCreaseGlsl()}
                 sssWrapKey = mix(sssWrapKey, vec3(0.58, 0.50, 0.43), submentalJawClean * 0.90);
                 sssWrapFill = mix(sssWrapFill, vec3(0.44, 0.36, 0.29), max(headV83Mask, neckSkinR5) * 0.72);
                 sssWrapFill = mix(sssWrapFill, vec3(0.48, 0.42, 0.37), submentalJawClean * 0.88);
+                // Hair does not take the skin's red glow at the terminator.
+                sssWrapKey *= 1.0 - 0.8 * hairCoverage;
+                sssWrapFill *= 1.0 - 0.8 * hairCoverage;
                 vec3 diffKeyRGB = clamp((vec3(NdotL1) + sssWrapKey) / (vec3(1.0) + sssWrapKey), 0.0, 1.0);
                 // Refined face: the wrapped key fades out on a soft tail instead of a hard cut-off. With the cut-off,
                 // red outlasted blue past the terminator and then stopped dead, so a small strongly curved form turned
@@ -6614,6 +7108,11 @@ ${analCreaseGlsl()}
                     // (Round 5: and over the neck, matching the face's wrap there)
                     diffKeyRGB = mix(diffKeyRGB, softK, softTailW);
                 }
+                if (uVulvaRefine.z > 0.5 && pelvicRegionMask > 0.001) {
+                    vec3 xkp = (vec3(NdotL1) + sssWrapKey) / (vec3(1.0) + sssWrapKey);
+                    vec3 softKP = min(0.10 * log(vec3(1.0) + exp(clamp(xkp / 0.10, -24.0, 24.0))), vec3(1.0));
+                    diffKeyRGB = mix(diffKeyRGB, softKP, pelvicRegionMask * (0.45 + 0.45 * mucosa));
+                }
                 vec3 diffFillRGB = clamp((vec3(NdotL2) + sssWrapFill) / (vec3(1.0) + sssWrapFill), 0.0, 1.0);
                 vec3 keyPowExp = mix(vec3(0.90, 1.05, 1.22), vec3(0.96, 1.00, 1.04), max(headV83Mask * 0.75, submentalJawClean * 0.92));
                 vec3 fillPowExp = mix(vec3(0.94, 1.04, 1.16), vec3(0.97, 1.00, 1.03), max(headV83Mask * 0.72, submentalJawClean * 0.90));
@@ -6624,8 +7123,11 @@ ${analCreaseGlsl()}
                 vec3 sssShallow = mix(uSkinBase * vec3(1.08, 0.62, 0.50), vec3(0.90, 0.40, 0.28), 0.50);
                 vec3 sssDeep = mix(vec3(0.86, 0.18, 0.20), vec3(0.96, 0.48, 0.56), pelvicPinkFactor * 0.86);
                 vec3 sssTint = mix(sssShallow, sssDeep, 0.36 + 0.54 * mucosa);
-                float terminator = exp(-abs(NdotL1 - 0.02) * 3.6) * (0.28 + 0.34 * mucosa + 0.14 * jointSss) *
-                                   (1.0 - 0.52 * headV83Mask - 0.42 * submentalJawClean);
+                float termBase = exp(-abs(NdotL1 - 0.02) * 3.6) * (0.28 + 0.34 * mucosa + 0.14 * jointSss) *
+                                 (1.0 - 0.52 * headV83Mask - 0.42 * submentalJawClean) * (1.0 - hairCoverage);
+                float termSmooth = exp(-sq((NdotL1 - 0.04) / 0.42)) * (0.24 + 0.26 * mucosa + 0.14 * jointSss) *
+                                   (1.0 - hairCoverage);
+                float terminator = mix(termBase, termSmooth, step(0.5, uVulvaRefine.z) * pelvicRegionMask);
 
                 // Thin-tissue forward/back translucency (illuminates thin labia minora & hood margins!)
                 // Vulva Beta v2 Toggle 4: strictly pelvic-scoped satin-velvet finish (bind-pose depth-guarded so squeezed thighs stay clean!)
@@ -6773,9 +7275,10 @@ ${analCreaseGlsl()}
                 float viscousPoolW = 0.0;
                 float trickleBeadGlint = 0.0;
                 if (arousalWet > 0.001) {
+                    float wetSide = mix(sign(vRestPos.x), clamp(vRestPos.x / 0.028, -1.0, 1.0), step(0.5, max(uVulvaRefine.x, uVulvaRefine.z)));
                     float archWetFacing = mix(
                         1.0,
-                        smoothstep(-0.44, 0.28, -sign(vRestPos.x) * N.x + N.z * 0.56) * smoothstep(0.10, 0.52, archAlpha),
+                        smoothstep(-0.44, 0.28, -wetSide * N.x + N.z * 0.56) * smoothstep(0.10, 0.52, archAlpha),
                         uIsLabiaArchMesh
                     );
 """
@@ -6940,7 +7443,8 @@ ${analCreaseGlsl()}
                 if (innerSheenStr > 0.001 && uIsGlansMesh < 0.5) {
                     float vestSheenMask = (1.0 - uIsLabiaArchMesh) * pelvicRegionMask * pelvicBindZGuard *
                         smoothstep(0.28, 0.72, mucosa) * (1.0 - hoodAnyW);
-                    float archMedialFacing = smoothstep(-0.28, 0.42, -sign(vRestPos.x) * N.x + N.z * 0.42);
+                    float medSide = mix(sign(vRestPos.x), clamp(vRestPos.x / 0.028, -1.0, 1.0), step(0.5, max(uVulvaRefine.x, uVulvaRefine.z)));
+                    float archMedialFacing = smoothstep(-0.28, 0.42, -medSide * N.x + N.z * 0.42);
                     float archInnerSheenMask = uIsLabiaArchMesh * pelvicRegionMask *
                         smoothstep(0.24, 0.68, mucosa) * archMedialFacing * smoothstep(0.18, 0.65, archAlpha) *
                         (1.0 - hoodAnyW);
@@ -6949,11 +7453,13 @@ ${analCreaseGlsl()}
                 }
                 float sheenFoldMod = mix(0.68, 1.22, clamp(tangleHeightC * 0.58 + ringSoftAo * 0.42, 0.0, 1.0));
 
+                float refineSpec = step(0.5, uVulvaRefine.z);
                 float broadExp = max(8.0, mix(18.0, 29.0, clamp(wetness + naturalSheen * 0.22, 0.0, 1.0)) +
                     microRough * (1.0 - mucosa) + 22.0 * labiaInnerMask - 3.0 * pelvicCutaneousFinish -
                     3.6 * v3ZoneOuter * v3MatBounded + 5.5 * v3ZoneTrans * v3MatBounded -
                     innerSheenW * (12.0 * labiaInnerMask + 4.0 * (1.0 - labiaInnerMask)) -
-                    arousalWetW * 5.0);
+                    arousalWetW * 5.0 -
+                    refineSpec * 10.0 * labiaInnerMask * pelvicRegionMask);
                 float pelvicBroadTrim = (1.0 - pelvicCutaneousFinish * 0.28) * (1.0 - nonArchPelvicMucosa * 0.26) * (1.0 - pelvicFinishMask * labiaInnerMask * 0.12);
                 float sheenBroadLift = 1.0 + innerSheenW * (0.95 * labiaInnerMask + 0.72 * (1.0 - labiaInnerMask)) * sheenFoldMod +
                     arousalWetW * 0.54 * sheenFoldMod;
@@ -6976,10 +7482,13 @@ ${analCreaseGlsl()}
                     float wetKeyExp = max(42.0, mix(78.0, 162.0, wetness) + 86.0 * labiaInnerMask + 32.0 * nonArchPelvicMucosa +
                         22.0 * v3ZoneMucosa * v3MatBounded + 32.0 * v3ZoneGlans * v3MatBounded -
                         innerSheenW * (96.0 * labiaInnerMask + 64.0 * (1.0 - labiaInnerMask)) -
-                        arousalWetW * 24.0);
+                        arousalWetW * 24.0 -
+                        refineSpec * 52.0 * labiaInnerMask * pelvicRegionMask);
+                    wetKeyExp = mix(wetKeyExp, mix(min(wetKeyExp, 128.0), wetKeyExp, arousalWetW), refineSpec * uIsGlansMesh);
                     float wetFillExp = max(36.0, 92.0 + 74.0 * labiaInnerMask + 24.0 * nonArchPelvicMucosa -
                         innerSheenW * (76.0 * labiaInnerMask + 42.0 * (1.0 - labiaInnerMask)) -
-                        arousalWetW * 18.0);
+                        arousalWetW * 18.0 -
+                        refineSpec * 40.0 * labiaInnerMask * pelvicRegionMask);
                     float sheenWetGainLift = 1.0 + innerSheenW * (1.55 * labiaInnerMask + 1.18 * (1.0 - labiaInnerMask)) * sheenFoldMod +
                         arousalWetW * (0.92 + 0.48 * labiaInnerMask) * sheenFoldMod;
                     float wetSpecGain = (1.0 - 0.56 * labiaInnerMask) * (1.0 - nonArchPelvicMucosa * 0.34) * (1.0 - pelvicFinishMask * labiaInnerMask * 0.12) *
@@ -6996,20 +7505,29 @@ ${analCreaseGlsl()}
                     float compressedBroad = broadSpec / (1.0 + broadSpec * 0.55);
                     broadSpec = mix(broadSpec, compressedBroad, activeMoistBoost);
                 }
+                if (refineSpec > 0.5 && pelvicRegionMask > 0.001 && activeMoistBoost < 0.999) {
+                    float restShoulderW = pelvicRegionMask * (1.0 - activeMoistBoost);
+                    wetSharpSpec = mix(wetSharpSpec, wetSharpSpec / (1.0 + wetSharpSpec * 0.65), restShoulderW);
+                    broadSpec = mix(broadSpec, broadSpec / (1.0 + broadSpec * 0.45), restShoulderW);
+                }
                 // Beta Lab "Tissue texture": satin rather than glassy inner tissue; the glans keeps its wet glint.
                 if (uVulvaRealism2.z > 0.5) {
                     float satin = mucosa * (1.0 - uIsGlansMesh);
                     // Gloss varies over broad patches, so highlights break up instead of lying evenly over whole surfaces.
-                    float glossVar = 0.35 + 0.95 * vnoise3(skinPos * vec3(6.5, 4.2, 6.5) + vec3(2.7, 8.1, 0.6));
-                    wetSharpSpec *= (1.0 - 0.62 * satin) * mix(1.0, 0.40 + 1.1 * smoothstep(0.30, 0.75, mucoGrain), mucoTex) *
-                        mix(1.0, 0.40 + 1.2 * smoothstep(0.25, 0.80, mucoWet), mucoTex) * mix(1.0, glossVar, satin);
+                    float glossNoise = vnoise3(skinPos * vec3(6.5, 4.2, 6.5) + vec3(2.7, 8.1, 0.6));
+                    float glossVar = mix(0.35 + 0.95 * glossNoise, 0.55 + 0.62 * glossNoise, refineSpec);
+                    float grainMul = mix(0.40 + 1.1 * smoothstep(0.30, 0.75, mucoGrain), 0.52 + 0.72 * smoothstep(0.30, 0.75, mucoGrain), refineSpec);
+                    float wetMul = mix(0.40 + 1.2 * smoothstep(0.25, 0.80, mucoWet), 0.56 + 0.68 * smoothstep(0.25, 0.80, mucoWet), refineSpec);
+                    wetSharpSpec *= (1.0 - 0.62 * satin) * mix(1.0, grainMul, mucoTex) *
+                        mix(1.0, wetMul, mucoTex) * mix(1.0, glossVar, satin);
                     broadSpec *= (1.0 - 0.28 * satin) * mix(1.0, 0.55 + 0.6 * glossVar, max(satin, pelvicSkinZone * 0.6));
                 }
 
                 // Soft studio rim light + subtle matte-velvet peach-fuzz Fresnel wrap across dry skin silhouettes
                 float fresnel = pow(viewRim, 3.4);
                 float rimLight = fresnel * (0.26 + 0.24 * mucosa) * (0.45 + 0.55 * max(dot(N, Lrim), 0.0)) *
-                    (1.0 - pelvicFinishMask * 0.42);
+                    (1.0 - pelvicFinishMask * 0.42) *
+                    (1.0 - refineSpec * 0.25 * uIsLabiaArchMesh * mucosa * pelvicRegionMask);
                 float velvetWrap = pow(viewRim, 2.25) * (1.0 - mucosa) * (1.0 - hairCoverage * 0.80) *
                     (0.056 + 0.022 * isHeadRegion + 0.014 * shoulderClavZone + 0.018 * v3ZoneOuter * v3MatBounded);
                 // Delicate grazing liquid-film reflection strictly on moist inner mucosa when sheen/arousal wetness active

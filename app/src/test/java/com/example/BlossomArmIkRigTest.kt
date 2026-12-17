@@ -17,6 +17,13 @@ import kotlin.math.sqrt
 
 class BlossomArmIkRigTest {
 
+    /** The finger mesh layout, and the row at the same place along a finger as [oldRow] of the original 18-row mesh. */
+    private val FC = BlossomUpperBodyBuilder.FINGER_COLS
+    private val FR = BlossomUpperBodyBuilder.FINGER_ROWS
+    private fun fingerRow(oldRow: Int): Int =
+        if (oldRow <= 12) kotlin.math.round(oldRow * (FR - 6) / 12f).toInt() else oldRow - 12 + (FR - 6)
+
+
     @Test
     fun analyticalTwoBoneIkPreservesExactBoneLengthsAcrossFullArc() {
         val samples = listOf(0.0f, 0.20f, 0.40f, 0.55f, 0.68f, 0.85f, 1.0f)
@@ -152,8 +159,8 @@ class BlossomArmIkRigTest {
                 val sdf = BlossomSdfBodyBuilder.evaluateBodySdf(x, y, z)
                 if (sdf < minFingerSdf) {
                     minFingerSdf = sdf
-                    val fingerIdx = (i / (16 * 18)) % 5
-                    val sideLabel = if (i < 16 * 18 * 5) "L" else "R"
+                    val fingerIdx = (i / (FC * FR)) % 5
+                    val sideLabel = if (i < FC * FR * 5) "L" else "R"
                     worstFingerInfo = "$sideLabel finger#$fingerIdx at (${"%.2f".format(x)}, ${"%.2f".format(y)}, ${"%.2f".format(z)})"
                 }
             }
@@ -392,8 +399,8 @@ class BlossomArmIkRigTest {
     fun indexFingertipPadsMeetAndTrackDeformedOuterLabiaAcrossApproachHoldAndRelease() {
         val scene = VulvaAnatomySceneMesh()
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val cols = 16
-        val rows = 18
+        val cols = FC
+        val rows = FR
         val vertsPerFinger = cols * rows
 
         fun smoothStepPose(e0: Float, e1: Float, x: Float): Float {
@@ -449,14 +456,14 @@ class BlossomArmIkRigTest {
             var minDz = Float.POSITIVE_INFINITY
             var minDist3D2 = Float.POSITIVE_INFINITY
             var accX = 0f; var accY = 0f; var accZ = 0f; var accN = 0
-            for (r in 10 until rows) {
+            for (r in fingerRow(10) until rows) {
                 for (c in 0 until cols) {
                     val vi = (fingerOffset + r * cols + c) * stride
                     val fx = hData[vi]; val fy = hData[vi + 1]; val fz = hData[vi + 2]
                     val surfZ = scene.sampleBodySurfaceZForTest(fx, fy, state, includeLithotomy = true)
                     val dz = fz - surfZ
                     if (dz < minDz) minDz = dz
-                    if (r == 14) {
+                    if (r == fingerRow(14)) {
                         accX += fx; accY += fy; accZ += fz; accN++
                     }
                     if (includePatch3D) {
@@ -840,7 +847,7 @@ class BlossomArmIkRigTest {
     fun v47IndependentArmMovementsClearTorsoAndTrackTargets() {
         val scene = VulvaAnatomySceneMesh()
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val vertsPerFinger = 16 * 18
+        val vertsPerFinger = FC * FR
 
         // Helper: measure minimum torso SDF along upper arm + forearm + elbow + wrist + palm center
         fun minArmBoneTorsoSdf(sol: BlossomArmIkRig.SideArmIkSolution): Pair<Float, String> {
@@ -938,13 +945,13 @@ class BlossomArmIkRigTest {
             val hData = scene.blossomHandsMesh.vertexData
             val sideIdx = if (side < 0f) 0 else 1
             fun tipPos(fIdx: Int): BlossomArmIkRig.Vec3 {
-                val base = (sideIdx * 5 + fIdx) * vertsPerFinger + 16 * 16 // row 16 near tip
+                val base = (sideIdx * 5 + fIdx) * vertsPerFinger + fingerRow(16) * FC // near the tip
                 var ax = 0f; var ay = 0f; var az = 0f
-                for (c in 0 until 16) {
+                for (c in 0 until FC) {
                     val o = (base + c) * stride
                     ax += hData[o]; ay += hData[o + 1]; az += hData[o + 2]
                 }
-                return BlossomArmIkRig.Vec3(ax / 16f, ay / 16f, az / 16f)
+                return BlossomArmIkRig.Vec3(ax / FC, ay / FC, az / FC)
             }
             val idxTip = tipPos(1)
             val midTip = tipPos(2)
@@ -1655,7 +1662,7 @@ class BlossomArmIkRigTest {
     fun v50UpperChestRestPoseClearanceAndBreathLockstep() {
         val scene = VulvaAnatomySceneMesh()
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        val vertsPerFinger = 16 * 18
+        val vertsPerFinger = FC * FR
 
         // 1. Left and right single-hand UPPER_CHEST_REST across approach & hold + breast sizes
         for (side in floatArrayOf(-1f, +1f)) {

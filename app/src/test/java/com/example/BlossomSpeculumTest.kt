@@ -31,10 +31,10 @@ class BlossomSpeculumTest {
 
     private fun copyOf(mesh: DynamicGlMesh) = mesh.vertexData.copyOf(mesh.vertexCount * st)
 
-    /** The canal frame as the scene sets it: centred on the mouth ring, axis tilted back into the body. */
+    /** The canal frame as the scene sets it: centred on the mouth ring, axis climbing back into the body. */
     private class Frame(val cx: Float, val cy: Float, val cz: Float) {
-        val inv = 1f / sqrt(1f + VulvaAnatomySceneMesh.CANAL_BACK_TILT * VulvaAnatomySceneMesh.CANAL_BACK_TILT)
-        val dy = -VulvaAnatomySceneMesh.CANAL_BACK_TILT * inv
+        val inv = 1f / sqrt(1f + VulvaAnatomySceneMesh.CANAL_UP_TILT * VulvaAnatomySceneMesh.CANAL_UP_TILT)
+        val dy = VulvaAnatomySceneMesh.CANAL_UP_TILT * inv
         val dz = -inv
         fun a(y: Float, z: Float) = (y - cy) * dy + (z - cz) * dz
         fun v(y: Float, z: Float) = (y - cy) * (-dz) + (z - cz) * dy
@@ -211,15 +211,23 @@ class BlossomSpeculumTest {
     }
 
     @Test
-    fun theLabiaAreHeldPartedWhileItIsIn() {
+    fun theBladesPartTheLabiaLocallyAndLeaveTheSpreadAlone() {
         val scene = VulvaAnatomySceneMesh()
-        scene.update(spec(0.4f).copy(leftInner = 0.6f, rightInner = 0.6f, leftOuter = 0.4f, rightOuter = 0.4f), includeLithotomyBody = true)
-        val held = copyOf(scene.blossomVulvaPatchMesh)
-        scene.update(spec(0.4f), includeLithotomyBody = true)
-        assertArrayEquals(held, copyOf(scene.blossomVulvaPatchMesh), 0f)
-        // A wider spread than the minimum is kept.
-        scene.update(spec(0.4f).copy(leftInner = 1f, rightInner = 1f, leftOuter = 1f, rightOuter = 1f), includeLithotomyBody = true)
-        assertFalse(held.contentEquals(copyOf(scene.blossomVulvaPatchMesh)))
+        val st = spec(0.5f)
+        // Skin beside the opening is carried out past the blades on both sides...
+        assertTrue(scene.labiaPullForwardForTest(-0.08f, -0.17f, st)[0] < -0.13f)
+        assertTrue(scene.labiaPullForwardForTest(0.08f, -0.17f, st)[0] > 0.13f)
+        // ...while skin up by the clitoris barely moves.
+        assertEquals(-0.08f, scene.labiaPullForwardForTest(-0.08f, 0.25f, st)[0], 0.005f)
+        // No speculum, no parting; and labia already spread wide need no help from the blades.
+        assertArrayEquals(floatArrayOf(-0.08f, -0.17f), scene.labiaPullForwardForTest(-0.08f, -0.17f, base), 0f)
+        val wide = st.copy(leftInner = 0.6f, rightInner = 0.6f)
+        assertArrayEquals(floatArrayOf(-0.08f, -0.17f), scene.labiaPullForwardForTest(-0.08f, -0.17f, wide), 1e-6f)
+        // The spread itself is never overridden: a spread the hands make still shows as such.
+        scene.update(st.copy(leftInner = 0.3f, rightInner = 0.3f), includeLithotomyBody = true)
+        val more = copyOf(scene.blossomVulvaPatchMesh)
+        scene.update(st, includeLithotomyBody = true)
+        assertFalse(more.contentEquals(copyOf(scene.blossomVulvaPatchMesh)))
     }
 
     @Test

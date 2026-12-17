@@ -11,7 +11,7 @@ import kotlin.math.pow
  * [resistanceNorm] is the elasticity resistance divided by the curve reference; stiffer tissue damps more.
  */
 internal fun vulvaTissueReleaseDampingRatio(resistanceNorm: Float, followThrough: Boolean): Float =
-    (if (followThrough) 0.50f else 0.76f) + 0.06f * resistanceNorm.coerceIn(0f, 1.5f)
+    (if (followThrough) 0.50f else 0.76f) + 0.06f * resistanceNorm.coerceIn(0f, VULVA_ELASTIC_MAX_NORM)
 
 /**
  * Lowest value the labia spreads may take while springing back after a release: closed (0) unless "Press together" is
@@ -27,7 +27,7 @@ internal fun vulvaReleaseFloor(pressTogether: Boolean): Float? = if (pressTogeth
 internal fun vulvaElasticStep(current: Float, delta: Float, maxLimit: Float, resistance: Float, minLimit: Float = 0f): Float {
     val r = resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
     val resist = if (delta > 0f && r > 0.0001f) {
-        val normR = (r / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.50f)
+        val normR = (r / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, VULVA_ELASTIC_MAX_NORM)
         val frac = (current / maxLimit.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
         (1f - (0.32f * normR) * frac).coerceAtLeast(0.42f)
     } else {
@@ -41,26 +41,27 @@ internal fun vulvaPressMin(maxSpread: Float, pressTogether: Boolean): Float =
     if (pressTogether) -0.25f * maxSpread.coerceAtLeast(0f) else 0f
 
 /** Base reach of the local pull outward (away from the midline), model units; elasticity scales it (see [vulvaPullReach]). */
-internal const val VULVA_PULL_OUT_MAX = 0.05f
+internal const val VULVA_PULL_OUT_MAX = 0.10f
 /** Base reach inward, over the vestibule: the labia barely give that way. */
 internal const val VULVA_PULL_IN_MAX = 0.015f
 /** Base reach up or down: most of outward, though each labium is attached at both ends. */
 internal const val VULVA_PULL_VERT_MAX = 0.041f
 /** Tissue travel per unit of sideways finger travel (local vulva frame), before resistance. */
-internal const val VULVA_PULL_SIDE_GAIN = 0.5f
+internal const val VULVA_PULL_SIDE_GAIN = 0.8f
 /** Tissue travel per unit of up/down finger travel: a little under sideways, so up/down drags stay stiffer. */
 internal const val VULVA_PULL_VERT_GAIN = 0.47f
 
 private fun vulvaPullNormR(resistance: Float): Float =
-    (resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, 1.5f)
+    (resistance.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE) / VULVA_ELASTIC_CURVE_REF).coerceIn(0f, VULVA_ELASTIC_MAX_NORM)
 
 /**
  * How far the local pull can carry the labia at this elasticity [resistance]: (outward, inward, up/down) in model
- * units. Stiffer tissue reaches less: 1.2x the base reach with elasticity off, down to 0.6x at the stiffest setting.
+ * units. Stiffer tissue reaches a little less: 1.15x the base reach with elasticity off, down to about 0.98x at the
+ * stiffest setting, so the tissue under the finger always stretches visibly, from wherever it is grabbed.
  * Even at the most, no allowed pull folds the skin over itself.
  */
 internal fun vulvaPullReach(resistance: Float): FloatArray {
-    val scale = (1.2f - 0.4f * vulvaPullNormR(resistance)).coerceIn(0.6f, 1.2f)
+    val scale = (1.15f - 0.1f * vulvaPullNormR(resistance)).coerceIn(0.95f, 1.15f)
     return floatArrayOf(VULVA_PULL_OUT_MAX * scale, VULVA_PULL_IN_MAX * scale, VULVA_PULL_VERT_MAX * scale)
 }
 

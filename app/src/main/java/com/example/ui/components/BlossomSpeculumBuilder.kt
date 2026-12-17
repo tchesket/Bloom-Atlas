@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -49,9 +50,14 @@ internal object BlossomSpeculumBuilder {
     const val EDGE_CLEAR = 0.006f
 
     private const val HANDLE_LEN = 0.60f
-    private const val HANDLE_TILT = 0.45f
-    private const val LEVER_LEN = 0.28f
-    private const val LEVER_TILT = 0.50f
+    private const val HANDLE_TILT = 0.33f
+    private const val LEVER_LEN = 0.26f
+    /** The thumb lever runs out and down behind the handle; pressing it down swings the upper blade open. */
+    private const val LEVER_TILT = 2.67f
+    /** The clear collar the blades hinge on, just outside the opening: half-sizes across and up/down, tube radius. */
+    private const val COLLAR_HALF_U = 0.094f
+    private const val COLLAR_HALF_V = 0.056f
+    private const val COLLAR_R = 0.0085f
 
     /** Intensity of the built-in light on the skin pass. */
     const val LIGHT_INTENSITY = 1.0f
@@ -60,15 +66,17 @@ internal object BlossomSpeculumBuilder {
     private const val BLADE_COLS = SECTION_HALF * 2 + 1
     private const val BLADE_ROWS = 36
     private const val HANDLE_COLS = 25
-    private const val HANDLE_ROWS = 14
+    private const val HANDLE_ROWS = 40
     private const val LIGHT_COLS = 17
     private const val LIGHT_ROWS = 6
     private const val LEVER_COLS = 13
-    private const val LEVER_ROWS = 6
+    private const val LEVER_ROWS = 22
+    private const val COLLAR_COLS = 9
+    private const val COLLAR_ROWS = 49
 
     private val GRIDS = intArrayOf(
         BLADE_COLS, BLADE_ROWS, BLADE_COLS, BLADE_ROWS, HANDLE_COLS, HANDLE_ROWS,
-        LIGHT_COLS, LIGHT_ROWS, LEVER_COLS, LEVER_ROWS
+        LIGHT_COLS, LIGHT_ROWS, LEVER_COLS, LEVER_ROWS, COLLAR_COLS, COLLAR_ROWS
     )
     val VERTEX_COUNT: Int = (0 until GRIDS.size / 2).sumOf { GRIDS[it * 2] * GRIDS[it * 2 + 1] }
     val INDEX_COUNT: Int = (0 until GRIDS.size / 2).sumOf { (GRIDS[it * 2] - 1) * (GRIDS[it * 2 + 1] - 1) * 6 }
@@ -256,7 +264,11 @@ internal object BlossomSpeculumBuilder {
         // The handle hangs from just under the lower blade, clear of the view down between the blades.
         val rootA = ap - 0.012f
         val rootV = -(BLADE_GAP + BLADE_SAG + BLADE_THICK) - 0.030f
-        tube(d, base, frame, HANDLE_COLS, HANDLE_ROWS, rootA, rootV, hA, hV, pA, pV, HANDLE_LEN, 0.046f, 0.030f, ZONE_CLEAR)
+        // A rounded-rectangle grip, a little wider toward its end, ribbed where the fingers hold it.
+        tube(
+            d, base, frame, HANDLE_COLS, HANDLE_ROWS, rootA, rootV, hA, hV, pA, pV, HANDLE_LEN, 0.044f, 0.028f, ZONE_CLEAR,
+            squareness = 0.55f, flare = 0.14f, ribs = 9, ribFrom = 0.38f
+        )
         base += HANDLE_COLS * HANDLE_ROWS
 
         // Light module, seated a little way down inside the handle.
@@ -266,7 +278,8 @@ internal object BlossomSpeculumBuilder {
         )
         base += LIGHT_COLS * LIGHT_ROWS
 
-        // Thumb lever: a flat tab rising from the upper blade's hinge, back toward the viewer.
+        // Thumb lever: from the top of the collar, where the upper blade hinges, out and down behind the handle,
+        // turning with the upper blade; its lower half carries the ratchet teeth that hold the blades open.
         val cu = cos(au)
         val su = sin(au)
         val lA0 = -sin(LEVER_TILT)
@@ -274,17 +287,27 @@ internal object BlossomSpeculumBuilder {
         val lA = lA0 * cu - lV0 * su
         val lV = lA0 * su + lV0 * cu
         tube(
-            d, base, frame, LEVER_COLS, LEVER_ROWS, ap - 0.01f, BLADE_GAP + BLADE_SAG + BLADE_THICK, lA, lV, -lV, lA,
-            LEVER_LEN, 0.040f, 0.008f, ZONE_CLEAR
+            d, base, frame, LEVER_COLS, LEVER_ROWS, ap - 0.012f, COLLAR_HALF_V, lA, lV, -lV, lA,
+            LEVER_LEN, 0.026f, 0.007f, ZONE_CLEAR,
+            squareness = 0.7f, flare = 0.45f, ribs = 7, ribFrom = 0.45f
         )
+        base += LEVER_COLS * LEVER_ROWS
+
+        // Collar: a clear rounded-rectangle ring round the blade roots, which the light shines in through.
+        collar(d, base, frame, ap - 0.008f)
         mesh.commitVertices()
     }
 
-    /** A capped oval tube from (a0, v0) along (da, dv) with half-sizes [ru] across and [rp] in-plane. */
+    /**
+     * A capped tube from (a0, v0) along (da, dv) with half-sizes [ru] across and [rp] in-plane. [squareness] squares
+     * the section toward a rounded rectangle, [flare] widens it toward the end, and [ribs] raised ridges run round
+     * it from [ribFrom] of the way along.
+     */
     private fun tube(
         d: FloatArray, base: Int, frame: SpeculumFrame, cols: Int, rows: Int,
         a0: Float, v0: Float, da: Float, dv: Float, pa: Float, pv: Float,
-        len: Float, ru: Float, rp: Float, zone: Float
+        len: Float, ru: Float, rp: Float, zone: Float,
+        squareness: Float = 0f, flare: Float = 0f, ribs: Int = 0, ribFrom: Float = 0f
     ) {
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         for (r in 0 until rows) {
@@ -294,14 +317,55 @@ internal object BlossomSpeculumBuilder {
             val cap = if (e >= 1f) 1f else sqrt(max(0f, 1f - (1f - e) * (1f - e)))
             val ca = a0 + da * len * t
             val cv = v0 + dv * len * t
+            var grow = 1f + flare * t
+            if (ribs > 0 && t > ribFrom && t < 0.94f) {
+                val q = (t - ribFrom) / (0.94f - ribFrom) * ribs
+                val f = q - kotlin.math.floor(q)
+                grow *= 1f + 0.09f * max(0f, 1f - kotlin.math.abs(f - 0.5f) * 4f)
+            }
             for (c in 0 until cols) {
                 val phi = (c % (cols - 1)).toFloat() / (cols - 1) * 2f * PI.toFloat()
-                val pu = cos(phi) * ru * cap
-                val pp = sin(phi) * rp * cap
+                val cph = cos(phi)
+                val sph = sin(phi)
+                // Superellipse: pushes the section's sides out toward a rounded rectangle.
+                val ex = 1f - 0.5f * squareness
+                val qu = kotlin.math.sign(cph) * kotlin.math.abs(cph).pow(ex)
+                val qp = kotlin.math.sign(sph) * kotlin.math.abs(sph).pow(ex)
+                val pu = qu * ru * cap * grow
+                val pp = qp * rp * cap * grow
                 put(d, (base + r * cols + c) * st, frame, ca + pa * pp, pu, cv + pv * pp, c.toFloat() / (cols - 1), t, zone)
             }
         }
         computeGridNormals(d, base, cols, rows, wrapU = true)
+    }
+
+    /** The collar ring at depth [a]: a rounded rectangle round the blade roots, swept with a round tube. */
+    private fun collar(d: FloatArray, base: Int, frame: SpeculumFrame, a: Float) {
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val twoPi = 2f * PI.toFloat()
+        fun loopU(th: Float): Float { val c = cos(th); return COLLAR_HALF_U * kotlin.math.sign(c) * kotlin.math.abs(c).pow(0.45f) }
+        fun loopV(th: Float): Float { val s = sin(th); return COLLAR_HALF_V * kotlin.math.sign(s) * kotlin.math.abs(s).pow(0.45f) }
+        for (r in 0 until COLLAR_ROWS) {
+            val th = r.toFloat() / (COLLAR_ROWS - 1) * twoPi
+            val u0 = loopU(th)
+            val v0 = loopV(th)
+            // Outward normal of the loop in (u, v), from its tangent.
+            val du = loopU(th + 0.01f) - loopU(th - 0.01f)
+            val dv = loopV(th + 0.01f) - loopV(th - 0.01f)
+            val tl = sqrt(du * du + dv * dv).coerceAtLeast(1e-6f)
+            val nu = dv / tl
+            val nv = -du / tl
+            for (c in 0 until COLLAR_COLS) {
+                val phi = (c % (COLLAR_COLS - 1)).toFloat() / (COLLAR_COLS - 1) * twoPi
+                val ra = cos(phi) * COLLAR_R * 1.4f
+                val rn = sin(phi) * COLLAR_R
+                put(
+                    d, (base + r * COLLAR_COLS + c) * st, frame, a + ra, u0 + nu * rn, v0 + nv * rn,
+                    c.toFloat() / (COLLAR_COLS - 1), r.toFloat() / (COLLAR_ROWS - 1), ZONE_CLEAR
+                )
+            }
+        }
+        computeGridNormals(d, base, COLLAR_COLS, COLLAR_ROWS, wrapU = true)
     }
 
     private fun put(d: FloatArray, i: Int, f: SpeculumFrame, a: Float, u: Float, v: Float, mu: Float, mv: Float, zone: Float) {
@@ -363,5 +427,52 @@ internal object BlossomSpeculumBuilder {
         val i = insert.coerceIn(0f, 1f)
         val gain = if (delta > 0f) 1f - 0.35f * openFraction(i) else 1f
         return (i + delta * gain).coerceIn(0f, 1f)
+    }
+
+    /** Her response to the speculum, as a share of the butt plug's: a mild, clinical feeling. */
+    const val AROUSAL_SHARE = 0.3f
+
+    /** Stimulus while it is moved: [AROUSAL_SHARE] of the plug's for the same depth and speed (insert/s). */
+    fun stimulusLevel(insert: Float, speedPerSec: Float): Float {
+        val motion = min(1f, kotlin.math.abs(speedPerSec) * 0.6f)
+        return AROUSAL_SHARE * (0.30f + 0.48f * insert.coerceIn(0f, 1f) + 0.22f * motion)
+    }
+
+    /** Where the blade tips reach the cervix. */
+    const val CERVIX_REACH = 0.92f
+}
+
+/**
+ * When she catches her breath at the speculum: a quick push deeper, the blades starting to open, or the tips
+ * reaching the cervix. Drawing it out and slow, small moves do nothing, and it can't repeat within
+ * [COOLDOWN_MS]. [step] gives the strength (0.5..1) of a flinch, or null.
+ */
+internal class BlossomSpeculumFlinch {
+    private var last = Float.NaN
+    private var push = 0f
+    private var lastFlinchMs = Long.MIN_VALUE / 2
+
+    fun step(insert: Float, dtSec: Float, nowMs: Long): Float? {
+        val prev = last
+        last = insert
+        if (prev.isNaN()) return null
+        // Recent inward travel, fading over about half a second.
+        push = push * kotlin.math.exp(-dtSec.coerceAtLeast(0f) / PUSH_FADE_SEC) + max(0f, insert - prev)
+        if (nowMs - lastFlinchMs < COOLDOWN_MS) return null
+        val strength = when {
+            prev < BlossomSpeculumBuilder.CERVIX_REACH && insert >= BlossomSpeculumBuilder.CERVIX_REACH -> 1f
+            prev < BlossomSpeculumBuilder.OPEN_START && insert >= BlossomSpeculumBuilder.OPEN_START -> 0.85f
+            push > QUICK_PUSH -> min(0.9f, 0.5f + push)
+            else -> return null
+        }
+        push = 0f
+        lastFlinchMs = nowMs
+        return strength
+    }
+
+    companion object {
+        const val COOLDOWN_MS = 2_400L
+        const val QUICK_PUSH = 0.12f
+        const val PUSH_FADE_SEC = 0.45f
     }
 }

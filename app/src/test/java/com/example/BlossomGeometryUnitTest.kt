@@ -155,7 +155,7 @@ class BlossomGeometryUnitTest {
             if (y < handsMinY) handsMinY = y
             if (ax > handsMaxAbsX) handsMaxAbsX = ax
         }
-        assertTrue("Hands mesh should contain 10 sculpted articulated fingers (2880 verts), got ${hands.vertexCount}", hands.vertexCount == 2880)
+        assertTrue("Hands mesh should contain 10 sculpted articulated fingers (8640 verts), got ${hands.vertexCount}", hands.vertexCount == 10 * BlossomUpperBodyBuilder.FINGER_ROWS * BlossomUpperBodyBuilder.FINGER_COLS && hands.vertexCount == 8640)
         assertTrue("Middle fingertips should reach naturally beside upper-to-mid thighs (handsMinY < -0.90), got $handsMinY", handsMinY < -0.90f)
         assertTrue("Relaxed hands should rest cleanly beside hips without clipping (handsMaxAbsX > 2.40), got $handsMaxAbsX", handsMaxAbsX > 2.40f)
 
@@ -3224,15 +3224,16 @@ class BlossomGeometryUnitTest {
             assertTrue("$poseName glans must revert bit-identically when Beta v3 is OFF", baseGlans.contentEquals(scene.glansMesh.vertexData))
         }
 
-        // Verify Vulva elastic resistance Beta slider (v38.0: 0% = OFF, default +57%, max +60%)
-        assertEquals(0.57f, VULVA_ELASTIC_DEFAULT_RESISTANCE, 1e-6f)
-        assertEquals(0.60f, VULVA_ELASTIC_MAX_RESISTANCE, 1e-6f)
+        // Verify Vulva elastic resistance Beta slider (0% = OFF, default and max +69%)
+        assertEquals(0.69f, VULVA_ELASTIC_DEFAULT_RESISTANCE, 1e-6f)
+        assertEquals(0.69f, VULVA_ELASTIC_MAX_RESISTANCE, 1e-6f)
         assertEquals("At 0% (OFF), pull scale must equal exact baseline 1.0", 1.0f, vulvaElasticPullScale(0f), 1e-6f)
         assertEquals("At 0% (OFF), max spread must equal exact baseline 1.0", 1.0f, vulvaElasticMaxSpread(0f), 1e-6f)
         assertEquals("At 0% (OFF), hood max must equal exact baseline 1.0", 1.0f, vulvaElasticHoodMax(0f), 1e-6f)
         assertEquals("At 0% (OFF), spring stiffness must equal baseline 200f", 200f, vulvaElasticSpringStiffness(0f), 1e-4f)
         assertEquals("At +40% (default), max spread must be reduced by 40% to 0.60", 0.60f, vulvaElasticMaxSpread(0.40f), 1e-5f)
-        assertEquals("At +60% (max), max spread must be reduced by 60% to 0.40", 0.40f, vulvaElasticMaxSpread(0.60f), 1e-5f)
+        assertEquals("At +60%, max spread must be reduced by 60% to 0.40", 0.40f, vulvaElasticMaxSpread(0.60f), 1e-5f)
+        assertEquals("At +69% (max), max spread must be reduced by 69% to 0.31", 0.31f, vulvaElasticMaxSpread(0.69f), 1e-5f)
         assertTrue(
             "Elastic pull resistance must scale monotonically stiffer from 0% -> 20% -> 40% -> 60%",
             vulvaElasticPullScale(0.60f) < vulvaElasticPullScale(0.40f) &&
@@ -3469,8 +3470,8 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaV3IntricateLabiaFolds)
         assertEquals(0.65f, session.betaV3LabiaFoldsStrength, 1e-6f)
         assertTrue(session.betaVulvaElasticityEnabled)
-        assertEquals(0.57f, session.betaVulvaElasticity, 1e-6f)
-        assertEquals(0.57f, session.effectiveVulvaElasticity, 1e-6f)
+        assertEquals(0.69f, session.betaVulvaElasticity, 1e-6f)
+        assertEquals(0.69f, session.effectiveVulvaElasticity, 1e-6f)
         assertTrue("Beta Option #7 (Vestibule-labial patch alignment) must be ON by default in v23.0", session.betaV3MedialRootContinuity)
         assertEquals(0.75f, session.betaV3MedialRootStrength, 1e-6f)
         assertTrue(session.betaBreastSizeBoostEnabled)
@@ -3518,13 +3519,13 @@ class BlossomGeometryUnitTest {
         assertEquals(0.55f, session.betaVulvaElasticity, 1e-6f)
         assertEquals(0.32f, session.betaBreastSizeBoost, 1e-6f)
 
-        // 3. Verify default 57% elastic limit (0.43f max spread) & dynamic IK cap for Blossom's self-spread
+        // 3. Verify default 69% elastic limit (0.31f max spread) & dynamic IK cap for Blossom's self-spread
         val defaultMaxSpread = vulvaElasticMaxSpread(VULVA_ELASTIC_DEFAULT_RESISTANCE)
-        assertEquals(0.43f, defaultMaxSpread, 1e-6f)
+        assertEquals(0.31f, defaultMaxSpread, 1e-6f)
         val effectiveSelfOuter = kotlin.math.min(BlossomArmIkRig.SELF_SPREAD_OUTER_TARGET, defaultMaxSpread)
         val effectiveSelfInner = kotlin.math.min(BlossomArmIkRig.SELF_SPREAD_INNER_TARGET, defaultMaxSpread)
-        assertEquals(0.43f, effectiveSelfOuter, 1e-6f)
-        assertEquals(0.43f, effectiveSelfInner, 1e-6f)
+        assertEquals(0.31f, effectiveSelfOuter, 1e-6f)
+        assertEquals(0.31f, effectiveSelfInner, 1e-6f)
         for (side in floatArrayOf(-1f, 1f)) {
             val sol = BlossomArmIkRig.solveSideArmIk(
                 side = side,
@@ -6060,11 +6061,11 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaV3HoodMonsUpperBlend)
         assertTrue(session.betaVulvaElasticityEnabled)
         assertTrue(session.betaBreastSizeBoostEnabled)
-        // v47.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 40%, Elastic resistance 57%
+        // v47.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 40%, Elastic resistance 69%
         assertEquals(0.30f, session.betaV3InnerTissueSheenStrength, 1e-5f)
         assertEquals(0.53f, session.betaV3IntroitusRoundness, 1e-5f)
         assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
-        assertEquals(0.57f, session.betaVulvaElasticity, 1e-5f)
+        assertEquals(0.69f, session.betaVulvaElasticity, 1e-5f)
         assertEquals(0f, session.arousalWetness, 0f)
 
         // Life tab toggles
@@ -7392,7 +7393,10 @@ class BlossomGeometryUnitTest {
             }
             val tipPullBackY = scrunchMinTipY - restMinTipY
             val knuckleArchRiseZ = scrunchMaxMidZ - restMaxMidZ
-            assertTrue("Scrunched toe tips must curl strongly backward (ik=$useIk, pullBackY=$tipPullBackY)", tipPullBackY > 0.11f)
+            // "Strongly": over a quarter of the big toe's length (0.11 at the old 0.405 length; the curl angle sets it,
+            // so shorter toes pull back proportionally less).
+            val halluxLen = BlossomSdfBodyBuilder.BLOSSOM_TOE_SPECS[0].length
+            assertTrue("Scrunched toe tips must curl strongly backward (ik=$useIk, pullBackY=$tipPullBackY)", tipPullBackY > 0.27f * halluxLen)
             assertTrue("Scrunched toe knuckles must arch visibly upward (ik=$useIk, archRiseZ=$knuckleArchRiseZ)", knuckleArchRiseZ > 0.045f)
             assertTrue("Scrunched toes must never clip below exam mattress (ik=$useIk, minZ=$scrunchMinZ >= $floorGuard)", scrunchMinZ >= floorGuard)
 

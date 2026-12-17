@@ -438,7 +438,11 @@ internal object BlossomTouchHitResolver {
         }
         var bestPose = effectiveCurrent
         var bestScore = Float.POSITIVE_INFINITY
-        for (pose in ARM_POSE_CANDIDATES) {
+        // With a vibrator or dildo in, her hand can be dragged onto it to take hold of it.
+        val toyInReach = BlossomCanalToyBuilder.isToy(deform.canalToy) && !deform.showSpeculum &&
+            BlossomCanalToyBuilder.publishedHandGrip != null
+        val candidates = if (toyInReach) ARM_POSE_CANDIDATES + BlossomArmPose.HOLD_TOY else ARM_POSE_CANDIDATES
+        for (pose in candidates) {
             val worldPt = BlossomArmIkRig.resolveArmPoseTargetWorldPoint(side, pose, deform)
             val screenPt = projector.projectUnclamped(worldPt) ?: continue
             val rawDist = hypot(screenNorm.x - screenPt.x, screenNorm.y - screenPt.y)
