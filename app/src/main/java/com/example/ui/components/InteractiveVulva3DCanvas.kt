@@ -10079,7 +10079,31 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
             "Vaginal canal", "Models the canal behind the opening, with folded walls and the cervix at its end. " +
                 "At rest the opening is a shut slit; the canal shows only as far as it gapes, so best seen with \"Closed vaginal opening\" off",
             "toggle_vr_vaginal_canal", realism.vaginalCanal
-        ) { realism.copy(vaginalCanal = it) }
+        ) { realism.copy(vaginalCanal = it) },
+        VulvaRealismRow(
+            "Smooth clitoral hood", "Smooths the hood cowl across the midline and softens its rolled rim and glans drape",
+            "toggle_vr_smooth_clitoral_hood", realism.smoothClitoralHood
+        ) { realism.copy(smoothClitoralHood = it) },
+        VulvaRealismRow(
+            "Fleshy labial contours", "Gives the inner labia fuller rounded thickness toward the edges and wings, and softens the outer-labia medial roll",
+            "toggle_vr_fleshy_labial_contours", realism.fleshyLabialContours
+        ) { realism.copy(fleshyLabialContours = it) },
+        VulvaRealismRow(
+            "Organic vestibule contour", "Replaces uniform vestibule contours and longitudinal ridges with softer, asymmetric anatomical relief",
+            "toggle_vr_organic_vestibule", realism.organicVestibule
+        ) { realism.copy(organicVestibule = it) },
+        VulvaRealismRow(
+            "Seamless anatomical transitions", "Matches normals, skin tones, and feathered edges smoothly across labial roots, hood wings, and glans base",
+            "toggle_vr_seamless_transitions", realism.seamlessTransitions
+        ) { realism.copy(seamlessTransitions = it) },
+        VulvaRealismRow(
+            "Natural pubic hair", "Draws smoothly curved, unevenly clumped pubic strands without grid repetition or angular kinks",
+            "toggle_vr_natural_pubic_hair", realism.naturalPubicHair
+        ) { realism.copy(naturalPubicHair = it) },
+        VulvaRealismRow(
+            "Refined vulva shading", "Softens harsh specular glints and shadow transitions while keeping skin microtexture and pigmentation",
+            "toggle_vr_refined_vulva_shading", realism.refinedVulvaShading
+        ) { realism.copy(refinedVulvaShading = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {

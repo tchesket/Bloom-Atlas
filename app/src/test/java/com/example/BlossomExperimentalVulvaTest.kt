@@ -14,7 +14,9 @@ import com.example.ui.components.vulvaPullAnchorY
 import com.example.ui.components.vulvaPullReach
 import com.example.ui.components.vulvaPullDragDelta
 import com.example.ui.components.LEG_LABIA_CLOSE
+import com.example.ui.components.VulvaGlTextureView
 import com.example.ui.components.anusCenterYFor
+import com.example.ui.components.hoodApexYFor
 import com.example.ui.components.LABIA_REST_CLOSE
 import com.example.ui.components.restClosedSpread
 import com.example.ui.components.LEG_LABIA_OPEN
@@ -26,6 +28,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -39,7 +42,7 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(20, VulvaRealism.ALL.enabledCount)
+        assertEquals(26, VulvaRealism.ALL.enabledCount)
         assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
@@ -179,8 +182,9 @@ class BlossomExperimentalVulvaTest {
         // A pin on the whole look with every switch on, so no change to it goes unnoticed. Recorded when the natural
         // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow,
         // and again for the shut slit opening, the shallower vestibule and the stronger rub, and for the seamless inner-labia
-        // roots and the larger opening, and for the longer outer fade of the finger pull; re-record only for an intended change.
-        val recorded = doubleArrayOf(273991.7327326946, 283092.5948006152, 274890.31253858085, 274013.2040056399, 278210.98371037823, 276011.088694904)
+        // roots and the larger opening, for the longer outer fade of the finger pull, and for the six-switch anatomical
+        // refinement pass; re-record only for an intended change.
+        val recorded = doubleArrayOf(271717.6067256075, 282563.1909099589, 273257.3115923442, 271767.3859966072, 275501.1480806197, 273661.70484376285)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals(
@@ -213,7 +217,11 @@ class BlossomExperimentalVulvaTest {
             Triple("tissue texture", VulvaRealism(tissueTexture = true), hoodBase),
             Triple("anus detail", VulvaRealism(analDetail = true), hoodBase),
             Triple("shallower vestibule", VulvaRealism(shallowVestibule = true), hoodBase),
-            Triple("seamless inner labia", VulvaRealism(seamlessInnerLabia = true), hoodBase)
+            Triple("seamless inner labia", VulvaRealism(seamlessInnerLabia = true), hoodBase),
+            Triple("smooth clitoral hood", VulvaRealism(smoothClitoralHood = true), hoodBase),
+            Triple("fleshy labial contours", VulvaRealism(fleshyLabialContours = true), hoodBase),
+            Triple("organic vestibule", VulvaRealism(organicVestibule = true), hoodBase),
+            Triple("seamless transitions", VulvaRealism(seamlessTransitions = true), hoodBase)
         )
         for ((name, r, st) in cases) {
             val off = meshFingerprint(scene, st)
@@ -1090,5 +1098,237 @@ class BlossomExperimentalVulvaTest {
         assertTrue("gaping, the cut is the whole opening ($prev vs shut ${shut[0]})", prev > 5f * shut[0])
         val closedSpread = cut(1f, true)[0]
         assertTrue("with the closed opening a full spread parts it only a little ($closedSpread)", closedSpread > shut[0] && closedSpread < 0.4f * prev)
+    }
+
+    @Test
+    fun smoothClitoralHoodEliminatesMidlineStepAndSoftensGlansDrape() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = hoodWith(VulvaRealism(hoodedClitoris = true, naturalHood = true))
+        val on = hoodWith(VulvaRealism(hoodedClitoris = true, naturalHood = true, smoothClitoralHood = true))
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+        val midLo = (scene.archRows - 1) / 2
+        val midHi = scene.archRows / 2
+
+        fun maxMidJump(st: VulvaDeformationState): Float {
+            scene.update(st, includeLithotomyBody = true)
+            val d = scene.labiaHoodArchMesh.vertexData
+            var best = 0f
+            for (c in 0 until scene.archCols) {
+                val i0 = (midLo * scene.archCols + c) * n
+                val i1 = (midHi * scene.archCols + c) * n
+                best = maxOf(best, abs(d[i1 + 2] - d[i0 + 2]))
+            }
+            return best
+        }
+
+        fun shoulderRoughness(st: VulvaDeformationState): Float {
+            scene.update(st, includeLithotomyBody = true)
+            val d = scene.labiaHoodArchMesh.vertexData
+            val cCrest = (0 until scene.archCols).maxBy { d[(midLo * scene.archCols + it) * n + 2] }
+            var sum = 0f
+            var count = 0
+            for (r in 1 until scene.archRows - 1) {
+                val absS = abs(r.toFloat() / (scene.archRows - 1) * 2f - 1f)
+                if (absS < 0.25f) {
+                    val i0 = ((r - 1) * scene.archCols + cCrest) * n
+                    val i1 = (r * scene.archCols + cCrest) * n
+                    val i2 = ((r + 1) * scene.archCols + cCrest) * n
+                    sum += abs(d[i2] - 2f * d[i1] + d[i0]) + abs(d[i2 + 1] - 2f * d[i1 + 1] + d[i0 + 1]) + abs(d[i2 + 2] - 2f * d[i1 + 2] + d[i0 + 2])
+                    count++
+                }
+            }
+            return sum / count.coerceAtLeast(1)
+        }
+
+        val jumpOff = maxMidJump(off)
+        val jumpOn = maxMidJump(on)
+        assertTrue("midline step reduced: off=$jumpOff on=$jumpOn", jumpOn < 0.0025f && jumpOn <= jumpOff)
+        val roughOff = shoulderRoughness(off)
+        val roughOn = shoulderRoughness(on)
+        assertTrue("hood shoulder roughness reduced: off=$roughOff on=$roughOn", roughOn < roughOff)
+
+        // Resting hood drapes over the upper glans; full retraction lifts the apex clear.
+        scene.update(on, includeLithotomyBody = true)
+        val gaRest = glansApex(scene)
+        val hoodRestZ = archTopZ(scene, gaRest[0], gaRest[1] + 0.028f, 0.035f)
+        assertTrue("resting smooth hood covers upper glans ($hoodRestZ vs glans ${gaRest[2]})", hoodRestZ > gaRest[2] - 0.008f)
+        val retracted = on.copy(hoodRetract = 1f)
+        scene.update(retracted, includeLithotomyBody = true)
+        val dRet = scene.labiaHoodArchMesh.vertexData
+        val retApexY = dRet[midLo * scene.archCols * n + 1]
+        assertEquals("retracted hood apex follows hoodApexYFor", hoodApexYFor(retracted), retApexY, 0.025f)
+        assertTrue("retracted hood lifts clear of rest", hoodApexYFor(retracted) > hoodApexYFor(on) + 0.03f)
+    }
+
+    @Test
+    fun fleshyLabialContoursThickensInnerLabiaCrossSectionWithoutCrossingMidline() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = hoodBase
+        val on = hoodWith(VulvaRealism(fleshyLabialContours = true))
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        fun labiaThicknessAndCrest(st: VulvaDeformationState, left: Boolean): FloatArray {
+            scene.update(st, includeLithotomyBody = true)
+            val d = scene.labiaHoodArchMesh.vertexData
+            val cStart = (0.15f * (scene.archCols - 1)).toInt()
+            val cEnd = (0.70f * (scene.archCols - 1)).toInt()
+            var areaSum = 0f
+            var crestSum = 0f
+            var rows = 0
+            for (r in 0 until scene.archRows) {
+                val arcS = r.toFloat() / (scene.archRows - 1) * 2f - 1f
+                if ((arcS < 0f) != left || abs(arcS) !in 0.35f..0.72f) continue
+                var rowArea = 0f
+                var maxLift = 0f
+                for (c in cStart..cEnd) {
+                    val i = (r * scene.archCols + c) * n
+                    val ground = scene.sampleBodySurfaceZForTest(d[i], d[i + 1], st)
+                    val lift = (d[i + 2] - ground).coerceAtLeast(0f)
+                    rowArea += lift
+                    if (lift > maxLift) maxLift = lift
+                    if (left) assertTrue("left labia must not cross midline at r=$r,c=$c: x=${d[i]}", d[i] <= 0.002f)
+                    else assertTrue("right labia must not cross midline at r=$r,c=$c: x=${d[i]}", d[i] >= -0.002f)
+                }
+                areaSum += rowArea
+                crestSum += maxLift
+                rows++
+            }
+            return floatArrayOf(areaSum / rows, crestSum / rows)
+        }
+
+        val lOff = labiaThicknessAndCrest(off, true)
+        val rOff = labiaThicknessAndCrest(off, false)
+        val lOn = labiaThicknessAndCrest(on, true)
+        val rOn = labiaThicknessAndCrest(on, false)
+        assertTrue("left inner labia cross-section thickened: off=${lOff[0]} on=${lOn[0]}", lOn[0] > lOff[0] * 1.05f)
+        assertTrue("right inner labia cross-section thickened: off=${rOff[0]} on=${rOn[0]}", rOn[0] > rOff[0] * 1.05f)
+        val ratioOff = rOff[1] / lOff[1]
+        val ratioOn = rOn[1] / lOn[1]
+        assertTrue("right/left balance improved: off=$ratioOff on=$ratioOn", ratioOn >= ratioOff)
+
+        // Default preset keeps outer labia single-crested with fleshy contours on.
+        val defState = hoodWith(VulvaRealism(fullerOuterLabia = true, fleshyLabialContours = true))
+        for (y in floatArrayOf(-0.20f, 0f, 0.10f)) {
+            val dz = outerLabiaProfile(scene, defState, y)[0]
+            assertEquals("y=$y preserves single outer crest", 1, localMaxima(dz))
+        }
+    }
+
+    @Test
+    fun organicVestibuleSoftensLongitudinalRidgeAndPreservesConcavity() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = hoodWith(VulvaRealism(shallowVestibule = true))
+        val on = hoodWith(VulvaRealism(shallowVestibule = true, organicVestibule = true))
+
+        fun maxRadialCurvature(st: VulvaDeformationState, y: Float): Float {
+            val samples = 27
+            val zs = FloatArray(samples) { i -> scene.sampleBodySurfaceZForTest(0.015f + i * 0.003f, y, st) }
+            var best = 0f
+            for (i in 1 until samples - 1) best = maxOf(best, abs(zs[i + 1] - 2f * zs[i] + zs[i - 1]))
+            return best
+        }
+
+        for (y in floatArrayOf(-0.05f, 0.02f)) {
+            val curvOff = maxRadialCurvature(off, y)
+            val curvOn = maxRadialCurvature(on, y)
+            assertTrue("y=$y softens longitudinal ridge curvature: off=$curvOff on=$curvOn", curvOn < curvOff)
+        }
+        val zCenter = scene.sampleBodySurfaceZForTest(0f, -0.05f, on)
+        val zMid = scene.sampleBodySurfaceZForTest(0.08f, -0.05f, on)
+        val zOuter = scene.sampleBodySurfaceZForTest(0.16f, -0.05f, on)
+        assertTrue("concavity preserved ($zCenter < $zMid < $zOuter)", zCenter < zMid - 0.005f && zCenter < zOuter - 0.02f)
+
+        for (y in floatArrayOf(-0.15f, -0.05f, 0.02f, 0.055f)) {
+            val diffOff = abs(scene.evaluateVulvaDetailForTest(-0.001f, y, off)[0] - scene.evaluateVulvaDetailForTest(0.001f, y, off)[0])
+            val diffOn = abs(scene.evaluateVulvaDetailForTest(-0.001f, y, on)[0] - scene.evaluateVulvaDetailForTest(0.001f, y, on)[0])
+            assertTrue("no added midline discontinuity at y=$y: off=$diffOff on=$diffOn", diffOn <= diffOff + 1e-4f)
+            if (y >= 0f) assertTrue("upper vestibule floor stays smooth across midline at y=$y: $diffOn", diffOn < 5e-4f)
+        }
+    }
+
+    @Test
+    fun seamlessTransitionsMatchesMedialRootNormalsAndMaterials() {
+        val scene = VulvaAnatomySceneMesh()
+        val off = hoodWith(VulvaRealism(seamlessInnerLabia = true))
+        val on = hoodWith(VulvaRealism(seamlessInnerLabia = true, seamlessTransitions = true))
+        val n = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        fun rootAlignment(st: VulvaDeformationState): FloatArray {
+            // Check normals with lithotomy body and material alignment against patch surface detail.
+            scene.update(st, includeLithotomyBody = false)
+            val d = scene.labiaHoodArchMesh.vertexData
+            val eps = 0.004f
+            var dotSum = 0f
+            var maxMatDiff = 0f
+            var count = 0
+            for (r in 0 until scene.archRows) {
+                val arcS = r.toFloat() / (scene.archRows - 1) * 2f - 1f
+                if (abs(arcS) !in 0.30f..0.75f) continue
+                val i = r * scene.archCols * n
+                val x = d[i]; val y = d[i + 1]
+                val dzdx = (scene.sampleBodySurfaceZForTest(x + eps, y, st) - scene.sampleBodySurfaceZForTest(x - eps, y, st)) / (2f * eps)
+                val dzdy = (scene.sampleBodySurfaceZForTest(x, y + eps, st) - scene.sampleBodySurfaceZForTest(x, y - eps, st)) / (2f * eps)
+                val bLen = kotlin.math.sqrt(dzdx * dzdx + dzdy * dzdy + 1f)
+                val dot = ((-dzdx * d[i + 3] - dzdy * d[i + 4] + d[i + 5]) / bLen).coerceIn(-1f, 1f)
+                dotSum += dot
+                val floor = scene.evaluateVulvaDetailForTest(x, y, st)
+                for (ch in 0 until 4) {
+                    maxMatDiff = maxOf(maxMatDiff, abs(d[i + 6 + ch] - floor[1 + ch]))
+                }
+                count++
+            }
+            return floatArrayOf(dotSum / count, maxMatDiff)
+        }
+
+        val aOff = rootAlignment(off)
+        val aOn = rootAlignment(on)
+        assertTrue("medial root normal alignment improved: off=${aOff[0]} on=${aOn[0]}", aOn[0] > aOff[0] && aOn[0] > 0.94f)
+        assertTrue("medial root material match improved: off=${aOff[1]} on=${aOn[1]}", aOn[1] < aOff[1] && aOn[1] < 0.05f)
+
+        // Basal glans tapers AO and wetness relative to the exposed tip.
+        scene.update(on, includeLithotomyBody = true)
+        val gd = scene.glansMesh.vertexData
+        val gCols = 36
+        val gRows = gd.size / (n * gCols)
+        var tipAo = 0f; var baseAo = 0f; var tipWet = 0f; var baseWet = 0f
+        for (c in 0 until gCols) {
+            for (r in 0..2) {
+                val idx = (r * gCols + c) * n
+                tipWet += gd[idx + 7]; tipAo += gd[idx + 8]
+            }
+            for (r in (gRows - 3) until gRows) {
+                val idx = (r * gCols + c) * n
+                baseWet += gd[idx + 7]; baseAo += gd[idx + 8]
+            }
+        }
+        assertTrue("basal glans AO tapers ($baseAo < $tipAo)", baseAo < tipAo)
+        assertTrue("basal glans wetness tapers ($baseWet < $tipWet)", baseWet < tipWet)
+    }
+
+    @Test
+    fun shaderRefinementsExposeIndependentUniformsAndPreserveSkinDetailContracts() {
+        val fs = VulvaGlTextureView.FRAGMENT_SHADER
+        assertTrue("declares uVulvaRefine uniform", fs.contains("uniform vec4 uVulvaRefine;"))
+        assertTrue("declares uHoodApexY uniform", fs.contains("uniform float uHoodApexY;"))
+        for (comp in listOf("uVulvaRefine.x", "uVulvaRefine.y", "uVulvaRefine.z", "uVulvaRefine.w")) {
+            assertTrue("uses $comp in shader", fs.contains(comp))
+        }
+        assertFalse("shader contains unexpanded Kotlin template", fs.contains("\${"))
+
+        val validator = File("/usr/bin/glslangValidator")
+        if (validator.canExecute()) {
+            val tmp = File.createTempFile("blossom_frag_", ".frag")
+            try {
+                tmp.writeText("#version 100\n$fs")
+                val proc = ProcessBuilder(validator.absolutePath, "-S", "frag", tmp.absolutePath)
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader().readText()
+                val code = proc.waitFor()
+                assertEquals("glslangValidator GLSL ES 1.00 failed:\n$out", 0, code)
+            } finally {
+                tmp.delete()
+            }
+        }
     }
 }
