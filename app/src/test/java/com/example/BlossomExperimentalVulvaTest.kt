@@ -43,7 +43,7 @@ class BlossomExperimentalVulvaTest {
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
         assertEquals(26, VulvaRealism.ALL.enabledCount)
-        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false), VulvaRealism.DEFAULT)
+        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false, organicVestibule = false), VulvaRealism.DEFAULT)
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
