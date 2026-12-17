@@ -3406,6 +3406,17 @@ class VulvaAnatomySceneMesh(
                 p.pullRX += part
                 p.pullActive = true
             }
+        } else if (p.pullActive) {
+            // Nothing inserted: a side being pulled gets the parting a vibrator or dildo gives, at the finger, so the
+            // labia stretch out from wherever they are grabbed instead of mostly spreading as a whole. It comes in as
+            // the pull starts and, like the item's, fades as the labia spread wide; it only fills the room left inside
+            // the pull's widest reach, so no pull folds the skin over itself.
+            val inner = ((s.leftInner + s.rightInner) * 0.5f).coerceIn(0f, 1f)
+            val part = FREE_PULL_PART * (1f - smoothStep(0f, SPECULUM_PART_SPREAD, inner))
+            if (part > 0f) {
+                p.pullLX -= freePullPart(-s.leftPullX, s.leftPullY, part)
+                p.pullRX += freePullPart(s.rightPullX, s.rightPullY, part)
+            }
         }
         val cVal = if (s.betaV2AdjustableVestibularConcavity) s.betaV2VestibularConcavity.coerceIn(0f, 1f) else 1f
         p.concavityC = cVal
@@ -3817,6 +3828,19 @@ class VulvaAnatomySceneMesh(
         val g = (lo + hi) * 0.5f
         out[0] = x - px * g
         out[1] = y - py * g
+    }
+
+    /**
+     * The extra outward parting for one side's finger pull with nothing inserted: [out] is the pull's outward part
+     * (positive away from the midline), [vert] its up/down part. None for a pull inward; the full [part] once the
+     * pull is under way (about 2 mm of it); never past the widest reach the pull itself can have.
+     */
+    private fun freePullPart(out: Float, vert: Float, part: Float): Float {
+        val drive = max(out, 0f) + 0.6f * abs(vert)
+        if (drive <= 0f) return 0f
+        val reach = vulvaPullReach(0f)
+        val room = reach[0] * sqrt((1f - (vert / reach[2]).let { it * it }).coerceAtLeast(0f)) - max(out, 0f)
+        return (part * smoothStep(0f, FREE_PULL_PART_RAMP, drive)).coerceAtMost(room.coerceAtLeast(0f))
     }
 
     private fun labiaPullWeight(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
@@ -6212,6 +6236,9 @@ class VulvaAnatomySceneMesh(
         private const val SPECULUM_PART = 0.07f
         private const val SPECULUM_PART_SPREAD = 0.6f
         private const val SPECULUM_PART_ANCHOR_Y = -0.17f
+        /** With nothing inserted, the parting a finger pull brings (the dildo's), and the pull that brings all of it. */
+        private const val FREE_PULL_PART = SPECULUM_PART * 0.85f
+        private const val FREE_PULL_PART_RAMP = 0.02f
         /** G-spot: depth along the front wall, its spread along and around the wall, and how far it bulges in. */
         private const val GSPOT_ALONG = 0.33f
         private const val GSPOT_LEN = 0.07f
