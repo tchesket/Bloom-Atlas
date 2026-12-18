@@ -3,18 +3,44 @@ package com.example.data.ai
 import android.os.SystemClock
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.HarmBlockThreshold
+import com.google.firebase.ai.type.HarmCategory
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseStoppedException
+import com.google.firebase.ai.type.SafetySetting
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.net.UnknownHostException
 import java.util.Locale
 
 private const val GEMINI_TAG = "BlossomGeminiBackend"
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded"
+)
 
 /**
  * Selectable LLM backend provider for Talk to Blossom (Alpha).
@@ -61,42 +87,79 @@ interface BlossomGeminiBackend {
 
 /**
  * Firebase AI Logic Gemini implementation using App Check attestation (no client-side API key).
- * Uses `gemini-3.8-flash` with strict `Schema.obj(...)` structured JSON output and 60s timeout.
+ *
+ * Uses `gemini-4-hydrogen` (`ThinkingLevel.LOW`, `maxOutputTokens = 4096`) with streaming JSON
+ * accumulation and automatic split-timeout failover (`25s` primary -> `35s` fallback) to
+ * `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`) on transient availability/quota/timeout errors.
  */
 class FirebaseAiBlossomGeminiBackend(
     override val modelId: String = DEFAULT_GEMINI_MODEL_ID,
-    private val timeoutMs: Long = GEMINI_TIMEOUT_MS
+    private val fallbackModelId: String = FALLBACK_GEMINI_MODEL_ID,
+    private val primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
+    private val fallbackTimeoutMs: Long = FALLBACK_TIMEOUT_MS
 ) : BlossomGeminiBackend {
 
-    private val structuredConfig by lazy {
-        generationConfig {
-            responseMimeType = "application/json"
-            responseSchema = buildGeminiTurnSchema()
-            maxOutputTokens = BlossomTalkEngine.MAX_OUTPUT_TOKENS
+    private val turnSchema by lazy { buildGeminiTurnSchema() }
+
+    private fun buildStructuredConfig(
+        level: ThinkingLevel,
+        maxTokens: Int
+    ) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = turnSchema
+        // maxOutputTokens is shared with internal thinking tokens; setting 4096 (or 2048 for ping)
+        // prevents ResponseStoppedException / MAX_TOKENS truncation during structured JSON replies.
+        maxOutputTokens = maxTokens
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
         }
     }
 
-    private val connectionTestConfig by lazy {
-        generationConfig {
-            responseMimeType = "application/json"
-            responseSchema = buildGeminiTurnSchema()
-            maxOutputTokens = 120
-        }
-    }
+    private fun createModel(
+        targetModelId: String,
+        level: ThinkingLevel,
+        maxTokens: Int,
+        instructions: String
+    ): GenerativeModel = Firebase.ai.generativeModel(
+        modelName = targetModelId,
+        generationConfig = buildStructuredConfig(level = level, maxTokens = maxTokens),
+        safetySettings = educationalSafetySettings(),
+        systemInstruction = content { text(instructions) }
+    )
 
-    private val talkModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = modelId,
-            generationConfig = structuredConfig,
-            systemInstruction = content { text(BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT) }
+    private val primaryTalkModel by lazy {
+        createModel(
+            targetModelId = modelId,
+            level = thinkingLevelForModel(modelId),
+            maxTokens = STRUCTURED_MAX_OUTPUT_TOKENS,
+            instructions = BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT
         )
     }
 
-    private val connectionTestModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = modelId,
-            generationConfig = connectionTestConfig,
-            systemInstruction = content { text(BlossomTalkEngine.CONNECTION_TEST_INSTRUCTIONS) }
+    private val fallbackTalkModel by lazy {
+        createModel(
+            targetModelId = fallbackModelId,
+            level = thinkingLevelForModel(fallbackModelId),
+            maxTokens = STRUCTURED_MAX_OUTPUT_TOKENS,
+            instructions = BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT
+        )
+    }
+
+    private val primaryConnectionTestModel by lazy {
+        createModel(
+            targetModelId = modelId,
+            level = thinkingLevelForModel(modelId),
+            maxTokens = CONNECTION_TEST_MAX_OUTPUT_TOKENS,
+            instructions = BlossomTalkEngine.CONNECTION_TEST_INSTRUCTIONS
+        )
+    }
+
+    private val fallbackConnectionTestModel by lazy {
+        createModel(
+            targetModelId = fallbackModelId,
+            level = thinkingLevelForModel(fallbackModelId),
+            maxTokens = CONNECTION_TEST_MAX_OUTPUT_TOKENS,
+            instructions = BlossomTalkEngine.CONNECTION_TEST_INSTRUCTIONS
         )
     }
 
@@ -106,23 +169,45 @@ class FirebaseAiBlossomGeminiBackend(
         userTurnText: String
     ): BlossomGeminiResult {
         val startMs = safeElapsedRealtimeMs()
-        val model = if (instructions == BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT) {
-            talkModel
+        val useDefaultPrompt = instructions == BlossomTalkEngine.BLOSSOM_SYSTEM_PROMPT
+        val primary = if (useDefaultPrompt) {
+            primaryTalkModel
         } else {
-            Firebase.ai.generativeModel(
-                modelName = modelId,
-                generationConfig = structuredConfig,
-                systemInstruction = content { text(instructions) }
+            createModel(
+                targetModelId = modelId,
+                level = thinkingLevelForModel(modelId),
+                maxTokens = STRUCTURED_MAX_OUTPUT_TOKENS,
+                instructions = instructions
+            )
+        }
+        val fallback = if (useDefaultPrompt) {
+            fallbackTalkModel
+        } else {
+            createModel(
+                targetModelId = fallbackModelId,
+                level = thinkingLevelForModel(fallbackModelId),
+                maxTokens = STRUCTURED_MAX_OUTPUT_TOKENS,
+                instructions = instructions
             )
         }
         val chatHistory = history.takeLast(BlossomTalkEngine.MAX_HISTORY_TURNS).map { turn ->
             val geminiRole = mapHistoryRoleToGemini(turn.role)
             content(geminiRole) { text(turn.text) }
         }
-        return executeGeminiCall(startMs = startMs) {
+        return executeWithFailover(
+            startMs = startMs,
+            primary = primary,
+            fallback = fallback
+        ) { model ->
             val chat = model.startChat(history = chatHistory)
-            val response = chat.sendMessage(userTurnText)
-            response.text
+            val buffer = StringBuilder()
+            chat.sendMessageStream(userTurnText).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            buffer.toString()
         }
     }
 
@@ -131,27 +216,55 @@ class FirebaseAiBlossomGeminiBackend(
         prompt: String
     ): BlossomGeminiResult {
         val startMs = safeElapsedRealtimeMs()
-        val model = if (instructions == BlossomTalkEngine.CONNECTION_TEST_INSTRUCTIONS) {
-            connectionTestModel
+        val useDefaultPrompt = instructions == BlossomTalkEngine.CONNECTION_TEST_INSTRUCTIONS
+        val primary = if (useDefaultPrompt) {
+            primaryConnectionTestModel
         } else {
-            Firebase.ai.generativeModel(
-                modelName = modelId,
-                generationConfig = connectionTestConfig,
-                systemInstruction = content { text(instructions) }
+            createModel(
+                targetModelId = modelId,
+                level = thinkingLevelForModel(modelId),
+                maxTokens = CONNECTION_TEST_MAX_OUTPUT_TOKENS,
+                instructions = instructions
             )
         }
-        return executeGeminiCall(startMs = startMs) {
-            val response = model.generateContent(prompt)
-            response.text
+        val fallback = if (useDefaultPrompt) {
+            fallbackConnectionTestModel
+        } else {
+            createModel(
+                targetModelId = fallbackModelId,
+                level = thinkingLevelForModel(fallbackModelId),
+                maxTokens = CONNECTION_TEST_MAX_OUTPUT_TOKENS,
+                instructions = instructions
+            )
+        }
+        return executeWithFailover(
+            startMs = startMs,
+            primary = primary,
+            fallback = fallback
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            buffer.toString()
         }
     }
 
-    private suspend fun executeGeminiCall(
+    private suspend fun executeWithFailover(
         startMs: Long,
-        block: suspend () -> String?
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> String?
     ): BlossomGeminiResult {
         try {
-            val rawText = withTimeout(timeoutMs) { block() }
+            val rawText = runPrimaryWithTransientFallback(
+                primary = primary,
+                fallback = fallback,
+                block = block
+            )
             val elapsed = (safeElapsedRealtimeMs() - startMs).coerceAtLeast(0L)
             val clean = rawText?.trim().orEmpty()
             if (clean.isEmpty()) {
@@ -168,10 +281,10 @@ class FirebaseAiBlossomGeminiBackend(
             return BlossomGeminiResult(text = clean, elapsedMs = elapsed)
         } catch (e: TimeoutCancellationException) {
             val elapsed = (safeElapsedRealtimeMs() - startMs).coerceAtLeast(0L)
-            Log.e(GEMINI_TAG, "Gemini request timed out after ${elapsed}ms", e)
+            Log.e(GEMINI_TAG, "Gemini request timed out after ${elapsed}ms (primary + fallback)", e)
             throw BlossomTalkException(
                 category = BlossomTalkErrorCategory.TIMEOUT,
-                userMessage = "Gemini timed out after 60 seconds. Tap Retry to try again.",
+                userMessage = "Gemini timed out after trying primary and fallback models. Tap Retry to try again.",
                 retryable = true,
                 diagnostics = BlossomTalkDiagnostics(
                     category = BlossomTalkErrorCategory.TIMEOUT,
@@ -190,6 +303,27 @@ class FirebaseAiBlossomGeminiBackend(
         }
     }
 
+    private suspend fun runPrimaryWithTransientFallback(
+        primary: GenerativeModel,
+        fallback: GenerativeModel,
+        block: suspend (GenerativeModel) -> String?
+    ): String? {
+        try {
+            return withTimeout(primaryTimeoutMs) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(GEMINI_TAG, "Primary model ($modelId) timed out after ${primaryTimeoutMs}ms; falling back to $fallbackModelId", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(GEMINI_TAG, "Primary model ($modelId) hit transient error; falling back to $fallbackModelId", e)
+        }
+        return withTimeout(fallbackTimeoutMs) { block(fallback) }
+    }
+
     private fun safeElapsedRealtimeMs(): Long = try {
         SystemClock.elapsedRealtime()
     } catch (_: Throwable) {
@@ -197,8 +331,43 @@ class FirebaseAiBlossomGeminiBackend(
     }
 
     companion object {
-        const val DEFAULT_GEMINI_MODEL_ID = "gemini-3.8-flash"
-        const val GEMINI_TIMEOUT_MS = 60_000L
+        const val DEFAULT_GEMINI_MODEL_ID = "gemini-4-hydrogen"
+        const val FALLBACK_GEMINI_MODEL_ID = "gemini-3.5-flash-lite"
+        const val PRIMARY_TIMEOUT_MS = 25_000L
+        const val FALLBACK_TIMEOUT_MS = 35_000L
+        const val GEMINI_TIMEOUT_MS = PRIMARY_TIMEOUT_MS + FALLBACK_TIMEOUT_MS
+        const val STRUCTURED_MAX_OUTPUT_TOKENS = 4096
+        const val CONNECTION_TEST_MAX_OUTPUT_TOKENS = 2048
+
+        internal fun thinkingLevelForModel(modelName: String): ThinkingLevel =
+            if (modelName.contains("flash-lite", ignoreCase = true)) {
+                ThinkingLevel.MINIMAL
+            } else {
+                // gemini-4-hydrogen and gemini-3.8-flash reject MINIMAL with HTTP 400; LOW minimizes latency safely.
+                ThinkingLevel.LOW
+            }
+
+        internal fun educationalSafetySettings(): List<SafetySetting> = listOf(
+            SafetySetting(HarmCategory.SEXUALLY_EXPLICIT, HarmBlockThreshold.ONLY_HIGH),
+            SafetySetting(HarmCategory.HARASSMENT, HarmBlockThreshold.ONLY_HIGH),
+            SafetySetting(HarmCategory.HATE_SPEECH, HarmBlockThreshold.ONLY_HIGH),
+            SafetySetting(HarmCategory.DANGEROUS_CONTENT, HarmBlockThreshold.ONLY_HIGH)
+        )
+
+        internal fun isTransientAiFailure(e: Exception): Boolean {
+            if (e is RequestTimeoutException || e is QuotaExceededException) {
+                return true
+            }
+            if (e is ServerException) {
+                val message = (e.message ?: e.localizedMessage).orEmpty().lowercase(Locale.US)
+                if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                    return false
+                }
+                return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                    TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+            }
+            return false
+        }
 
         fun mapHistoryRoleToGemini(internalRole: String): String =
             when (internalRole.trim().lowercase(Locale.US)) {
@@ -271,7 +440,8 @@ class FirebaseAiBlossomGeminiBackend(
                         cause = e
                     )
 
-                lower.contains("quota") || lower.contains("resource_exhausted") || lower.contains("429") ->
+                e is QuotaExceededException || lower.contains("quota") ||
+                    lower.contains("resource_exhausted") || lower.contains("429") ->
                     BlossomTalkException(
                         category = BlossomTalkErrorCategory.RATE_LIMITED,
                         userMessage = rawMsg.ifBlank {
@@ -286,7 +456,20 @@ class FirebaseAiBlossomGeminiBackend(
                         cause = e
                     )
 
-                lower.contains("safety") || lower.contains("blocked") || lower.contains("recitation") ->
+                e is ResponseStoppedException && lower.contains("max_tokens") ->
+                    BlossomTalkException(
+                        category = BlossomTalkErrorCategory.INCOMPLETE_OUTPUT,
+                        userMessage = "Gemini stopped before finishing its reply (token limit). Tap Retry to try again.",
+                        retryable = true,
+                        diagnostics = BlossomTalkDiagnostics(
+                            category = BlossomTalkErrorCategory.INCOMPLETE_OUTPUT,
+                            elapsedMs = elapsedMs
+                        ),
+                        cause = e
+                    )
+
+                e is ResponseStoppedException ||
+                    lower.contains("safety") || lower.contains("blocked") || lower.contains("recitation") ->
                     BlossomTalkException(
                         category = BlossomTalkErrorCategory.REFUSAL,
                         userMessage = "Gemini declined to answer that request.",

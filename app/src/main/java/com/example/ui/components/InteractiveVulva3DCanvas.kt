@@ -1259,6 +1259,17 @@ fun InteractiveVulva3DCanvas(
     val peakFingerCurlL = remember(sessionState) { Animatable(sessionState.peakFingerCurlL) }
     val peakFingerCurlR = remember(sessionState) { Animatable(sessionState.peakFingerCurlR) }
     val peakMouthOpen = remember(sessionState) { Animatable(sessionState.peakMouthOpen) }
+    // Very subtle occasional idle limb micro-movements (zero during active poses, peak episodes, or touch)
+    val idleArmShiftL = remember(sessionState) { Animatable(0f) }
+    val idleArmShiftR = remember(sessionState) { Animatable(0f) }
+    val idleFingerCurlL = remember(sessionState) { Animatable(0f) }
+    val idleFingerCurlR = remember(sessionState) { Animatable(0f) }
+    val idleLegSpreadL = remember(sessionState) { Animatable(0f) }
+    val idleLegSpreadR = remember(sessionState) { Animatable(0f) }
+    val idleKneeShiftL = remember(sessionState) { Animatable(0f) }
+    val idleKneeShiftR = remember(sessionState) { Animatable(0f) }
+    val idleToeWiggleL = remember(sessionState) { Animatable(0f) }
+    val idleToeWiggleR = remember(sessionState) { Animatable(0f) }
     // Animated self-spread hand/arm IK pose & independent L/R arm poses (v47.0)
     var blossomSpreadPoseActive by sessionState.blossomSpreadPoseActiveState
     val selfSpreadPose = remember(sessionState) { Animatable(sessionState.selfSpreadPose) }
@@ -1625,6 +1636,16 @@ fun InteractiveVulva3DCanvas(
             peakFingerCurlL = peakFingerCurlL,
             peakFingerCurlR = peakFingerCurlR,
             peakMouthOpen = peakMouthOpen,
+            idleArmShiftL = idleArmShiftL,
+            idleArmShiftR = idleArmShiftR,
+            idleFingerCurlL = idleFingerCurlL,
+            idleFingerCurlR = idleFingerCurlR,
+            idleLegSpreadL = idleLegSpreadL,
+            idleLegSpreadR = idleLegSpreadR,
+            idleKneeShiftL = idleKneeShiftL,
+            idleKneeShiftR = idleKneeShiftR,
+            idleToeWiggleL = idleToeWiggleL,
+            idleToeWiggleR = idleToeWiggleR,
             selfSpreadPose = selfSpreadPose,
             leftArmProgress = leftArmProgress,
             rightArmProgress = rightArmProgress,
@@ -4562,6 +4583,219 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Subtle occasional idle hand, arm & finger micro-movements while resting
+    LaunchedEffect(showExperimentalLegs) {
+        if (!showExperimentalLegs) {
+            idleArmShiftL.snapTo(0f); idleArmShiftR.snapTo(0f)
+            idleFingerCurlL.snapTo(0f); idleFingerCurlR.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val restCurlL = 0.22f
+        val restCurlR = 0.25f
+        if (leftArmPose == BlossomArmPose.REST && rightArmPose == BlossomArmPose.REST && !blossomSpreadPoseActive) {
+            idleFingerCurlL.snapTo(restCurlL)
+            idleFingerCurlR.snapTo(restCurlR)
+        }
+        val rng = kotlin.random.Random(System.currentTimeMillis() xor 0x51C3A92BL)
+        delay((3500 + rng.nextInt(3000)).toLong())
+        while (true) {
+            val busy = activePointerCount > 0 || peakEpisodeActive || peakPreEventActive ||
+                blossomSpreadPoseActive || leftArmPose != BlossomArmPose.REST || rightArmPose != BlossomArmPose.REST
+            if (busy) {
+                val poseActive = blossomSpreadPoseActive ||
+                    leftArmPose != BlossomArmPose.REST || rightArmPose != BlossomArmPose.REST
+                val targetCurlL = if (poseActive) 0f else restCurlL
+                val targetCurlR = if (poseActive) 0f else restCurlR
+                if (abs(idleArmShiftL.value) > 1e-3f || abs(idleArmShiftR.value) > 1e-3f ||
+                    abs(idleFingerCurlL.value - targetCurlL) > 1e-3f || abs(idleFingerCurlR.value - targetCurlR) > 1e-3f
+                ) {
+                    val easeOut = tween<Float>(550, easing = FastOutSlowInEasing)
+                    val j1 = launch { idleArmShiftL.animateTo(0f, easeOut) }
+                    val j2 = launch { idleArmShiftR.animateTo(0f, easeOut) }
+                    val j3 = launch { idleFingerCurlL.animateTo(targetCurlL, easeOut) }
+                    val j4 = launch { idleFingerCurlR.animateTo(targetCurlR, easeOut) }
+                    j1.join(); j2.join(); j3.join(); j4.join()
+                }
+                delay(700L)
+                continue
+            }
+            val handsCouldBeVisible = camZoom.value <= 0.80f || camTargetY.value in -1.8f..3.6f
+            if (!handsCouldBeVisible) {
+                delay(650L)
+                continue
+            }
+            val kind = rng.nextFloat()
+            val pickLeft = rng.nextBoolean()
+            val moveDur = 1750 + rng.nextInt(1250)
+            val relaxDur = 2050 + rng.nextInt(1250)
+            if (kind < 0.52f) {
+                // Delicate slow finger curl/uncurl around soft anatomical rest posture
+                val curlDelta = (if (rng.nextFloat() < 0.7f) 1f else -0.55f) * (0.055f + rng.nextFloat() * 0.095f)
+                val echoOther = rng.nextFloat() < 0.35f
+                val jA = launch {
+                    if (pickLeft) idleFingerCurlL.animateTo((restCurlL + curlDelta).coerceIn(0.06f, 0.45f), tween(moveDur, easing = FastOutSlowInEasing))
+                    else idleFingerCurlR.animateTo((restCurlR + curlDelta).coerceIn(0.06f, 0.45f), tween(moveDur, easing = FastOutSlowInEasing))
+                }
+                val jB = if (echoOther) launch {
+                    delay((260 + rng.nextInt(420)).toLong())
+                    val otherDelta = curlDelta * (0.45f + rng.nextFloat() * 0.35f)
+                    if (pickLeft) idleFingerCurlR.animateTo((restCurlR + otherDelta).coerceIn(0.06f, 0.45f), tween(moveDur + 260, easing = FastOutSlowInEasing))
+                    else idleFingerCurlL.animateTo((restCurlL + otherDelta).coerceIn(0.06f, 0.45f), tween(moveDur + 260, easing = FastOutSlowInEasing))
+                } else null
+                jA.join(); jB?.join()
+                delay((650 + rng.nextInt(1050)).toLong())
+                val jR1 = launch { idleFingerCurlL.animateTo(restCurlL, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR2 = launch { idleFingerCurlR.animateTo(restCurlR, tween(relaxDur + 180, easing = FastOutSlowInEasing)) }
+                jR1.join(); jR2.join()
+            } else if (kind < 0.82f) {
+                // Whisper-subtle forearm/hand cushion settle paired with soft finger relax
+                val armShift = (if (rng.nextBoolean()) 1f else -1f) * (0.035f + rng.nextFloat() * 0.050f)
+                val curlAmp = 0.04f + rng.nextFloat() * 0.065f
+                val j1 = launch {
+                    if (pickLeft) idleArmShiftL.animateTo(armShift, tween(moveDur, easing = FastOutSlowInEasing))
+                    else idleArmShiftR.animateTo(armShift, tween(moveDur, easing = FastOutSlowInEasing))
+                }
+                val j2 = launch {
+                    if (pickLeft) idleFingerCurlL.animateTo((restCurlL + curlAmp).coerceAtMost(0.45f), tween(moveDur + 180, easing = FastOutSlowInEasing))
+                    else idleFingerCurlR.animateTo((restCurlR + curlAmp).coerceAtMost(0.45f), tween(moveDur + 180, easing = FastOutSlowInEasing))
+                }
+                j1.join(); j2.join()
+                delay((950 + rng.nextInt(1400)).toLong())
+                val jR1 = launch { idleArmShiftL.animateTo(0f, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR2 = launch { idleArmShiftR.animateTo(0f, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR3 = launch { idleFingerCurlL.animateTo(restCurlL, tween(relaxDur + 140, easing = FastOutSlowInEasing)) }
+                val jR4 = launch { idleFingerCurlR.animateTo(restCurlR, tween(relaxDur + 140, easing = FastOutSlowInEasing)) }
+                jR1.join(); jR2.join(); jR3.join(); jR4.join()
+            } else {
+                // Gentle staggered asymmetric two-hand settle
+                val shiftL = (rng.nextFloat() * 2f - 1f) * 0.055f
+                val shiftR = (rng.nextFloat() * 2f - 1f) * 0.055f
+                val curlL = (restCurlL + 0.035f + rng.nextFloat() * 0.065f).coerceAtMost(0.45f)
+                val curlR = (restCurlR + 0.035f + rng.nextFloat() * 0.065f).coerceAtMost(0.45f)
+                val j1 = launch { idleArmShiftL.animateTo(shiftL, tween(moveDur, easing = FastOutSlowInEasing)) }
+                val j2 = launch { idleFingerCurlL.animateTo(curlL, tween(moveDur + 160, easing = FastOutSlowInEasing)) }
+                val j3 = launch {
+                    delay((300 + rng.nextInt(380)).toLong())
+                    idleArmShiftR.animateTo(shiftR, tween(moveDur + 200, easing = FastOutSlowInEasing))
+                }
+                val j4 = launch {
+                    delay((300 + rng.nextInt(380)).toLong())
+                    idleFingerCurlR.animateTo(curlR, tween(moveDur + 260, easing = FastOutSlowInEasing))
+                }
+                j1.join(); j2.join(); j3.join(); j4.join()
+                delay((1000 + rng.nextInt(1500)).toLong())
+                val jR1 = launch { idleArmShiftL.animateTo(0f, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR2 = launch { idleArmShiftR.animateTo(0f, tween(relaxDur + 180, easing = FastOutSlowInEasing)) }
+                val jR3 = launch { idleFingerCurlL.animateTo(restCurlL, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR4 = launch { idleFingerCurlR.animateTo(restCurlR, tween(relaxDur + 180, easing = FastOutSlowInEasing)) }
+                jR1.join(); jR2.join(); jR3.join(); jR4.join()
+            }
+            delay((6500 + rng.nextInt(8000)).toLong())
+        }
+    }
+
+    // Subtle occasional idle leg, knee & toe micro-movements while resting
+    LaunchedEffect(showExperimentalLegs) {
+        if (!showExperimentalLegs) {
+            idleLegSpreadL.snapTo(0f); idleLegSpreadR.snapTo(0f)
+            idleKneeShiftL.snapTo(0f); idleKneeShiftR.snapTo(0f)
+            idleToeWiggleL.snapTo(0f); idleToeWiggleR.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val rng = kotlin.random.Random(System.currentTimeMillis() xor 0x2B9E47D1L)
+        delay((5500 + rng.nextInt(4000)).toLong())
+        while (true) {
+            val busy = activePointerCount > 0 || peakEpisodeActive || peakPreEventActive
+            if (busy) {
+                if (abs(idleLegSpreadL.value) > 1e-3f || abs(idleLegSpreadR.value) > 1e-3f ||
+                    abs(idleKneeShiftL.value) > 1e-3f || abs(idleKneeShiftR.value) > 1e-3f ||
+                    abs(idleToeWiggleL.value) > 1e-3f || abs(idleToeWiggleR.value) > 1e-3f
+                ) {
+                    val easeOut = tween<Float>(600, easing = FastOutSlowInEasing)
+                    val j1 = launch { idleLegSpreadL.animateTo(0f, easeOut) }
+                    val j2 = launch { idleLegSpreadR.animateTo(0f, easeOut) }
+                    val j3 = launch { idleKneeShiftL.animateTo(0f, easeOut) }
+                    val j4 = launch { idleKneeShiftR.animateTo(0f, easeOut) }
+                    val j5 = launch { idleToeWiggleL.animateTo(0f, easeOut) }
+                    val j6 = launch { idleToeWiggleR.animateTo(0f, easeOut) }
+                    j1.join(); j2.join(); j3.join(); j4.join(); j5.join(); j6.join()
+                }
+                delay(700L)
+                continue
+            }
+            val legsCouldBeVisible = camZoom.value <= 0.80f || camTargetY.value <= 1.8f
+            if (!legsCouldBeVisible) {
+                delay(650L)
+                continue
+            }
+            val kind = rng.nextFloat()
+            val pickLeft = rng.nextBoolean()
+            val moveDur = 2000 + rng.nextInt(1400)
+            val relaxDur = 2200 + rng.nextInt(1400)
+            if (kind < 0.48f) {
+                // Very subtle single-leg relaxation drift (small leg spread + gentle knee sway)
+                val dir = if (rng.nextBoolean()) 1f else -1f
+                val legShift = dir * (0.018f + rng.nextFloat() * 0.024f)
+                val kneeShift = dir * (0.022f + rng.nextFloat() * 0.028f)
+                val j1 = launch {
+                    if (pickLeft) idleLegSpreadL.animateTo(legShift, tween(moveDur, easing = FastOutSlowInEasing))
+                    else idleLegSpreadR.animateTo(legShift, tween(moveDur, easing = FastOutSlowInEasing))
+                }
+                val j2 = launch {
+                    if (pickLeft) idleKneeShiftL.animateTo(kneeShift, tween(moveDur + 180, easing = FastOutSlowInEasing))
+                    else idleKneeShiftR.animateTo(kneeShift, tween(moveDur + 180, easing = FastOutSlowInEasing))
+                }
+                j1.join(); j2.join()
+                delay((1200 + rng.nextInt(1800)).toLong())
+                val jR1 = launch { idleLegSpreadL.animateTo(0f, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR2 = launch { idleLegSpreadR.animateTo(0f, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR3 = launch { idleKneeShiftL.animateTo(0f, tween(relaxDur + 150, easing = FastOutSlowInEasing)) }
+                val jR4 = launch { idleKneeShiftR.animateTo(0f, tween(relaxDur + 150, easing = FastOutSlowInEasing)) }
+                jR1.join(); jR2.join(); jR3.join(); jR4.join()
+            } else if (kind < 0.82f) {
+                // Gentle occasional toe flex/relax
+                val toeAmp = 0.06f + rng.nextFloat() * 0.09f
+                val toeDur = 1450 + rng.nextInt(900)
+                val j1 = launch {
+                    if (pickLeft) idleToeWiggleL.animateTo(toeAmp, tween(toeDur, easing = FastOutSlowInEasing))
+                    else idleToeWiggleR.animateTo(toeAmp, tween(toeDur, easing = FastOutSlowInEasing))
+                }
+                val j2 = if (rng.nextFloat() < 0.35f) launch {
+                    delay((240 + rng.nextInt(380)).toLong())
+                    val otherToe = toeAmp * (0.45f + rng.nextFloat() * 0.40f)
+                    if (pickLeft) idleToeWiggleR.animateTo(otherToe, tween(toeDur + 220, easing = FastOutSlowInEasing))
+                    else idleToeWiggleL.animateTo(otherToe, tween(toeDur + 220, easing = FastOutSlowInEasing))
+                } else null
+                j1.join(); j2?.join()
+                delay((450 + rng.nextInt(700)).toLong())
+                val jR1 = launch { idleToeWiggleL.animateTo(0f, tween(toeDur + 350, easing = FastOutSlowInEasing)) }
+                val jR2 = launch { idleToeWiggleR.animateTo(0f, tween(toeDur + 450, easing = FastOutSlowInEasing)) }
+                jR1.join(); jR2.join()
+            } else {
+                // Soft paired knee settle + subtle opposite toe relaxation
+                val kneeShift = (if (rng.nextBoolean()) 1f else -1f) * (0.020f + rng.nextFloat() * 0.025f)
+                val toeAmp = 0.055f + rng.nextFloat() * 0.075f
+                val j1 = launch {
+                    if (pickLeft) idleKneeShiftL.animateTo(kneeShift, tween(moveDur, easing = FastOutSlowInEasing))
+                    else idleKneeShiftR.animateTo(kneeShift, tween(moveDur, easing = FastOutSlowInEasing))
+                }
+                val j2 = launch {
+                    delay((260 + rng.nextInt(420)).toLong())
+                    if (pickLeft) idleToeWiggleR.animateTo(toeAmp, tween(1600 + rng.nextInt(700), easing = FastOutSlowInEasing))
+                    else idleToeWiggleL.animateTo(toeAmp, tween(1600 + rng.nextInt(700), easing = FastOutSlowInEasing))
+                }
+                j1.join(); j2.join()
+                delay((950 + rng.nextInt(1350)).toLong())
+                val jR1 = launch { idleKneeShiftL.animateTo(0f, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR2 = launch { idleKneeShiftR.animateTo(0f, tween(relaxDur, easing = FastOutSlowInEasing)) }
+                val jR3 = launch { idleToeWiggleL.animateTo(0f, tween(1800, easing = FastOutSlowInEasing)) }
+                val jR4 = launch { idleToeWiggleR.animateTo(0f, tween(1800, easing = FastOutSlowInEasing)) }
+                jR1.join(); jR2.join(); jR3.join(); jR4.join()
+            }
+            delay((8500 + rng.nextInt(9000)).toLong())
+        }
+    }
+
     // Lifelike Beta 6: Subtle, irregular serene facial expression micro-shifts
     LaunchedEffect(showExperimentalLegs, betaLifeFacialExpressions) {
         if (!showExperimentalLegs || !betaLifeFacialExpressions) {
@@ -4972,43 +5206,14 @@ fun InteractiveVulva3DCanvas(
         val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
             activeLifelike2BetaCount
         } else {
-            (if (betaV3MucosalPinkness && betaV3MucosalPinknessStrength > 0.005f) 1 else 0) +
-                (if (betaClassicFacePolish) 1 else 0) +
-                (if (betaV81EyelidAndEyeRealism) 1 else 0) +
-                (if (betaV81NoseAndLipMouth) 1 else 0) +
-                (if (betaV81FacialContourAndSkin) 1 else 0) +
-                (if (betaV82FacialSculptAndNose) 1 else 0) +
-                (if (betaV82EyelidEyeIntegration) 1 else 0) +
-                (if (betaV82OpenMouthAndSkin) 1 else 0) +
-                (if (betaV83AnatomicalFaceSculpt) 1 else 0) +
-                (if (betaV84CraniofacialSdf) 1 else 0) +
-                (if (betaV5NaturalHair) 1 else 0) +
-                (if (betaV5PortraitFace) 1 else 0) +
-                (if (betaV4SculptedHair) 1 else 0) +
-                (if (betaV4FacialStructure) 1 else 0) +
-                (if (betaV4EyesAndEyelids) 1 else 0) +
-                (if (betaV4MouthAndJaw) 1 else 0) +
-                (if (betaV4ProceduralSkin) 1 else 0) +
-                (if (betaLife2ShowHeartRate) 1 else 0) +
-                (if (betaRealismFullFrontThigh) 1 else 0) +
-                (if (betaRealismProximalMedialThighVolume) 1 else 0) +
-                (if (betaRealismSdfThighOwnership) 1 else 0) +
-                (if (betaRealismCleanSdfThighRing) 1 else 0) +
-                (if (betaRealismGlutealFemoralContinuity) 1 else 0) +
-                (if (betaRealismInferomedialGlutealCoupling) 1 else 0) +
-                (if (betaRealismPelvicSeamContinuity) 1 else 0) +
-                (if (betaRealismInferiorGlutealReconcile) 1 else 0) +
-                (if (betaRealismCoreMaskSmoothAndGluteCurve) 1 else 0) +
-                (if (betaRealismKneeDeformationCorrection) 1 else 0) +
-                (if (betaRealismJointVolumePreservation) 1 else 0) +
-                (if (betaRealismPerinealProportion) 1 else 0) +
-                (if (betaRealismInferomedialGlutealVolume) 1 else 0) +
-                (if (betaRealismDistributedGlutealVolume) 1 else 0) +
-                (if (betaRealismDynamicCreases) 1 else 0) +
-                (if (betaEventGesturesEnabled) 1 else 0)
+            if (betaLife2ShowHeartRate) 1 else 0
         }
-        val totalActiveBetaCount = displayedVulvaBetaCount + displayedLifelikeBetaCount +
-            displayedLifelike2BetaCount + sessionState.astra.activeCount
+        val totalActiveBetaCount = if (showExtraBetaOptions) {
+            displayedVulvaBetaCount + displayedLifelikeBetaCount +
+                displayedLifelike2BetaCount + sessionState.astra.activeCount
+        } else {
+            if (betaLife2ShowHeartRate) 1 else 0
+        }
 
         // Floating Hamburger Button anchored top-right over the 3D viewport (48dp touch target)
         Box(
@@ -5183,14 +5388,14 @@ fun InteractiveVulva3DCanvas(
                             }
                         }
 
-                        // Tab selector: Vulva | Life | Life+ (Extra Beta Options in Settings) plus Heads and Astra (always)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (showExtraBetaOptions) {
+                        // Tab selector: all experimental tabs live behind Settings -> Show Extra Beta Options
+                        if (showExtraBetaOptions) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 BetaMenuTabPill(
                                     label = if (displayedVulvaBetaCount > 0) "Vulva $displayedVulvaBetaCount" else "Vulva",
                                     selected = betaMenuTab == 0,
@@ -5212,29 +5417,21 @@ fun InteractiveVulva3DCanvas(
                                     onClick = { betaMenuTab = 2 },
                                     modifier = Modifier.weight(1f)
                                 )
-                            } else {
                                 BetaMenuTabPill(
-                                    label = "Toggles",
-                                    selected = betaMenuTab != BETA_TAB_HEADS && betaMenuTab != BETA_TAB_ASTRA,
-                                    tag = "beta_tab_toggles",
-                                    onClick = { betaMenuTab = 0 },
+                                    label = "Heads",
+                                    selected = betaMenuTab == BETA_TAB_HEADS,
+                                    tag = "beta_tab_heads",
+                                    onClick = { betaMenuTab = BETA_TAB_HEADS },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BetaMenuTabPill(
+                                    label = "Astra",
+                                    selected = betaMenuTab == BETA_TAB_ASTRA,
+                                    tag = "beta_tab_astra",
+                                    onClick = { betaMenuTab = BETA_TAB_ASTRA },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            BetaMenuTabPill(
-                                label = "Heads",
-                                selected = betaMenuTab == BETA_TAB_HEADS,
-                                tag = "beta_tab_heads",
-                                onClick = { betaMenuTab = BETA_TAB_HEADS },
-                                modifier = Modifier.weight(1f)
-                            )
-                            BetaMenuTabPill(
-                                label = "Astra",
-                                selected = betaMenuTab == BETA_TAB_ASTRA,
-                                tag = "beta_tab_astra",
-                                onClick = { betaMenuTab = BETA_TAB_ASTRA },
-                                modifier = Modifier.weight(1f)
-                            )
                         }
                     }
 
@@ -5247,7 +5444,31 @@ fun InteractiveVulva3DCanvas(
                             .fillMaxWidth()
                             .verticalScroll(panelScroll)
                     ) {
-                        if (betaMenuTab == BETA_TAB_ASTRA) {
+                        if (!showExtraBetaOptions) {
+                            VulvaBetaToggleRow(
+                                title = stringResource(R.string.beta_lab_show_hr_title),
+                                subtitle = stringResource(R.string.beta_lab_show_hr_subtitle),
+                                checked = betaLife2ShowHeartRate,
+                                tag = "toggle_beta_life2_show_heart_rate",
+                                compact = true,
+                                onToggle = {
+                                    betaLife2ShowHeartRate = !betaLife2ShowHeartRate
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = stringResource(R.string.beta_lab_extra_options_hint),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("beta_extra_options_hint")
+                            )
+                        } else if (betaMenuTab == BETA_TAB_ASTRA) {
                             AstraBetaPanel(sessionState.astra) {
                                 sessionState.astra = it
                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
@@ -5266,627 +5487,6 @@ fun InteractiveVulva3DCanvas(
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 },
                                 modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        } else if (!showExtraBetaOptions) {
-                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            Text(
-                                text = "Appearance & Facial Realism",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Mucosal pinkness",
-                                subtitle = "Shifts inner labia & vestibule toward soft rosy pink while keeping outer skin natural",
-                                checked = betaV3MucosalPinkness,
-                                tag = "toggle_beta_v3_mucosal_pinkness_compact",
-                                compact = true,
-                                onToggle = {
-                                    betaV3MucosalPinkness = !betaV3MucosalPinkness
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            AnimatedVisibility(visible = betaV3MucosalPinkness) {
-                                BetaStrengthSliderRow(
-                                    label = "Mucosal pinkness strength",
-                                    value = betaV3MucosalPinknessStrength,
-                                    tag = "slider_beta_v3_mucosal_pinkness_compact",
-                                    onValueChange = { betaV3MucosalPinknessStrength = it }
-                                )
-                            }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Classic Blossom HD face polish",
-                                subtitle = "Preserves Blossom's original head & look with softer nose, plush lips, HD eyes, silky brows & clean forehead",
-                                checked = betaClassicFacePolish,
-                                tag = "beta_classic_face_polish_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaClassicFacePolish = !betaClassicFacePolish
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Anatomical eyelids & natural eyes",
-                                subtitle = "Smooth globe-hugging eyelids, natural iris depth, crisp corneal reflections & soft sclera shading",
-                                checked = betaV81EyelidAndEyeRealism,
-                                tag = "beta_v81_eyelid_eye_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV81EyelidAndEyeRealism = !betaV81EyelidAndEyeRealism
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Refined nose, lips & open mouth",
-                                subtitle = "Softer nose tip & nostrils, full pigmented open-mouth lips, and anchored 3D teeth, gums & tongue",
-                                checked = betaV81NoseAndLipMouth,
-                                tag = "beta_v81_nose_lip_mouth_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV81NoseAndLipMouth = !betaV81NoseAndLipMouth
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Facial structure, jaw-neck & skin detail",
-                                subtitle = "Subtle cheekbone & orbital contours, cleaner side-profile jaw-neck line & fine natural skin texture",
-                                checked = betaV81FacialContourAndSkin,
-                                tag = "beta_v81_facial_contour_skin_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV81FacialContourAndSkin = !betaV81FacialContourAndSkin
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Refined face contour, jawline & nose",
-                                subtitle = "Heart-oval cheek & jaw profile, clean neck transition, smooth nasal bridge, rounded tip & sculpted nostrils",
-                                checked = betaV82FacialSculptAndNose,
-                                tag = "beta_v82_facial_sculpt_nose_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV82FacialSculptAndNose = !betaV82FacialSculptAndNose
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Seamless eyelids, brows & natural eyes",
-                                subtitle = "Flush eyelid seams with subtle inner corners, finer arched lashes, fuller brows & natural sapphire iris depth",
-                                checked = betaV82EyelidEyeIntegration,
-                                tag = "beta_v82_eyelid_eye_integration_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV82EyelidEyeIntegration = !betaV82EyelidEyeIntegration
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Natural open mouth, teeth & skin realism",
-                                subtitle = "Connected lower lip & chin during speech, seated upper teeth & moist pink tongue, plus balanced skin tone",
-                                checked = betaV82OpenMouthAndSkin,
-                                tag = "beta_v82_open_mouth_skin_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV82OpenMouthAndSkin = !betaV82OpenMouthAndSkin
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Natural layered bob & fringe",
-                                subtitle = "Continuous wavy layered bob with airy wispy bangs (off = previous v4 hair)",
-                                checked = betaV5NaturalHair,
-                                tag = "beta_v5_natural_hair_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV5NaturalHair = !betaV5NaturalHair
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Refined portrait face & oval mouth",
-                                subtitle = "Heart-oval profile, smooth eyelids, feathered brows & natural oval mouth (off = previous v4 face)",
-                                checked = betaV5PortraitFace,
-                                tag = "beta_v5_portrait_face_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV5PortraitFace = !betaV5PortraitFace
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Sculpted volumetric hair",
-                                subtitle = "3D curved layered clumps with root lift, clean hairline, coherent flow & soft feathered ends",
-                                checked = betaV4SculptedHair,
-                                tag = "beta_v4_sculpted_hair_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV4SculptedHair = !betaV4SculptedHair
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Refined facial structure & nose",
-                                subtitle = "Softer rounder nasal tip & wings, smoother cheek transition, gentler philtrum & jawline",
-                                checked = betaV4FacialStructure,
-                                tag = "beta_v4_facial_structure_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV4FacialStructure = !betaV4FacialStructure
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Refined eyes & eyelids",
-                                subtitle = "3D eyelid rims, seated eyeballs, anchored lashes, natural iris & softbox reflections",
-                                checked = betaV4EyesAndEyelids,
-                                tag = "beta_v4_eyes_eyelids_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV4EyesAndEyelids = !betaV4EyesAndEyelids
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "3D mouth, teeth & jaw",
-                                subtitle = "Sculpted 3D lips, recessed teeth & moist tongue interior with hinged jaw opening",
-                                checked = betaV4MouthAndJaw,
-                                tag = "beta_v4_mouth_jaw_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV4MouthAndJaw = !betaV4MouthAndJaw
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Procedural skin pores & roughness",
-                                subtitle = "Multi-scale facial pores, subtle lip creases & regional satin vs velvety-matte skin",
-                                checked = betaV4ProceduralSkin,
-                                tag = "beta_v4_procedural_skin_toggle",
-                                compact = true,
-                                onToggle = {
-                                    betaV4ProceduralSkin = !betaV4ProceduralSkin
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Show heart rate (BPM)",
-                                subtitle = "Displays Blossom's live stimulation-linked heart rate in the top-left corner",
-                                checked = betaLife2ShowHeartRate,
-                                tag = "toggle_beta_life2_show_heart_rate",
-                                compact = true,
-                                onToggle = {
-                                    betaLife2ShowHeartRate = !betaLife2ShowHeartRate
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Full front-thigh hip mobility",
-                                subtitle = "Moves the full upper & inner thigh from the hip while keeping the vulva & perineum anchored",
-                                checked = betaRealismFullFrontThigh,
-                                tag = "toggle_beta_realism_full_front_thigh",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismFullFrontThigh = !betaRealismFullFrontThigh
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Proximal medial thigh volume",
-                                subtitle = "Restores localized upper-inner adductor fullness & smooths the adduction contour",
-                                checked = betaRealismProximalMedialThighVolume,
-                                tag = "toggle_beta_realism_proximal_medial_thigh_volume",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismProximalMedialThighVolume = !betaRealismProximalMedialThighVolume
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            AnimatedVisibility(visible = betaRealismProximalMedialThighVolume) {
-                                Column {
-                                    BetaStrengthSliderRow(
-                                        label = "Volume strength",
-                                        value = betaRealismProximalMedialThighVolumeStrength,
-                                        tag = "slider_beta_realism_proximal_medial_thigh_volume_strength",
-                                        onValueChange = { betaRealismProximalMedialThighVolumeStrength = it }
-                                    )
-                                    BetaStrengthSliderRow(
-                                        label = "Superior correction reach",
-                                        value = betaRealismProximalMedialSuperiorReach,
-                                        tag = "slider_beta_realism_proximal_medial_superior_reach",
-                                        onValueChange = { betaRealismProximalMedialSuperiorReach = it }
-                                    )
-                                    BetaStrengthSliderRow(
-                                        label = "Proximal femoral influence",
-                                        value = betaRealismProximalMedialFemoralInfluence,
-                                        tag = "slider_beta_realism_proximal_medial_femoral_influence",
-                                        onValueChange = { betaRealismProximalMedialFemoralInfluence = it }
-                                    )
-                                }
-                            }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "SDF thigh-pelvis ownership",
-                                subtitle = "Uses 3D SDF thigh-vs-pelvis geometry so upper-inner thigh roots follow the femur naturally without pinching",
-                                checked = betaRealismSdfThighOwnership,
-                                tag = "toggle_beta_realism_sdf_thigh_ownership",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismSdfThighOwnership = !betaRealismSdfThighOwnership
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Anatomical thigh-pelvis ring",
-                                subtitle = "Smooth continuous 3D SDF ring around the upper thigh root with stationary pelvic core (off = v57)",
-                                checked = betaRealismCleanSdfThighRing,
-                                tag = "toggle_beta_realism_clean_sdf_thigh_ring",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismCleanSdfThighRing = !betaRealismCleanSdfThighRing
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Gluteal-femoral structural continuity",
-                                subtitle = "Couples posterior buttocks continuously into upper thighs during extension & closes cheeks over anus when legs close (off = v58)",
-                                checked = betaRealismGlutealFemoralContinuity,
-                                tag = "toggle_beta_realism_gluteal_femoral_continuity",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismGlutealFemoralContinuity = !betaRealismGlutealFemoralContinuity
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Inferomedial gluteal coupling",
-                                subtitle = "Couples perianal & lower-inner buttock skin smoothly with thigh flexion, extension, abduction & adduction while anchoring vulva and anus (off = v60)",
-                                checked = betaRealismInferomedialGlutealCoupling,
-                                tag = "toggle_beta_realism_inferomedial_gluteal_coupling",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismInferomedialGlutealCoupling = !betaRealismInferomedialGlutealCoupling
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Pelvic-thigh seam & root continuity",
-                                subtitle = "Unconditionally locks outer patch seam, shifts medial thigh-root contour superiorly & eliminates inferior gluteal pincers (off = v61)",
-                                checked = betaRealismPelvicSeamContinuity,
-                                tag = "toggle_beta_realism_pelvic_seam_continuity",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismPelvicSeamContinuity = !betaRealismPelvicSeamContinuity
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Inferior gluteal & pelvic seam reconciliation",
-                                subtitle = "Fills inferomedial buttock-to-thigh transition, smooths sub-anal cleft & reconciles bilateral ownership and patch overlap (off = v62)",
-                                checked = betaRealismInferiorGlutealReconcile,
-                                tag = "toggle_beta_realism_inferior_gluteal_reconcile",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismInferiorGlutealReconcile = !betaRealismInferiorGlutealReconcile
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Core mask smoothing & gluteal curve",
-                                subtitle = "C2-smoothed pelvic core mask boundary & refined lower inner buttock-to-thigh curvature (off = v63)",
-                                checked = betaRealismCoreMaskSmoothAndGluteCurve,
-                                tag = "toggle_beta_realism_core_mask_smooth_glute_curve",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismCoreMaskSmoothAndGluteCurve = !betaRealismCoreMaskSmoothAndGluteCurve
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Knee extension deformation repair",
-                                subtitle = "Smooth anti-compression knee transition, patellar glide & extended knee normal continuity",
-                                checked = betaRealismKneeDeformationCorrection,
-                                tag = "toggle_beta_realism_knee_deformation_correction",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismKneeDeformationCorrection = !betaRealismKneeDeformationCorrection
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Joint volume preservation",
-                                subtitle = "Localized pose-driven anti-collapse support across hip, knee, shoulder & elbow joints",
-                                checked = betaRealismJointVolumePreservation,
-                                tag = "toggle_beta_realism_joint_volume_preservation",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismJointVolumePreservation = !betaRealismJointVolumePreservation
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Perineal proportion refinement",
-                                subtitle = "Modestly shifts anal landmark anteriorly for more natural introitus-to-anus spacing",
-                                checked = betaRealismPerinealProportion,
-                                tag = "toggle_beta_realism_perineal_proportion",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismPerinealProportion = !betaRealismPerinealProportion
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Inferomedial gluteal volume refinement",
-                                subtitle = "Restores natural lower-inner buttock projection, cleft walls & dynamic leg-closure continuity (off/0% = v64)",
-                                checked = betaRealismInferomedialGlutealVolume,
-                                tag = "toggle_beta_realism_inferomedial_gluteal_volume",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismInferomedialGlutealVolume = !betaRealismInferomedialGlutealVolume
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            AnimatedVisibility(visible = betaRealismInferomedialGlutealVolume) {
-                                Column {
-                                    BetaStrengthSliderRow(
-                                        label = "Volume refinement intensity",
-                                        value = betaRealismInferomedialGlutealVolumeStrength,
-                                        tag = "slider_beta_realism_inferomedial_gluteal_volume_strength",
-                                        onValueChange = { betaRealismInferomedialGlutealVolumeStrength = it }
-                                    )
-                                    VulvaBetaToggleRow(
-                                        title = "Distributed gluteal volume refinement",
-                                        subtitle = "Replaces localized ridge with broad curved C2 cheek-to-thigh volume & extended-leg contour (off = v65)",
-                                        checked = betaRealismDistributedGlutealVolume,
-                                        tag = "toggle_beta_realism_distributed_gluteal_volume",
-                                        compact = true,
-                                        onToggle = {
-                                            betaRealismDistributedGlutealVolume = !betaRealismDistributedGlutealVolume
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        }
-                                    )
-                                }
-                            }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Mesh & skinning diagnostics",
-                                subtitle = "12-mode surface overlay, wireframe, open boundaries & 6-stage deformation isolation",
-                                checked = betaDiagThighWeightHeatmap,
-                                tag = "toggle_beta_diag_thigh_weight_heatmap",
-                                compact = true,
-                                onToggle = {
-                                    betaDiagThighWeightHeatmap = !betaDiagThighWeightHeatmap
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            AnimatedVisibility(visible = betaDiagThighWeightHeatmap) {
-                                BetaDiagHeatmapModeSelector(
-                                    selectedMode = betaDiagThighWeightMode,
-                                    wireframeEnabled = betaDiagWireframe,
-                                    selectedStage = betaDiagDeformStage,
-                                    tagPrefix = "diag_mode_compact",
-                                    onSelect = { mode ->
-                                        betaDiagThighWeightMode = mode
-                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                    },
-                                    onToggleWireframe = {
-                                        betaDiagWireframe = !betaDiagWireframe
-                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                    },
-                                    onSelectStage = { stage ->
-                                        betaDiagDeformStage = stage
-                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                    }
-                                )
-                            }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Dynamic creases & landmarks",
-                                subtitle = "Adjustable hip creases, kneecaps, neck tendons & clavicles",
-                                checked = betaRealismDynamicCreases,
-                                tag = "toggle_beta_realism_dynamic_creases",
-                                compact = true,
-                                onToggle = {
-                                    betaRealismDynamicCreases = !betaRealismDynamicCreases
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            AnimatedVisibility(visible = betaRealismDynamicCreases) {
-                                BetaStrengthSliderRow(
-                                    label = "Crease intensity",
-                                    value = betaRealismDynamicCreasesStrength,
-                                    tag = "slider_beta_realism_dynamic_creases_strength",
-                                    onValueChange = { betaRealismDynamicCreasesStrength = it }
-                                )
-                            }
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            VulvaBetaToggleRow(
-                                title = "Event gestures",
-                                subtitle = "Optional automatic hand gestures during the 136 BPM sequence (respects your posed arms)",
-                                checked = betaEventGesturesEnabled,
-                                tag = "toggle_beta_event_gestures",
-                                compact = true,
-                                onToggle = {
-                                    val next = !betaEventGesturesEnabled
-                                    betaEventGesturesEnabled = next
-                                    if (!next) {
-                                        applyAutoArmCommands(sessionState.eventGestureController.onToggleDisabled())
-                                    }
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                            )
-                            BetaLabGesturePreviewSection(
-                                selectedRoutine = selectedGesturePreviewRoutine,
-                                isPreviewActive = gesturePreviewActive,
-                                canReplay = sessionState.eventGestureController.lastPreviewSpec?.routine == selectedGesturePreviewRoutine,
-                                statusText = gesturePreviewStatusText,
-                                isRealEventActive = peakPreEventActive || peakEpisodeActive || peakPostCooldownActive,
-                                onSelectRoutine = { routine ->
-                                    selectedGesturePreviewRoutine = routine
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                },
-                                onPreview = {
-                                    val nowMs = System.currentTimeMillis()
-                                    val out = sessionState.eventGestureController.startPreview(
-                                        routine = selectedGesturePreviewRoutine,
-                                        leftCurrentPose = leftArmPose,
-                                        rightCurrentPose = rightArmPose,
-                                        twoHandSpreadActive = blossomSpreadPoseActive,
-                                        nowMs = nowMs
-                                    )
-                                    applyAutoArmCommands(out)
-                                    gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
-                                    gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                },
-                                onReplay = {
-                                    val nowMs = System.currentTimeMillis()
-                                    val out = sessionState.eventGestureController.replayPreview(
-                                        fallbackRoutine = selectedGesturePreviewRoutine,
-                                        leftCurrentPose = leftArmPose,
-                                        rightCurrentPose = rightArmPose,
-                                        twoHandSpreadActive = blossomSpreadPoseActive,
-                                        nowMs = nowMs
-                                    )
-                                    applyAutoArmCommands(out)
-                                    gesturePreviewActive = sessionState.eventGestureController.isPreviewActive
-                                    gesturePreviewStatusText = sessionState.eventGestureController.previewStatusLabel(nowMs)
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                },
-                                onStop = {
-                                    applyAutoArmCommands(sessionState.eventGestureController.stopPreview())
-                                    gesturePreviewActive = false
-                                    gesturePreviewStatusText = ""
-                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                }
                             )
                         } else if (betaMenuTab == 0) {
                             VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
@@ -10570,6 +10170,16 @@ private class BlossomViewportAnimatables(
     val peakFingerCurlL: Animatable<Float, AnimationVector1D>,
     val peakFingerCurlR: Animatable<Float, AnimationVector1D>,
     val peakMouthOpen: Animatable<Float, AnimationVector1D>,
+    val idleArmShiftL: Animatable<Float, AnimationVector1D>,
+    val idleArmShiftR: Animatable<Float, AnimationVector1D>,
+    val idleFingerCurlL: Animatable<Float, AnimationVector1D>,
+    val idleFingerCurlR: Animatable<Float, AnimationVector1D>,
+    val idleLegSpreadL: Animatable<Float, AnimationVector1D>,
+    val idleLegSpreadR: Animatable<Float, AnimationVector1D>,
+    val idleKneeShiftL: Animatable<Float, AnimationVector1D>,
+    val idleKneeShiftR: Animatable<Float, AnimationVector1D>,
+    val idleToeWiggleL: Animatable<Float, AnimationVector1D>,
+    val idleToeWiggleR: Animatable<Float, AnimationVector1D>,
     val selfSpreadPose: Animatable<Float, AnimationVector1D>,
     val leftArmProgress: Animatable<Float, AnimationVector1D>,
     val rightArmProgress: Animatable<Float, AnimationVector1D>,
@@ -10623,15 +10233,17 @@ private fun BlossomGlViewportSync(
     // When 2-bone IK leg rig is active, route tremor separately into knee target BEFORE contact constraints
     // so held squeezes tremble cleanly without pulling planted heels sideways; preserve exact legacy sum when OFF.
     val effectiveLeftLegSpread = if (betaRealismHipThighSwing) {
-        (animatables.leftLegSpread.value + animatables.settleLegL.value).coerceIn(activeLegMinSpread, 1f)
+        (animatables.leftLegSpread.value + animatables.settleLegL.value + animatables.idleLegSpreadL.value)
+            .coerceIn(activeLegMinSpread, 1f)
     } else {
-        (animatables.leftLegSpread.value + animatables.settleLegL.value + animatables.peakLegShakeL.value)
+        (animatables.leftLegSpread.value + animatables.settleLegL.value + animatables.peakLegShakeL.value + animatables.idleLegSpreadL.value)
             .coerceIn(activeLegMinSpread, 1f)
     }
     val effectiveRightLegSpread = if (betaRealismHipThighSwing) {
-        (animatables.rightLegSpread.value + animatables.settleLegR.value).coerceIn(activeLegMinSpread, 1f)
+        (animatables.rightLegSpread.value + animatables.settleLegR.value + animatables.idleLegSpreadR.value)
+            .coerceIn(activeLegMinSpread, 1f)
     } else {
-        (animatables.rightLegSpread.value + animatables.settleLegR.value + animatables.peakLegShakeR.value)
+        (animatables.rightLegSpread.value + animatables.settleLegR.value + animatables.peakLegShakeR.value + animatables.idleLegSpreadR.value)
             .coerceIn(activeLegMinSpread, 1f)
     }
 
@@ -10717,24 +10329,28 @@ private fun BlossomGlViewportSync(
         swallowPhase = animatables.swallowPhase.value,
         nostrilBreath = animatables.nostrilBreath.value,
         livingWarmth = animatables.livingWarmth.value,
-        leftKneeShift = min(
-            animatables.peakKneeShiftL.value,
-            if (effectiveLeftLegSpread < -0.25f) {
-                (((effectiveLeftLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
-            } else 0f
-        ),
-        rightKneeShift = min(
-            animatables.peakKneeShiftR.value,
-            if (effectiveRightLegSpread < -0.25f) {
-                (((effectiveRightLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
-            } else 0f
-        ),
-        leftToeWiggle = animatables.peakToeWiggleL.value,
-        rightToeWiggle = animatables.peakToeWiggleR.value,
-        leftArmShift = animatables.peakArmShiftL.value,
-        rightArmShift = animatables.peakArmShiftR.value,
-        leftFingerCurl = animatables.peakFingerCurlL.value,
-        rightFingerCurl = animatables.peakFingerCurlR.value,
+        leftKneeShift = (
+            min(
+                animatables.peakKneeShiftL.value,
+                if (effectiveLeftLegSpread < -0.25f) {
+                    (((effectiveLeftLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
+                } else 0f
+            ) + animatables.idleKneeShiftL.value
+            ).coerceIn(-1.15f, 0.35f),
+        rightKneeShift = (
+            min(
+                animatables.peakKneeShiftR.value,
+                if (effectiveRightLegSpread < -0.25f) {
+                    (((effectiveRightLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
+                } else 0f
+            ) + animatables.idleKneeShiftR.value
+            ).coerceIn(-1.15f, 0.35f),
+        leftToeWiggle = (animatables.peakToeWiggleL.value + animatables.idleToeWiggleL.value).coerceIn(0f, 1f),
+        rightToeWiggle = (animatables.peakToeWiggleR.value + animatables.idleToeWiggleR.value).coerceIn(0f, 1f),
+        leftArmShift = (animatables.peakArmShiftL.value + animatables.idleArmShiftL.value).coerceIn(-1f, 1f),
+        rightArmShift = (animatables.peakArmShiftR.value + animatables.idleArmShiftR.value).coerceIn(-1f, 1f),
+        leftFingerCurl = (animatables.peakFingerCurlL.value + animatables.idleFingerCurlL.value).coerceIn(0f, 1f),
+        rightFingerCurl = (animatables.peakFingerCurlR.value + animatables.idleFingerCurlR.value).coerceIn(0f, 1f),
         mouthOpen = max(max(animatables.peakMouthOpen.value, animatables.manualMouthOpen.value), animatables.moanMouth.floatValue).coerceIn(0f, 1f),
         betaRealismLayeredHair = sessionState.betaRealismLayeredHair,
         betaRealismEyesAndLashes = sessionState.betaRealismEyesAndLashes,

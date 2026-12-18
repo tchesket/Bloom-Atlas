@@ -62,7 +62,7 @@
     <string name="settings_subtitle">Manage 3D Studio controls, haptic feedback, and reading preferences.</string>
     <string name="settings_studio_heading">3D Studio &amp; Beta Lab</string>
     <string name="settings_show_extra_beta_title">Show Extra Beta Options</string>
-    <string name="settings_show_extra_beta_desc">Reveals all Vulva, Life, and Life+ toggles and sliders in the 3D viewport menu. All active realism features and default values remain enabled either way, and the Heart Rate counter toggle stays directly available in the menu.</string>
+    <string name="settings_show_extra_beta_desc">Reveals all beta tabs and toggles (Vulva, Life, Life+, Heads, and Astra) in the 3D viewport menu. When off, only the Show Heart Rate toggle stays directly available in the menu while all active defaults remain enabled.</string>
     <string name="settings_preferences_heading">Experience &amp; Reading</string>
     <string name="settings_haptics_title">Tactile Haptics</string>
     <string name="settings_haptics_desc">Feel region-specific touch sensations and rhythm pulses while interacting with the 3D model.</string>
@@ -77,7 +77,7 @@
     <string name="settings_llm_provider_gemini">Gemini</string>
     <string name="settings_gemini_title">Gemini (Built-in)</string>
     <string name="settings_gemini_status_ready">Ready</string>
-    <string name="settings_gemini_desc">Powered by Firebase AI Logic (gemini-3.8-flash). No API key required—Talk sends your message, recent conversation, and relevant simulation state directly to Gemini.</string>
+    <string name="settings_gemini_desc">Powered by Firebase AI Logic (gemini-4-hydrogen with automatic gemini-3.5-flash-lite fallback). No API key required—Talk sends your message, recent conversation, and relevant simulation state directly to Gemini.</string>
     <string name="settings_openai_key_title">OpenAI API key</string>
     <string name="settings_openai_key_desc">Talk sends your message, recent conversation, and relevant simulation state to OpenAI using this key’s API account. Stored encrypted on this device only and excluded from backups.</string>
     <string name="settings_openai_key_placeholder">Paste OpenAI API key</string>
@@ -113,4 +113,7 @@
     <string name="toggle_bra_remove">Remove Bra</string>
     <string name="cd_toggle_bra_add">Put bra on Blossom</string>
     <string name="cd_toggle_bra_remove">Remove bra from Blossom</string>
+    <string name="beta_lab_show_hr_title">Show heart rate (BPM)</string>
+    <string name="beta_lab_show_hr_subtitle">Displays Blossom\'s live stimulation-linked heart rate in the top-left corner</string>
+    <string name="beta_lab_extra_options_hint">Enable Show Extra Beta Options in Settings to access all experimental tabs and toggles.</string>
 </resources>

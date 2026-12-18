@@ -1685,7 +1685,7 @@ internal object BlossomArmIkRig {
         val w = curlWeight.coerceIn(0f, 1f)
         val m = microCurl.coerceIn(0f, 1f)
         return when (pose) {
-            BlossomArmPose.REST,
+            BlossomArmPose.REST -> fingerFlexForIndex(fingerIndex, w, m, relaxedHands)
             BlossomArmPose.SPREAD_LABIA_2H -> fingerFlexForIndex(fingerIndex, w, m, relaxedHands)
 
             BlossomArmPose.SPREAD_LABIA_1H_V -> when (fingerIndex) {

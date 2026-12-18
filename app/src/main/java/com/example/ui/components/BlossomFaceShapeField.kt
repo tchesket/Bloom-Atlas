@@ -32,6 +32,21 @@ internal object BlossomFaceShapeField {
         }
     }
 
+    private val rowNonZero: BooleanArray by lazy {
+        val g = grid
+        BooleanArray(N_Y) { row ->
+            val base = row * N_TH
+            var any = false
+            for (c in 0 until N_TH) {
+                if (g[base + c] != 0f) {
+                    any = true
+                    break
+                }
+            }
+            any
+        }
+    }
+
     private fun cell(j: Int, i: Int): Float =
         if (j < 0 || j >= N_Y || i >= N_TH) 0f else grid[j * N_TH + (if (i < 0) -i else i)]
 
@@ -41,27 +56,34 @@ internal object BlossomFaceShapeField {
     /** Displacement at azimuth [thetaDeg] (>= 0) and height [ly]; zero outside the face. */
     fun delta(thetaDeg: Float, ly: Float): Float {
         val u = (thetaDeg - TH0) / TH_STEP
-        val v = (ly - Y0) / Y_STEP
+        val v = (ly - Y0) * (1f / Y_STEP)
         if (u >= N_TH - 1 || v <= -1f || v >= N_Y) return 0f
         val i = floor(u).toInt(); val j = floor(v).toInt()
+        val j0 = j - 1; val j1 = j; val j2 = j + 1; val j3 = j + 2
+        val nonZero = rowNonZero
+        val nz0 = j0 in 0 until N_Y && nonZero[j0]
+        val nz1 = j1 in 0 until N_Y && nonZero[j1]
+        val nz2 = j2 in 0 until N_Y && nonZero[j2]
+        val nz3 = j3 in 0 until N_Y && nonZero[j3]
+        if (!nz0 && !nz1 && !nz2 && !nz3) return 0f
         val tu = u - i; val tv = v - j
-        val r = FloatArray(4)
-        for (k in 0 until 4) {
-            val jj = j - 1 + k
-            r[k] = cubic(cell(jj, i - 1), cell(jj, i), cell(jj, i + 1), cell(jj, i + 2), tu)
-        }
-        return cubic(r[0], r[1], r[2], r[3], tv)
+        val r0 = if (nz0) cubic(cell(j0, i - 1), cell(j0, i), cell(j0, i + 1), cell(j0, i + 2), tu) else 0f
+        val r1 = if (nz1) cubic(cell(j1, i - 1), cell(j1, i), cell(j1, i + 1), cell(j1, i + 2), tu) else 0f
+        val r2 = if (nz2) cubic(cell(j2, i - 1), cell(j2, i), cell(j2, i + 1), cell(j2, i + 2), tu) else 0f
+        val r3 = if (nz3) cubic(cell(j3, i - 1), cell(j3, i), cell(j3, i + 1), cell(j3, i + 2), tu) else 0f
+        return cubic(r0, r1, r2, r3, tv)
     }
 
     /** Displacement at a head-local point, faded out near the axis so the warp stays one-to-one. */
     fun deltaAt(lx: Float, ly: Float, lz: Float): Float {
-        val dz = lz - AXIS_Z
-        val rho = sqrt(lx * lx + dz * dz)
-        if (rho < 0.12f) return 0f
         if (ly > 0.20f || ly < -0.80f) return 0f
-        val t = ((rho - 0.12f) / 0.20f).coerceIn(0f, 1f)
+        val dz = lz - AXIS_Z
+        val rho2 = lx * lx + dz * dz
+        if (rho2 < 0.0144f) return 0f
+        val rho = sqrt(rho2)
+        val t = ((rho - 0.12f) * 5f).coerceIn(0f, 1f)
         val fade = t * t * (3f - 2f * t)
-        val th = Math.toDegrees(atan2(abs(lx).toDouble(), dz.toDouble())).toFloat()
+        val th = (atan2(abs(lx).toDouble(), dz.toDouble()) * (180.0 / Math.PI)).toFloat()
         // the jaw taper reaches just behind the axis (jaw angle); the reference field stays in front of it
         return ((if (dz > 0f) delta(th, ly) else 0f) + jawSlim(th, ly)) * fade
     }
