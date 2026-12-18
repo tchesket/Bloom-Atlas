@@ -809,18 +809,20 @@ internal object BlossomSdfBodyBuilder {
         val zNeckTop = Z_NECK_TOP_CONST
 
         // Anatomical anterior axillary fold (exact capsule Y lower-bound skip)
-        if (max(4.28f - y, y - 4.45f) - 0.19f < dBody + 0.1801f) {
+        if (max(4.28f - y, y - 4.45f) - 0.19f < dBody + 0.2201f) {
             val dPecAxilla = sdCapsule(
                 ax, y, z,
                 0.84f, 4.28f, zShoulder + 0.20f,
                 1.34f, 4.45f, zShoulder + 0.05f,
                 0.19f, 0.18f
             )
-            dBody = smin(dBody, dPecAxilla, 0.18f)
+            dBody = smin(dBody, dPecAxilla, 0.22f)
         }
 
         // Shoulder & arm chain (exact lower-bound skip for legs/feet/pelvis: for y < -0.27, dShoulderArm >= (-0.265 - y)*0.473 - 0.153)
-        val kArmTorso = 0.22f * smoothStep(3.88f, 4.42f, y) + 0.002f
+        // Smooth C1 fillet across the true axillary vault (y = 3.38..4.26) eliminates the pinched V-crease at the armpit apex
+        // while staying at 0.002f below y = 3.38 so mid-ribcage/forearm separation remains completely clean.
+        val kArmTorso = 0.002f + 0.23f * smoothStep(3.38f, 4.26f, y)
         if (!(y < -0.27f && (-0.265f - y) * 0.473f - 0.153f >= dBody + kArmTorso + 0.0001f)) {
             val dArmChain = armDistance(ax, y, z, zShoulder)
             val dShoulderArm = if (4.21f - y >= min(dBody + kArmTorso, dArmChain) + 0.2401f) {
@@ -1398,8 +1400,8 @@ internal object BlossomSdfBodyBuilder {
         val popMask = exp(-(popDx * popDx + popDy * popDy + popDz * popDz)) * smoothStep(0.05f, 0.65f, -nz)
         val popAo = 1f - 0.26f * popMask
 
-        // Subtle upper-body & joint anatomical AO (axillary folds, clavicles, suprasternal notch, under-chin, true v6.1 elbow, knee & ankle hollows)
-        val axillaAo = 1f - 0.20f * exp(-(((ax - 1.18f) / 0.24f).let { it * it } + ((y - 4.28f) / 0.32f).let { it * it }))
+        // Subtle upper-body & joint anatomical AO (soft axillary folds, clavicles, suprasternal notch, under-chin, true v6.1 elbow, knee & ankle hollows)
+        val axillaAo = 1f - 0.085f * exp(-(((ax - 1.24f) / 0.28f).let { it * it } + ((y - 4.18f) / 0.36f).let { it * it }))
         val notchAo = 1f - 0.15f * exp(-((x / 0.14f).let { it * it } + ((y - 4.82f) / 0.11f).let { it * it })) * frontW
         val supraClavAo = 1f - 0.10f * exp(-(((ax - 0.62f) / 0.34f).let { it * it } + ((y - 4.86f) / 0.10f).let { it * it })) * frontW
         val underChinAo = 1f - 0.26f * exp(-((x / 0.38f).let { it * it } + ((y - 5.44f) / 0.22f).let { it * it })) * frontW
@@ -1885,11 +1887,15 @@ internal object BlossomSdfBodyBuilder {
         val insideVulvaCore = BooleanArray(vCount)
 
         BlossomParallelWorkers.parallelFor(vCount, minChunk = 512) { _, startV, endV ->
-            val epsN = 0.014f
             for (v in startV until endV) {
                 val px = vx[v]
                 val py = vy[v]
                 val pz = vz[v]
+                val axV = abs(px)
+                val axillaSmoothW = if (py in 3.46f..4.46f && axV in 1.04f..1.86f) {
+                    smoothBell(py, 3.62f, 4.28f, 0.16f) * smoothBell(axV, 1.16f, 1.70f, 0.14f)
+                } else 0f
+                val epsN = 0.014f + 0.018f * axillaSmoothW
                 val gdx = evaluateBodySdf(px + epsN, py, pz) - evaluateBodySdf(px - epsN, py, pz)
                 val gdy = evaluateBodySdf(px, py + epsN, pz) - evaluateBodySdf(px, py - epsN, pz)
                 val gdz = evaluateBodySdf(px, py, pz + epsN) - evaluateBodySdf(px, py, pz - epsN)

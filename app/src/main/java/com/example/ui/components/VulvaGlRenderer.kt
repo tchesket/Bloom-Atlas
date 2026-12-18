@@ -17,6 +17,7 @@ import android.view.View
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import java.util.IdentityHashMap
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
@@ -367,6 +368,17 @@ class VulvaGlTextureView(
     var arousalTricklePhase: Float = 0f
     private var smoothedStimulus = 0f
     private var lastBreathTimeNs = 0L
+    // Subtle secondary hair motion spring driven by head rotation velocity & tilt gravity (GL thread only)
+    private var hairSpringLastNs = 0L
+    private var hairSpringInit = false
+    private var hairPrevHeadTurn = 0f
+    private var hairPrevHeadPitch = 0f
+    private var hairPrevHeadRoll = 0f
+    private var hairSwayPosX = 0f
+    private var hairSwayPosY = 0f
+    private var hairSwayVelX = 0f
+    private var hairSwayVelY = 0f
+    private var lastAppliedEffectiveDeformation: VulvaDeformationState? = null
     // Reusable per-frame output buffers to avoid heap allocations on the GL render thread
     private val camPosOut = FloatArray(3)
     private val breathDispOut = FloatArray(2)
@@ -815,11 +827,71 @@ class VulvaGlTextureView(
 
         val frameStartNs = System.nanoTime()
         val mesh = sceneMesh ?: return
-        val currentDeform = deformationState
+        val rawDeform = deformationState
         val legsMode = showExperimentalLegs
-        if (currentDeform != lastAppliedDeformation || legsMode != lastAppliedLegsMode) {
+        var hairSpringSettling = false
+        val effectiveDeform = if (legsMode) {
+            val hTurn = rawDeform.headTurn
+            val hPitch = rawDeform.headPitch
+            val hRoll = rawDeform.headRollOffset
+            if (!hairSpringInit) {
+                hairSpringInit = true
+                hairSpringLastNs = frameStartNs
+                hairPrevHeadTurn = hTurn
+                hairPrevHeadPitch = hPitch
+                hairPrevHeadRoll = hRoll
+                hairSwayPosX = 0f; hairSwayPosY = 0f
+                hairSwayVelX = 0f; hairSwayVelY = 0f
+            } else {
+                val dt = ((frameStartNs - hairSpringLastNs) * 1e-9f).coerceIn(0.001f, 0.045f)
+                hairSpringLastNs = frameStartNs
+                val dTurn = (hTurn - hairPrevHeadTurn) + (hRoll - hairPrevHeadRoll) * 1.45f
+                val dPitch = hPitch - hairPrevHeadPitch
+                hairPrevHeadTurn = hTurn
+                hairPrevHeadPitch = hPitch
+                hairPrevHeadRoll = hRoll
+
+                // Subtle trailing inertia impulse when the head moves + gentle gravity drape bias when held turned/tilted
+                hairSwayVelX = (hairSwayVelX - dTurn * 1.55f).coerceIn(-2.2f, 2.2f)
+                hairSwayVelY = (hairSwayVelY + dPitch * 1.25f).coerceIn(-1.8f, 1.8f)
+
+                val targetX = (-hTurn * 0.085f - hRoll * 0.36f).coerceIn(-0.16f, 0.16f)
+                val targetY = (-hPitch * 0.075f).coerceIn(-0.12f, 0.12f)
+                val stiffness = 26f
+                val damping = 6.4f
+                val accX = (targetX - hairSwayPosX) * stiffness - hairSwayVelX * damping
+                val accY = (targetY - hairSwayPosY) * stiffness - hairSwayVelY * damping
+                hairSwayVelX += accX * dt
+                hairSwayVelY += accY * dt
+                hairSwayPosX = (hairSwayPosX + hairSwayVelX * dt).coerceIn(-0.34f, 0.34f)
+                hairSwayPosY = (hairSwayPosY + hairSwayVelY * dt).coerceIn(-0.28f, 0.28f)
+
+                val errX = abs(hairSwayPosX - targetX)
+                val errY = abs(hairSwayPosY - targetY)
+                if (errX < 0.0008f && errY < 0.0008f && abs(hairSwayVelX) < 0.0025f && abs(hairSwayVelY) < 0.0025f) {
+                    hairSwayPosX = if (abs(targetX) < 1e-4f) 0f else targetX
+                    hairSwayPosY = if (abs(targetY) < 1e-4f) 0f else targetY
+                    hairSwayVelX = 0f
+                    hairSwayVelY = 0f
+                } else {
+                    hairSpringSettling = true
+                }
+            }
+            val finalSwayX = (rawDeform.hairSwayX + hairSwayPosX).coerceIn(-0.40f, 0.40f)
+            val finalSwayY = (rawDeform.hairSwayY + hairSwayPosY).coerceIn(-0.40f, 0.40f)
+            if (abs(finalSwayX - rawDeform.hairSwayX) > 1e-4f || abs(finalSwayY - rawDeform.hairSwayY) > 1e-4f) {
+                rawDeform.copy(hairSwayX = finalSwayX, hairSwayY = finalSwayY)
+            } else {
+                rawDeform
+            }
+        } else {
+            rawDeform
+        }
+        val currentDeform = effectiveDeform
+        if (currentDeform != lastAppliedEffectiveDeformation || rawDeform != lastAppliedDeformation || legsMode != lastAppliedLegsMode) {
             mesh.update(currentDeform, includeLithotomyBody = legsMode)
-            lastAppliedDeformation = currentDeform
+            lastAppliedEffectiveDeformation = currentDeform
+            lastAppliedDeformation = rawDeform
             lastAppliedLegsMode = legsMode
         }
 
@@ -2168,14 +2240,20 @@ class VulvaGlTextureView(
             return
         }
 
-        // Only schedule idle breathing ticks when the breathing abdomen/chest region is visible in the viewport
+        // Schedule smooth ticks while hair spring is settling OR when the breathing abdomen/chest region is visible
+        val headRegionVisible = hairSpringSettling && legsMode &&
+            isAabbVisible(-1.25f, 1.25f, 4.95f, 7.20f, -0.75f, 1.35f, margin = 0.20f)
         val breathingRegionVisible = legsMode && isAabbVisible(-1.50f, 1.50f, 1.08f, 4.86f, -0.50f, 1.25f, margin = 0.10f)
-        if (breathingRegionVisible && isGlReady && isHostVisible && !isHostPaused &&
+        if ((breathingRegionVisible || headRegionVisible) && isGlReady && isHostVisible && !isHostPaused &&
             session.generation == renderGeneration && !session.teardownPosted && !session.breathTickerScheduled
         ) {
             val frameMs = ((System.nanoTime() - frameStartNs) / 1_000_000L).coerceAtLeast(0L)
-            // GPU-aware adaptive idle pacing: smooth calm breathing while preserving generous HWUI headroom
-            val nextDelayMs = maxOf(66L, frameMs * 2L).coerceAtMost(220L)
+            // Smooth 30-60fps pacing while hair trails/settles after head motion; calm GPU-aware pacing at idle
+            val nextDelayMs = if (headRegionVisible) {
+                maxOf(16L, frameMs).coerceAtMost(40L)
+            } else {
+                maxOf(66L, frameMs * 2L).coerceAtMost(220L)
+            }
             session.breathTickerScheduled = true
             session.handler.postDelayed(breathTicker, nextDelayMs)
         }
@@ -5381,18 +5459,53 @@ class VulvaGlTextureView(
                     vec3 bTan = bRaw - N * dot(bRaw, N);
                     microGrad += bTan * (0.165 * closeFadeB);
                 }
-                // Subtle natural areolar creping & Montgomery tubercle micro-normal detail in chest close-up views
-                if (dryPigmentMask > 0.01 && camDist < 5.2) {
-                    float closeFadeA = 1.0 - smoothstep(3.8, 5.2, camDist);
-                    float aEps = 0.0024;
+                // Multi-scale areolar crepe, radial micro-folds, Montgomery tubercles & nipple papilla micro-normal relief
+                float areolaBaseTubercle = 0.0;
+                float areolaCrepeRelief = 0.5;
+                if (dryPigmentMask > 0.01 && camDist < 7.6) {
+                    float closeFadeA = 1.0 - smoothstep(5.2, 7.6, camDist);
+                    float macroFadeA = 1.0 - smoothstep(2.8, 4.8, camDist);
+                    float aEps = 0.0021;
                     vec3 aP = vRestPos;
-                    float aC = vnoise3(aP * 115.0) * 0.55 + vnoise3(aP * 220.0) * 0.30 + smoothstep(0.68, 0.88, vnoise3(aP * 68.0)) * 0.15;
-                    float aX = vnoise3((aP + vec3(aEps, 0.0, 0.0)) * 115.0) * 0.55 + vnoise3((aP + vec3(aEps, 0.0, 0.0)) * 220.0) * 0.30 + smoothstep(0.68, 0.88, vnoise3((aP + vec3(aEps, 0.0, 0.0)) * 68.0)) * 0.15;
-                    float aY = vnoise3((aP + vec3(0.0, aEps, 0.0)) * 115.0) * 0.55 + vnoise3((aP + vec3(0.0, aEps, 0.0)) * 220.0) * 0.30 + smoothstep(0.68, 0.88, vnoise3((aP + vec3(0.0, aEps, 0.0)) * 68.0)) * 0.15;
-                    float aZ = vnoise3((aP + vec3(0.0, 0.0, aEps)) * 115.0) * 0.55 + vnoise3((aP + vec3(0.0, 0.0, aEps)) * 220.0) * 0.30 + smoothstep(0.68, 0.88, vnoise3((aP + vec3(0.0, 0.0, aEps)) * 68.0)) * 0.15;
+                    float areolaRingW = dryPigmentMask * (1.0 - nippleTipMask * 0.85) * smoothstep(0.14, 0.52, dryPigmentMask);
+                    float aCrepeC = vnoise3(aP * 118.0) * 0.44 + vnoise3(aP * 235.0 + vec3(1.9, -1.3, 0.7)) * 0.34 +
+                        vnoise3(aP * 365.0 + vec3(-0.8, 2.4, -1.5)) * (0.22 * macroFadeA);
+                    float aTub1C = smoothstep(0.62, 0.87, vnoise3(aP * 54.0 + vec3(1.1, -0.6, 1.8)));
+                    float aTub2C = smoothstep(0.66, 0.89, vnoise3(aP * 88.0 + vec3(-2.3, 1.4, -0.9)));
+                    float aTubC = clamp(aTub1C * 0.72 + aTub2C * 0.44, 0.0, 1.0) * areolaRingW;
+                    float aNipC = (vnoise3(aP * 175.0 + vec3(2.7, -1.1, 0.5)) * 0.55 +
+                        vnoise3(aP * 295.0 + vec3(-1.4, 2.1, 1.3)) * 0.45) * nippleTipMask;
+                    float aC = aCrepeC * 0.58 + aTubC * 0.42 + aNipC * 0.32;
+
+                    vec3 aPx = aP + vec3(aEps, 0.0, 0.0);
+                    float aX = (vnoise3(aPx * 118.0) * 0.44 + vnoise3(aPx * 235.0 + vec3(1.9, -1.3, 0.7)) * 0.34 +
+                        vnoise3(aPx * 365.0 + vec3(-0.8, 2.4, -1.5)) * (0.22 * macroFadeA)) * 0.58 +
+                        clamp(smoothstep(0.62, 0.87, vnoise3(aPx * 54.0 + vec3(1.1, -0.6, 1.8))) * 0.72 +
+                              smoothstep(0.66, 0.89, vnoise3(aPx * 88.0 + vec3(-2.3, 1.4, -0.9))) * 0.44, 0.0, 1.0) * areolaRingW * 0.42 +
+                        (vnoise3(aPx * 175.0 + vec3(2.7, -1.1, 0.5)) * 0.55 +
+                         vnoise3(aPx * 295.0 + vec3(-1.4, 2.1, 1.3)) * 0.45) * nippleTipMask * 0.32;
+
+                    vec3 aPy = aP + vec3(0.0, aEps, 0.0);
+                    float aY = (vnoise3(aPy * 118.0) * 0.44 + vnoise3(aPy * 235.0 + vec3(1.9, -1.3, 0.7)) * 0.34 +
+                        vnoise3(aPy * 365.0 + vec3(-0.8, 2.4, -1.5)) * (0.22 * macroFadeA)) * 0.58 +
+                        clamp(smoothstep(0.62, 0.87, vnoise3(aPy * 54.0 + vec3(1.1, -0.6, 1.8))) * 0.72 +
+                              smoothstep(0.66, 0.89, vnoise3(aPy * 88.0 + vec3(-2.3, 1.4, -0.9))) * 0.44, 0.0, 1.0) * areolaRingW * 0.42 +
+                        (vnoise3(aPy * 175.0 + vec3(2.7, -1.1, 0.5)) * 0.55 +
+                         vnoise3(aPy * 295.0 + vec3(-1.4, 2.1, 1.3)) * 0.45) * nippleTipMask * 0.32;
+
+                    vec3 aPz = aP + vec3(0.0, 0.0, aEps);
+                    float aZ = (vnoise3(aPz * 118.0) * 0.44 + vnoise3(aPz * 235.0 + vec3(1.9, -1.3, 0.7)) * 0.34 +
+                        vnoise3(aPz * 365.0 + vec3(-0.8, 2.4, -1.5)) * (0.22 * macroFadeA)) * 0.58 +
+                        clamp(smoothstep(0.62, 0.87, vnoise3(aPz * 54.0 + vec3(1.1, -0.6, 1.8))) * 0.72 +
+                              smoothstep(0.66, 0.89, vnoise3(aPz * 88.0 + vec3(-2.3, 1.4, -0.9))) * 0.44, 0.0, 1.0) * areolaRingW * 0.42 +
+                        (vnoise3(aPz * 175.0 + vec3(2.7, -1.1, 0.5)) * 0.55 +
+                         vnoise3(aPz * 295.0 + vec3(-1.4, 2.1, 1.3)) * 0.45) * nippleTipMask * 0.32;
+
                     vec3 aRaw = vec3(aC - aX, aC - aY, aC - aZ);
                     vec3 aTan = aRaw - N * dot(aRaw, N);
-                    microGrad += aTan * (dryPigmentMask * (0.28 + nippleTipMask * 0.14) * closeFadeA);
+                    microGrad += aTan * (dryPigmentMask * (0.44 + nippleTipMask * 0.24) * closeFadeA);
+                    areolaBaseTubercle = aTubC;
+                    areolaCrepeRelief = clamp(aCrepeC, 0.0, 1.0);
                 }
                 // Fine dermal skin-line & pore micro-normal relief across majora, mons & perineum in close-up views
                 if (pelvicSkinZone > 0.01 && camDist < 4.6) {
@@ -5559,20 +5672,20 @@ class VulvaGlTextureView(
                 }
 
                 // v28.0 Bright Idea C (Areola Montgomery Tubercles & Radial Crinkle Micro-Relief)
-                float areolaTubercleHighlight = 0.0;
+                float areolaTubercleHighlight = areolaBaseTubercle * 0.72;
                 if (uBetaRealismFlags3.w > 0.5 && dryPigmentMask > 0.04) {
                     vec3 aP2 = vRestPos;
-                    float aEps2 = 0.0020;
-                    float ringOnly = dryPigmentMask * (1.0 - nippleTipMask * 0.75);
-                    float tubC = smoothstep(0.66, 0.88, vnoise3(aP2 * 56.0 + vec3(1.3, -0.7, 2.1)));
-                    float tubX = smoothstep(0.66, 0.88, vnoise3((aP2 + vec3(aEps2, 0.0, 0.0)) * 56.0 + vec3(1.3, -0.7, 2.1)));
-                    float tubY = smoothstep(0.66, 0.88, vnoise3((aP2 + vec3(0.0, aEps2, 0.0)) * 56.0 + vec3(1.3, -0.7, 2.1)));
-                    float tubZ = smoothstep(0.66, 0.88, vnoise3((aP2 + vec3(0.0, 0.0, aEps2)) * 56.0 + vec3(1.3, -0.7, 2.1)));
+                    float aEps2 = 0.0019;
+                    float ringOnly = dryPigmentMask * (1.0 - nippleTipMask * 0.78);
+                    float tubC = smoothstep(0.63, 0.86, vnoise3(aP2 * 56.0 + vec3(1.3, -0.7, 2.1)));
+                    float tubX = smoothstep(0.63, 0.86, vnoise3((aP2 + vec3(aEps2, 0.0, 0.0)) * 56.0 + vec3(1.3, -0.7, 2.1)));
+                    float tubY = smoothstep(0.63, 0.86, vnoise3((aP2 + vec3(0.0, aEps2, 0.0)) * 56.0 + vec3(1.3, -0.7, 2.1)));
+                    float tubZ = smoothstep(0.63, 0.86, vnoise3((aP2 + vec3(0.0, 0.0, aEps2)) * 56.0 + vec3(1.3, -0.7, 2.1)));
                     vec3 tubRaw = vec3(tubC - tubX, tubC - tubY, tubC - tubZ);
                     vec3 tubTan = tubRaw - N * dot(tubRaw, N);
-                    microGrad += tubTan * (ringOnly * 0.46 + nippleTipMask * 0.22);
-                    areolaTubercleHighlight = tubC * ringOnly;
-                    wetness = clamp(wetness + nippleTipMask * 0.065 + ringOnly * 0.022, 0.02, 0.92);
+                    microGrad += tubTan * (ringOnly * 0.54 + nippleTipMask * 0.28);
+                    areolaTubercleHighlight = clamp(max(areolaTubercleHighlight, tubC * ringOnly), 0.0, 1.0);
+                    wetness = clamp(wetness + nippleTipMask * 0.075 + ringOnly * 0.025 + areolaTubercleHighlight * 0.018, 0.02, 0.92);
                 }
 
                 // v27.0–v53.0 Feature 5: Dynamic Skin Creasing & Anatomical Landmarks (adjustable intensity, vertex-locked to moving legs!)
@@ -5785,14 +5898,29 @@ ${analCreaseGlsl()}
                 vec3 pigmentTarget = mix(defaultPigmentTarget, warmRingPigmentTarget, archWarmMask);
                 float pigmentWeight = mix(0.38 + pelvicSkinZone * 0.14, 0.30, archWarmMask) * (1.0 - neckSkinBlend * 0.65);
                 vec3 pigmentedSkin = mix(warmBlush, pigmentTarget, pigmentColor * pigmentWeight);
-                // Darker, more naturally visible v6.3 areola & nipple pigmentation (warm dusty rose-terracotta adapting smoothly to skin tone)
+                // Detailed natural areola & nipple pigmentation: feathered stippled border, mottled melanin/vascularity,
+                // basal sulcus deepening, subtle Montgomery tubercle crown lift, and textured nipple crown
                 if (dryPigmentMask > 0.001) {
+                    float edgeBand = 4.0 * dryPigmentMask * (1.0 - dryPigmentMask);
+                    float borderNoise = (vnoise3(vRestPos * 38.0 + vec3(0.6, -1.2, 1.4)) - 0.5) * 0.60 +
+                        (vnoise3(vRestPos * 96.0 + vec3(-1.8, 0.9, 0.5)) - 0.5) * 0.40;
+                    float featheredAreolaMask = clamp(dryPigmentMask + borderNoise * 0.28 * edgeBand, 0.0, 1.0);
+                    float nippleBaseRing = 4.0 * nippleTipMask * (1.0 - nippleTipMask);
+
                     vec3 warmRoseDeep = mix(uMucosaBase * 0.68, uMucosaDeep * 1.15, 0.35);
                     vec3 areolaBaseTone = mix(uSkinShadow * vec3(0.74, 0.58, 0.54), warmRoseDeep, 0.42);
-                    vec3 areolaMottle = mix(areolaBaseTone * 0.92, areolaBaseTone * 1.08, nMid * 0.55 + nMelanin * 0.45);
-                    vec3 nippleDeepTone = areolaBaseTone * vec3(0.84, 0.78, 0.78);
-                    vec3 areolaFinalTone = mix(areolaMottle, nippleDeepTone, nippleTipMask * 0.65);
-                    pigmentedSkin = mix(pigmentedSkin, areolaFinalTone, dryPigmentMask * 0.80);
+                    float fineAreolaMottle = vnoise3(vRestPos * 64.0 + vec3(2.1, -0.8, 1.5));
+                    vec3 areolaMottle = mix(areolaBaseTone * 0.89, areolaBaseTone * 1.09,
+                        nMid * 0.38 + nMelanin * 0.34 + fineAreolaMottle * 0.28);
+                    // Subtle warm deepening in fine crepe valleys & peri-nipple basal ring
+                    areolaMottle *= mix(0.93, 1.04, areolaCrepeRelief);
+                    areolaMottle = mix(areolaMottle, areolaMottle * vec3(0.88, 0.81, 0.80), nippleBaseRing * 0.42);
+                    // Delicate lighter warm sheen on raised Montgomery tubercle crowns
+                    areolaMottle = mix(areolaMottle, mix(areolaMottle * 1.11, uSkinBase * 0.95, 0.26), areolaBaseTubercle * 0.36);
+
+                    vec3 nippleDeepTone = areolaBaseTone * vec3(0.82, 0.74, 0.75) * mix(0.92, 1.07, fineAreolaMottle);
+                    vec3 areolaFinalTone = mix(areolaMottle, nippleDeepTone, nippleTipMask * 0.68);
+                    pigmentedSkin = mix(pigmentedSkin, areolaFinalTone, featheredAreolaMask * 0.82);
                 }
 
                 // Soft velvety vascular harmonization between surrounding skin and labial / facial lip mucosa
@@ -7242,7 +7370,7 @@ ${analCreaseGlsl()}
                     regionalFaceRoughFlag
                 );
                 float pelvicMatteDamp = 1.0 - pelvicSkinZone * 0.42;
-                float areolaMatteDamp = 1.0 - dryPigmentMask * 0.56;
+                float areolaMatteDamp = 1.0 - dryPigmentMask * (0.56 - nippleTipMask * 0.14 - areolaTubercleHighlight * 0.10);
                 float oilBreakupBase = hairSpecDamp * jointSpecSoften * faceMatteDamp * pelvicMatteDamp * areolaMatteDamp;
                 // v71.0 / v75.0 / v81.0 / v82.0 / v83.0 Pore-coupled micro-roughness specular breakup on dry skin (photorealistic micro-glints, zero waxy sheen)
                 float poreSpecMod = clamp(hC * 0.52 + nMicro * 0.32 + nMelanin * 0.16, 0.0, 1.0);
@@ -7571,15 +7699,15 @@ ${analCreaseGlsl()}
                             smoothstep(-0.14, -0.62, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
                         creviceSum = gluteCleftAo * 0.16 + gluteThighFoldAo * 0.14 + innerThighNearAo * 0.18;
                     } else if (vRestPos.y > 2.60) {
-                        float axillaCreaseAo = smoothstep(3.74, 4.08, vRestPos.y) * (1.0 - smoothstep(4.32, 4.58, vRestPos.y)) *
-                            smoothstep(1.04, 1.28, ax) * (1.0 - smoothstep(1.46, 1.72, ax)) *
-                            smoothstep(0.35, -0.32, N.y) * (1.0 - mucosa);
+                        float axillaCreaseAo = smoothstep(3.68, 4.06, vRestPos.y) * (1.0 - smoothstep(4.36, 4.66, vRestPos.y)) *
+                            smoothstep(1.06, 1.32, ax) * (1.0 - smoothstep(1.52, 1.82, ax)) *
+                            smoothstep(0.18, -0.52, N.y) * (1.0 - mucosa);
                         float jugularHollowAo = smoothstep(4.70, 4.86, vRestPos.y) * (1.0 - smoothstep(4.96, 5.14, vRestPos.y)) *
                             (1.0 - smoothstep(0.10, 0.34, ax)) * smoothstep(0.20, 0.72, N.z) * (1.0 - mucosa);
                         float infraMammaryAo = smoothstep(2.60, 2.88, vRestPos.y) * (1.0 - smoothstep(3.04, 3.28, vRestPos.y)) *
                             smoothstep(0.22, 0.48, ax) * (1.0 - smoothstep(1.08, 1.38, ax)) *
                             smoothstep(-0.10, -0.62, N.y) * (1.0 - mucosa);
-                        creviceSum = axillaCreaseAo * 0.15 + jugularHollowAo * 0.10 + infraMammaryAo * 0.14;
+                        creviceSum = axillaCreaseAo * 0.075 + jugularHollowAo * 0.10 + infraMammaryAo * 0.14;
                     }
                     anatomicalContactAo = 1.0 - clamp(creviceSum, 0.0, 0.32);
                 }
