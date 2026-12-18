@@ -2190,14 +2190,14 @@ internal object BlossomArmIkRig {
         val hFor = cache.hForearm
 
         // Precompute constant per-side delta-rotation basis columns once outside the vertex loop
-        val lUp0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
-        val lUp1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        // The upper arm's skin turns with its own frames (see [ArmSkinFrames]), not the IK bone frame's.
+        val lSkin = if (leftSol.isActivePose) armSkinFrames(leftSol) else null
+        val rSkin = if (rightSol.isActivePose) armSkinFrames(rightSol) else null
+        val rot9 = FloatArray(9)
         val lFor0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restForearm, leftSol.poseForearm, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val lFor1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restForearm, leftSol.poseForearm, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val lHd0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val lHd1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
-        val rUp0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
-        val rUp1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val rFor0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restForearm, rightSol.poseForearm, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val rFor1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restForearm, rightSol.poseForearm, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val rHd0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
@@ -2239,6 +2239,10 @@ internal object BlossomArmIkRig {
                 (rightSol.poseUpper.axisY.y - rightSol.restUpper.axisY.y).coerceAtLeast(0f) * 0.55f).coerceIn(0f, 1f)
         } else 0f
         val tmp6 = FloatArray(6)
+        // How far the IK forearm frame is rolled about its own length from a pure bend off the upper arm's skin frame:
+        // none of it at the elbow (a hinge), all of it by the wrist, the way pronation is.
+        val lElbowTwist = lSkin?.tau ?: 0f
+        val rElbowTwist = rSkin?.tau ?: 0f
 
         for (k in bIdx.indices) {
             val isLeft = bSides[k] < 0f
@@ -2298,7 +2302,7 @@ internal object BlossomArmIkRig {
                 armNx = torsoNx; armNy = torsoNy; armNz = torsoNz
             } else if (wf > 0.0001f && wh > 0.0001f) {
                 // Volume-preserving orthonormal wrist joint blend around w0 -> wrist (ZERO wrist pinch or kink!)
-                val angleRad = sol.wristTwistRad * hFor[k]
+                val angleRad = sol.wristTwistRad * hFor[k] + (if (isLeft) lElbowTwist else rElbowTwist) * elbowTwistShare(hFor[k])
                 val f0x: Float; val f0y: Float; val f0z: Float
                 val f1x: Float; val f1y: Float; val f1z: Float
                 if (abs(angleRad) < 1e-5f) {
@@ -2338,7 +2342,8 @@ internal object BlossomArmIkRig {
                 armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
             } else if (wu > 0.0001f && wf > 0.0001f) {
                 // Volume-preserving orthonormal elbow joint blend around e0 -> elbow (ZERO elbow collapse!)
-                val angleRad = sol.wristTwistRad * hFor[k]
+                // The elbow is a hinge: the band takes none of the forearm frame's roll; the forearm gives it back.
+                val angleRad = sol.wristTwistRad * hFor[k] + (if (isLeft) lElbowTwist else rElbowTwist) * elbowTwistShare(hFor[k])
                 val f0x: Float; val f0y: Float; val f0z: Float
                 val f1x: Float; val f1y: Float; val f1z: Float
                 if (abs(angleRad) < 1e-5f) {
@@ -2363,15 +2368,17 @@ internal object BlossomArmIkRig {
                     f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
                     f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
                 }
-                val up0 = if (isLeft) lUp0 else rUp0
-                val up1 = if (isLeft) lUp1 else rUp1
+                upperSkinRotation((if (isLeft) lSkin else rSkin)!!, sol, px, py, pz, rot9)
                 val tBlend = wf / (wu + wf)
-                applyBlendedJointTransformPrecomputed(
+                // The elbow bends far (up to ~130°, a hand over the mouth): turn through it at an even rate. Averaging
+                // the two frames' axes crowded the turn into the middle of the band, folding the inner crease's skin
+                // over itself.
+                applySlerpJointTransform(
                     px, py, pz, nx, ny, nz,
                     sol.restForearm.origin.x, sol.restForearm.origin.y, sol.restForearm.origin.z,
                     sol.elbow.x, sol.elbow.y, sol.elbow.z,
-                    up0.x, up0.y, up0.z, f0x, f0y, f0z,
-                    up1.x, up1.y, up1.z, f1x, f1y, f1z,
+                    rot9[0], rot9[3], rot9[6], rot9[1], rot9[4], rot9[7],
+                    f0x, f0y, f0z, f1x, f1y, f1z,
                     tBlend, tmp6
                 )
                 armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
@@ -2383,7 +2390,7 @@ internal object BlossomArmIkRig {
             } else if (wf >= wu) {
                 val rf = sol.restForearm
                 val pf = sol.poseForearm
-                val angleRad = sol.wristTwistRad * hFor[k]
+                val angleRad = sol.wristTwistRad * hFor[k] + (if (isLeft) lElbowTwist else rElbowTwist) * elbowTwistShare(hFor[k])
                 val txX: Float; val txY: Float; val txZ: Float
                 val tzX: Float; val tzY: Float; val tzZ: Float
                 if (abs(angleRad) < 1e-5f) {
@@ -2415,9 +2422,16 @@ internal object BlossomArmIkRig {
                 armNy = txY * lnx + pf.axisY.y * lny + tzY * lnz
                 armNz = txZ * lnx + pf.axisY.z * lny + tzZ * lnz
             } else {
-                transformPointAndNormalBetweenFrames(sol.restUpper, sol.poseUpper, px, py, pz, nx, ny, nz, tmp6)
-                armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
-                armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
+                upperSkinRotation((if (isLeft) lSkin else rSkin)!!, sol, px, py, pz, rot9)
+                val ro = sol.restUpper.origin
+                val po = sol.poseUpper.origin
+                val dx = px - ro.x; val dy = py - ro.y; val dz = pz - ro.z
+                armPx = po.x + rot9[0] * dx + rot9[1] * dy + rot9[2] * dz
+                armPy = po.y + rot9[3] * dx + rot9[4] * dy + rot9[5] * dz
+                armPz = po.z + rot9[6] * dx + rot9[7] * dy + rot9[8] * dz
+                armNx = rot9[0] * nx + rot9[1] * ny + rot9[2] * nz
+                armNy = rot9[3] * nx + rot9[4] * ny + rot9[5] * nz
+                armNz = rot9[6] * nx + rot9[7] * ny + rot9[8] * nz
             }
 
             val wArm = 1f - wt
@@ -2576,6 +2590,196 @@ internal object BlossomArmIkRig {
         out6[4] = pose.axisX.y * lnx + pose.axisY.y * lny + pose.axisZ.y * lnz
         out6[5] = pose.axisX.z * lnx + pose.axisY.z * lny + pose.axisZ.z * lnz
     }
+
+    /**
+     * A joint blend turning at an even rate: the rotation [t] of the way from A (columns a0, a1, a0 x a1: where the
+     * unit x and y go) to B (b0, b1), as an axis-angle slerp, applied to the rest point and normal about the rest pivot
+     * and carried to the posed pivot. Writes (x, y, z, nx, ny, nz) into [out6].
+     */
+    internal fun applySlerpJointTransform(
+        px: Float, py: Float, pz: Float,
+        nx: Float, ny: Float, nz: Float,
+        restPivotX: Float, restPivotY: Float, restPivotZ: Float,
+        posePivotX: Float, posePivotY: Float, posePivotZ: Float,
+        a0x: Float, a0y: Float, a0z: Float, a1x: Float, a1y: Float, a1z: Float,
+        b0x: Float, b0y: Float, b0z: Float, b1x: Float, b1y: Float, b1z: Float,
+        t: Float,
+        out6: FloatArray
+    ) {
+        // A and B as matrices (columns c0, c1, c2).
+        val a2x = a0y * a1z - a0z * a1y; val a2y = a0z * a1x - a0x * a1z; val a2z = a0x * a1y - a0y * a1x
+        val b2x = b0y * b1z - b0z * b1y; val b2y = b0z * b1x - b0x * b1z; val b2z = b0x * b1y - b0y * b1x
+        // Q = B * A^T, the turn from A to B.
+        val q00 = b0x * a0x + b1x * a1x + b2x * a2x; val q01 = b0x * a0y + b1x * a1y + b2x * a2y; val q02 = b0x * a0z + b1x * a1z + b2x * a2z
+        val q10 = b0y * a0x + b1y * a1x + b2y * a2x; val q11 = b0y * a0y + b1y * a1y + b2y * a2y; val q12 = b0y * a0z + b1y * a1z + b2y * a2z
+        val q20 = b0z * a0x + b1z * a1x + b2z * a2x; val q21 = b0z * a0y + b1z * a1y + b2z * a2y; val q22 = b0z * a0z + b1z * a1z + b2z * a2z
+        val cosT = ((q00 + q11 + q22 - 1f) * 0.5f).coerceIn(-1f, 1f)
+        val theta = acos(cosT)
+        var kx = q21 - q12; var ky = q02 - q20; var kz = q10 - q01
+        val kl = sqrt(kx * kx + ky * ky + kz * kz)
+        val tc = t.coerceIn(0f, 1f)
+        // The partial turn R(t) applied after A: M = R(t) * A.
+        val m00: Float; val m01: Float; val m02: Float
+        val m10: Float; val m11: Float; val m12: Float
+        val m20: Float; val m21: Float; val m22: Float
+        if (kl < 1e-6f || theta < 1e-5f) {
+            // No turn to speak of (or a half turn, which this joint never makes): fall back to A or B.
+            val useB = tc >= 0.5f && theta >= 1e-5f
+            m00 = if (useB) b0x else a0x; m10 = if (useB) b0y else a0y; m20 = if (useB) b0z else a0z
+            m01 = if (useB) b1x else a1x; m11 = if (useB) b1y else a1y; m21 = if (useB) b1z else a1z
+            m02 = if (useB) b2x else a2x; m12 = if (useB) b2y else a2y; m22 = if (useB) b2z else a2z
+        } else {
+            kx /= kl; ky /= kl; kz /= kl
+            val ang = theta * tc
+            val c = cos(ang); val sn = sin(ang); val v = 1f - c
+            val r00 = c + kx * kx * v; val r01 = kx * ky * v - kz * sn; val r02 = kx * kz * v + ky * sn
+            val r10 = ky * kx * v + kz * sn; val r11 = c + ky * ky * v; val r12 = ky * kz * v - kx * sn
+            val r20 = kz * kx * v - ky * sn; val r21 = kz * ky * v + kx * sn; val r22 = c + kz * kz * v
+            m00 = r00 * a0x + r01 * a0y + r02 * a0z; m10 = r10 * a0x + r11 * a0y + r12 * a0z; m20 = r20 * a0x + r21 * a0y + r22 * a0z
+            m01 = r00 * a1x + r01 * a1y + r02 * a1z; m11 = r10 * a1x + r11 * a1y + r12 * a1z; m21 = r20 * a1x + r21 * a1y + r22 * a1z
+            m02 = r00 * a2x + r01 * a2y + r02 * a2z; m12 = r10 * a2x + r11 * a2y + r12 * a2z; m22 = r20 * a2x + r21 * a2y + r22 * a2z
+        }
+        val dx = px - restPivotX; val dy = py - restPivotY; val dz = pz - restPivotZ
+        out6[0] = posePivotX + m00 * dx + m01 * dy + m02 * dz
+        out6[1] = posePivotY + m10 * dx + m11 * dy + m12 * dz
+        out6[2] = posePivotZ + m20 * dx + m21 * dy + m22 * dz
+        out6[3] = m00 * nx + m01 * ny + m02 * nz
+        out6[4] = m10 * nx + m11 * ny + m12 * nz
+        out6[5] = m20 * nx + m21 * ny + m22 * nz
+    }
+
+    /**
+     * How much of the forearm frame's roll at the elbow ([elbowTwistAngle]) is taken back out at [hFor] along the
+     * forearm (0 elbow .. 1 wrist): all of it through the elbow's blend band (whose forearm edge lies near 0.25), given
+     * back along the forearm the way pronation is, none left at the wrist. One function for every branch, so the
+     * band, the forearm and the wrist blend meet without a step.
+     */
+    internal fun elbowTwistShare(hFor: Float): Float = 1f - smoothStep(0.22f, 0.92f, hFor)
+
+    /**
+     * The skinning rotations of one arm's upper arm and elbow. The IK's bone frames take their roll from a world-up
+     * hint, which spins as a bone passes upright (a hand over her mouth raises the upper arm almost straight up: ~100°
+     * of roll the skin then had to wring out through the elbow, tearing its inner crease). The skin uses these instead:
+     *  - [sw]: the swing taking the rest upper arm onto the posed one, with no roll of its own (row-major 3x3);
+     *  - [rho]: a roll about the posed upper arm ([ux], [uy], [uz]) turning the elbow's rest hinge onto its posed hinge
+     *    (the humerus turning so the inner crease faces into the bend), brought in as the elbow bends from ~50° to
+     *    ~90° (a nearly straight elbow's hinge is barely defined), and given to the upper arm gradually down its length;
+     *  - [tau]: the IK forearm frame's roll about the forearm from a pure bend off the upper arm's frame at the elbow,
+     *    as an angle that, added to the forearm's twist, undoes that much of it.
+     */
+    internal class ArmSkinFrames(
+        val sw: FloatArray,
+        val ux: Float, val uy: Float, val uz: Float,
+        val rho: Float,
+        val tau: Float,
+        val upperLen: Float
+    )
+
+    internal fun armSkinFrames(sol: SideArmIkSolution): ArmSkinFrames {
+        val rU = sol.restUpper.axisY
+        val pU = sol.poseUpper.axisY
+        val rF = sol.restForearm.axisY
+        val pF = sol.poseForearm.axisY
+        val sw = FloatArray(9)
+        swingMatrix(rU.x, rU.y, rU.z, pU.x, pU.y, pU.z, sw)
+        // Hinges: the elbow's bending axis at rest and posed.
+        var rhx = rU.y * rF.z - rU.z * rF.y; var rhy = rU.z * rF.x - rU.x * rF.z; var rhz = rU.x * rF.y - rU.y * rF.x
+        var phx = pU.y * pF.z - pU.z * pF.y; var phy = pU.z * pF.x - pU.x * pF.z; var phz = pU.x * pF.y - pU.y * pF.x
+        val rhl = sqrt(rhx * rhx + rhy * rhy + rhz * rhz)
+        val phl = sqrt(phx * phx + phy * phy + phz * phz)
+        val bend = acos((pU.x * pF.x + pU.y * pF.y + pU.z * pF.z).coerceIn(-1f, 1f))
+        var rho = 0f
+        if (rhl > 1e-4f && phl > 1e-4f) {
+            rhx /= rhl; rhy /= rhl; rhz /= rhl
+            phx /= phl; phy /= phl; phz /= phl
+            // The rest hinge as the swing carries it, and the roll about the posed upper arm onto the posed hinge.
+            val shx = sw[0] * rhx + sw[1] * rhy + sw[2] * rhz
+            val shy = sw[3] * rhx + sw[4] * rhy + sw[5] * rhz
+            val shz = sw[6] * rhx + sw[7] * rhy + sw[8] * rhz
+            val cx = shy * phz - shz * phy; val cy = shz * phx - shx * phz; val cz = shx * phy - shy * phx
+            val rollH = atan2(pU.x * cx + pU.y * cy + pU.z * cz, shx * phx + shy * phy + shz * phz)
+            rho = rollH * smoothStep(HINGE_ROLL_FROM_BEND, HINGE_ROLL_FULL_BEND, bend)
+        }
+        // The upper arm's skin rotation at the elbow, the forearm's pure bend off it, and the IK forearm's roll from that.
+        val ue = FloatArray(9)
+        rollThen(pU.x, pU.y, pU.z, rho, sw, ue)
+        val ftx = ue[0] * rF.x + ue[1] * rF.y + ue[2] * rF.z
+        val fty = ue[3] * rF.x + ue[4] * rF.y + ue[5] * rF.z
+        val ftz = ue[6] * rF.x + ue[7] * rF.y + ue[8] * rF.z
+        val bnd = FloatArray(9)
+        swingMatrix(ftx, fty, ftz, pF.x, pF.y, pF.z, bnd)
+        val rx = sol.restForearm.axisX
+        val x0 = ue[0] * rx.x + ue[1] * rx.y + ue[2] * rx.z
+        val x1 = ue[3] * rx.x + ue[4] * rx.y + ue[5] * rx.z
+        val x2 = ue[6] * rx.x + ue[7] * rx.y + ue[8] * rx.z
+        val xbx = bnd[0] * x0 + bnd[1] * x1 + bnd[2] * x2
+        val xby = bnd[3] * x0 + bnd[4] * x1 + bnd[5] * x2
+        val xbz = bnd[6] * x0 + bnd[7] * x1 + bnd[8] * x2
+        val pf = sol.poseForearm
+        val tau = atan2(xbx * pf.axisZ.x + xby * pf.axisZ.y + xbz * pf.axisZ.z, xbx * pf.axisX.x + xby * pf.axisX.y + xbz * pf.axisX.z)
+        val ro = sol.restUpper.origin
+        val re = sol.restForearm.origin
+        val upperLen = sqrt((re.x - ro.x) * (re.x - ro.x) + (re.y - ro.y) * (re.y - ro.y) + (re.z - ro.z) * (re.z - ro.z)).coerceAtLeast(1e-3f)
+        return ArmSkinFrames(sw, pU.x, pU.y, pU.z, rho, tau, upperLen)
+    }
+
+    /** The forearm frame's roll from a pure bend at the elbow (see [ArmSkinFrames.tau]). */
+    internal fun elbowTwistAngle(sol: SideArmIkSolution): Float = armSkinFrames(sol).tau
+
+    /** Share of [ArmSkinFrames.rho] the upper arm's skin takes at [u] along it (0 shoulder .. 1 elbow). */
+    internal fun upperRollShare(u: Float): Float = smoothStep(0.08f, 0.72f, u)
+
+    /** The upper arm skin's rotation (row-major, into [out9]) for the rest point ([px], [py], [pz]). */
+    internal fun upperSkinRotation(f: ArmSkinFrames, sol: SideArmIkSolution, px: Float, py: Float, pz: Float, out9: FloatArray) {
+        val ro = sol.restUpper.origin
+        val ra = sol.restUpper.axisY
+        val u = (((px - ro.x) * ra.x + (py - ro.y) * ra.y + (pz - ro.z) * ra.z) / f.upperLen).coerceIn(0f, 1f)
+        rollThen(f.ux, f.uy, f.uz, f.rho * upperRollShare(u), f.sw, out9)
+    }
+
+    /** Row-major rotation turning unit (ax, ay, az) onto unit (bx, by, bz) the short way (identity if they agree). */
+    internal fun swingMatrix(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, out9: FloatArray) {
+        var kx = ay * bz - az * by; var ky = az * bx - ax * bz; var kz = ax * by - ay * bx
+        val sn = sqrt(kx * kx + ky * ky + kz * kz)
+        val c = (ax * bx + ay * by + az * bz).coerceIn(-1f, 1f)
+        if (sn < 1e-6f) {
+            out9[0] = 1f; out9[1] = 0f; out9[2] = 0f; out9[3] = 0f; out9[4] = 1f; out9[5] = 0f; out9[6] = 0f; out9[7] = 0f; out9[8] = 1f
+            return
+        }
+        kx /= sn; ky /= sn; kz /= sn
+        axisAngleMatrix(kx, ky, kz, c, sn, out9)
+    }
+
+    /** Row-major rotation by [angle] about unit (kx, ky, kz), applied after [m] (out = R * m). [out9] may not be [m]. */
+    internal fun rollThen(kx: Float, ky: Float, kz: Float, angle: Float, m: FloatArray, out9: FloatArray) {
+        if (abs(angle) < 1e-6f) {
+            m.copyInto(out9)
+            return
+        }
+        val r0 = out9
+        val c = cos(angle); val sn = sin(angle)
+        val v = 1f - c
+        val a00 = c + kx * kx * v; val a01 = kx * ky * v - kz * sn; val a02 = kx * kz * v + ky * sn
+        val a10 = ky * kx * v + kz * sn; val a11 = c + ky * ky * v; val a12 = ky * kz * v - kx * sn
+        val a20 = kz * kx * v - ky * sn; val a21 = kz * ky * v + kx * sn; val a22 = c + kz * kz * v
+        for (j in 0..2) {
+            val m0 = m[j]; val m1 = m[3 + j]; val m2 = m[6 + j]
+            r0[j] = a00 * m0 + a01 * m1 + a02 * m2
+            r0[3 + j] = a10 * m0 + a11 * m1 + a12 * m2
+            r0[6 + j] = a20 * m0 + a21 * m1 + a22 * m2
+        }
+    }
+
+    private fun axisAngleMatrix(kx: Float, ky: Float, kz: Float, c: Float, sn: Float, out9: FloatArray) {
+        val v = 1f - c
+        out9[0] = c + kx * kx * v; out9[1] = kx * ky * v - kz * sn; out9[2] = kx * kz * v + ky * sn
+        out9[3] = ky * kx * v + kz * sn; out9[4] = c + ky * ky * v; out9[5] = ky * kz * v - kx * sn
+        out9[6] = kz * kx * v - ky * sn; out9[7] = kz * ky * v + kx * sn; out9[8] = c + kz * kz * v
+    }
+
+    /** Elbow bends (radians) between which the upper arm's skin turns to face its inner crease into the bend. */
+    private const val HINGE_ROLL_FROM_BEND = 0.87f
+    private const val HINGE_ROLL_FULL_BEND = 1.57f
 
     /**
      * Zero-allocation scalar equivalent of [applyBlendedJointTransform] using precomputed
