@@ -1019,7 +1019,10 @@ private data class Pointer3DTrack(
     var specHoldActive: Boolean = false,
     var specHoldJob: Job? = null,
     /** When the finger went down (a short, still press on the vibrator is a tap). */
-    val downMs: Long = System.currentTimeMillis()
+    val downMs: Long = System.currentTimeMillis(),
+    /** The labia pull this finger holds: side 0 left, 1 right, and which of that side's two pulls; -1 for none yet. */
+    var pullSide: Int = -1,
+    var pullSlot: Int = -1
 )
 
 /** Tampon: well in past this insertion, pulled out below this one; each such pull-out adds this much blood. */
@@ -1134,6 +1137,17 @@ fun InteractiveVulva3DCanvas(
     val rightPullY = remember(sessionState) { Animatable(0f) }
     val leftPullAnchor = remember(sessionState) { Animatable(0f) }
     val rightPullAnchor = remember(sessionState) { Animatable(0f) }
+    // A second finger on the same side holds its own pull, so a labium can be stretched in two places at once.
+    val leftPull2X = remember(sessionState) { Animatable(0f) }
+    val leftPull2Y = remember(sessionState) { Animatable(0f) }
+    val rightPull2X = remember(sessionState) { Animatable(0f) }
+    val rightPull2Y = remember(sessionState) { Animatable(0f) }
+    val leftPull2Anchor = remember(sessionState) { Animatable(0f) }
+    val rightPull2Anchor = remember(sessionState) { Animatable(0f) }
+    // The four pulls by index (side * 2 + slot: left first, then right).
+    val labiaPullXs = remember(sessionState) { arrayOf(leftPullX, leftPull2X, rightPullX, rightPull2X) }
+    val labiaPullYs = remember(sessionState) { arrayOf(leftPullY, leftPull2Y, rightPullY, rightPull2Y) }
+    val labiaPullAnchors = remember(sessionState) { arrayOf(leftPullAnchor, leftPull2Anchor, rightPullAnchor, rightPull2Anchor) }
     val leftBreastX = remember(sessionState) { Animatable(sessionState.leftBreastX) }
     val leftBreastY = remember(sessionState) { Animatable(sessionState.leftBreastY) }
     val rightBreastX = remember(sessionState) { Animatable(sessionState.rightBreastX) }
@@ -1568,6 +1582,12 @@ fun InteractiveVulva3DCanvas(
             rightPullY = rightPullY,
             leftPullAnchor = leftPullAnchor,
             rightPullAnchor = rightPullAnchor,
+            leftPull2X = leftPull2X,
+            leftPull2Y = leftPull2Y,
+            rightPull2X = rightPull2X,
+            rightPull2Y = rightPull2Y,
+            leftPull2Anchor = leftPull2Anchor,
+            rightPull2Anchor = rightPull2Anchor,
             leftBreastX = leftBreastX,
             leftBreastY = leftBreastY,
             rightBreastX = rightBreastX,
@@ -1818,7 +1838,7 @@ fun InteractiveVulva3DCanvas(
     // Pull under the finger off: the pulled tissue returns to rest.
     LaunchedEffect(vulvaRealism.pullUnderFinger) {
         if (!vulvaRealism.pullUnderFinger) {
-            for (pull in listOf(leftPullX, leftPullY, rightPullX, rightPullY)) if (pull.value != 0f) pull.snapTo(0f)
+            for (pull in labiaPullXs + labiaPullYs) if (pull.value != 0f) pull.snapTo(0f)
         }
     }
 
@@ -1880,10 +1900,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { leftInnerOpen.animateTo(innerRestTarget, tissueSpring) }
         coroutineScope.launch { rightInnerOpen.animateTo(innerRestTarget, tissueSpring) }
         coroutineScope.launch { hoodRetraction.animateTo(hoodRestTarget, tissueSpring) }
-        coroutineScope.launch { leftPullX.animateTo(0f, tissueSpring) }
-        coroutineScope.launch { leftPullY.animateTo(0f, tissueSpring) }
-        coroutineScope.launch { rightPullX.animateTo(0f, tissueSpring) }
-        coroutineScope.launch { rightPullY.animateTo(0f, tissueSpring) }
+        for (pull in labiaPullXs + labiaPullYs) coroutineScope.launch { pull.animateTo(0f, tissueSpring) }
         coroutineScope.launch {
             leftBreastX.animateTo(if (leftBreastHeld) +BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG else 0f, breastSpring)
         }
@@ -6943,6 +6960,13 @@ fun InteractiveVulva3DCanvas(
                                                     if (gone.plugHoldActive) {
                                                         buttPlugHeld = tracks.values.any { it.plugHoldActive }
                                                     }
+                                                    // One finger lifted while another stays down: only its pull springs back.
+                                                    if (gone.pullSlot >= 0 && tracks.values.none { it.pullSide == gone.pullSide && it.pullSlot == gone.pullSlot }) {
+                                                        val k = gone.pullSide * 2 + gone.pullSlot
+                                                        val back = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)
+                                                        coroutineScope.launch { labiaPullXs[k].animateTo(0f, back) }
+                                                        coroutineScope.launch { labiaPullYs[k].animateTo(0f, back) }
+                                                    }
                                                 }
                                             }
                                         }
@@ -7036,11 +7060,9 @@ fun InteractiveVulva3DCanvas(
                                         var dLeftInner = 0f
                                         var dRightInner = 0f
                                         var dHood = 0f
-                                        var dLeftPullX = 0f
-                                        var dLeftPullY = 0f
-                                        var dRightPullX = 0f
-                                        var dRightPullY = 0f
-                                        var pullAnchorNormY = -1f
+                                        // Pull deltas for the four pulls ((side * 2 + slot) * 2 + x/y) and where each was grabbed.
+                                        val dPull = FloatArray(8)
+                                        val pullAnchorNormY = FloatArray(4) { -1f }
                                         var dLeftBreastX = 0f
                                         var dLeftBreastY = 0f
                                         var dRightBreastX = 0f
@@ -7097,6 +7119,12 @@ fun InteractiveVulva3DCanvas(
                                                 rightPullX = rightPullX.value,
                                                 rightPullY = rightPullY.value,
                                                 rightPullAnchorY = rightPullAnchor.value,
+                                                leftPull2X = leftPull2X.value,
+                                                leftPull2Y = leftPull2Y.value,
+                                                leftPull2AnchorY = leftPull2Anchor.value,
+                                                rightPull2X = rightPull2X.value,
+                                                rightPull2Y = rightPull2Y.value,
+                                                rightPull2AnchorY = rightPull2Anchor.value,
                                                 leftBreastX = leftBreastX.value,
                                                 leftBreastY = leftBreastY.value,
                                                 rightBreastX = rightBreastX.value,
@@ -7545,15 +7573,19 @@ fun InteractiveVulva3DCanvas(
                                                             if (latestVulvaRealism.pullUnderFinger) {
                                                                 // Pull under the finger: the tissue under the finger follows it in any direction, less
                                                                 // up and down than sideways (model units; the frame maps screen motion onto the vulva's axes).
+                                                                // Each finger holds its own pull: a second finger on the same side takes the
+                                                                // side's second pull, so the labium stretches in both places at once.
                                                                 val d = vulvaPullDragDelta(dxNorm, dyNorm, pullScale)
-                                                                if (existing.startNorm.x < 0.50f) {
-                                                                    dLeftPullX += d[0]
-                                                                    dLeftPullY += d[1]
-                                                                } else {
-                                                                    dRightPullX += d[0]
-                                                                    dRightPullY += d[1]
+                                                                if (existing.pullSlot < 0) {
+                                                                    val side = if (existing.startNorm.x < 0.50f) 0 else 1
+                                                                    val firstTaken = tracks.values.any { it !== existing && it.pullSide == side && it.pullSlot == 0 }
+                                                                    existing.pullSide = side
+                                                                    existing.pullSlot = if (firstTaken) 1 else 0
                                                                 }
-                                                                pullAnchorNormY = existing.startNorm.y
+                                                                val k = existing.pullSide * 2 + existing.pullSlot
+                                                                dPull[2 * k] += d[0]
+                                                                dPull[2 * k + 1] += d[1]
+                                                                pullAnchorNormY[k] = existing.startNorm.y
                                                             }
                                                             if (existing.startNorm.x < 0.50f) {
                                                                 val pull = -dxNorm
@@ -7621,22 +7653,22 @@ fun InteractiveVulva3DCanvas(
                                             }
                                         }
 
-                                        if (dLeftPullX != 0f || dLeftPullY != 0f || dRightPullX != 0f || dRightPullY != 0f) {
-                                            val anchorY = vulvaPullAnchorY(pullAnchorNormY)
-                                            // The pull resists like tissue: it follows the Elasticity setting, and the left side's outward is -x.
-                                            val pullRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
-                                            val nextL = vulvaPullStep(leftPullX.value, leftPullY.value, dLeftPullX, dLeftPullY, pullRes, -1f)
-                                            val nextR = vulvaPullStep(rightPullX.value, rightPullY.value, dRightPullX, dRightPullY, pullRes, 1f)
-                                            // A fresh grab (pull back near zero) re-anchors at the finger; an ongoing pull keeps its anchor.
-                                            val reLeft = dLeftPullX != 0f || dLeftPullY != 0f
-                                            val reRight = dRightPullX != 0f || dRightPullY != 0f
+                                        // The pull resists like tissue: it follows the Elasticity setting, and the left side's outward is -x.
+                                        val pullRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
+                                        for (k in 0 until 4) {
+                                            val dpx = dPull[2 * k]
+                                            val dpy = dPull[2 * k + 1]
+                                            if (dpx == 0f && dpy == 0f) continue
+                                            val px = labiaPullXs[k]
+                                            val py = labiaPullYs[k]
+                                            val next = vulvaPullStep(px.value, py.value, dpx, dpy, pullRes, if (k < 2) -1f else 1f)
+                                            // A fresh grab (pull back near zero) anchors at the finger; an ongoing pull keeps its anchor.
+                                            val fresh = hypot(px.value, py.value) < 0.004f
+                                            val anchorY = vulvaPullAnchorY(pullAnchorNormY[k])
                                             coroutineScope.launch {
-                                                if (reLeft && hypot(leftPullX.value, leftPullY.value) < 0.004f) leftPullAnchor.snapTo(anchorY)
-                                                if (reRight && hypot(rightPullX.value, rightPullY.value) < 0.004f) rightPullAnchor.snapTo(anchorY)
-                                                leftPullX.snapTo(nextL[0])
-                                                leftPullY.snapTo(nextL[1])
-                                                rightPullX.snapTo(nextR[0])
-                                                rightPullY.snapTo(nextR[1])
+                                                if (fresh) labiaPullAnchors[k].snapTo(anchorY)
+                                                px.snapTo(next[0])
+                                                py.snapTo(next[1])
                                             }
                                         }
 
@@ -10089,6 +10121,12 @@ private class BlossomViewportAnimatables(
     val rightPullY: Animatable<Float, AnimationVector1D>,
     val leftPullAnchor: Animatable<Float, AnimationVector1D>,
     val rightPullAnchor: Animatable<Float, AnimationVector1D>,
+    val leftPull2X: Animatable<Float, AnimationVector1D>,
+    val leftPull2Y: Animatable<Float, AnimationVector1D>,
+    val rightPull2X: Animatable<Float, AnimationVector1D>,
+    val rightPull2Y: Animatable<Float, AnimationVector1D>,
+    val leftPull2Anchor: Animatable<Float, AnimationVector1D>,
+    val rightPull2Anchor: Animatable<Float, AnimationVector1D>,
     val leftBreastX: Animatable<Float, AnimationVector1D>,
     val leftBreastY: Animatable<Float, AnimationVector1D>,
     val rightBreastX: Animatable<Float, AnimationVector1D>,
@@ -10254,6 +10292,12 @@ private fun BlossomGlViewportSync(
         rightPullX = animatables.rightPullX.value,
         rightPullY = animatables.rightPullY.value,
         rightPullAnchorY = animatables.rightPullAnchor.value,
+        leftPull2X = animatables.leftPull2X.value,
+        leftPull2Y = animatables.leftPull2Y.value,
+        leftPull2AnchorY = animatables.leftPull2Anchor.value,
+        rightPull2X = animatables.rightPull2X.value,
+        rightPull2Y = animatables.rightPull2Y.value,
+        rightPull2AnchorY = animatables.rightPull2Anchor.value,
         leftBreastX = animatables.leftBreastX.value,
         leftBreastY = animatables.leftBreastY.value,
         rightBreastX = animatables.rightBreastX.value,
