@@ -312,6 +312,11 @@ data class VulvaDeformationState(
     val canalToyBuzz: Float = 0f,
     // Blood the tampon has picked up (0 clean .. 1 soaked), a little more each time it is pulled out
     val canalToyStain: Float = 0f,
+    // How wet the item is from her (0 dry .. 1 coated), and the length of it that has been inside her (its deepest
+    // tip depth past the opening); the penis's throb as it comes (0..1)
+    val canalToyWet: Float = 0f,
+    val canalToyWetReach: Float = 0f,
+    val canalToyThrob: Float = 0f,
     // "Urinate" action: how hard the stream runs (0 none .. 1 full), its animation clock (s), and the puddle (0..1)
     val urineFlow: Float = 0f,
     val urinePhase: Float = 0f,
@@ -1205,12 +1210,15 @@ class VulvaAnatomySceneMesh(
     /** The vibrator or tampon in the canal (opaque, legs view only), its mesh per kind, and what it was built at. */
     var blossomCanalToyMeshes: List<DynamicGlMesh> = emptyList()
         private set
-    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(4)
+    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(BlossomCanalToyBuilder.PENIS + 1)
     private val canalToyWall = FloatArray(2)
     private var lastVulvaCanalToy = 0
     private var lastVulvaCanalToyInsert = 0f
     private var lastCanalToyBuzz = 0f
     private var lastCanalToyStain = 0f
+    private var lastCanalToyWet = 0f
+    private var lastCanalToyWetReach = 0f
+    private var lastCanalToyThrob = 0f
     /** The "Urinate" stream and puddle (blended, legs view only), and what they were last built at. */
     var blossomUrineMeshes: List<DynamicGlMesh> = emptyList()
         private set
@@ -2149,9 +2157,11 @@ class VulvaAnatomySceneMesh(
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
             val effectiveEngorgement = resolveClitoralEngorgement(state)
             if (!vulvaNeedsUpdate && state.canalToy != 0 &&
-                (state.canalToyBuzz != lastCanalToyBuzz || state.canalToyStain != lastCanalToyStain)
+                (state.canalToyBuzz != lastCanalToyBuzz || state.canalToyStain != lastCanalToyStain ||
+                    state.canalToyWet != lastCanalToyWet || state.canalToyWetReach != lastCanalToyWetReach ||
+                    state.canalToyThrob != lastCanalToyThrob)
             ) {
-                // Vibrating, or the tampon's stain growing: only the item changes.
+                // Vibrating, the tampon's stain growing, getting wetter or throbbing: only the item changes.
                 updateCanalToy(state)
             }
             if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle) {
@@ -4816,6 +4826,9 @@ class VulvaAnatomySceneMesh(
         val kind = if (s.showSpeculum) BlossomCanalToyBuilder.NONE else s.canalToy
         lastCanalToyBuzz = s.canalToyBuzz
         lastCanalToyStain = s.canalToyStain
+        lastCanalToyWet = s.canalToyWet
+        lastCanalToyWetReach = s.canalToyWetReach
+        lastCanalToyThrob = s.canalToyThrob
         if (kind == BlossomCanalToyBuilder.NONE || frame == null) {
             if (blossomCanalToyMeshes.isNotEmpty()) blossomCanalToyMeshes = emptyList()
             BlossomCanalToyBuilder.publishedAnchor = null
@@ -4826,7 +4839,9 @@ class VulvaAnatomySceneMesh(
         BlossomCanalToyBuilder.publishedHandGrip =
             if (BlossomCanalToyBuilder.handGrip(kind, frame, s.canalToyInsert, grip)) grip else null
         val mesh = canalToyMeshByKind[kind] ?: BlossomCanalToyBuilder.createEmptyMesh(kind).also { canalToyMeshByKind[kind] = it }
-        BlossomCanalToyBuilder.updateMesh(mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain)
+        BlossomCanalToyBuilder.updateMesh(
+            mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain, s.canalToyWet, s.canalToyWetReach, s.canalToyThrob
+        )
         BlossomCanalToyBuilder.publishedAnchor = BlossomCanalToyBuilder.anchorFor(kind, frame, s.canalToyInsert, mesh)
         if (blossomCanalToyMeshes.singleOrNull() !== mesh) blossomCanalToyMeshes = listOf(mesh)
     }

@@ -97,6 +97,18 @@ internal object BlossomCreampieBuilder {
         return mesh
     }
 
+    /** Most loads that stack up in her at once (a penis can leave up to three, each adding to the last). */
+    const val MAX_LOADS = 3
+
+    /**
+     * How big the pool and run are for [amount] (up to [MAX_LOADS], about 1 a load): the square root of the first
+     * load, then half as fast for each one after it, so three loads fill out the pool and run without flooding.
+     */
+    fun sizeFor(amount: Float): Float {
+        val a = amount.coerceIn(0f, MAX_LOADS.toFloat())
+        return sqrt(min(a, 1f)) + 0.5f * max(0f, sqrt(a) - 1f)
+    }
+
     /** Where the run's centre line sits across the midline at [y]: a slight wander, held to the middle in the cleft. */
     fun runCenterX(y: Float): Float {
         val hold = 1f - 0.7f * smoothStep(-0.62f, -0.78f, y)
@@ -105,7 +117,7 @@ internal object BlossomCreampieBuilder {
 
     /** The run's half-width at [q] (0 at the fourchette, 1 at its leading edge) for [amount]: beaded, with a bulb at the front. */
     fun runHalfWidth(q: Float, amount: Float, front: Float): Float {
-        val a = sqrt(amount.coerceIn(0f, 1f))
+        val a = sizeFor(amount)
         val along = q * front * (RUN_START_Y - RUN_END_Y)
         val beads = 1f + 0.13f * sin(along * 83f + 0.6f) * sin(along * 29f + 1.9f) + 0.05f * sin(along * 211f)
         val bulb = 1f + 0.40f * exp(-((1f - q) / 0.07f).let { it * it }) * smoothStep(0.02f, 0.10f, front)
@@ -122,8 +134,8 @@ internal object BlossomCreampieBuilder {
     ) {
         val d = mesh.vertexData
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
-        val amt = amount.coerceIn(0f, 1f)
-        val a = sqrt(amt)
+        val amt = amount.coerceIn(0f, MAX_LOADS.toFloat())
+        val a = sizeFor(amt)
         val twoPi = 2f * PI.toFloat()
 
         // The pool: a soft, uneven blob filling the bottom of the vestibule and welling over the fourchette.

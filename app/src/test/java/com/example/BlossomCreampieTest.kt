@@ -117,6 +117,27 @@ class BlossomCreampieTest {
     }
 
     @Test
+    fun loadsStackUpToThreeEachAddingMore() {
+        assertEquals(1f, BlossomCreampieBuilder.sizeFor(1f), 1e-6f)
+        assertTrue(BlossomCreampieBuilder.sizeFor(2f) > 1.15f && BlossomCreampieBuilder.sizeFor(3f) > BlossomCreampieBuilder.sizeFor(2f))
+        assertEquals("no more than three", BlossomCreampieBuilder.sizeFor(3f), BlossomCreampieBuilder.sizeFor(5f), 0f)
+        assertTrue("but it does not flood", BlossomCreampieBuilder.sizeFor(3f) < 1.5f)
+        val scene = VulvaAnatomySceneMesh()
+        fun poolSpan(amount: Float): Float {
+            scene.update(base.copy(creampieAmount = amount, creampieFront = 0.9f), includeLithotomyBody = true)
+            val d = scene.blossomCreampieMeshes[0].vertexData
+            var lo = Float.POSITIVE_INFINITY
+            var hi = Float.NEGATIVE_INFINITY
+            for (v in 0 until 21 * 9) { lo = minOf(lo, d[v * st]); hi = maxOf(hi, d[v * st]) }
+            return hi - lo
+        }
+        val one = poolSpan(0.97f)
+        val two = poolSpan(1.94f)
+        val three = poolSpan(2.91f)
+        assertTrue("more with each load: $one < $two < $three", one < two && two < three)
+    }
+
+    @Test
     fun aFreshGushSwellsThePool() {
         val scene = VulvaAnatomySceneMesh()
         fun poolHeight(pulse: Float): Float {

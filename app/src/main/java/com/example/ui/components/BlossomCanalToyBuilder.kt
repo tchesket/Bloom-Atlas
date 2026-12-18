@@ -24,6 +24,8 @@ internal object BlossomCanalToyBuilder {
     const val VIBRATOR = 1
     const val TAMPON = 2
     const val DILDO = 3
+    /** A lifelike penis: the dildo's sculpted shape in living skin, which throbs as it comes (see [PENIS_THROB]). */
+    const val PENIS = 4
 
     /** Material zones (vMat.w) for the renderer's toy pass. */
     const val ZONE_SILICONE = 0f
@@ -32,6 +34,11 @@ internal object BlossomCanalToyBuilder {
     const val ZONE_STRING = 3f
     const val ZONE_GLANS = 4f
     const val ZONE_SCROTUM = 5f
+    /** The penis: shaft skin, glans, scrotum, and the smoother, pinker inner skin between the glans and the scar. */
+    const val ZONE_SKIN = 6f
+    const val ZONE_PENIS_GLANS = 7f
+    const val ZONE_PENIS_SCROTUM = 8f
+    const val ZONE_INNER_SKIN = 9f
 
     /** Vibrator: about 13 cm long and 2 cm across, a rounded tip, a raised control band and a rounded end. */
     const val VIB_LEN = 1.20f
@@ -86,7 +93,7 @@ internal object BlossomCanalToyBuilder {
 
     private fun grids(kind: Int): IntArray = when (kind) {
         VIBRATOR -> intArrayOf(VIB_COLS, VIB_ROWS)
-        DILDO -> intArrayOf(DILDO_COLS, DILDO_ROWS, SAC_COLS, SAC_ROWS)
+        DILDO, PENIS -> intArrayOf(DILDO_COLS, DILDO_ROWS, SAC_COLS, SAC_ROWS)
         else -> intArrayOf(TAMP_COLS, TAMP_ROWS, STRING_COLS, STRING_ROWS)
     }
 
@@ -96,18 +103,28 @@ internal object BlossomCanalToyBuilder {
 
     fun length(kind: Int): Float = when (kind) {
         VIBRATOR -> VIB_LEN
-        DILDO -> DILDO_LEN
+        DILDO, PENIS -> DILDO_LEN
         else -> TAMP_LEN
     }
 
     fun radius(kind: Int): Float = when (kind) {
         VIBRATOR -> VIB_R
-        DILDO -> DILDO_R
+        DILDO, PENIS -> DILDO_R
         else -> TAMP_R
     }
 
     /** The items that stir her when moved (the tampon does not). */
-    fun isToy(kind: Int): Boolean = kind == VIBRATOR || kind == DILDO
+    fun isToy(kind: Int): Boolean = kind == VIBRATOR || isPenisShaped(kind)
+
+    /** The dildo and the penis share the sculpted shape (and its grip). */
+    fun isPenisShaped(kind: Int): Boolean = kind == DILDO || kind == PENIS
+
+    /** How much the penis swells at the height of a throb (share of its radius). */
+    const val PENIS_THROB = 0.045f
+    /** Where the circumcision scar runs round the shaft, back from the tip. */
+    private const val PENIS_SCAR = DILDO_GLANS + 0.065f
+    /** Length over which the penis's root rounds off. */
+    private const val PENIS_ROOT = 0.11f
 
     /**
      * Tip depth past the opening: barely in at 0; at 1 the vibrator or dildo is deep in the (tented) canal and the
@@ -123,7 +140,8 @@ internal object BlossomCanalToyBuilder {
         val len = length(kind)
         if (s < 0f || s > len) return 0f
         val r = radius(kind)
-        if (kind == DILDO) return dildoR(s)
+        if (kind == PENIS) return penisR(s)
+        if (isPenisShaped(kind)) return dildoR(s)
         val tip = if (kind == VIBRATOR) VIB_TIP else TAMP_TIP
         val end = if (kind == VIBRATOR) VIB_END else TAMP_END
         var k = 1f
@@ -174,6 +192,14 @@ internal object BlossomCanalToyBuilder {
         if (s < end0) return r * (1.02f + 0.08f * smoothStep(root0, end0, s))
         val q = ((s - end0) / DILDO_END).coerceIn(0f, 1f)
         return r * 1.10f * sqrt(max(0f, 1f - q * q))
+    }
+
+    /** The penis's profile: the dildo's, but its root rounds off softly over [PENIS_ROOT] instead of a flat base. */
+    private fun penisR(s: Float): Float {
+        val end0 = DILDO_LEN - PENIS_ROOT
+        if (s < end0) return dildoR(s)
+        val q = ((s - end0) / PENIS_ROOT).coerceIn(0f, 1f)
+        return dildoR(end0) * sqrt(max(0f, 1f - q * q))
     }
 
     /** How far the dildo droops (down in v) at [s]: straight where it can go in, bending gently toward its root. */
@@ -249,7 +275,7 @@ internal object BlossomCanalToyBuilder {
         val back = tip - length(kind)
         val r = radius(kind)
         // The dildo's veins and ridges stand proud of its profile.
-        val relief = if (kind == DILDO) 1f + DILDO_MAX_GAIN else 1f
+        val relief = if (isPenisShaped(kind)) 1f + DILDO_MAX_GAIN else 1f
         when {
             a > tip -> {
                 // The wall drapes on past the rounded tip.
@@ -314,7 +340,8 @@ internal object BlossomCanalToyBuilder {
      * shakes the vibrator by a fraction of a millimetre.
      */
     fun updateMesh(
-        mesh: DynamicGlMesh, kind: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, insert: Float, buzz: Float, stain: Float = 0f
+        mesh: DynamicGlMesh, kind: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, insert: Float, buzz: Float, stain: Float = 0f,
+        wet: Float = 0f, wetReach: Float = 0f, throb: Float = 0f
     ) {
         val d = mesh.vertexData
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -332,9 +359,16 @@ internal object BlossomCanalToyBuilder {
             val t = r.toFloat() / (rows - 1)
             val s = t * len
             val base = profileR(kind, s)
+            // The part that has been inside her carries her wetness (see [wetAt]).
+            val wetHere = wetAt(kind, s, wet, wetReach)
             val zone = when {
                 kind == TAMPON -> ZONE_COTTON
                 kind == DILDO -> if (s < DILDO_GLANS) ZONE_GLANS else ZONE_SILICONE
+                kind == PENIS -> when {
+                    s < DILDO_GLANS -> ZONE_PENIS_GLANS
+                    s < PENIS_SCAR -> ZONE_INNER_SKIN
+                    else -> ZONE_SKIN
+                }
                 s > len - VIB_END * 0.75f -> ZONE_TRIM
                 abs(s - (len - VIB_BAND_AT)) < VIB_BAND_W -> ZONE_TRIM
                 else -> ZONE_SILICONE
@@ -348,17 +382,26 @@ internal object BlossomCanalToyBuilder {
                     val f = q - kotlin.math.floor(q) - 0.5f
                     rr -= 0.0035f * exp(-f * f * 60f)
                 }
-                if (kind == DILDO) rr *= 1f + dildoSurface(s, phi)
-                val bend = if (kind == DILDO) dildoBend(s) else 0f
+                if (isPenisShaped(kind)) rr *= 1f + dildoSurface(s, phi)
+                if (kind == PENIS) {
+                    // The faint ridge of the circumcision scar, and the swell of each throb (less in the glans).
+                    rr *= 1f + 0.012f * exp(-((s - PENIS_SCAR) / 0.012f).let { it * it }) +
+                        PENIS_THROB * throb.coerceIn(0f, 1f) * (if (s < DILDO_GLANS) 0.6f else 1f)
+                }
+                val bend = if (isPenisShaped(kind)) dildoBend(s) else 0f
                 put(d, (r * cols + c) * st, frame, tip - s + ja, rr * cos(phi) + ju, rr * sin(phi) + jv + bend,
                     c.toFloat() / (cols - 1), t, zone)
-                // The tampon carries how much blood it has picked up (the renderer stains it from the tip back).
-                if (kind == TAMPON) d[(r * cols + c) * st + 8] = stain.coerceIn(0f, 1f)
+                // The tampon carries how much blood it has picked up (the renderer stains it from the tip back);
+                // everything else how wet it is from her.
+                d[(r * cols + c) * st + 8] = if (kind == TAMPON) stain.coerceIn(0f, 1f) else wetHere
             }
         }
         computeGridNormals(d, 0, cols, rows)
         if (kind == TAMPON) buildString(d, cols * rows, frame, tip - len + 0.01f)
-        if (kind == DILDO) buildSac(d, cols * rows, frame, tip - len + SAC_BACK, -SAC_DOWN + dildoBend(len - SAC_BACK))
+        if (isPenisShaped(kind)) {
+            buildSac(d, cols * rows, frame, tip - len + SAC_BACK, -SAC_DOWN + dildoBend(len - SAC_BACK),
+                if (kind == PENIS) ZONE_PENIS_SCROTUM else ZONE_SCROTUM)
+        }
         mesh.commitVertices()
     }
 
@@ -366,7 +409,7 @@ internal object BlossomCanalToyBuilder {
      * The scrotum: one sac hanging under the dildo's root, two testicles filling out its lower half on either side
      * of the seam (raphe) down its middle, fuller and lower where it hangs.
      */
-    private fun buildSac(d: FloatArray, base: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, ac: Float, vc: Float) {
+    private fun buildSac(d: FloatArray, base: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, ac: Float, vc: Float, zone: Float) {
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val twoPi = 2f * PI.toFloat()
         for (r in 0 until SAC_ROWS) {
@@ -385,7 +428,8 @@ internal object BlossomCanalToyBuilder {
                 k *= 1f - 0.10f * low * exp(-(un / 0.10f) * (un / 0.10f))
                 val sag = if (sp < 0f) 1f + 0.16f * -sp * sth else 1f
                 put(d, (base + r * SAC_COLS + c) * st, frame, ac + SAC_RA * ct * k, SAC_RU * un * k,
-                    vc + SAC_RV * sth * sp * k * sag, c.toFloat() / (SAC_COLS - 1), r.toFloat() / (SAC_ROWS - 1), ZONE_SCROTUM)
+                    vc + SAC_RV * sth * sp * k * sag, c.toFloat() / (SAC_COLS - 1), r.toFloat() / (SAC_ROWS - 1), zone)
+                d[(base + r * SAC_COLS + c) * st + 8] = 0f
             }
         }
         computeGridNormals(d, base, SAC_COLS, SAC_ROWS)
@@ -434,9 +478,9 @@ internal object BlossomCanalToyBuilder {
         val gy: Float
         val gz: Float
         if (kind != TAMPON) {
-            val sGrip = if (kind == DILDO) DILDO_LEN - DILDO_BASE else VIB_LEN - 0.12f
+            val sGrip = if (isPenisShaped(kind)) DILDO_LEN - DILDO_BASE else VIB_LEN - 0.12f
             val a = tipDepth(kind, insert) - sGrip
-            val v = if (kind == DILDO) dildoBend(sGrip) else 0f
+            val v = if (isPenisShaped(kind)) dildoBend(sGrip) else 0f
             gx = frame.cx
             gy = frame.cy + frame.dy * a + frame.e2y * v
             gz = frame.cz + frame.dz * a + frame.e2z * v
@@ -460,7 +504,7 @@ internal object BlossomCanalToyBuilder {
         if (!isToy(kind)) return false
         val sGrip = handGripS(kind)
         val a = tipDepth(kind, insert) - sGrip
-        val v = if (kind == DILDO) dildoBend(sGrip) else 0f
+        val v = if (isPenisShaped(kind)) dildoBend(sGrip) else 0f
         out[0] = frame.cx
         out[1] = frame.cy + frame.dy * a + frame.e2y * v
         out[2] = frame.cz + frame.dz * a + frame.e2z * v
@@ -468,7 +512,34 @@ internal object BlossomCanalToyBuilder {
     }
 
     /** How far back from the tip her hand holds the toy: near its base, just in front of the dildo's scrotum. */
-    fun handGripS(kind: Int): Float = if (kind == DILDO) 0.86f else 0.88f
+    fun handGripS(kind: Int): Float = if (isPenisShaped(kind)) 0.86f else 0.88f
+
+    /**
+     * How wet the item is [s] back from its tip (0..1): [wet] over the length that has been inside her ([wetReach],
+     * the deepest its tip has gone past the opening), thinning out over the last few millimetres. The tampon soaks up
+     * blood instead.
+     */
+    fun wetAt(kind: Int, s: Float, wet: Float, wetReach: Float): Float {
+        if (kind == TAMPON || wet <= 0f || wetReach <= 0f) return 0f
+        return wet.coerceIn(0f, 1f) * (1f - smoothStep(wetReach - 0.03f, wetReach + 0.05f, s))
+    }
+
+    /** Times (s from the start) of the penis's throbs as it comes, and how strong each is. */
+    private val THROB_TIMES = floatArrayOf(0f, 0.75f, 1.5f, 2.3f, 3.2f, 4.2f)
+    private val THROB_SIZES = floatArrayOf(1f, 0.95f, 0.85f, 0.7f, 0.5f, 0.32f)
+
+    /** How swollen the penis is [t] seconds after it starts to come (0..1): a quick swell at each throb, weakening. */
+    fun penisThrobAt(t: Float): Float {
+        var v = 0f
+        for (i in THROB_TIMES.indices) {
+            val d = (t - THROB_TIMES[i]) / 0.13f
+            v = max(v, THROB_SIZES[i] * exp(-d * d))
+        }
+        return v
+    }
+
+    /** How much wetter a stroke leaves it: [travel] is how far in or out it has moved (insertion units) while in her. */
+    fun wetAfter(wet: Float, travel: Float): Float = (wet + abs(travel) * 0.16f * (1f - 0.35f * wet)).coerceIn(0f, 1f)
 
     /** Where the scene last put her grip on the toy (render thread → touch handling); null without a toy. */
     @Volatile
@@ -536,4 +607,37 @@ internal object BlossomCanalToyBuilder {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }
+}
+
+/**
+ * Counts the penis's thrusts in her: a stroke is in past [deep] and back out past [out]. Enough of them in quick
+ * succession ([strokesToFinish] within [windowMs]) and he comes; then the count starts again.
+ */
+internal class PenisStrokeCounter(
+    val strokesToFinish: Int = 8,
+    val windowMs: Long = 12_000L,
+    val deep: Float = 0.55f,
+    val out: Float = 0.25f
+) {
+    private val times = ArrayDeque<Long>()
+    private var wasDeep = false
+
+    /** Feeds the insertion each frame; true at the stroke that makes him come. */
+    fun onInsert(insert: Float, nowMs: Long): Boolean {
+        if (insert > deep) {
+            wasDeep = true
+        } else if (wasDeep && insert < out) {
+            wasDeep = false
+            times.addLast(nowMs)
+        }
+        while (times.isNotEmpty() && nowMs - times.first() > windowMs) times.removeFirst()
+        if (times.size >= strokesToFinish) {
+            times.clear()
+            return true
+        }
+        return false
+    }
+
+    /** Strokes counted in the current run. */
+    val strokes: Int get() = times.size
 }

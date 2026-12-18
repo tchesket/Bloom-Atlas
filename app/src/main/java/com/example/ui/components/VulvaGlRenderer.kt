@@ -3669,6 +3669,101 @@ class VulvaGlTextureView(
                 vec3 Lfill = vec3(0.626167, -0.222188, 0.747360);
                 vec3 Lrim = vec3(0.428571, 0.285714, -0.857143);
 
+                        if (uMaterialType > 10.5 && uMaterialType < 11.5) {
+                    // Vibrator, dildo, penis or tampon. vMat: x round, y along (0 tip), z the tampon's blood or, on the
+                    // others, her wetness (0..1); w zone: 0 silicone, 1 trim, 2 cotton, 3 string, 4 the dildo's glans,
+                    // 5 its scrotum; the penis 6 shaft skin, 7 glans, 8 scrotum, 9 the inner skin behind the glans.
+                    vec3 Nt = dot(N, V) < 0.0 ? -N : N;
+                    vec3 albT2 = vec3(0.0);
+                    float zt = vMat.w;
+                    float wetT = (zt > 1.5 && zt < 3.5) ? 0.0 : clamp(vMat.z, 0.0, 1.0);
+                    float angT = vMat.x * 6.2832;
+                    vec3 rqT = vec3(cos(angT), sin(angT), vMat.y * 6.25);
+                    if (zt > 5.5) {
+                        // A real, circumcised penis in fair (Caucasian) skin: a light, pinkish-beige shaft, a little deeper
+                        // toward the root, rosier underneath, with fine pores and mottling and blue veins showing through; a
+                        // pink-rose glans, deeper at the rim; the pinker inner skin between it and the scar; a pinkish-tan,
+                        // wrinkled scrotum.
+                        float sP = vMat.y * 1.25;
+                        float motP = vnoise3(rqT * 2.4 + zt) * 0.6 + vnoise3(rqT * 8.0 + 3.1) * 0.4;
+                        float poreP = vnoise3(rqT * 55.0 + 7.7);
+                        vec3 albP = mix(vec3(0.98, 0.71, 0.58), vec3(0.92, 0.62, 0.50), smoothstep(0.35, 1.15, sP));
+                        albP = mix(albP, albP * vec3(1.02, 0.88, 0.88), smoothstep(0.2, -0.9, sin(angT)) * 0.55);
+                        float vP = 0.0;
+                        for (int k = 0; k < 3; k++) {
+                            float pathP = k == 0 ? 1.5708 + 0.20 * sin(sP * 3.7) : (k == 1 ? 0.30 + 0.22 * sin(sP * 4.3 + 0.5) : 2.80 + 0.24 * sin(sP * 3.9 + 1.7));
+                            float dP = abs(mod(angT - pathP + 3.1416, 6.2832) - 3.1416);
+                            vP = max(vP, exp(-dP * dP / 0.012) * smoothstep(0.32, 0.42, sP) * (1.0 - smoothstep(1.06, 1.17, sP)));
+                        }
+                        albP = mix(albP, albP * vec3(0.74, 0.80, 1.08), vP * 0.55);
+                        if (zt > 8.5) {
+                            albP = vec3(0.96, 0.62, 0.56);
+                        } else if (zt > 7.5) {
+                            float wrP = vnoise3(vec3(vMat.x * 46.0, vMat.y * 14.0, 5.1)) * 0.65 + vnoise3(vec3(vMat.x * 110.0, vMat.y * 30.0, 2.7)) * 0.35;
+                            albP = vec3(0.88, 0.60, 0.49) * (0.80 + 0.28 * wrP);
+                            albP *= 1.0 - 0.35 * smoothstep(0.80, 0.92, vnoise3(vec3(vMat.x * 70.0, vMat.y * 9.0, 4.4)));
+                        } else if (zt > 6.5) {
+                            albP = mix(vec3(0.90, 0.52, 0.53), vec3(0.78, 0.40, 0.44), smoothstep(0.12, 0.20, vMat.y));
+                        }
+                        albP *= (0.92 + 0.14 * motP) * (0.97 + 0.05 * poreP);
+                        // Hair at the root, over the last few centimetres and the base.
+                        float hairP = 0.0;
+                        vec3 wP = vec3(0.46, 0.22, 0.13);
+                        vec3 difP = clamp((vec3(dot(Nt, Lkey)) + wP) / (1.0 + wP), 0.0, 1.0) * 0.80 +
+                                    clamp((vec3(dot(Nt, Lfill)) + wP) / (1.0 + wP), 0.0, 1.0) * 0.28 + 0.15;
+                        float glP = (zt > 6.5 && zt < 7.5) ? 1.0 : (zt > 8.5 ? 0.5 : 0.0);
+                        float rimP = 1.0 - clamp(dot(Nt, V), 0.0, 1.0);
+                        float spP = pow(max(dot(Nt, normalize(Lkey + V)), 0.0), mix(22.0, 70.0, glP)) * mix(0.13, 0.36, glP) * (1.0 - hairP) +
+                                    pow(rimP, 4.0) * 0.06;
+                        // Light glowing through the skin on the shadowed side, as through hers.
+                        vec3 sssP = albP * vec3(0.22, 0.07, 0.04) * (1.0 - max(dot(Nt, Lkey), 0.0));
+                        albT2 = albP * difP + sssP + vec3(spP) + vec3(0.12, 0.04, 0.03) * rimP * rimP;
+                    }
+                    bool glossT = zt < 1.5 || zt > 3.5;
+                    vec3 albT = zt > 4.5 ? vec3(0.50, 0.15, 0.35) : zt > 3.5 ? vec3(0.70, 0.27, 0.52) :
+                        (zt < 0.5 ? vec3(0.55, 0.17, 0.38) : (zt < 1.5 ? vec3(0.80, 0.78, 0.84) : vec3(0.92, 0.91, 0.88)));
+                    if (zt > 4.5) {
+                        // Scrotum: fine wrinkles running round it, a little darker in their folds.
+                        float wr = vnoise3(vec3(vMat.x * 46.0, vMat.y * 14.0, 5.1)) * 0.65 + vnoise3(vec3(vMat.x * 110.0, vMat.y * 30.0, 2.7)) * 0.35;
+                        albT *= 0.86 + 0.22 * wr;
+                    }
+                    if (!glossT) {
+                        // Cotton: fine fibre streaks and soft blotches; the string a little greyer.
+                        float fib = vnoise3(vec3(vMat.x * 60.0, vMat.y * 220.0, zt)) * 0.6 + vnoise3(vec3(vMat.x * 150.0, vMat.y * 30.0, 1.7)) * 0.4;
+                        albT *= (zt > 2.5 ? 0.90 : 0.95) + 0.08 * fib;
+                        if (zt < 2.5) {
+                            // Blood soaked in from the tip back, a ragged edge with a paler fringe.
+                            float cov = clamp(vMat.z, 0.0, 1.0) * 0.9;
+                            float edgeN = vMat.y + 0.18 * (vnoise3(vec3(vMat.x * 9.0, vMat.y * 7.0, 3.3)) - 0.5);
+                            float soak = (1.0 - smoothstep(cov - 0.06, cov + 0.04, edgeN)) * smoothstep(0.0, 0.05, vMat.z);
+                            float fringe = (1.0 - smoothstep(cov, cov + 0.12, edgeN)) * smoothstep(0.0, 0.05, vMat.z) * (1.0 - soak);
+                            albT = mix(albT, albT * vec3(1.0, 0.78, 0.78), fringe * 0.7);
+                            albT = mix(albT, mix(vec3(0.38, 0.03, 0.05), vec3(0.60, 0.09, 0.09), fib), soak * 0.92);
+                        }
+                    }
+                    float difT = max(dot(Nt, Lkey), 0.0) * 0.78 + max(dot(Nt, Lfill), 0.0) * 0.30 + 0.24;
+                    float specT = glossT
+                        ? pow(max(dot(Nt, normalize(Lkey + V)), 0.0), zt > 0.5 && zt < 1.5 ? 90.0 : 46.0) * (zt > 0.5 && zt < 1.5 ? 0.55 : 0.30) +
+                          pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 4.0) * 0.12
+                        : pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 3.0) * 0.10;
+                    vec3 colT = zt > 5.5 ? albT2 : albT * difT + vec3(specT);
+                    if (wetT > 0.01) {
+                        // Her wetness on it: a clear, slightly cloudy, slippery coat, patchy while it is first gathering and
+                        // whole when soaked, with thicker streaks and strands drawn along it and sharp wet highlights.
+                        float patchW = vnoise3(rqT * 3.0 + 9.1) * 0.6 + vnoise3(rqT * 9.0 + 2.3) * 0.4;
+                        float coverW = wetT * smoothstep(0.0, 0.35, patchW + wetT - 0.55);
+                        float streakW = smoothstep(0.62, 0.86, vnoise3(vec3(rqT.xy * 11.0, vMat.y * 3.5))) * coverW;
+                        vec3 Hw = normalize(Lkey + V);
+                        float specW = pow(max(dot(Nt, Hw), 0.0), 180.0) * 1.5 + pow(max(dot(Nt, normalize(Lfill + V)), 0.0), 90.0) * 0.40 +
+                                      pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 3.0) * 0.16;
+                        colT = mix(colT, colT * 0.90 + vec3(0.06, 0.06, 0.055), coverW * 0.55);
+                        colT += vec3(0.10, 0.10, 0.095) * streakW;
+                        colT += vec3(specW) * (coverW * (0.7 + 0.6 * streakW));
+                    }
+                    gl_FragColor = vec4(pow(clamp((colT / (colT + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), 1.0);
+                    return;
+                }
+
         """
 
         private const val FRAGMENT_SHADER_PART_1A2 = """
@@ -3705,42 +3800,6 @@ class VulvaGlTextureView(
                     vec3 colU = vec3(0.97, 0.94, 0.74) * (0.66 + 0.40 * max(dot(Nu, Lkey), 0.0)) + vec3(specU);
                     float alphaU = clamp(mix(0.22 + 0.46 * fresU, 0.20 * (1.0 - smoothstep(0.75, 1.0, vMat.y)), puddleU) + specU * 0.6, 0.0, 0.85);
                     gl_FragColor = vec4(pow(clamp((colU / (colU + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), alphaU);
-                    return;
-                }
-                if (uMaterialType > 10.5) {
-                    // Vibrator, dildo or tampon. vMat: x round, y along (0 tip), z the tampon's blood (0..1);
-                    // w zone: 0 silicone, 1 trim, 2 cotton, 3 string, 4 the dildo's glans, 5 its scrotum.
-                    vec3 Nt = dot(N, V) < 0.0 ? -N : N;
-                    float zt = vMat.w;
-                    bool glossT = zt < 1.5 || zt > 3.5;
-                    vec3 albT = zt > 4.5 ? vec3(0.50, 0.15, 0.35) : zt > 3.5 ? vec3(0.70, 0.27, 0.52) :
-                        (zt < 0.5 ? vec3(0.55, 0.17, 0.38) : (zt < 1.5 ? vec3(0.80, 0.78, 0.84) : vec3(0.92, 0.91, 0.88)));
-                    if (zt > 4.5) {
-                        // Scrotum: fine wrinkles running round it, a little darker in their folds.
-                        float wr = vnoise3(vec3(vMat.x * 46.0, vMat.y * 14.0, 5.1)) * 0.65 + vnoise3(vec3(vMat.x * 110.0, vMat.y * 30.0, 2.7)) * 0.35;
-                        albT *= 0.86 + 0.22 * wr;
-                    }
-                    if (!glossT) {
-                        // Cotton: fine fibre streaks and soft blotches; the string a little greyer.
-                        float fib = vnoise3(vec3(vMat.x * 60.0, vMat.y * 220.0, zt)) * 0.6 + vnoise3(vec3(vMat.x * 150.0, vMat.y * 30.0, 1.7)) * 0.4;
-                        albT *= (zt > 2.5 ? 0.90 : 0.95) + 0.08 * fib;
-                        if (zt < 2.5) {
-                            // Blood soaked in from the tip back, a ragged edge with a paler fringe.
-                            float cov = clamp(vMat.z, 0.0, 1.0) * 0.9;
-                            float edgeN = vMat.y + 0.18 * (vnoise3(vec3(vMat.x * 9.0, vMat.y * 7.0, 3.3)) - 0.5);
-                            float soak = (1.0 - smoothstep(cov - 0.06, cov + 0.04, edgeN)) * smoothstep(0.0, 0.05, vMat.z);
-                            float fringe = (1.0 - smoothstep(cov, cov + 0.12, edgeN)) * smoothstep(0.0, 0.05, vMat.z) * (1.0 - soak);
-                            albT = mix(albT, albT * vec3(1.0, 0.78, 0.78), fringe * 0.7);
-                            albT = mix(albT, mix(vec3(0.38, 0.03, 0.05), vec3(0.60, 0.09, 0.09), fib), soak * 0.92);
-                        }
-                    }
-                    float difT = max(dot(Nt, Lkey), 0.0) * 0.78 + max(dot(Nt, Lfill), 0.0) * 0.30 + 0.24;
-                    float specT = glossT
-                        ? pow(max(dot(Nt, normalize(Lkey + V)), 0.0), zt > 0.5 && zt < 1.5 ? 90.0 : 46.0) * (zt > 0.5 && zt < 1.5 ? 0.55 : 0.30) +
-                          pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 4.0) * 0.12
-                        : pow(1.0 - clamp(dot(Nt, V), 0.0, 1.0), 3.0) * 0.10;
-                    vec3 colT = albT * difT + vec3(specT);
-                    gl_FragColor = vec4(pow(clamp((colT / (colT + vec3(0.72))) * 1.30, 0.0, 1.0), vec3(1.01)), 1.0);
                     return;
                 }
                 if (uMaterialType > 9.5) {

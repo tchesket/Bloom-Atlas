@@ -84,6 +84,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -1067,6 +1068,9 @@ private const val URINE_PUDDLE_FILL_SEC = 6.5f
 private const val URINE_SOAK_SEC = 30f
 /** "Creampie": how long wiping it away takes. */
 private const val CREAMPIE_WIPE_SEC = 1.2f
+/** The penis: how long after coming before he can again, and how far drawn back before it seeps out of her. */
+private const val PENIS_REFRACTORY_MS = 6000L
+private const val PENIS_SEEP_INSERT = 0.30f
 
 @Composable
 fun InteractiveVulva3DCanvas(
@@ -1168,6 +1172,12 @@ fun InteractiveVulva3DCanvas(
     val canalToyInsert = remember(sessionState) { Animatable(0f) }
     val canalToyBuzz = remember(sessionState) { mutableFloatStateOf(0f) }
     val canalToyStain = remember(sessionState) { mutableFloatStateOf(0f) }
+    // Her wetness on the item (0..1) and how much of it has been inside her; the penis's throb as it comes.
+    val canalToyWet = remember(sessionState) { mutableFloatStateOf(0f) }
+    val canalToyWetReach = remember(sessionState) { mutableFloatStateOf(0f) }
+    val canalToyThrob = remember(sessionState) { mutableFloatStateOf(0f) }
+    // The penis has come in her and it has not yet seeped out (it does once he is drawn back).
+    var penisLoadPending by remember(sessionState) { mutableStateOf(false) }
     val urineFlow = remember(sessionState) { mutableFloatStateOf(0f) }
     val urinePhase = remember(sessionState) { mutableFloatStateOf(0f) }
     val urinePuddle = remember(sessionState) { mutableFloatStateOf(0f) }
@@ -1177,6 +1187,8 @@ fun InteractiveVulva3DCanvas(
     val creampiePulse = remember(sessionState) { mutableFloatStateOf(0f) }
     val creampiePhase = remember(sessionState) { mutableFloatStateOf(0f) }
     var creampieActive by remember(sessionState) { mutableStateOf(false) }
+    // When each load in her started to seep out (nanoTime), oldest first; up to three stack.
+    val creampieLoads = remember(sessionState) { mutableStateListOf<Long>() }
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
@@ -1604,6 +1616,9 @@ fun InteractiveVulva3DCanvas(
             canalToyInsert = canalToyInsert,
             canalToyBuzz = canalToyBuzz,
             canalToyStain = canalToyStain,
+            canalToyWet = canalToyWet,
+            canalToyWetReach = canalToyWetReach,
+            canalToyThrob = canalToyThrob,
             urineFlow = urineFlow,
             urinePhase = urinePhase,
             urinePuddle = urinePuddle,
@@ -2632,6 +2647,15 @@ fun InteractiveVulva3DCanvas(
     LaunchedEffect(canalToy) {
         canalToyInsert.snapTo(0f)
         canalToyStain.floatValue = 0f
+        // A fresh item is dry. A penis taken away after coming in her leaves its load to seep out.
+        canalToyWet.floatValue = 0f
+        canalToyWetReach.floatValue = 0f
+        canalToyThrob.floatValue = 0f
+        if (canalToy != BlossomCanalToyBuilder.PENIS && penisLoadPending) {
+            penisLoadPending = false
+            if (creampieLoads.size < BlossomCreampieBuilder.MAX_LOADS) creampieLoads.add(System.nanoTime())
+            creampieActive = true
+        }
         if (canalToy != BlossomCanalToyBuilder.VIBRATOR && vibratorOn) vibratorOn = false
         if (canalToy != BlossomCanalToyBuilder.TAMPON) return@LaunchedEffect
         var wasIn = false
@@ -2662,6 +2686,11 @@ fun InteractiveVulva3DCanvas(
         var lastStimMs = 0L
         var lastBuzzMs = 0L
         var phase = 0f
+        var wet = canalToyWet.floatValue
+        var reach = canalToyWetReach.floatValue
+        val strokeCounter = PenisStrokeCounter()
+        var throbStartNs = 0L
+        var refractoryUntilMs = 0L
         while (true) {
             delay(16L)
             val nowNs = System.nanoTime()
@@ -2669,8 +2698,37 @@ fun InteractiveVulva3DCanvas(
             lastNs = nowNs
             val ins = canalToyInsert.value
             speed += ((ins - lastIns) / dtSec - speed) * min(1f, dtSec * 10f)
+            // Her wetness gathers on whatever has been inside her, a little more with every stroke in and out.
+            wet = BlossomCanalToyBuilder.wetAfter(wet, ins - lastIns)
+            reach = max(reach, BlossomCanalToyBuilder.tipDepth(canalToy, ins))
+            if (abs(wet - canalToyWet.floatValue) > 0.004f) canalToyWet.floatValue = wet
+            if (abs(reach - canalToyWetReach.floatValue) > 0.004f) canalToyWetReach.floatValue = reach
             lastIns = ins
             val nowMs = System.currentTimeMillis()
+            if (canalToy == BlossomCanalToyBuilder.PENIS) {
+                // Enough quick, full thrusts and he comes in her (up to three loads stack); he throbs as he does,
+                // and it seeps out of her once he is drawn back.
+                val loadsInHer = creampieLoads.size + (if (penisLoadPending) 1 else 0)
+                if (strokeCounter.onInsert(ins, nowMs) && nowMs >= refractoryUntilMs &&
+                    loadsInHer < BlossomCreampieBuilder.MAX_LOADS
+                ) {
+                    penisLoadPending = true
+                    refractoryUntilMs = nowMs + PENIS_REFRACTORY_MS
+                    throbStartNs = nowNs
+                }
+                val tThrob = if (throbStartNs != 0L) (nowNs - throbStartNs) / 1_000_000_000f else 99f
+                val throb = BlossomCanalToyBuilder.penisThrobAt(tThrob)
+                if (abs(throb - canalToyThrob.floatValue) > 0.003f || (throb < 0.003f && canalToyThrob.floatValue != 0f)) {
+                    canalToyThrob.floatValue = if (throb < 0.003f) 0f else throb
+                }
+                if (penisLoadPending && tThrob > 1.2f && ins < PENIS_SEEP_INSERT &&
+                    creampieLoads.size < BlossomCreampieBuilder.MAX_LOADS
+                ) {
+                    penisLoadPending = false
+                    creampieLoads.add(System.nanoTime())
+                    creampieActive = true
+                }
+            }
             if (vib) {
                 phase = (phase + 1.37f) % 997f
                 canalToyBuzz.floatValue = phase + 0.5f
@@ -2776,7 +2834,7 @@ fun InteractiveVulva3DCanvas(
     // "Creampie" (Actions menu): semen seeps from the opening in a handful of gushes, each smaller than the last, pools
     // at the fourchette and creeps down over the perineum toward the cleft. It stays until the action is tapped again,
     // when it is wiped away over a second or so.
-    LaunchedEffect(creampieActive) {
+    LaunchedEffect(creampieActive, creampieLoads.size) {
         if (!creampieActive) {
             while (creampieAmount.floatValue > 0f) {
                 delay(16L)
@@ -2784,27 +2842,37 @@ fun InteractiveVulva3DCanvas(
                 creampiePulse.floatValue = 0f
             }
             creampieFront.floatValue = 0f
+            creampieLoads.clear()
             return@LaunchedEffect
         }
-        creampieAmount.floatValue = 0f
-        creampieFront.floatValue = 0f
-        val startNs = System.nanoTime()
-        var lastNs = startNs
+        // The action alone brings one load; a penis adds its own (up to three, each seeping out on its own clock).
+        if (creampieLoads.isEmpty()) {
+            creampieLoads.add(System.nanoTime())
+            return@LaunchedEffect
+        }
+        var lastNs = System.nanoTime()
         while (true) {
             delay(16L)
             val nowNs = System.nanoTime()
             val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
             lastNs = nowNs
-            val t = (nowNs - startNs) / 1_000_000_000f
-            val amount = max(creampieAmount.floatValue, BlossomCreampieBuilder.amountAt(t))
-            val pulse = BlossomCreampieBuilder.pulseAt(t)
+            var sum = 0f
+            var pulse = 0f
+            var allOut = true
+            for (start in creampieLoads) {
+                val t = (nowNs - start) / 1_000_000_000f
+                sum += BlossomCreampieBuilder.amountAt(t)
+                pulse = max(pulse, BlossomCreampieBuilder.pulseAt(t))
+                if (t <= BlossomCreampieBuilder.DURATION_SEC) allOut = false
+            }
+            val amount = max(creampieAmount.floatValue, sum)
             val front = BlossomCreampieBuilder.advanceFront(creampieFront.floatValue, amount, pulse, dt)
-            val settled = t > BlossomCreampieBuilder.DURATION_SEC && front == creampieFront.floatValue
+            val settled = allOut && front == creampieFront.floatValue
             creampieAmount.floatValue = amount
             creampiePulse.floatValue = pulse
             creampieFront.floatValue = front
             creampiePhase.floatValue = creampiePhase.floatValue + dt
-            // Once all of it is out and the run has stopped, nothing moves until it is wiped.
+            // Once all of it is out and the run has stopped, nothing moves until it is wiped (or another load comes).
             if (settled) break
         }
     }
@@ -7172,6 +7240,9 @@ fun InteractiveVulva3DCanvas(
                                                 canalToyInsert = canalToyInsert.value,
                                                 canalToyBuzz = canalToyBuzz.floatValue,
                                                 canalToyStain = canalToyStain.floatValue,
+                                                canalToyWet = canalToyWet.floatValue,
+                                                canalToyWetReach = canalToyWetReach.floatValue,
+                                                canalToyThrob = canalToyThrob.floatValue,
                                                 urineFlow = urineFlow.floatValue,
                                                 urinePhase = urinePhase.floatValue,
                                                 urinePuddle = urinePuddle.floatValue,
@@ -8002,6 +8073,19 @@ fun InteractiveVulva3DCanvas(
                                     tap()
                                 }
                                 VulvaBetaToggleRow(
+                                    "Penis", "Lifelike. Press and hold its base, then drag to slide it in. Thrust it in and out quickly and he comes inside her (up to three times)",
+                                    canalToy == BlossomCanalToyBuilder.PENIS, "toggle_blossom_penis", compact = true
+                                ) {
+                                    if (canalToy == BlossomCanalToyBuilder.PENIS) {
+                                        canalToy = BlossomCanalToyBuilder.NONE
+                                    } else {
+                                        canalToy = BlossomCanalToyBuilder.PENIS
+                                        showSpeculum = false
+                                        showExperimentalLegs = true
+                                    }
+                                    tap()
+                                }
+                                VulvaBetaToggleRow(
                                     "Tampon", "Press and hold its string, then drag to slide it in or out",
                                     canalToy == BlossomCanalToyBuilder.TAMPON, "toggle_blossom_tampon", compact = true
                                 ) {
@@ -8215,7 +8299,11 @@ fun InteractiveVulva3DCanvas(
                                 ) {
                                     // Tapping it again wipes it away.
                                     MovementChoicePill(
-                                        label = if (creampieActive) "Creampie (On)" else "Creampie",
+                                        label = when {
+                                            !creampieActive -> "Creampie"
+                                            creampieLoads.size > 1 -> "Creampie (x${creampieLoads.size})"
+                                            else -> "Creampie (On)"
+                                        },
                                         selected = creampieActive,
                                         tag = "movements_creampie",
                                         onClick = {
@@ -10143,6 +10231,9 @@ private class BlossomViewportAnimatables(
     val canalToyInsert: Animatable<Float, AnimationVector1D>,
     val canalToyBuzz: androidx.compose.runtime.MutableFloatState,
     val canalToyStain: androidx.compose.runtime.MutableFloatState,
+    val canalToyWet: androidx.compose.runtime.MutableFloatState,
+    val canalToyWetReach: androidx.compose.runtime.MutableFloatState,
+    val canalToyThrob: androidx.compose.runtime.MutableFloatState,
     val urineFlow: androidx.compose.runtime.MutableFloatState,
     val urinePhase: androidx.compose.runtime.MutableFloatState,
     val urinePuddle: androidx.compose.runtime.MutableFloatState,
@@ -10467,6 +10558,9 @@ private fun BlossomGlViewportSync(
         canalToyInsert = animatables.canalToyInsert.value,
         canalToyBuzz = animatables.canalToyBuzz.floatValue,
         canalToyStain = animatables.canalToyStain.floatValue,
+        canalToyWet = animatables.canalToyWet.floatValue,
+        canalToyWetReach = animatables.canalToyWetReach.floatValue,
+        canalToyThrob = animatables.canalToyThrob.floatValue,
         urineFlow = animatables.urineFlow.floatValue,
         urinePhase = animatables.urinePhase.floatValue,
         urinePuddle = animatables.urinePuddle.floatValue,
