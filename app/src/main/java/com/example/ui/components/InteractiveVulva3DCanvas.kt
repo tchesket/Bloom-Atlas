@@ -84,6 +84,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -1019,7 +1020,10 @@ private data class Pointer3DTrack(
     var specHoldActive: Boolean = false,
     var specHoldJob: Job? = null,
     /** When the finger went down (a short, still press on the vibrator is a tap). */
-    val downMs: Long = System.currentTimeMillis()
+    val downMs: Long = System.currentTimeMillis(),
+    /** The labia pull this finger holds: side 0 left, 1 right, and which of that side's two pulls; -1 for none yet. */
+    var pullSide: Int = -1,
+    var pullSlot: Int = -1
 )
 
 /** Tampon: well in past this insertion, pulled out below this one; each such pull-out adds this much blood. */
@@ -1064,6 +1068,9 @@ private const val URINE_PUDDLE_FILL_SEC = 6.5f
 private const val URINE_SOAK_SEC = 30f
 /** "Creampie": how long wiping it away takes. */
 private const val CREAMPIE_WIPE_SEC = 1.2f
+/** The penis: how long after coming before he can again, and how far drawn back before it seeps out of her. */
+private const val PENIS_REFRACTORY_MS = 6000L
+private const val PENIS_SEEP_INSERT = 0.30f
 
 @Composable
 fun InteractiveVulva3DCanvas(
@@ -1134,6 +1141,17 @@ fun InteractiveVulva3DCanvas(
     val rightPullY = remember(sessionState) { Animatable(0f) }
     val leftPullAnchor = remember(sessionState) { Animatable(0f) }
     val rightPullAnchor = remember(sessionState) { Animatable(0f) }
+    // A second finger on the same side holds its own pull, so a labium can be stretched in two places at once.
+    val leftPull2X = remember(sessionState) { Animatable(0f) }
+    val leftPull2Y = remember(sessionState) { Animatable(0f) }
+    val rightPull2X = remember(sessionState) { Animatable(0f) }
+    val rightPull2Y = remember(sessionState) { Animatable(0f) }
+    val leftPull2Anchor = remember(sessionState) { Animatable(0f) }
+    val rightPull2Anchor = remember(sessionState) { Animatable(0f) }
+    // The four pulls by index (side * 2 + slot: left first, then right).
+    val labiaPullXs = remember(sessionState) { arrayOf(leftPullX, leftPull2X, rightPullX, rightPull2X) }
+    val labiaPullYs = remember(sessionState) { arrayOf(leftPullY, leftPull2Y, rightPullY, rightPull2Y) }
+    val labiaPullAnchors = remember(sessionState) { arrayOf(leftPullAnchor, leftPull2Anchor, rightPullAnchor, rightPull2Anchor) }
     val leftBreastX = remember(sessionState) { Animatable(sessionState.leftBreastX) }
     val leftBreastY = remember(sessionState) { Animatable(sessionState.leftBreastY) }
     val rightBreastX = remember(sessionState) { Animatable(sessionState.rightBreastX) }
@@ -1154,6 +1172,12 @@ fun InteractiveVulva3DCanvas(
     val canalToyInsert = remember(sessionState) { Animatable(0f) }
     val canalToyBuzz = remember(sessionState) { mutableFloatStateOf(0f) }
     val canalToyStain = remember(sessionState) { mutableFloatStateOf(0f) }
+    // Her wetness on the item (0..1) and how much of it has been inside her; the penis's throb as it comes.
+    val canalToyWet = remember(sessionState) { mutableFloatStateOf(0f) }
+    val canalToyWetReach = remember(sessionState) { mutableFloatStateOf(0f) }
+    val canalToyThrob = remember(sessionState) { mutableFloatStateOf(0f) }
+    // The penis has come in her and it has not yet seeped out (it does once he is drawn back).
+    var penisLoadPending by remember(sessionState) { mutableStateOf(false) }
     val urineFlow = remember(sessionState) { mutableFloatStateOf(0f) }
     val urinePhase = remember(sessionState) { mutableFloatStateOf(0f) }
     val urinePuddle = remember(sessionState) { mutableFloatStateOf(0f) }
@@ -1163,6 +1187,8 @@ fun InteractiveVulva3DCanvas(
     val creampiePulse = remember(sessionState) { mutableFloatStateOf(0f) }
     val creampiePhase = remember(sessionState) { mutableFloatStateOf(0f) }
     var creampieActive by remember(sessionState) { mutableStateOf(false) }
+    // When each load in her started to seep out (nanoTime), oldest first; up to three stack.
+    val creampieLoads = remember(sessionState) { mutableStateListOf<Long>() }
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
@@ -1568,6 +1594,12 @@ fun InteractiveVulva3DCanvas(
             rightPullY = rightPullY,
             leftPullAnchor = leftPullAnchor,
             rightPullAnchor = rightPullAnchor,
+            leftPull2X = leftPull2X,
+            leftPull2Y = leftPull2Y,
+            rightPull2X = rightPull2X,
+            rightPull2Y = rightPull2Y,
+            leftPull2Anchor = leftPull2Anchor,
+            rightPull2Anchor = rightPull2Anchor,
             leftBreastX = leftBreastX,
             leftBreastY = leftBreastY,
             rightBreastX = rightBreastX,
@@ -1584,6 +1616,9 @@ fun InteractiveVulva3DCanvas(
             canalToyInsert = canalToyInsert,
             canalToyBuzz = canalToyBuzz,
             canalToyStain = canalToyStain,
+            canalToyWet = canalToyWet,
+            canalToyWetReach = canalToyWetReach,
+            canalToyThrob = canalToyThrob,
             urineFlow = urineFlow,
             urinePhase = urinePhase,
             urinePuddle = urinePuddle,
@@ -1818,7 +1853,7 @@ fun InteractiveVulva3DCanvas(
     // Pull under the finger off: the pulled tissue returns to rest.
     LaunchedEffect(vulvaRealism.pullUnderFinger) {
         if (!vulvaRealism.pullUnderFinger) {
-            for (pull in listOf(leftPullX, leftPullY, rightPullX, rightPullY)) if (pull.value != 0f) pull.snapTo(0f)
+            for (pull in labiaPullXs + labiaPullYs) if (pull.value != 0f) pull.snapTo(0f)
         }
     }
 
@@ -1880,10 +1915,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { leftInnerOpen.animateTo(innerRestTarget, tissueSpring) }
         coroutineScope.launch { rightInnerOpen.animateTo(innerRestTarget, tissueSpring) }
         coroutineScope.launch { hoodRetraction.animateTo(hoodRestTarget, tissueSpring) }
-        coroutineScope.launch { leftPullX.animateTo(0f, tissueSpring) }
-        coroutineScope.launch { leftPullY.animateTo(0f, tissueSpring) }
-        coroutineScope.launch { rightPullX.animateTo(0f, tissueSpring) }
-        coroutineScope.launch { rightPullY.animateTo(0f, tissueSpring) }
+        for (pull in labiaPullXs + labiaPullYs) coroutineScope.launch { pull.animateTo(0f, tissueSpring) }
         coroutineScope.launch {
             leftBreastX.animateTo(if (leftBreastHeld) +BlossomArmIkRig.BREAST_GRAB_SHIFT_X_MAG else 0f, breastSpring)
         }
@@ -2615,6 +2647,15 @@ fun InteractiveVulva3DCanvas(
     LaunchedEffect(canalToy) {
         canalToyInsert.snapTo(0f)
         canalToyStain.floatValue = 0f
+        // A fresh item is dry. A penis taken away after coming in her leaves its load to seep out.
+        canalToyWet.floatValue = 0f
+        canalToyWetReach.floatValue = 0f
+        canalToyThrob.floatValue = 0f
+        if (canalToy != BlossomCanalToyBuilder.PENIS && penisLoadPending) {
+            penisLoadPending = false
+            if (creampieLoads.size < BlossomCreampieBuilder.MAX_LOADS) creampieLoads.add(System.nanoTime())
+            creampieActive = true
+        }
         if (canalToy != BlossomCanalToyBuilder.VIBRATOR && vibratorOn) vibratorOn = false
         if (canalToy != BlossomCanalToyBuilder.TAMPON) return@LaunchedEffect
         var wasIn = false
@@ -2645,6 +2686,11 @@ fun InteractiveVulva3DCanvas(
         var lastStimMs = 0L
         var lastBuzzMs = 0L
         var phase = 0f
+        var wet = canalToyWet.floatValue
+        var reach = canalToyWetReach.floatValue
+        val strokeCounter = PenisStrokeCounter()
+        var throbStartNs = 0L
+        var refractoryUntilMs = 0L
         while (true) {
             delay(16L)
             val nowNs = System.nanoTime()
@@ -2652,8 +2698,37 @@ fun InteractiveVulva3DCanvas(
             lastNs = nowNs
             val ins = canalToyInsert.value
             speed += ((ins - lastIns) / dtSec - speed) * min(1f, dtSec * 10f)
+            // Her wetness gathers on whatever has been inside her, a little more with every stroke in and out.
+            wet = BlossomCanalToyBuilder.wetAfter(wet, ins - lastIns)
+            reach = max(reach, BlossomCanalToyBuilder.tipDepth(canalToy, ins))
+            if (abs(wet - canalToyWet.floatValue) > 0.004f) canalToyWet.floatValue = wet
+            if (abs(reach - canalToyWetReach.floatValue) > 0.004f) canalToyWetReach.floatValue = reach
             lastIns = ins
             val nowMs = System.currentTimeMillis()
+            if (canalToy == BlossomCanalToyBuilder.PENIS) {
+                // Enough quick, full thrusts and he comes in her (up to three loads stack); he throbs as he does,
+                // and it seeps out of her once he is drawn back.
+                val loadsInHer = creampieLoads.size + (if (penisLoadPending) 1 else 0)
+                if (strokeCounter.onInsert(ins, nowMs) && nowMs >= refractoryUntilMs &&
+                    loadsInHer < BlossomCreampieBuilder.MAX_LOADS
+                ) {
+                    penisLoadPending = true
+                    refractoryUntilMs = nowMs + PENIS_REFRACTORY_MS
+                    throbStartNs = nowNs
+                }
+                val tThrob = if (throbStartNs != 0L) (nowNs - throbStartNs) / 1_000_000_000f else 99f
+                val throb = BlossomCanalToyBuilder.penisThrobAt(tThrob)
+                if (abs(throb - canalToyThrob.floatValue) > 0.003f || (throb < 0.003f && canalToyThrob.floatValue != 0f)) {
+                    canalToyThrob.floatValue = if (throb < 0.003f) 0f else throb
+                }
+                if (penisLoadPending && tThrob > 1.2f && ins < PENIS_SEEP_INSERT &&
+                    creampieLoads.size < BlossomCreampieBuilder.MAX_LOADS
+                ) {
+                    penisLoadPending = false
+                    creampieLoads.add(System.nanoTime())
+                    creampieActive = true
+                }
+            }
             if (vib) {
                 phase = (phase + 1.37f) % 997f
                 canalToyBuzz.floatValue = phase + 0.5f
@@ -2759,7 +2834,7 @@ fun InteractiveVulva3DCanvas(
     // "Creampie" (Actions menu): semen seeps from the opening in a handful of gushes, each smaller than the last, pools
     // at the fourchette and creeps down over the perineum toward the cleft. It stays until the action is tapped again,
     // when it is wiped away over a second or so.
-    LaunchedEffect(creampieActive) {
+    LaunchedEffect(creampieActive, creampieLoads.size) {
         if (!creampieActive) {
             while (creampieAmount.floatValue > 0f) {
                 delay(16L)
@@ -2767,27 +2842,37 @@ fun InteractiveVulva3DCanvas(
                 creampiePulse.floatValue = 0f
             }
             creampieFront.floatValue = 0f
+            creampieLoads.clear()
             return@LaunchedEffect
         }
-        creampieAmount.floatValue = 0f
-        creampieFront.floatValue = 0f
-        val startNs = System.nanoTime()
-        var lastNs = startNs
+        // The action alone brings one load; a penis adds its own (up to three, each seeping out on its own clock).
+        if (creampieLoads.isEmpty()) {
+            creampieLoads.add(System.nanoTime())
+            return@LaunchedEffect
+        }
+        var lastNs = System.nanoTime()
         while (true) {
             delay(16L)
             val nowNs = System.nanoTime()
             val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
             lastNs = nowNs
-            val t = (nowNs - startNs) / 1_000_000_000f
-            val amount = max(creampieAmount.floatValue, BlossomCreampieBuilder.amountAt(t))
-            val pulse = BlossomCreampieBuilder.pulseAt(t)
+            var sum = 0f
+            var pulse = 0f
+            var allOut = true
+            for (start in creampieLoads) {
+                val t = (nowNs - start) / 1_000_000_000f
+                sum += BlossomCreampieBuilder.amountAt(t)
+                pulse = max(pulse, BlossomCreampieBuilder.pulseAt(t))
+                if (t <= BlossomCreampieBuilder.DURATION_SEC) allOut = false
+            }
+            val amount = max(creampieAmount.floatValue, sum)
             val front = BlossomCreampieBuilder.advanceFront(creampieFront.floatValue, amount, pulse, dt)
-            val settled = t > BlossomCreampieBuilder.DURATION_SEC && front == creampieFront.floatValue
+            val settled = allOut && front == creampieFront.floatValue
             creampieAmount.floatValue = amount
             creampiePulse.floatValue = pulse
             creampieFront.floatValue = front
             creampiePhase.floatValue = creampiePhase.floatValue + dt
-            // Once all of it is out and the run has stopped, nothing moves until it is wiped.
+            // Once all of it is out and the run has stopped, nothing moves until it is wiped (or another load comes).
             if (settled) break
         }
     }
@@ -6943,6 +7028,13 @@ fun InteractiveVulva3DCanvas(
                                                     if (gone.plugHoldActive) {
                                                         buttPlugHeld = tracks.values.any { it.plugHoldActive }
                                                     }
+                                                    // One finger lifted while another stays down: only its pull springs back.
+                                                    if (gone.pullSlot >= 0 && tracks.values.none { it.pullSide == gone.pullSide && it.pullSlot == gone.pullSlot }) {
+                                                        val k = gone.pullSide * 2 + gone.pullSlot
+                                                        val back = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)
+                                                        coroutineScope.launch { labiaPullXs[k].animateTo(0f, back) }
+                                                        coroutineScope.launch { labiaPullYs[k].animateTo(0f, back) }
+                                                    }
                                                 }
                                             }
                                         }
@@ -7036,11 +7128,9 @@ fun InteractiveVulva3DCanvas(
                                         var dLeftInner = 0f
                                         var dRightInner = 0f
                                         var dHood = 0f
-                                        var dLeftPullX = 0f
-                                        var dLeftPullY = 0f
-                                        var dRightPullX = 0f
-                                        var dRightPullY = 0f
-                                        var pullAnchorNormY = -1f
+                                        // Pull deltas for the four pulls ((side * 2 + slot) * 2 + x/y) and where each was grabbed.
+                                        val dPull = FloatArray(8)
+                                        val pullAnchorNormY = FloatArray(4) { -1f }
                                         var dLeftBreastX = 0f
                                         var dLeftBreastY = 0f
                                         var dRightBreastX = 0f
@@ -7097,6 +7187,12 @@ fun InteractiveVulva3DCanvas(
                                                 rightPullX = rightPullX.value,
                                                 rightPullY = rightPullY.value,
                                                 rightPullAnchorY = rightPullAnchor.value,
+                                                leftPull2X = leftPull2X.value,
+                                                leftPull2Y = leftPull2Y.value,
+                                                leftPull2AnchorY = leftPull2Anchor.value,
+                                                rightPull2X = rightPull2X.value,
+                                                rightPull2Y = rightPull2Y.value,
+                                                rightPull2AnchorY = rightPull2Anchor.value,
                                                 leftBreastX = leftBreastX.value,
                                                 leftBreastY = leftBreastY.value,
                                                 rightBreastX = rightBreastX.value,
@@ -7144,6 +7240,9 @@ fun InteractiveVulva3DCanvas(
                                                 canalToyInsert = canalToyInsert.value,
                                                 canalToyBuzz = canalToyBuzz.floatValue,
                                                 canalToyStain = canalToyStain.floatValue,
+                                                canalToyWet = canalToyWet.floatValue,
+                                                canalToyWetReach = canalToyWetReach.floatValue,
+                                                canalToyThrob = canalToyThrob.floatValue,
                                                 urineFlow = urineFlow.floatValue,
                                                 urinePhase = urinePhase.floatValue,
                                                 urinePuddle = urinePuddle.floatValue,
@@ -7545,15 +7644,19 @@ fun InteractiveVulva3DCanvas(
                                                             if (latestVulvaRealism.pullUnderFinger) {
                                                                 // Pull under the finger: the tissue under the finger follows it in any direction, less
                                                                 // up and down than sideways (model units; the frame maps screen motion onto the vulva's axes).
+                                                                // Each finger holds its own pull: a second finger on the same side takes the
+                                                                // side's second pull, so the labium stretches in both places at once.
                                                                 val d = vulvaPullDragDelta(dxNorm, dyNorm, pullScale)
-                                                                if (existing.startNorm.x < 0.50f) {
-                                                                    dLeftPullX += d[0]
-                                                                    dLeftPullY += d[1]
-                                                                } else {
-                                                                    dRightPullX += d[0]
-                                                                    dRightPullY += d[1]
+                                                                if (existing.pullSlot < 0) {
+                                                                    val side = if (existing.startNorm.x < 0.50f) 0 else 1
+                                                                    val firstTaken = tracks.values.any { it !== existing && it.pullSide == side && it.pullSlot == 0 }
+                                                                    existing.pullSide = side
+                                                                    existing.pullSlot = if (firstTaken) 1 else 0
                                                                 }
-                                                                pullAnchorNormY = existing.startNorm.y
+                                                                val k = existing.pullSide * 2 + existing.pullSlot
+                                                                dPull[2 * k] += d[0]
+                                                                dPull[2 * k + 1] += d[1]
+                                                                pullAnchorNormY[k] = existing.startNorm.y
                                                             }
                                                             if (existing.startNorm.x < 0.50f) {
                                                                 val pull = -dxNorm
@@ -7621,22 +7724,22 @@ fun InteractiveVulva3DCanvas(
                                             }
                                         }
 
-                                        if (dLeftPullX != 0f || dLeftPullY != 0f || dRightPullX != 0f || dRightPullY != 0f) {
-                                            val anchorY = vulvaPullAnchorY(pullAnchorNormY)
-                                            // The pull resists like tissue: it follows the Elasticity setting, and the left side's outward is -x.
-                                            val pullRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
-                                            val nextL = vulvaPullStep(leftPullX.value, leftPullY.value, dLeftPullX, dLeftPullY, pullRes, -1f)
-                                            val nextR = vulvaPullStep(rightPullX.value, rightPullY.value, dRightPullX, dRightPullY, pullRes, 1f)
-                                            // A fresh grab (pull back near zero) re-anchors at the finger; an ongoing pull keeps its anchor.
-                                            val reLeft = dLeftPullX != 0f || dLeftPullY != 0f
-                                            val reRight = dRightPullX != 0f || dRightPullY != 0f
+                                        // The pull resists like tissue: it follows the Elasticity setting, and the left side's outward is -x.
+                                        val pullRes = latestBetaVulvaElasticity.coerceIn(0f, VULVA_ELASTIC_MAX_RESISTANCE)
+                                        for (k in 0 until 4) {
+                                            val dpx = dPull[2 * k]
+                                            val dpy = dPull[2 * k + 1]
+                                            if (dpx == 0f && dpy == 0f) continue
+                                            val px = labiaPullXs[k]
+                                            val py = labiaPullYs[k]
+                                            val next = vulvaPullStep(px.value, py.value, dpx, dpy, pullRes, if (k < 2) -1f else 1f)
+                                            // A fresh grab (pull back near zero) anchors at the finger; an ongoing pull keeps its anchor.
+                                            val fresh = hypot(px.value, py.value) < 0.004f
+                                            val anchorY = vulvaPullAnchorY(pullAnchorNormY[k])
                                             coroutineScope.launch {
-                                                if (reLeft && hypot(leftPullX.value, leftPullY.value) < 0.004f) leftPullAnchor.snapTo(anchorY)
-                                                if (reRight && hypot(rightPullX.value, rightPullY.value) < 0.004f) rightPullAnchor.snapTo(anchorY)
-                                                leftPullX.snapTo(nextL[0])
-                                                leftPullY.snapTo(nextL[1])
-                                                rightPullX.snapTo(nextR[0])
-                                                rightPullY.snapTo(nextR[1])
+                                                if (fresh) labiaPullAnchors[k].snapTo(anchorY)
+                                                px.snapTo(next[0])
+                                                py.snapTo(next[1])
                                             }
                                         }
 
@@ -7970,6 +8073,19 @@ fun InteractiveVulva3DCanvas(
                                     tap()
                                 }
                                 VulvaBetaToggleRow(
+                                    "Penis", "Lifelike. Press and hold its base, then drag to slide it in. Thrust it in and out quickly and he comes inside her (up to three times)",
+                                    canalToy == BlossomCanalToyBuilder.PENIS, "toggle_blossom_penis", compact = true
+                                ) {
+                                    if (canalToy == BlossomCanalToyBuilder.PENIS) {
+                                        canalToy = BlossomCanalToyBuilder.NONE
+                                    } else {
+                                        canalToy = BlossomCanalToyBuilder.PENIS
+                                        showSpeculum = false
+                                        showExperimentalLegs = true
+                                    }
+                                    tap()
+                                }
+                                VulvaBetaToggleRow(
                                     "Tampon", "Press and hold its string, then drag to slide it in or out",
                                     canalToy == BlossomCanalToyBuilder.TAMPON, "toggle_blossom_tampon", compact = true
                                 ) {
@@ -8183,7 +8299,11 @@ fun InteractiveVulva3DCanvas(
                                 ) {
                                     // Tapping it again wipes it away.
                                     MovementChoicePill(
-                                        label = if (creampieActive) "Creampie (On)" else "Creampie",
+                                        label = when {
+                                            !creampieActive -> "Creampie"
+                                            creampieLoads.size > 1 -> "Creampie (x${creampieLoads.size})"
+                                            else -> "Creampie (On)"
+                                        },
                                         selected = creampieActive,
                                         tag = "movements_creampie",
                                         onClick = {
@@ -10089,6 +10209,12 @@ private class BlossomViewportAnimatables(
     val rightPullY: Animatable<Float, AnimationVector1D>,
     val leftPullAnchor: Animatable<Float, AnimationVector1D>,
     val rightPullAnchor: Animatable<Float, AnimationVector1D>,
+    val leftPull2X: Animatable<Float, AnimationVector1D>,
+    val leftPull2Y: Animatable<Float, AnimationVector1D>,
+    val rightPull2X: Animatable<Float, AnimationVector1D>,
+    val rightPull2Y: Animatable<Float, AnimationVector1D>,
+    val leftPull2Anchor: Animatable<Float, AnimationVector1D>,
+    val rightPull2Anchor: Animatable<Float, AnimationVector1D>,
     val leftBreastX: Animatable<Float, AnimationVector1D>,
     val leftBreastY: Animatable<Float, AnimationVector1D>,
     val rightBreastX: Animatable<Float, AnimationVector1D>,
@@ -10105,6 +10231,9 @@ private class BlossomViewportAnimatables(
     val canalToyInsert: Animatable<Float, AnimationVector1D>,
     val canalToyBuzz: androidx.compose.runtime.MutableFloatState,
     val canalToyStain: androidx.compose.runtime.MutableFloatState,
+    val canalToyWet: androidx.compose.runtime.MutableFloatState,
+    val canalToyWetReach: androidx.compose.runtime.MutableFloatState,
+    val canalToyThrob: androidx.compose.runtime.MutableFloatState,
     val urineFlow: androidx.compose.runtime.MutableFloatState,
     val urinePhase: androidx.compose.runtime.MutableFloatState,
     val urinePuddle: androidx.compose.runtime.MutableFloatState,
@@ -10254,6 +10383,12 @@ private fun BlossomGlViewportSync(
         rightPullX = animatables.rightPullX.value,
         rightPullY = animatables.rightPullY.value,
         rightPullAnchorY = animatables.rightPullAnchor.value,
+        leftPull2X = animatables.leftPull2X.value,
+        leftPull2Y = animatables.leftPull2Y.value,
+        leftPull2AnchorY = animatables.leftPull2Anchor.value,
+        rightPull2X = animatables.rightPull2X.value,
+        rightPull2Y = animatables.rightPull2Y.value,
+        rightPull2AnchorY = animatables.rightPull2Anchor.value,
         leftBreastX = animatables.leftBreastX.value,
         leftBreastY = animatables.leftBreastY.value,
         rightBreastX = animatables.rightBreastX.value,
@@ -10423,6 +10558,9 @@ private fun BlossomGlViewportSync(
         canalToyInsert = animatables.canalToyInsert.value,
         canalToyBuzz = animatables.canalToyBuzz.floatValue,
         canalToyStain = animatables.canalToyStain.floatValue,
+        canalToyWet = animatables.canalToyWet.floatValue,
+        canalToyWetReach = animatables.canalToyWetReach.floatValue,
+        canalToyThrob = animatables.canalToyThrob.floatValue,
         urineFlow = animatables.urineFlow.floatValue,
         urinePhase = animatables.urinePhase.floatValue,
         urinePuddle = animatables.urinePuddle.floatValue,

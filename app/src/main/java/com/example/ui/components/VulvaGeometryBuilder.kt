@@ -176,6 +176,13 @@ data class VulvaDeformationState(
     val rightPullX: Float = 0f,
     val rightPullY: Float = 0f,
     val rightPullAnchorY: Float = 0f,
+    // A second finger on the same side: its own pull, grabbed at its own height (the two stretch the labium at once)
+    val leftPull2X: Float = 0f,
+    val leftPull2Y: Float = 0f,
+    val leftPull2AnchorY: Float = 0f,
+    val rightPull2X: Float = 0f,
+    val rightPull2Y: Float = 0f,
+    val rightPull2AnchorY: Float = 0f,
     // v27.0–v30.0 Photorealistic Visual Realism Beta toggles (all default false so baseline stays bit-identical)
     val betaRealismLayeredHair: Boolean = false,
     val betaRealismEyesAndLashes: Boolean = false,
@@ -305,6 +312,11 @@ data class VulvaDeformationState(
     val canalToyBuzz: Float = 0f,
     // Blood the tampon has picked up (0 clean .. 1 soaked), a little more each time it is pulled out
     val canalToyStain: Float = 0f,
+    // How wet the item is from her (0 dry .. 1 coated), and the length of it that has been inside her (its deepest
+    // tip depth past the opening); the penis's throb as it comes (0..1)
+    val canalToyWet: Float = 0f,
+    val canalToyWetReach: Float = 0f,
+    val canalToyThrob: Float = 0f,
     // "Urinate" action: how hard the stream runs (0 none .. 1 full), its animation clock (s), and the puddle (0..1)
     val urineFlow: Float = 0f,
     val urinePhase: Float = 0f,
@@ -610,6 +622,9 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBreastRightY = Float.NaN
     private var lastAppliedBreastSize = Float.NaN
     private var lastAppliedBreastSizeBoost = Float.NaN
+    // The breasts' armpit tail, carried with the skin under it while an arm is raised (see [followBreastTailToArms]).
+    private var breastTail: BreastTailFollow? = null
+    private var breastTailDirty = true
     private var lastVulvaLeftOuter = Float.NaN
     private var lastVulvaRightOuter = Float.NaN
     private var lastVulvaLeftInner = Float.NaN
@@ -651,7 +666,7 @@ class VulvaAnatomySceneMesh(
     private var lastVulvaBetaV3HoodMonsUpperBlend = false
     private var lastVulvaBetaV3HoodMonsUpperStrength = Float.NaN
     private var lastVulvaRealism = VulvaRealism()
-    private val lastLabiaPull = FloatArray(6)
+    private val lastLabiaPull = FloatArray(12)
     private var lastVulvaBetaV3IntroitusRoundness = Float.NaN
     private var lastVulvaSelfSpreadPose = Float.NaN
     private var lastVulvaRubW = 0f
@@ -1075,14 +1090,13 @@ class VulvaAnatomySceneMesh(
         var rubTy = 1f
         var rubDragX = 0f
         var rubDragY = 0f
-        // Experimental local labia pull (copied from the state when the switch is on and a pull is active)
+        // Experimental local labia pulls, up to three a side applied in turn: an item's parting at the opening, then
+        // each finger's pull at its own height. Entries are (x, y, anchor y); [pullLN]/[pullRN] count them.
         var pullActive = false
-        var pullLX = 0f
-        var pullLY = 0f
-        var pullLA = 0f
-        var pullRX = 0f
-        var pullRY = 0f
-        var pullRA = 0f
+        val pullL = FloatArray(9)
+        var pullLN = 0
+        val pullR = FloatArray(9)
+        var pullRN = 0
         var leftPadX = 0f
         var rightPadX = 0f
         var concavityActive = false
@@ -1199,12 +1213,15 @@ class VulvaAnatomySceneMesh(
     /** The vibrator or tampon in the canal (opaque, legs view only), its mesh per kind, and what it was built at. */
     var blossomCanalToyMeshes: List<DynamicGlMesh> = emptyList()
         private set
-    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(4)
+    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(BlossomCanalToyBuilder.PENIS + 1)
     private val canalToyWall = FloatArray(2)
     private var lastVulvaCanalToy = 0
     private var lastVulvaCanalToyInsert = 0f
     private var lastCanalToyBuzz = 0f
     private var lastCanalToyStain = 0f
+    private var lastCanalToyWet = 0f
+    private var lastCanalToyWetReach = 0f
+    private var lastCanalToyThrob = 0f
     /** The "Urinate" stream and puddle (blended, legs view only), and what they were last built at. */
     var blossomUrineMeshes: List<DynamicGlMesh> = emptyList()
         private set
@@ -1318,7 +1335,8 @@ class VulvaAnatomySceneMesh(
         blossomPalmsMesh = limbMisc[1] as DynamicGlMesh
         blossomHandsMesh = limbMisc[2] as DynamicGlMesh
         @Suppress("UNCHECKED_CAST")
-        val (nailsMesh, toeNailStartVert) = limbMisc[3] as Pair<DynamicGlMesh, Int>
+        val nailsPair = limbMisc[3] as Pair<DynamicGlMesh, Int>
+        val (nailsMesh, toeNailStartVert) = nailsPair
         blossomNailsMesh = nailsMesh
         blossomBreastsCache = limbMisc[4] as BlossomUpperBodyBuilder.BlossomBreastsCache
         examCushionMesh = limbMisc[5] as DynamicGlMesh
@@ -2142,9 +2160,11 @@ class VulvaAnatomySceneMesh(
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
             val effectiveEngorgement = resolveClitoralEngorgement(state)
             if (!vulvaNeedsUpdate && state.canalToy != 0 &&
-                (state.canalToyBuzz != lastCanalToyBuzz || state.canalToyStain != lastCanalToyStain)
+                (state.canalToyBuzz != lastCanalToyBuzz || state.canalToyStain != lastCanalToyStain ||
+                    state.canalToyWet != lastCanalToyWet || state.canalToyWetReach != lastCanalToyWetReach ||
+                    state.canalToyThrob != lastCanalToyThrob)
             ) {
-                // Vibrating, or the tampon's stain growing: only the item changes.
+                // Vibrating, the tampon's stain growing, getting wetter or throbbing: only the item changes.
                 updateCanalToy(state)
             }
             if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle) {
@@ -2747,6 +2767,7 @@ class VulvaAnatomySceneMesh(
                 lastAppliedClitoralRubAngleRad = state.clitoralRubAngleRad
                 lastAppliedClitoralRubRadiusScale = state.clitoralRubRadiusScale
             }
+            if (armPoseNeedsUpdate || breastTailDirty) followBreastTailToArms()
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
                 state.eyeBlink != lastAppliedEyeBlink ||
@@ -3178,6 +3199,8 @@ class VulvaAnatomySceneMesh(
         lastVulvaRealism = state.vulvaRealism
         lastLabiaPull[0] = state.leftPullX; lastLabiaPull[1] = state.leftPullY; lastLabiaPull[2] = state.leftPullAnchorY
         lastLabiaPull[3] = state.rightPullX; lastLabiaPull[4] = state.rightPullY; lastLabiaPull[5] = state.rightPullAnchorY
+        lastLabiaPull[6] = state.leftPull2X; lastLabiaPull[7] = state.leftPull2Y; lastLabiaPull[8] = state.leftPull2AnchorY
+        lastLabiaPull[9] = state.rightPull2X; lastLabiaPull[10] = state.rightPull2Y; lastLabiaPull[11] = state.rightPull2AnchorY
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
         lastVulvaButtPlugShow = state.showButtPlug
         lastVulvaButtPlugWithdraw = state.buttPlugWithdraw
@@ -3199,6 +3222,90 @@ class VulvaAnatomySceneMesh(
             state = s,
             computeNormals = ::computeGridNormals
         )
+        breastTail = null
+        breastTailDirty = true
+    }
+
+    /**
+     * The breasts' outer tail reaches up into the front of the armpit, over the body's own skin there. Raising an arm
+     * moves that skin (it partly follows the arm) but not the breasts, so the tail was left standing out of the armpit
+     * as a pale shard. Each tail vertex takes the displacement of the skinned body vertex nearest it at rest.
+     */
+    internal class BreastTailFollow(
+        val breast: IntArray,
+        val base: FloatArray,
+        val body: IntArray,
+        val bodyRest: FloatArray,
+        val weight: FloatArray
+    ) {
+        var applied = false
+    }
+
+    private fun buildBreastTailFollow(): BreastTailFollow? {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = blossomBreastsMesh.vertexData
+        val cache = blossomArmSkinCache
+        val rest = cache.bodyBasePosNorm
+        // Candidate body vertices: skinned, around the armpit.
+        val cand = ArrayList<Int>()
+        for (k in cache.bodyVertIndices.indices) {
+            val ax = abs(rest[k * 6]); val y = rest[k * 6 + 1]
+            if (ax in 0.80f..1.70f && y in 3.10f..4.70f) cand += k
+        }
+        if (cand.isEmpty()) return null
+        val bi = ArrayList<Int>(); val bk = ArrayList<Int>(); val bw = ArrayList<Float>()
+        for (i in 0 until blossomBreastsMesh.vertexCount) {
+            val x = b[i * stride]; val y = b[i * stride + 1]; val z = b[i * stride + 2]
+            val ax = abs(x)
+            val region = smoothStep(0.88f, 1.06f, ax) * smoothStep(3.30f, 3.65f, y)
+            if (region <= 0.001f) continue
+            var best = -1; var bd = Float.MAX_VALUE
+            for (k in cand) {
+                if ((rest[k * 6] >= 0f) != (x >= 0f)) continue
+                val dx = rest[k * 6] - x; val dy = rest[k * 6 + 1] - y; val dz = rest[k * 6 + 2] - z
+                val dd = dx * dx + dy * dy + dz * dz
+                if (dd < bd) { bd = dd; best = k }
+            }
+            if (best < 0) continue
+            val w = region * (1f - smoothStep(0.10f, 0.25f, sqrt(bd)))
+            if (w <= 0.001f) continue
+            bi += i; bk += best; bw += w
+        }
+        if (bi.isEmpty()) return null
+        val base = FloatArray(bi.size * 3)
+        val bodyRest = FloatArray(bi.size * 3)
+        for (j in bi.indices) {
+            for (c in 0..2) {
+                base[j * 3 + c] = b[bi[j] * stride + c]
+                bodyRest[j * 3 + c] = rest[bk[j] * 6 + c]
+            }
+        }
+        return BreastTailFollow(
+            breast = bi.toIntArray(), base = base,
+            body = IntArray(bk.size) { cache.bodyVertIndices[bk[it]] }, bodyRest = bodyRest,
+            weight = bw.toFloatArray()
+        )
+    }
+
+    private fun followBreastTailToArms() {
+        breastTailDirty = false
+        val tail = breastTail ?: buildBreastTailFollow()?.also { breastTail = it } ?: return
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = blossomBreastsMesh.vertexData
+        val body = blossomBodyMesh.vertexData
+        var moved = false
+        for (j in tail.breast.indices) {
+            val o = tail.breast[j] * stride
+            val q = tail.body[j] * stride
+            val w = tail.weight[j]
+            for (c in 0..2) {
+                val d = (body[q + c] - tail.bodyRest[j * 3 + c]) * w
+                if (abs(d) > 1e-6f) moved = true
+                b[o + c] = tail.base[j * 3 + c] + d
+            }
+        }
+        if (moved || tail.applied) blossomBreastsMesh.commitVertices()
+        tail.applied = moved
     }
 
     // -------------------------------------------------------------------------
@@ -3362,10 +3469,9 @@ class VulvaAnatomySceneMesh(
 
     /** Where the experimental local pull carries the skin at (x0, y0). */
     internal fun labiaPullForwardForTest(x0: Float, y0: Float, s: VulvaDeformationState): FloatArray {
-        syncDetailFrameParams(s)
-        val p = detailFrameParams
-        val g = labiaPullWeight(x0, y0, p)
-        return floatArrayOf(x0 + (if (x0 < 0f) p.pullLX else p.pullRX) * g, y0 + (if (x0 < 0f) p.pullLY else p.pullRY) * g)
+        val out = FloatArray(2)
+        labiaPullForward(x0, y0, syncDetailFrameParams(s), out)
+        return out
     }
 
     internal fun getVulvaPatchEdgeRForTest(): FloatArray = baselineVulvaPatchCache.edgeR.copyOf()
@@ -3450,10 +3556,8 @@ class VulvaAnatomySceneMesh(
             p.rubDragX = p.rubX * RUB_DRAG_GAIN
             p.rubDragY = (p.rubY - 0.278f) * RUB_DRAG_GAIN
         }
-        p.pullActive = s.vulvaRealism.pullUnderFinger &&
-            (abs(s.leftPullX) + abs(s.leftPullY) + abs(s.rightPullX) + abs(s.rightPullY)) > 1e-6f
-        p.pullLX = s.leftPullX; p.pullLY = s.leftPullY; p.pullLA = s.leftPullAnchorY
-        p.pullRX = s.rightPullX; p.pullRY = s.rightPullY; p.pullRA = s.rightPullAnchorY
+        p.pullLN = 0
+        p.pullRN = 0
         val partBase = when {
             s.showSpeculum -> SPECULUM_PART
             // The vibrator and dildo, about as wide as the speculum's blades, part them a little less.
@@ -3463,16 +3567,22 @@ class VulvaAnatomySceneMesh(
         if (partBase > 0f) {
             // The blades hold the labia apart where they pass: a local parting around the opening, on top of whatever
             // the hands are doing. The spread itself (and so its elastic limits) is left alone; parted labia need less.
+            // It stays at the opening whatever the fingers do, so the labia can be held open there and stretched
+            // higher up (to reach the clitoris) at once.
             val inner = ((s.leftInner + s.rightInner) * 0.5f).coerceIn(0f, 1f)
             val part = partBase * (1f - smoothStep(0f, SPECULUM_PART_SPREAD, inner))
             if (part > 0f) {
-                if (abs(s.leftPullX) + abs(s.leftPullY) < 1e-6f) p.pullLA = SPECULUM_PART_ANCHOR_Y
-                if (abs(s.rightPullX) + abs(s.rightPullY) < 1e-6f) p.pullRA = SPECULUM_PART_ANCHOR_Y
-                p.pullLX -= part
-                p.pullRX += part
-                p.pullActive = true
+                p.pullLN = addPull(p.pullL, p.pullLN, -part, 0f, SPECULUM_PART_ANCHOR_Y)
+                p.pullRN = addPull(p.pullR, p.pullRN, part, 0f, SPECULUM_PART_ANCHOR_Y)
             }
         }
+        if (s.vulvaRealism.pullUnderFinger) {
+            p.pullLN = addPull(p.pullL, p.pullLN, s.leftPullX, s.leftPullY, s.leftPullAnchorY)
+            p.pullLN = addPull(p.pullL, p.pullLN, s.leftPull2X, s.leftPull2Y, s.leftPull2AnchorY)
+            p.pullRN = addPull(p.pullR, p.pullRN, s.rightPullX, s.rightPullY, s.rightPullAnchorY)
+            p.pullRN = addPull(p.pullR, p.pullRN, s.rightPull2X, s.rightPull2Y, s.rightPull2AnchorY)
+        }
+        p.pullActive = p.pullLN > 0 || p.pullRN > 0
         val cVal = if (s.betaV2AdjustableVestibularConcavity) s.betaV2VestibularConcavity.coerceIn(0f, 1f) else 1f
         p.concavityC = cVal
         p.concavityReduce = 1f - cVal
@@ -3853,7 +3963,9 @@ class VulvaAnatomySceneMesh(
     /** How much of the fingers' offset the skin at (x, y) follows: most on the hood, a little at the labia tops. */
     private fun labiaPullChanged(s: VulvaDeformationState): Boolean =
         s.leftPullX != lastLabiaPull[0] || s.leftPullY != lastLabiaPull[1] || s.leftPullAnchorY != lastLabiaPull[2] ||
-            s.rightPullX != lastLabiaPull[3] || s.rightPullY != lastLabiaPull[4] || s.rightPullAnchorY != lastLabiaPull[5]
+            s.rightPullX != lastLabiaPull[3] || s.rightPullY != lastLabiaPull[4] || s.rightPullAnchorY != lastLabiaPull[5] ||
+            s.leftPull2X != lastLabiaPull[6] || s.leftPull2Y != lastLabiaPull[7] || s.leftPull2AnchorY != lastLabiaPull[8] ||
+            s.rightPull2X != lastLabiaPull[9] || s.rightPull2Y != lastLabiaPull[10] || s.rightPull2AnchorY != lastLabiaPull[11]
 
     /**
      * Experimental local pull: how much of a side's pull the skin at (x, y) follows. Strongest along the labium at
@@ -3867,8 +3979,16 @@ class VulvaAnatomySceneMesh(
      */
     private fun labiaPullSource(x: Float, y: Float, p: VulvaDetailFrameParams, out: FloatArray) {
         out[0] = x; out[1] = y
-        val px = if (x < 0f) p.pullLX else p.pullRX
-        val py = if (x < 0f) p.pullLY else p.pullRY
+        val left = x < 0f
+        val pulls = if (left) p.pullL else p.pullR
+        val n = if (left) p.pullLN else p.pullRN
+        // The pulls are applied in turn, so their inverses are undone in the reverse order.
+        for (k in n - 1 downTo 0) labiaPullSourceOne(out[0], out[1], pulls[3 * k], pulls[3 * k + 1], pulls[3 * k + 2], out)
+    }
+
+    /** One pull's inverse (see [labiaPullSource]); [x] keeps its side. */
+    private fun labiaPullSourceOne(x: Float, y: Float, px: Float, py: Float, anchor: Float, out: FloatArray) {
+        out[0] = x; out[1] = y
         if (px == 0f && py == 0f) return
         // Skin moves at most |pull| from where it starts, so points further than that outside the weight's support stay.
         if (abs(x) > LABIA_PULL_OUTER_X + abs(px) || y > LABIA_PULL_TOP_Y + abs(py) || y < LABIA_PULL_BOTTOM_Y - abs(py)) return
@@ -3878,7 +3998,7 @@ class VulvaAnatomySceneMesh(
             val mid = (lo + hi) * 0.5f
             val sx = x - px * mid
             // Each side's pull only carries that side's skin: a source across the midline gets no weight.
-            val g = if (sx * x > 0f) labiaPullWeight(sx, y - py * mid, p) else 0f
+            val g = if (sx * x > 0f) labiaPullWeightAt(sx, y - py * mid, anchor) else 0f
             if (mid < g) lo = mid else hi = mid
         }
         val g = (lo + hi) * 0.5f
@@ -3886,10 +4006,31 @@ class VulvaAnatomySceneMesh(
         out[1] = y - py * g
     }
 
-    private fun labiaPullWeight(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
+    /** Where the local pulls carry the skin at ([x0], [y0]): each of that side's pulls in turn. */
+    private fun labiaPullForward(x0: Float, y0: Float, p: VulvaDetailFrameParams, out: FloatArray) {
+        var x = x0
+        var y = y0
+        val left = x0 < 0f
+        val pulls = if (left) p.pullL else p.pullR
+        val n = if (left) p.pullLN else p.pullRN
+        for (k in 0 until n) {
+            val g = if (x * x0 > 0f) labiaPullWeightAt(x, y, pulls[3 * k + 2]) else 0f
+            x += pulls[3 * k] * g
+            y += pulls[3 * k + 1] * g
+        }
+        out[0] = x; out[1] = y
+    }
+
+    /** Appends a pull (x, y, anchor) to a side's list unless it is nil; returns the new count. */
+    private fun addPull(list: FloatArray, n: Int, px: Float, py: Float, anchor: Float): Int {
+        if (abs(px) + abs(py) <= 1e-6f || n >= 3) return n
+        list[3 * n] = px; list[3 * n + 1] = py; list[3 * n + 2] = anchor
+        return n + 1
+    }
+
+    private fun labiaPullWeightAt(x: Float, y: Float, anchor: Float): Float {
         val ax = abs(x)
         if (ax > LABIA_PULL_OUTER_X || y > LABIA_PULL_TOP_Y || y < LABIA_PULL_BOTTOM_Y) return 0f
-        val anchor = if (x < 0f) p.pullLA else p.pullRA
         val t = (y - anchor) / LABIA_PULL_SIGMA_Y
         val along = fastExpNeg(t * t)
         val attached = smoothStep(LABIA_PULL_TOP_Y, LABIA_PULL_TOP_Y - 0.12f, y) * smoothStep(LABIA_PULL_BOTTOM_Y, LABIA_PULL_BOTTOM_Y + 0.12f, y)
@@ -4773,6 +4914,9 @@ class VulvaAnatomySceneMesh(
         val kind = if (s.showSpeculum) BlossomCanalToyBuilder.NONE else s.canalToy
         lastCanalToyBuzz = s.canalToyBuzz
         lastCanalToyStain = s.canalToyStain
+        lastCanalToyWet = s.canalToyWet
+        lastCanalToyWetReach = s.canalToyWetReach
+        lastCanalToyThrob = s.canalToyThrob
         if (kind == BlossomCanalToyBuilder.NONE || frame == null) {
             if (blossomCanalToyMeshes.isNotEmpty()) blossomCanalToyMeshes = emptyList()
             BlossomCanalToyBuilder.publishedAnchor = null
@@ -4783,7 +4927,9 @@ class VulvaAnatomySceneMesh(
         BlossomCanalToyBuilder.publishedHandGrip =
             if (BlossomCanalToyBuilder.handGrip(kind, frame, s.canalToyInsert, grip)) grip else null
         val mesh = canalToyMeshByKind[kind] ?: BlossomCanalToyBuilder.createEmptyMesh(kind).also { canalToyMeshByKind[kind] = it }
-        BlossomCanalToyBuilder.updateMesh(mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain)
+        BlossomCanalToyBuilder.updateMesh(
+            mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain, s.canalToyWet, s.canalToyWetReach, s.canalToyThrob
+        )
         BlossomCanalToyBuilder.publishedAnchor = BlossomCanalToyBuilder.anchorFor(kind, frame, s.canalToyInsert, mesh)
         if (blossomCanalToyMeshes.singleOrNull() !== mesh) blossomCanalToyMeshes = listOf(mesh)
     }
@@ -5771,9 +5917,13 @@ class VulvaAnatomySceneMesh(
                 val py0 = rowCy + rowOy * lateralOffset
                 // Experimental local pull: the inner labia travel with the skin under the finger (same falloff as the
                 // patch, so the ground sampled under the moved vertex is the skin that moved with it).
-                val pullG = if (detailParams.pullActive) labiaPullWeight(px0, py0, detailParams) else 0f
-                val px = if (pullG > 0f) px0 + (if (px0 < 0f) detailParams.pullLX else detailParams.pullRX) * pullG else px0
-                val py = if (pullG > 0f) py0 + (if (px0 < 0f) detailParams.pullLY else detailParams.pullRY) * pullG else py0
+                var px = px0
+                var py = py0
+                if (detailParams.pullActive) {
+                    labiaPullForward(px0, py0, detailParams, localPullScratch)
+                    px = localPullScratch[0]
+                    py = localPullScratch[1]
+                }
 
                 val seamBlend = smoothStep(seamStart, seamEnd, u)
                 val innerBaseBlend = if (hasBlendS && u < crestU) {

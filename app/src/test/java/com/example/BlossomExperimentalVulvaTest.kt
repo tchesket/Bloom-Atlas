@@ -431,6 +431,41 @@ class BlossomExperimentalVulvaTest {
     }
 
     @Test
+    fun twoFingersOnOneSideStretchItInBothPlacesWithoutFolding() {
+        val scene = VulvaAnatomySceneMesh()
+        val base = hoodWith(VulvaRealism(pullUnderFinger = true))
+        val top = base.copy(leftPullX = -0.06f, leftPullAnchorY = 0.15f)
+        val both = top.copy(leftPull2X = -0.06f, leftPull2AnchorY = -0.32f)
+        val atTop = scene.labiaPullForwardForTest(-0.15f, 0.15f, both)[0] + 0.15f
+        val atBottom = scene.labiaPullForwardForTest(-0.15f, -0.32f, both)[0] + 0.15f
+        val bottomTopOnly = scene.labiaPullForwardForTest(-0.15f, -0.32f, top)[0] + 0.15f
+        assertTrue("stretched at the top: $atTop", atTop < -0.04f)
+        assertTrue("and at the bottom at the same time: $atBottom vs one finger $bottomTopOnly", atBottom < -0.04f && atBottom < bottomTopOnly - 0.025f)
+        // The other side is untouched.
+        assertEquals(0.15f, scene.labiaPullForwardForTest(0.15f, -0.32f, both)[0], 0f)
+        // Two fingers each at the limit, anywhere along the side, never fold the skin over itself.
+        var worst = Float.POSITIVE_INFINITY
+        val reach = vulvaPullReach(0f)
+        for (a1 in floatArrayOf(-0.40f, -0.15f, 0.10f)) for (a2 in floatArrayOf(-0.40f, -0.15f, 0.20f)) {
+            val st = base.copy(leftPullX = -reach[0], leftPullAnchorY = a1, leftPull2X = -reach[0] * 0.7f, leftPull2Y = reach[2] * 0.7f, leftPull2AnchorY = a2)
+            worst = minOf(worst, minPullJacobian(scene, st, true))
+        }
+        assertTrue("two pulls fold the skin: min Jacobian $worst", worst > 0.08f)
+    }
+
+    @Test
+    fun withADildoInAFingerHighUpLeavesItsPartingAtTheOpening() {
+        val scene = VulvaAnatomySceneMesh()
+        val base = hoodWith(VulvaRealism(pullUnderFinger = true)).copy(canalToy = 3, canalToyInsert = 0.5f)
+        val parted = scene.labiaPullForwardForTest(-0.08f, -0.17f, base)[0]
+        assertTrue("the dildo parts the labia at the opening: $parted", parted < -0.11f)
+        // Stretching the top (as for rubbing the clitoris) keeps the opening parted and stretches the top too.
+        val pulled = base.copy(leftPullX = -0.06f, leftPullAnchorY = 0.18f)
+        assertTrue("still parted at the opening", scene.labiaPullForwardForTest(-0.08f, -0.17f, pulled)[0] < parted + 0.003f)
+        assertTrue("and stretched at the top", scene.labiaPullForwardForTest(-0.12f, 0.18f, pulled)[0] < -0.16f)
+    }
+
+    @Test
     fun localPullMovesTheTissueUnderTheFingerMost() {
         val hoodState = hoodWith(VulvaRealism(pullUnderFinger = true))
         val scene = VulvaAnatomySceneMesh()
