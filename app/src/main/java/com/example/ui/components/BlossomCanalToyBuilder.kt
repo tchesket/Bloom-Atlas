@@ -24,8 +24,6 @@ internal object BlossomCanalToyBuilder {
     const val VIBRATOR = 1
     const val TAMPON = 2
     const val DILDO = 3
-    /** The same sculpted shape as [DILDO], made to look real: skin tones, a darker glans and scrotum, coloured veins. */
-    const val REAL_DILDO = 4
 
     /** Material zones (vMat.w) for the renderer's toy pass. */
     const val ZONE_SILICONE = 0f
@@ -34,10 +32,6 @@ internal object BlossomCanalToyBuilder {
     const val ZONE_STRING = 3f
     const val ZONE_GLANS = 4f
     const val ZONE_SCROTUM = 5f
-    /** The realistic dildo's shaft, glans and scrotum; vMat.z carries how much of a vein lies under each point (0..1). */
-    const val ZONE_REAL_SHAFT = 6f
-    const val ZONE_REAL_GLANS = 7f
-    const val ZONE_REAL_SCROTUM = 8f
 
     /** Vibrator: about 13 cm long and 2 cm across, a rounded tip, a raised control band and a rounded end. */
     const val VIB_LEN = 1.20f
@@ -92,7 +86,7 @@ internal object BlossomCanalToyBuilder {
 
     private fun grids(kind: Int): IntArray = when (kind) {
         VIBRATOR -> intArrayOf(VIB_COLS, VIB_ROWS)
-        DILDO, REAL_DILDO -> intArrayOf(DILDO_COLS, DILDO_ROWS, SAC_COLS, SAC_ROWS)
+        DILDO -> intArrayOf(DILDO_COLS, DILDO_ROWS, SAC_COLS, SAC_ROWS)
         else -> intArrayOf(TAMP_COLS, TAMP_ROWS, STRING_COLS, STRING_ROWS)
     }
 
@@ -102,21 +96,18 @@ internal object BlossomCanalToyBuilder {
 
     fun length(kind: Int): Float = when (kind) {
         VIBRATOR -> VIB_LEN
-        DILDO, REAL_DILDO -> DILDO_LEN
+        DILDO -> DILDO_LEN
         else -> TAMP_LEN
     }
 
     fun radius(kind: Int): Float = when (kind) {
         VIBRATOR -> VIB_R
-        DILDO, REAL_DILDO -> DILDO_R
+        DILDO -> DILDO_R
         else -> TAMP_R
     }
 
     /** The items that stir her when moved (the tampon does not). */
-    fun isToy(kind: Int): Boolean = kind == VIBRATOR || isDildo(kind)
-
-    /** Either dildo: they share the sculpted shape, grip and behaviour, and differ only in how they look. */
-    fun isDildo(kind: Int): Boolean = kind == DILDO || kind == REAL_DILDO
+    fun isToy(kind: Int): Boolean = kind == VIBRATOR || kind == DILDO
 
     /**
      * Tip depth past the opening: barely in at 0; at 1 the vibrator or dildo is deep in the (tented) canal and the
@@ -132,7 +123,7 @@ internal object BlossomCanalToyBuilder {
         val len = length(kind)
         if (s < 0f || s > len) return 0f
         val r = radius(kind)
-        if (isDildo(kind)) return dildoR(s)
+        if (kind == DILDO) return dildoR(s)
         val tip = if (kind == VIBRATOR) VIB_TIP else TAMP_TIP
         val end = if (kind == VIBRATOR) VIB_END else TAMP_END
         var k = 1f
@@ -225,31 +216,20 @@ internal object BlossomCanalToyBuilder {
             // The urethral ridge along the underside, and a shallow groove along the top between the two bodies.
             g += 0.055f * exp(-(dUnder / 0.32f) * (dUnder / 0.32f)) * shaft
             g -= 0.025f * exp(-(dTop / 0.22f) * (dTop / 0.22f)) * shaft
-            g += dildoVeins(s, phi)
+            // The dorsal vein, a little off the top line, and branching side veins that come and go.
+            var v = vein(s, phi, 0.5f * pi + 0.20f * sin(s * 3.7f), 0.105f, DILDO_GLANS + 0.04f, DILDO_LEN - 0.06f, 0.12f)
+            v += vein(s, phi, 0.30f + 0.22f * sin(s * 4.3f + 0.5f), 0.098f, DILDO_GLANS + 0.10f, 1.05f, 0.11f)
+            v += vein(s, phi, 2.80f + 0.24f * sin(s * 3.9f + 1.7f), 0.105f, DILDO_GLANS + 0.06f, 1.15f, 0.11f)
+            v += vein(s, phi, -0.42f + 0.16f * sin(s * 5.1f + 2.2f), 0.084f, 0.55f, DILDO_LEN - 0.08f, 0.09f)
+            v += vein(s, phi, 3.62f + 0.18f * sin(s * 4.7f), 0.084f, 0.48f, 1.10f, 0.09f)
+            // Branches crossing between them.
+            val b1 = ((s - 0.62f) / 0.28f).coerceIn(0f, 1f)
+            v += vein(s, phi, 0.30f + 0.22f * sin(s * 4.3f + 0.5f) + 1.05f * b1, 0.070f, 0.62f, 0.90f, 0.08f)
+            val b2 = ((s - 0.78f) / 0.25f).coerceIn(0f, 1f)
+            v += vein(s, phi, 2.80f + 0.24f * sin(s * 3.9f + 1.7f) - 0.95f * b2, 0.070f, 0.78f, 1.03f, 0.08f)
+            g += min(v, 0.12f) * shaft
         }
         return g
-    }
-
-    /** Deepest a vein lifts the dildo's surface (fraction of its radius). */
-    private const val VEIN_MAX = 0.12f
-
-    /** How much the veins lift the shaft at ([s], [phi]): 0 off them, up to [VEIN_MAX] along their middles. */
-    private fun dildoVeins(s: Float, phi: Float): Float {
-        val pi = PI.toFloat()
-        val shaft = smoothStep(DILDO_GLANS + 0.01f, DILDO_GLANS + 0.08f, s) * (1f - smoothStep(DILDO_LEN - 0.10f, DILDO_LEN - 0.04f, s))
-        if (shaft <= 0f) return 0f
-        // The dorsal vein, a little off the top line, and branching side veins that come and go.
-        var v = vein(s, phi, 0.5f * pi + 0.20f * sin(s * 3.7f), 0.105f, DILDO_GLANS + 0.04f, DILDO_LEN - 0.06f, 0.12f)
-        v += vein(s, phi, 0.30f + 0.22f * sin(s * 4.3f + 0.5f), 0.098f, DILDO_GLANS + 0.10f, 1.05f, 0.11f)
-        v += vein(s, phi, 2.80f + 0.24f * sin(s * 3.9f + 1.7f), 0.105f, DILDO_GLANS + 0.06f, 1.15f, 0.11f)
-        v += vein(s, phi, -0.42f + 0.16f * sin(s * 5.1f + 2.2f), 0.084f, 0.55f, DILDO_LEN - 0.08f, 0.09f)
-        v += vein(s, phi, 3.62f + 0.18f * sin(s * 4.7f), 0.084f, 0.48f, 1.10f, 0.09f)
-        // Branches crossing between them.
-        val b1 = ((s - 0.62f) / 0.28f).coerceIn(0f, 1f)
-        v += vein(s, phi, 0.30f + 0.22f * sin(s * 4.3f + 0.5f) + 1.05f * b1, 0.070f, 0.62f, 0.90f, 0.08f)
-        val b2 = ((s - 0.78f) / 0.25f).coerceIn(0f, 1f)
-        v += vein(s, phi, 2.80f + 0.24f * sin(s * 3.9f + 1.7f) - 0.95f * b2, 0.070f, 0.78f, 1.03f, 0.08f)
-        return min(v, VEIN_MAX) * shaft
     }
 
     private fun angleDiff(a: Float, b: Float): Float {
@@ -269,7 +249,7 @@ internal object BlossomCanalToyBuilder {
         val back = tip - length(kind)
         val r = radius(kind)
         // The dildo's veins and ridges stand proud of its profile.
-        val relief = if (isDildo(kind)) 1f + DILDO_MAX_GAIN else 1f
+        val relief = if (kind == DILDO) 1f + DILDO_MAX_GAIN else 1f
         when {
             a > tip -> {
                 // The wall drapes on past the rounded tip.
@@ -355,7 +335,6 @@ internal object BlossomCanalToyBuilder {
             val zone = when {
                 kind == TAMPON -> ZONE_COTTON
                 kind == DILDO -> if (s < DILDO_GLANS) ZONE_GLANS else ZONE_SILICONE
-                kind == REAL_DILDO -> if (s < DILDO_GLANS) ZONE_REAL_GLANS else ZONE_REAL_SHAFT
                 s > len - VIB_END * 0.75f -> ZONE_TRIM
                 abs(s - (len - VIB_BAND_AT)) < VIB_BAND_W -> ZONE_TRIM
                 else -> ZONE_SILICONE
@@ -369,22 +348,17 @@ internal object BlossomCanalToyBuilder {
                     val f = q - kotlin.math.floor(q) - 0.5f
                     rr -= 0.0035f * exp(-f * f * 60f)
                 }
-                if (isDildo(kind)) rr *= 1f + dildoSurface(s, phi)
-                val bend = if (isDildo(kind)) dildoBend(s) else 0f
+                if (kind == DILDO) rr *= 1f + dildoSurface(s, phi)
+                val bend = if (kind == DILDO) dildoBend(s) else 0f
                 put(d, (r * cols + c) * st, frame, tip - s + ja, rr * cos(phi) + ju, rr * sin(phi) + jv + bend,
                     c.toFloat() / (cols - 1), t, zone)
-                // The realistic one carries its veins, so the renderer can colour them.
-                if (kind == REAL_DILDO) d[(r * cols + c) * st + 8] = dildoVeins(s, phi) / VEIN_MAX
                 // The tampon carries how much blood it has picked up (the renderer stains it from the tip back).
                 if (kind == TAMPON) d[(r * cols + c) * st + 8] = stain.coerceIn(0f, 1f)
             }
         }
         computeGridNormals(d, 0, cols, rows)
         if (kind == TAMPON) buildString(d, cols * rows, frame, tip - len + 0.01f)
-        if (isDildo(kind)) {
-            buildSac(d, cols * rows, frame, tip - len + SAC_BACK, -SAC_DOWN + dildoBend(len - SAC_BACK),
-                if (kind == REAL_DILDO) ZONE_REAL_SCROTUM else ZONE_SCROTUM)
-        }
+        if (kind == DILDO) buildSac(d, cols * rows, frame, tip - len + SAC_BACK, -SAC_DOWN + dildoBend(len - SAC_BACK))
         mesh.commitVertices()
     }
 
@@ -392,7 +366,7 @@ internal object BlossomCanalToyBuilder {
      * The scrotum: one sac hanging under the dildo's root, two testicles filling out its lower half on either side
      * of the seam (raphe) down its middle, fuller and lower where it hangs.
      */
-    private fun buildSac(d: FloatArray, base: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, ac: Float, vc: Float, zone: Float) {
+    private fun buildSac(d: FloatArray, base: Int, frame: BlossomSpeculumBuilder.SpeculumFrame, ac: Float, vc: Float) {
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val twoPi = 2f * PI.toFloat()
         for (r in 0 until SAC_ROWS) {
@@ -411,7 +385,7 @@ internal object BlossomCanalToyBuilder {
                 k *= 1f - 0.10f * low * exp(-(un / 0.10f) * (un / 0.10f))
                 val sag = if (sp < 0f) 1f + 0.16f * -sp * sth else 1f
                 put(d, (base + r * SAC_COLS + c) * st, frame, ac + SAC_RA * ct * k, SAC_RU * un * k,
-                    vc + SAC_RV * sth * sp * k * sag, c.toFloat() / (SAC_COLS - 1), r.toFloat() / (SAC_ROWS - 1), zone)
+                    vc + SAC_RV * sth * sp * k * sag, c.toFloat() / (SAC_COLS - 1), r.toFloat() / (SAC_ROWS - 1), ZONE_SCROTUM)
             }
         }
         computeGridNormals(d, base, SAC_COLS, SAC_ROWS)
@@ -460,9 +434,9 @@ internal object BlossomCanalToyBuilder {
         val gy: Float
         val gz: Float
         if (kind != TAMPON) {
-            val sGrip = if (isDildo(kind)) DILDO_LEN - DILDO_BASE else VIB_LEN - 0.12f
+            val sGrip = if (kind == DILDO) DILDO_LEN - DILDO_BASE else VIB_LEN - 0.12f
             val a = tipDepth(kind, insert) - sGrip
-            val v = if (isDildo(kind)) dildoBend(sGrip) else 0f
+            val v = if (kind == DILDO) dildoBend(sGrip) else 0f
             gx = frame.cx
             gy = frame.cy + frame.dy * a + frame.e2y * v
             gz = frame.cz + frame.dz * a + frame.e2z * v
@@ -486,7 +460,7 @@ internal object BlossomCanalToyBuilder {
         if (!isToy(kind)) return false
         val sGrip = handGripS(kind)
         val a = tipDepth(kind, insert) - sGrip
-        val v = if (isDildo(kind)) dildoBend(sGrip) else 0f
+        val v = if (kind == DILDO) dildoBend(sGrip) else 0f
         out[0] = frame.cx
         out[1] = frame.cy + frame.dy * a + frame.e2y * v
         out[2] = frame.cz + frame.dz * a + frame.e2z * v
@@ -494,7 +468,7 @@ internal object BlossomCanalToyBuilder {
     }
 
     /** How far back from the tip her hand holds the toy: near its base, just in front of the dildo's scrotum. */
-    fun handGripS(kind: Int): Float = if (isDildo(kind)) 0.86f else 0.88f
+    fun handGripS(kind: Int): Float = if (kind == DILDO) 0.86f else 0.88f
 
     /** Where the scene last put her grip on the toy (render thread → touch handling); null without a toy. */
     @Volatile

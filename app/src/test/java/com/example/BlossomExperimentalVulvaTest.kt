@@ -183,8 +183,8 @@ class BlossomExperimentalVulvaTest {
         // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow,
         // and again for the shut slit opening, the shallower vestibule and the stronger rub, and for the seamless inner-labia
         // roots and the larger opening, for the longer outer fade of the finger pull, and for the six-switch anatomical
-        // refinement pass, and for the finger pull parting the labia with nothing inserted; re-record only for an intended change.
-        val recorded = doubleArrayOf(271717.6067256075, 282563.1909099589, 273257.3115923442, 271593.7039838437, 275501.1480806197, 273661.70484376285)
+        // refinement pass; re-record only for an intended change.
+        val recorded = doubleArrayOf(271717.6067256075, 282563.1909099589, 273257.3115923442, 271767.3859966072, 275501.1480806197, 273661.70484376285)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals(
@@ -428,33 +428,6 @@ class BlossomExperimentalVulvaTest {
                 assertFalse("NaN at row $r col $c", x.isNaN() || a[(r * scene.archCols + c) * n + 2].isNaN())
             }
         }
-    }
-
-    @Test
-    fun withNothingInsertedAPullStretchesTheLabiaFromTheFingerAsWithTheDildoIn() {
-        val scene = VulvaAnatomySceneMesh()
-        val base = hoodWith(VulvaRealism(pullUnderFinger = true))
-        // A typical one-finger drag at the default elasticity carries the tissue about 0.03 outward.
-        val pulled = base.copy(leftPullX = -0.033f, leftPullY = 0.004f, leftPullAnchorY = 0.05f)
-        val withDildo = pulled.copy(canalToy = 3, canalToyInsert = 0.5f)
-        val x0 = -0.15f
-        val y0 = 0.05f
-        val free = scene.labiaPullForwardForTest(x0, y0, pulled)
-        val toy = scene.labiaPullForwardForTest(x0, y0, withDildo)
-        assertTrue("it stretches out from the finger well past the bare pull: ${free[0] - x0}", free[0] - x0 < -0.06f)
-        assertEquals("the pulled side stretches as it does with the dildo in", toy[0], free[0], 2e-4f)
-        // Nothing holds the other side open, so it stays where it is.
-        val other = scene.labiaPullForwardForTest(-x0, y0, pulled)
-        assertEquals(-x0, other[0], 1e-6f)
-        // Pressing inward gets no parting.
-        val pressed = base.copy(leftPullX = 0.012f, leftPullAnchorY = 0.05f)
-        assertEquals(x0 + 0.012f * (scene.labiaPullForwardForTest(x0, y0, base.copy(leftPullX = 1e-3f, leftPullAnchorY = 0.05f))[0] - x0) / 1e-3f,
-            scene.labiaPullForwardForTest(x0, y0, pressed)[0], 1e-4f)
-        // At its widest the pull, parting and all, stays within the reach the no-fold test certifies.
-        val reach = vulvaPullReach(0f)
-        val atLimit = base.copy(leftPullX = -reach[0] * 0.98f, leftPullAnchorY = 0.05f)
-        val g = (scene.labiaPullForwardForTest(x0, y0, base.copy(leftPullX = -1e-3f, leftPullAnchorY = 0.05f))[0] - x0) / -1e-3f
-        assertTrue(scene.labiaPullForwardForTest(x0, y0, atLimit)[0] - x0 >= -reach[0] * g - 1e-4f)
     }
 
     @Test
