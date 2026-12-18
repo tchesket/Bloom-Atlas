@@ -5380,6 +5380,39 @@ class VulvaGlTextureView(
                     rawGrad -= folG * (0.15 * pelvicSkinZone * resolved * (0.35 + 0.65 * tVar));
                     hC = mix(hC, hC * (0.91 + 0.16 * t0), pelvicSkinZone * resolved);
                 }
+                // Shaved underarms: the hair-bearing vault, laid out in rest space so it rides with the skin as the arm
+                // lifts. Fine creases run front to back across it; up close the shaved follicles show as dark points.
+                float axillaHair = 0.0;
+                float axDots = 0.0;
+                if (vRestPos.y > 3.45 && vRestPos.y < 4.40 && mucosa < 0.99) {
+                    float axA = abs(vRestPos.x);
+                    axillaHair = smoothstep(3.54, 3.76, vRestPos.y) * (1.0 - smoothstep(4.08, 4.30, vRestPos.y)) *
+                        smoothstep(0.98, 1.10, axA) * (1.0 - smoothstep(1.40, 1.56, axA)) *
+                        smoothstep(-1.60, -1.40, vRestPos.z) * (1.0 - smoothstep(-0.80, -0.56, vRestPos.z)) * (1.0 - mucosa);
+                    axillaHair = clamp(axillaHair * (0.72 + 0.62 * vnoise3(vRestPos * vec3(6.0, 4.0, 6.0) + vec3(3.7, 1.1, 8.2))), 0.0, 1.0);
+                    if (axillaHair > 0.01 && resolved > 0.0) {
+                        float cr[4];
+                        for (int sp = 0; sp < 4; sp++) {
+                            vec3 q = skinPos + (sp == 1 ? vec3(0.003, 0.0, 0.0) : (sp == 2 ? vec3(0.0, 0.003, 0.0) : (sp == 3 ? vec3(0.0, 0.0, 0.003) : vec3(0.0))));
+                            float r = 1.0 - abs(2.0 * vnoise3(q * vec3(70.0, 110.0, 28.0) + vec3(2.3, 0.0, 5.1)) - 1.0);
+                            cr[sp] = r * r * 0.22;
+                        }
+                        rawGrad += vec3(cr[0] - cr[1], cr[0] - cr[2], cr[0] - cr[3]) * (axillaHair * resolved);
+                    }
+                    if (axillaHair > 0.01 && pixelSpan < 0.0036) {
+                        // Jittered points in 3D: wherever the surface cuts one, a follicle, each its own size.
+                        vec3 fp = skinPos * 105.0;
+                        vec3 fb = floor(fp - 0.5);
+                        for (int k = 0; k < 8; k++) {
+                            vec3 c = fb + vec3(mod(float(k), 2.0), mod(floor(float(k) * 0.5), 2.0), floor(float(k) * 0.25));
+                            float h1 = hash31(c + vec3(1.7, 0.0, 0.0));
+                            vec3 d = fp - c - 0.5 - (vec3(h1, hash31(c + vec3(0.0, 9.3, 0.0)), hash31(c + vec3(0.0, 0.0, 23.1))) - 0.5) * 0.8;
+                            float r2 = 0.026 + 0.022 * h1;
+                            axDots = max(axDots, (1.0 - smoothstep(r2 * 0.35, r2, dot(d, d))) * (0.55 + 0.45 * fract(h1 * 13.7)));
+                        }
+                        axDots *= axillaHair * (1.0 - smoothstep(0.0020, 0.0036, pixelSpan));
+                    }
+                }
                 // Beta Lab "Tissue texture": papillary grain and soft, irregular folds on the vestibule and inner
                 // labia, so the mucosa reads as living tissue rather than a smooth, glassy shell.
                 float mucoGrain = 0.5;
@@ -6133,6 +6166,13 @@ ${analCreaseGlsl()}
                     albedo *= mix(vec3(1.0), vec3(0.84, 0.62, 0.70), clamp(vestTone.y * vestW, 0.0, 1.0));
                     albedo = mix(albedo, albedo * vec3(1.12, 1.07, 1.08), clamp(vestTone.z * vestW, 0.0, 1.0));
                     albedo *= 1.0 - 0.6 * clamp(vestTone.w * vestW, 0.0, 1.0);
+                }
+                if (axillaHair > 0.01) {
+                    // A shaved underarm: a slightly deeper tone and the grey-blue cast of the hair stubs under the
+                    // skin, which is all the follicles amount to at a distance.
+                    albedo *= mix(vec3(1.0), vec3(0.91, 0.88, 0.89), axillaHair * 0.8);
+                    albedo = mix(albedo, albedo * vec3(0.80, 0.85, 0.95), axillaHair * 0.30);
+                    albedo = mix(albedo, vec3(0.16, 0.15, 0.17) + albedo * 0.30, axDots);
                 }
                 if (uVulvaRealism2.z > 0.5 && uMeshSurfaceFlags.z > 0.5) {
                     // Paler follicle tops, shaved stubble in some, and a few short fine hairs on the outer labia and perineum.

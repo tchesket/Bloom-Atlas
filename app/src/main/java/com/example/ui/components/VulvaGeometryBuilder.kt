@@ -622,6 +622,9 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBreastRightY = Float.NaN
     private var lastAppliedBreastSize = Float.NaN
     private var lastAppliedBreastSizeBoost = Float.NaN
+    // The breasts' armpit tail, carried with the skin under it while an arm is raised (see [followBreastTailToArms]).
+    private var breastTail: BreastTailFollow? = null
+    private var breastTailDirty = true
     private var lastVulvaLeftOuter = Float.NaN
     private var lastVulvaRightOuter = Float.NaN
     private var lastVulvaLeftInner = Float.NaN
@@ -2764,6 +2767,7 @@ class VulvaAnatomySceneMesh(
                 lastAppliedClitoralRubAngleRad = state.clitoralRubAngleRad
                 lastAppliedClitoralRubRadiusScale = state.clitoralRubRadiusScale
             }
+            if (armPoseNeedsUpdate || breastTailDirty) followBreastTailToArms()
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
                 state.eyeBlink != lastAppliedEyeBlink ||
@@ -3218,6 +3222,90 @@ class VulvaAnatomySceneMesh(
             state = s,
             computeNormals = ::computeGridNormals
         )
+        breastTail = null
+        breastTailDirty = true
+    }
+
+    /**
+     * The breasts' outer tail reaches up into the front of the armpit, over the body's own skin there. Raising an arm
+     * moves that skin (it partly follows the arm) but not the breasts, so the tail was left standing out of the armpit
+     * as a pale shard. Each tail vertex takes the displacement of the skinned body vertex nearest it at rest.
+     */
+    internal class BreastTailFollow(
+        val breast: IntArray,
+        val base: FloatArray,
+        val body: IntArray,
+        val bodyRest: FloatArray,
+        val weight: FloatArray
+    ) {
+        var applied = false
+    }
+
+    private fun buildBreastTailFollow(): BreastTailFollow? {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = blossomBreastsMesh.vertexData
+        val cache = blossomArmSkinCache
+        val rest = cache.bodyBasePosNorm
+        // Candidate body vertices: skinned, around the armpit.
+        val cand = ArrayList<Int>()
+        for (k in cache.bodyVertIndices.indices) {
+            val ax = abs(rest[k * 6]); val y = rest[k * 6 + 1]
+            if (ax in 0.80f..1.70f && y in 3.10f..4.70f) cand += k
+        }
+        if (cand.isEmpty()) return null
+        val bi = ArrayList<Int>(); val bk = ArrayList<Int>(); val bw = ArrayList<Float>()
+        for (i in 0 until blossomBreastsMesh.vertexCount) {
+            val x = b[i * stride]; val y = b[i * stride + 1]; val z = b[i * stride + 2]
+            val ax = abs(x)
+            val region = smoothStep(0.88f, 1.06f, ax) * smoothStep(3.30f, 3.65f, y)
+            if (region <= 0.001f) continue
+            var best = -1; var bd = Float.MAX_VALUE
+            for (k in cand) {
+                if ((rest[k * 6] >= 0f) != (x >= 0f)) continue
+                val dx = rest[k * 6] - x; val dy = rest[k * 6 + 1] - y; val dz = rest[k * 6 + 2] - z
+                val dd = dx * dx + dy * dy + dz * dz
+                if (dd < bd) { bd = dd; best = k }
+            }
+            if (best < 0) continue
+            val w = region * (1f - smoothStep(0.10f, 0.25f, sqrt(bd)))
+            if (w <= 0.001f) continue
+            bi += i; bk += best; bw += w
+        }
+        if (bi.isEmpty()) return null
+        val base = FloatArray(bi.size * 3)
+        val bodyRest = FloatArray(bi.size * 3)
+        for (j in bi.indices) {
+            for (c in 0..2) {
+                base[j * 3 + c] = b[bi[j] * stride + c]
+                bodyRest[j * 3 + c] = rest[bk[j] * 6 + c]
+            }
+        }
+        return BreastTailFollow(
+            breast = bi.toIntArray(), base = base,
+            body = IntArray(bk.size) { cache.bodyVertIndices[bk[it]] }, bodyRest = bodyRest,
+            weight = bw.toFloatArray()
+        )
+    }
+
+    private fun followBreastTailToArms() {
+        breastTailDirty = false
+        val tail = breastTail ?: buildBreastTailFollow()?.also { breastTail = it } ?: return
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = blossomBreastsMesh.vertexData
+        val body = blossomBodyMesh.vertexData
+        var moved = false
+        for (j in tail.breast.indices) {
+            val o = tail.breast[j] * stride
+            val q = tail.body[j] * stride
+            val w = tail.weight[j]
+            for (c in 0..2) {
+                val d = (body[q + c] - tail.bodyRest[j * 3 + c]) * w
+                if (abs(d) > 1e-6f) moved = true
+                b[o + c] = tail.base[j * 3 + c] + d
+            }
+        }
+        if (moved || tail.applied) blossomBreastsMesh.commitVertices()
+        tail.applied = moved
     }
 
     // -------------------------------------------------------------------------
