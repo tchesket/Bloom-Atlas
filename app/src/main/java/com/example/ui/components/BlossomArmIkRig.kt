@@ -188,7 +188,8 @@ internal object BlossomArmIkRig {
         val isActivePose: Boolean = false,
         val pose: BlossomArmPose = BlossomArmPose.REST,
         val fromPose: BlossomArmPose = BlossomArmPose.REST,
-        val poseTransition: Float = 1f
+        val poseTransition: Float = 1f,
+        val isAllFours: Boolean = false
     )
 
     internal data class FingerFlexPose(
@@ -1513,6 +1514,103 @@ internal object BlossomArmIkRig {
     }
 
     /**
+     * Weight-bearing All-Fours support arm IK solver: plants Blossom's palms flat on the sloped
+     * All-Fours exam table directly beneath her shoulders with fingers pointing forward toward her
+     * head, thumbs facing medially inward, and soft anatomical elbow flexion pointing backward
+     * toward her hips. Preserves exact `UPPER_ARM_LEN` and `FOREARM_LEN`.
+     */
+    internal fun solveAllFoursSupportArm(
+        side: Float,
+        armMicroShift: Float = 0f,
+        fingerMicroCurl: Float = 0f
+    ): SideArmIkSolution {
+        val s0 = Vec3(side * SHOULDER_AX, SHOULDER_Y, SHOULDER_Z)
+        val e0 = Vec3(side * ELBOW_AX, ELBOW_Y, ELBOW_Z)
+        val w0 = Vec3(side * WRIST_AX, WRIST_Y, WRIST_Z)
+        val palmTip0 = Vec3(side * PALM_TIP_AX, PALM_TIP_Y, PALM_TIP_Z)
+
+        val restUpper = buildBoneFrame(s0, e0, Vec3(0f, 0f, 1f))
+        val restForearm = buildBoneFrame(e0, w0, Vec3(0f, 0f, 1f))
+        val restHand = buildBoneFrame(w0, palmTip0, Vec3(0f, 0f, 1f))
+
+        val microArm = armMicroShift.coerceIn(-1f, 1f)
+        val microFinger = fingerMicroCurl.coerceIn(0f, 1f)
+        val shoulder = Vec3(
+            s0.x + side * 0.06f,
+            s0.y - 0.04f + microArm * 0.012f,
+            s0.z + 0.08f
+        )
+
+        val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
+        val minReach = abs(UPPER_ARM_LEN - FOREARM_LEN) + 0.30f
+        val wristY = 4.52f + microArm * 0.015f
+        val rawWrist = Vec3(
+            side * 1.46f,
+            wristY,
+            BlossomBodyBuilder.allFoursTableSurfaceZ(wristY) - 0.125f
+        )
+        val swRaw = rawWrist - shoulder
+        val swRawLen = swRaw.len().coerceAtLeast(1e-5f)
+        val swClamped = swRawLen.coerceIn(minReach, maxReach)
+        val wrist = if (abs(swClamped - swRawLen) > 1e-5f) {
+            shoulder + swRaw * (swClamped / swRawLen)
+        } else {
+            rawWrist
+        }
+
+        // Elbows bend backward toward hips & slightly outward, staying well clear of ribcage/breasts
+        val swVec = wrist - shoulder
+        val swDist = swVec.len().coerceAtLeast(1e-5f)
+        val swDir = swVec * (1f / swDist)
+        val polePose = Vec3(side * 0.26f, -0.94f, -0.18f).normalized()
+        var polePerp = polePose - swDir * polePose.dot(swDir)
+        if (polePerp.len() < 1e-4f) {
+            val fb = Vec3(side * 0.45f, -0.88f, 0f)
+            polePerp = fb - swDir * fb.dot(swDir)
+        }
+        polePerp = polePerp.normalized()
+        val a = (UPPER_ARM_LEN * UPPER_ARM_LEN - FOREARM_LEN * FOREARM_LEN + swDist * swDist) / (2f * swDist)
+        val h = sqrt((UPPER_ARM_LEN * UPPER_ARM_LEN - a * a).coerceAtLeast(0f))
+        val elbow = shoulder + swDir * a + polePerp * h
+
+        val fwdHint = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z)
+        val upHint = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
+        val poseUpper = buildBoneFrame(shoulder, elbow, fwdHint)
+        val poseForearm = buildBoneFrame(elbow, wrist, fwdHint)
+        val handFwd = Vec3(
+            side * 0.10f,
+            BlossomBodyBuilder.ALL_FOURS_FWD_Y,
+            BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        ).normalized()
+        val poseHand = buildFrameFromYAndZHint(wrist, handFwd, upHint)
+
+        val targetZOnForearm = (poseHand.axisZ - poseForearm.axisY * poseHand.axisZ.dot(poseForearm.axisY)).normalized()
+        val cosTwist = poseForearm.axisZ.dot(targetZOnForearm).coerceIn(-1f, 1f)
+        val sinTwist = (-poseForearm.axisX.dot(targetZOnForearm)).coerceIn(-1f, 1f)
+        val wristTwistRad = atan2(sinTwist, cosTwist).coerceIn(-1.25f, 1.25f)
+
+        return SideArmIkSolution(
+            side = side,
+            shoulder = shoulder,
+            elbow = elbow,
+            wrist = wrist,
+            restUpper = restUpper,
+            poseUpper = poseUpper,
+            restForearm = restForearm,
+            poseForearm = poseForearm,
+            restHand = restHand,
+            poseHand = poseHand,
+            wristTwistRad = wristTwistRad,
+            fingerCurlWeight = 0f,
+            poseProgress = 1f,
+            fingerMicroCurl = microFinger * 0.20f,
+            isActivePose = true,
+            pose = BlossomArmPose.REST,
+            isAllFours = true
+        )
+    }
+
+    /**
      * v73.0 Direct pose-to-pose analytical 2-bone arm IK transition solver.
      *
      * Smoothly glides an arm directly from [fromPose] to [toPose] along an anterior & slightly lateral
@@ -2210,6 +2308,42 @@ internal object BlossomArmIkRig {
         sol: SideArmIkSolution,
         relaxedHands: Boolean
     ): FingerFlexPose {
+        if (sol.isAllFours) {
+            val m = sol.fingerMicroCurl.coerceIn(0f, 1f)
+            return when (specIdx) {
+                0 -> FingerFlexPose(
+                    mcpFlexRad = 0.03f + 0.02f * m,
+                    pipFlexRad = 0.04f + 0.02f * m,
+                    dipFlexRad = 0f,
+                    splayRad = -0.18f,
+                    rollRad = 0.16f
+                )
+                1 -> FingerFlexPose(
+                    mcpFlexRad = -0.02f,
+                    pipFlexRad = 0.04f + 0.03f * m,
+                    dipFlexRad = 0.03f + 0.02f * m,
+                    splayRad = -0.07f
+                )
+                2 -> FingerFlexPose(
+                    mcpFlexRad = -0.02f,
+                    pipFlexRad = 0.04f + 0.03f * m,
+                    dipFlexRad = 0.03f + 0.02f * m,
+                    splayRad = 0.00f
+                )
+                3 -> FingerFlexPose(
+                    mcpFlexRad = -0.02f,
+                    pipFlexRad = 0.05f + 0.03f * m,
+                    dipFlexRad = 0.03f + 0.02f * m,
+                    splayRad = +0.06f
+                )
+                else -> FingerFlexPose(
+                    mcpFlexRad = -0.01f,
+                    pipFlexRad = 0.06f + 0.03f * m,
+                    dipFlexRad = 0.04f + 0.02f * m,
+                    splayRad = +0.12f
+                )
+            }
+        }
         val baseFlex = if (sol.fromPose != BlossomArmPose.REST &&
             sol.fromPose != sol.pose &&
             sol.poseTransition < 0.999f
@@ -2330,10 +2464,19 @@ internal object BlossomArmIkRig {
         leftContactTarget: Vec3? = null,
         rightContactTarget: Vec3? = null,
         useJointVolumePreservation: Boolean = false,
-        astraHands: Boolean = false
+        astraHands: Boolean = false,
+        allFoursMode: Boolean = false
     ) {
-        val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
-        val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
+        val leftSol = if (allFoursMode) {
+            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl)
+        } else {
+            solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
+        }
+        val rightSol = if (allFoursMode) {
+            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl)
+        } else {
+            solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
+        }
         applySolvedArmAndHandPose(
             bodyMesh = bodyMesh,
             palmsMesh = palmsMesh,
@@ -2378,8 +2521,28 @@ internal object BlossomArmIkRig {
         leftTransition: Float = 1f,
         rightFromPose: BlossomArmPose = BlossomArmPose.REST,
         rightTransition: Float = 1f,
-        astraHands: Boolean = false
+        astraHands: Boolean = false,
+        allFoursMode: Boolean = false
     ) {
+        if (allFoursMode) {
+            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl)
+            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl)
+            applySolvedArmAndHandPose(
+                bodyMesh = bodyMesh,
+                palmsMesh = palmsMesh,
+                handsMesh = handsMesh,
+                nailsMesh = nailsMesh,
+                cache = cache,
+                leftSol = leftSol,
+                rightSol = rightSol,
+                relaxedHands = relaxedHands,
+                astraHands = astraHands,
+                commitBody = commitBody,
+                commitNails = commitNails,
+                useJointVolumePreservation = useJointVolumePreservation
+            )
+            return
+        }
         val dualMouthBlend = if (leftPose == BlossomArmPose.HAND_OVER_MOUTH && rightPose == BlossomArmPose.HAND_OVER_MOUTH) {
             val lEff = if (leftFromPose != BlossomArmPose.REST && leftFromPose != leftPose) leftTransition else leftProgress
             val rEff = if (rightFromPose != BlossomArmPose.REST && rightFromPose != rightPose) rightTransition else rightProgress

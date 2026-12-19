@@ -334,7 +334,9 @@ data class VulvaDeformationState(
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
     val clitoralRubAngleRad: Float = 0f,
     val clitoralRubRadiusScale: Float = 0f,
-    val astra: AstraOptions = AstraOptions()
+    val astra: AstraOptions = AstraOptions(),
+    /** Examination position: false = On Back (supine lithotomy default), true = All Fours (hands & knees). */
+    val allFoursMode: Boolean = false
 )
 
 data class AstraOptions(
@@ -556,6 +558,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBetaRealismInferomedialGlutealVolumeStrength = Float.NaN
     private var lastAppliedBetaRealismDistributedGlutealVolume: Boolean? = null
     private var lastAppliedArmJointVolumePreservation: Boolean? = null
+    private var lastAppliedAllFoursMode: Boolean = false
     private var lastAppliedDiagWeightHeatmap: Boolean = false
     private var lastAppliedDiagWeightMode: Int = -1
     private var lastAppliedDiagDeformStage: Int = 0
@@ -824,6 +827,7 @@ class VulvaAnatomySceneMesh(
     val vulvaPatchInteriorIndexCount: Int
     val vulvaPatchSeamIndexCount: Int
     val examCushionMesh: DynamicGlMesh
+    private var allFoursExamCushionMesh: DynamicGlMesh? = null
 
     // 2. High-Resolution Pearl 3D Clitoral Glans (exact analytic outward normals — zero apex singularity)
     private val glansCols = 36
@@ -1204,7 +1208,8 @@ class VulvaAnatomySceneMesh(
     var blossomHairWispMeshes: List<DynamicGlMesh>
         private set
     val blossomNailMeshes: List<DynamicGlMesh>
-    val blossomDrapeMeshes: List<DynamicGlMesh>
+    var blossomDrapeMeshes: List<DynamicGlMesh>
+        private set
     var blossomButtPlugMesh: DynamicGlMesh? = null
         private set
     var blossomButtPlugMeshes: List<DynamicGlMesh> = emptyList()
@@ -2418,8 +2423,21 @@ class VulvaAnatomySceneMesh(
                 lastGlansEngorgement = effectiveEngorgement
             }
 
+            val allFoursChanged = state.allFoursMode != lastAppliedAllFoursMode
+            if (allFoursChanged) {
+                blossomDrapeMeshes = if (state.allFoursMode) {
+                    val afMesh = allFoursExamCushionMesh ?: BlossomBodyBuilder.buildAllFoursExamCushionMesh(
+                        buildIndices = ::buildGridIndices,
+                        computeNormals = ::computeGridNormals
+                    ).also { allFoursExamCushionMesh = it }
+                    listOf(afMesh)
+                } else {
+                    listOf(examCushionMesh)
+                }
+            }
             val asymmetryChanged = state.astra.asymmetry != lastAstraAsymmetry
             val breastStructureChanged = asymmetryChanged ||
+                allFoursChanged ||
                 state.astra.chestBlend != lastChestBlend ||
                 state.breastSize != lastAppliedBreastSize ||
                 state.betaBreastSizeBoost != lastAppliedBreastSizeBoost
@@ -2509,7 +2527,7 @@ class VulvaAnatomySceneMesh(
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend
-            val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
+            val legsChanged = allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
                 gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged ||
@@ -2523,7 +2541,8 @@ class VulvaAnatomySceneMesh(
             var nailsMeshDirty = false
 
             if (legsChanged || glutesChanged) {
-                val legsAtExactRest = abs(state.leftLegSpread) < 1e-4f &&
+                val legsAtExactRest = !state.allFoursMode &&
+                    abs(state.leftLegSpread) < 1e-4f &&
                     abs(state.rightLegSpread) < 1e-4f &&
                     abs(state.leftKneeShift) < 1e-4f &&
                     abs(state.rightKneeShift) < 1e-4f &&
@@ -2586,7 +2605,8 @@ class VulvaAnatomySceneMesh(
                     useJointVolumePreservation = state.betaRealismJointVolumePreservation,
                     inferomedialGlutealVolumeStrength = effInfGluteVolStrength,
                     useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
-                    diagDeformStage = effDiagDeformStage
+                    diagDeformStage = effDiagDeformStage,
+                    allFoursMode = state.allFoursMode
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f
@@ -2632,7 +2652,9 @@ class VulvaAnatomySceneMesh(
                             )
                         )
                     )
-                    val normalStrength = if ((state.betaRealismFullFrontThigh || state.betaRealismKneeDeformationCorrection) && (!legsAtExactRest || !glutesNowZero)) {
+                    val normalStrength = if (state.allFoursMode) {
+                        1f
+                    } else if ((state.betaRealismFullFrontThigh || state.betaRealismKneeDeformationCorrection) && (!legsAtExactRest || !glutesNowZero)) {
                         (poseMag / 0.25f).coerceIn(0f, 1f)
                     } else 0f
                     BlossomLegIkRig.applyPelvicThighGeometricNormals(
@@ -2728,7 +2750,8 @@ class VulvaAnatomySceneMesh(
                         useUpperThighPivot = state.betaRealismUpperThighPivot,
                         useFullFrontThigh = state.betaRealismFullFrontThigh,
                         leftExtend = state.leftLegExtend,
-                        rightExtend = state.rightLegExtend
+                        rightExtend = state.rightLegExtend,
+                        allFoursMode = state.allFoursMode
                     )
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -2812,7 +2835,7 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
-            val armPoseNeedsUpdate = state.astra.hands != lastAstraHands || asymmetryChanged ||
+            val armPoseNeedsUpdate = allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -2885,7 +2908,8 @@ class VulvaAnatomySceneMesh(
                         commitNails = false,
                         leftContactTarget = leftContact,
                         rightContactTarget = rightContact,
-                        useJointVolumePreservation = state.betaRealismJointVolumePreservation
+                        useJointVolumePreservation = state.betaRealismJointVolumePreservation,
+                        allFoursMode = state.allFoursMode
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -2948,7 +2972,8 @@ class VulvaAnatomySceneMesh(
                         leftFromPose = state.leftArmFromPose,
                         leftTransition = state.leftArmTransition,
                         rightFromPose = state.rightArmFromPose,
-                        rightTransition = state.rightArmTransition
+                        rightTransition = state.rightArmTransition,
+                        allFoursMode = state.allFoursMode
                     )
                 }
                 bodyMeshDirty = true
@@ -3129,7 +3154,8 @@ class VulvaAnatomySceneMesh(
                             useUpperThighPivot = state.betaRealismUpperThighPivot,
                             useFullFrontThigh = state.betaRealismFullFrontThigh,
                             leftExtend = state.leftLegExtend,
-                            rightExtend = state.rightLegExtend
+                            rightExtend = state.rightLegExtend,
+                            allFoursMode = state.allFoursMode
                         )
                     } else {
                         null
@@ -3265,6 +3291,7 @@ class VulvaAnatomySceneMesh(
                 }
                 lastAppliedBraShow = state.showBra
             }
+            lastAppliedAllFoursMode = state.allFoursMode
         } else {
             if (blossomBraMeshes.isNotEmpty()) {
                 blossomBraMeshes = emptyList()

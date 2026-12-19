@@ -111,6 +111,8 @@ class BlossomViewportSessionState {
     var showItemsMenu: Boolean by showItemsMenuState
     internal val eyesHeldClosedState = mutableStateOf(false)
     var eyesHeldClosed: Boolean by eyesHeldClosedState
+    internal val allFoursModeState = mutableStateOf(false)
+    var allFoursMode: Boolean by allFoursModeState
     var breathPhase: Float = 0f
 
     // --- Physiology & heart-rate continuity ---

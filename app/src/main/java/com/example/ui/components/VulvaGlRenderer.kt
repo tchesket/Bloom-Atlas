@@ -32,7 +32,8 @@ data class VulvaCamera3D(
     val targetY: Float = 0.02f,
     val targetZ: Float = 0.08f,
     val targetX: Float = 0f,
-    val fovDeg: Float = VulvaGlTextureView.DEFAULT_FOV_DEG
+    val fovDeg: Float = VulvaGlTextureView.DEFAULT_FOV_DEG,
+    val allFours: Boolean = false
 )
 
 internal fun VulvaCamera3D.orbitRadius(): Float =
@@ -239,6 +240,7 @@ class VulvaGlTextureView(
         val uTouchIntensityLoc = GLES20.glGetUniformLocation(programId, "uTouchIntensity")
         val uStretchLoc = GLES20.glGetUniformLocation(programId, "uStretch")
         val uLightModeLoc = GLES20.glGetUniformLocation(programId, "uLightMode")
+        val uAllFoursModeLoc = GLES20.glGetUniformLocation(programId, "uAllFoursMode")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -1111,14 +1113,14 @@ class VulvaGlTextureView(
                 outDisp = breathDispOut
             )
         }
-        val handBreathL = evaluateHandBreathWeight(
+        val handBreathL = if (currentDeform.allFoursMode) 0f else evaluateHandBreathWeight(
             legsMode,
             currentDeform.leftArmPose,
             currentDeform.leftArmProgress,
             currentDeform.leftArmFromPose,
             currentDeform.leftArmTransition
         )
-        val handBreathR = evaluateHandBreathWeight(
+        val handBreathR = if (currentDeform.allFoursMode) 0f else evaluateHandBreathWeight(
             legsMode,
             currentDeform.rightArmPose,
             currentDeform.rightArmProgress,
@@ -1200,6 +1202,7 @@ class VulvaGlTextureView(
                 if (h.uSpecLightDirLoc >= 0) GLES20.glUniform3f(h.uSpecLightDirLoc, specLightArr[3], specLightArr[4], specLightArr[5])
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
+            if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uBodyRealismLoc >= 0) GLES20.glUniform1f(h.uBodyRealismLoc, bodyRealismVal)
             if (h.uSoftShouldersLoc >= 0) GLES20.glUniform1f(h.uSoftShouldersLoc, softShouldersVal)
             if (h.uBetaSmoothNeckSeamLoc >= 0) GLES20.glUniform1f(h.uBetaSmoothNeckSeamLoc, smoothNeckSeamVal)
@@ -2655,11 +2658,27 @@ class VulvaGlTextureView(
             val pitchRad = Math.toRadians(cam.pitchDeg.toDouble()).toFloat()
 
             val cosPitch = cos(pitchRad)
-            val eyeX = cam.targetX + radius * cosPitch * sin(yawRad)
-            val eyeY = cam.targetY + radius * sin(pitchRad)
-            val eyeZ = cam.targetZ + radius * cosPitch * cos(yawRad)
-
-            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, 0f, 1f, 0f)
+            val sinPitch = sin(pitchRad)
+            val sinYaw = sin(yawRad)
+            val cosYaw = cos(yawRad)
+            val eyeX: Float
+            val eyeY: Float
+            val eyeZ: Float
+            if (cam.allFours) {
+                val upY = BlossomBodyBuilder.ALL_FOURS_UP_Y
+                val upZ = BlossomBodyBuilder.ALL_FOURS_UP_Z
+                val fwdY = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+                val fwdZ = BlossomBodyBuilder.ALL_FOURS_FWD_Z
+                eyeX = cam.targetX - radius * cosPitch * sinYaw
+                eyeY = cam.targetY - radius * cosPitch * cosYaw * fwdY + radius * sinPitch * upY
+                eyeZ = cam.targetZ - radius * cosPitch * cosYaw * fwdZ + radius * sinPitch * upZ
+                Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, 0f, upY, upZ)
+            } else {
+                eyeX = cam.targetX + radius * cosPitch * sinYaw
+                eyeY = cam.targetY + radius * sinPitch
+                eyeZ = cam.targetZ + radius * cosPitch * cosYaw
+                Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, 0f, 1f, 0f)
+            }
             // Extended far plane (115f) guarantees zero clipping even at telephoto 22° full-body distance compensation.
             // Distance-scaled near plane keeps 24-bit and 16-bit depth precision crisp at full-body range.
             val zNear = computeNearPlaneForRadius(radius)
@@ -3569,6 +3588,7 @@ class VulvaGlTextureView(
             uniform float uTouchIntensity;
             uniform float uStretch;
             uniform float uLightMode;
+            uniform float uAllFoursMode;
             uniform float uMaterialType;
             uniform vec3 uHairBase;
             uniform vec3 uHairHighlight;
@@ -3798,11 +3818,11 @@ class VulvaGlTextureView(
                 vec3 V = normalize(uCamPos - vWorldPos);
 
                 // Shared Studio 3-Point Lighting Rig (pre-normalized unit vectors save 4 inversqrt/fragment)
-                vec3 LkeyExam = vec3(-0.339983, 0.539973, 0.769962);
-                vec3 LkeySide = vec3(-0.761639, 0.340733, 0.551186);
+                vec3 LkeyExam = (uAllFoursMode > 0.5) ? vec3(0.259161, -0.777482, 0.573356) : vec3(-0.339983, 0.539973, 0.769962);
+                vec3 LkeySide = (uAllFoursMode > 0.5) ? vec3(0.758098, -0.458860, -0.463847) : vec3(-0.761639, 0.340733, 0.551186);
                 vec3 Lkey = normalize(mix(LkeyExam, LkeySide, uLightMode));
-                vec3 Lfill = vec3(0.626167, -0.222188, 0.747360);
-                vec3 Lrim = vec3(0.428571, 0.285714, -0.857143);
+                vec3 Lfill = (uAllFoursMode > 0.5) ? vec3(-0.319801, -0.299814, -0.899441) : vec3(0.626167, -0.222188, 0.747360);
+                vec3 Lrim = (uAllFoursMode > 0.5) ? vec3(-0.350823, 0.621458, -0.701646) : vec3(0.428571, 0.285714, -0.857143);
 
                 #ifndef SHADER_OPAQUE_SKIN
                         if (uMaterialType > 10.5 && uMaterialType < 11.5) {
@@ -5312,7 +5332,7 @@ class VulvaGlTextureView(
                     float linenMottle = vnoise3(vWorldPos * 9.5);
 
                     vec3 drapeBase = vec3(0.155, 0.132, 0.148) * weave * mix(0.90, 1.12, linenMottle * 0.65 + foldShade * 0.35);
-                    float topMask = smoothstep(0.20, 0.62, N.z);
+                    float topMask = (uAllFoursMode > 0.5) ? smoothstep(-0.20, -0.62, N.z) : smoothstep(0.20, 0.62, N.z);
                     if (topMask > 0.001) {
                         float cx = vWorldPos.x;
                         float cy = vWorldPos.y;
@@ -5344,7 +5364,13 @@ class VulvaGlTextureView(
 
                         float solvedLegContact = clamp(max(max(shHeelL, shHeelR), max(shCalfL, shCalfR)), 0.0, 0.54);
 
-                        if (uBetaRealismFlags1.w > 0.5) {
+                        if (uAllFoursMode > 0.5) {
+                            // All-Fours table contact shadows: live knees & shins (in solvedLegContact) + planted palms
+                            float shPalmL = exp(-sq((cx - uLeftWristPos.x) / 0.44) - sq((cy - (uLeftWristPos.y + 0.34)) / 0.58)) * 0.42;
+                            float shPalmR = exp(-sq((cx - uRightWristPos.x) / 0.44) - sq((cy - (uRightWristPos.y + 0.34)) / 0.58)) * 0.42;
+                            float totalContact = clamp(max(solvedLegContact, max(shPalmL, shPalmR)), 0.0, 0.54) * topMask;
+                            clothAo = clamp(clothAo * (1.0 - totalContact), 0.12, 1.0);
+                        } else if (uBetaRealismFlags1.w > 0.5) {
                             // v27.0 + v50.0 Soft Contact Shadows & Cushion Weight Grounding:
                             float spreadPose = uBetaRealismPose.x;
 
@@ -5381,8 +5407,10 @@ class VulvaGlTextureView(
                             clothAo = clamp(clothAo * (1.0 - solvedLegContact * topMask), 0.14, 1.0);
                         }
                     }
-                    float dKey = clamp((dot(N, Lkey) + 0.18) / 1.18, 0.0, 1.0);
-                    float dFill = clamp((dot(N, Lfill) + 0.22) / 1.22, 0.0, 1.0);
+                    vec3 tableKeyDir = (uAllFoursMode > 0.5) ? Lfill : Lkey;
+                    vec3 tableFillDir = (uAllFoursMode > 0.5) ? Lrim : Lfill;
+                    float dKey = clamp((dot(N, tableKeyDir) + 0.18) / 1.18, 0.0, 1.0);
+                    float dFill = clamp((dot(N, tableFillDir) + 0.22) / 1.22, 0.0, 1.0);
                     // Soft matte fabric grazing sheen (micro-fiber velvet scatter, zero glossy specular)
                     float clothSheen = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 2.8) * 0.11;
 
@@ -7950,7 +7978,7 @@ ${analCreaseGlsl()}
                     : 1.0;
                 // v27.0 Feature 4: Soft posterior skin contact occlusion where Blossom's body meets the exam cushion
                 float skinContactAo = 1.0;
-                if (uBetaRealismFlags1.w > 0.5) {
+                if (uBetaRealismFlags1.w > 0.5 && uAllFoursMode < 0.5) {
                     float matClearance = vWorldPos.z - mattressZFrag(vWorldPos.y);
                     float nearMattress = (1.0 - smoothstep(0.02, 0.28, matClearance)) * smoothstep(0.38, -0.35, N.z);
                     skinContactAo = 1.0 - nearMattress * 0.34 * (1.0 - mucosa);

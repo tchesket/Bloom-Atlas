@@ -113,25 +113,56 @@ internal class BlossomCameraProjector(
         val yawRad = Math.toRadians(cam.yawDeg.toDouble()).toFloat()
         val pitchRad = Math.toRadians(cam.pitchDeg.toDouble()).toFloat()
 
-        eyeX = cam.targetX + radius * cos(pitchRad) * sin(yawRad)
-        eyeY = cam.targetY + radius * sin(pitchRad)
-        eyeZ = cam.targetZ + radius * cos(pitchRad) * cos(yawRad)
+        val cosPitch = cos(pitchRad)
+        val sinPitch = sin(pitchRad)
+        val sinYaw = sin(yawRad)
+        val cosYaw = cos(yawRad)
+        if (cam.allFours) {
+            val upWy = BlossomBodyBuilder.ALL_FOURS_UP_Y
+            val upWz = BlossomBodyBuilder.ALL_FOURS_UP_Z
+            val fwdWy = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+            val fwdWz = BlossomBodyBuilder.ALL_FOURS_FWD_Z
+            eyeX = cam.targetX - radius * cosPitch * sinYaw
+            eyeY = cam.targetY - radius * cosPitch * cosYaw * fwdWy + radius * sinPitch * upWy
+            eyeZ = cam.targetZ - radius * cosPitch * cosYaw * fwdWz + radius * sinPitch * upWz
 
-        val fx = cam.targetX - eyeX
-        val fy = cam.targetY - eyeY
-        val fz = cam.targetZ - eyeZ
-        val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
-        fwdX = fx / fLen
-        fwdY = fy / fLen
-        fwdZ = fz / fLen
+            val fx = cam.targetX - eyeX
+            val fy = cam.targetY - eyeY
+            val fz = cam.targetZ - eyeZ
+            val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
+            fwdX = fx / fLen
+            fwdY = fy / fLen
+            fwdZ = fz / fLen
 
-        // right = normalize(fwd x worldUp(0, 1, 0)) = (-fwdZ, 0, fwdX)
-        val rx = -fwdZ
-        val rz = fwdX
-        val rLen = sqrt(rx * rx + rz * rz).coerceAtLeast(1e-6f)
-        rightX = rx / rLen
-        rightY = 0f
-        rightZ = rz / rLen
+            // right = normalize(fwd x worldUp(0, upWy, upWz))
+            val rx = fwdY * upWz - fwdZ * upWy
+            val ry = -fwdX * upWz
+            val rz = fwdX * upWy
+            val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-6f)
+            rightX = rx / rLen
+            rightY = ry / rLen
+            rightZ = rz / rLen
+        } else {
+            eyeX = cam.targetX + radius * cosPitch * sinYaw
+            eyeY = cam.targetY + radius * sinPitch
+            eyeZ = cam.targetZ + radius * cosPitch * cosYaw
+
+            val fx = cam.targetX - eyeX
+            val fy = cam.targetY - eyeY
+            val fz = cam.targetZ - eyeZ
+            val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
+            fwdX = fx / fLen
+            fwdY = fy / fLen
+            fwdZ = fz / fLen
+
+            // right = normalize(fwd x worldUp(0, 1, 0)) = (-fwdZ, 0, fwdX)
+            val rx = -fwdZ
+            val rz = fwdX
+            val rLen = sqrt(rx * rx + rz * rz).coerceAtLeast(1e-6f)
+            rightX = rx / rLen
+            rightY = 0f
+            rightZ = rz / rLen
+        }
 
         // camUp = right x fwd
         upX = rightY * fwdZ - rightZ * fwdY
@@ -263,11 +294,11 @@ internal object BlossomTouchHitResolver {
 
         // Evaluate posed hands early so an actively raised hand resting on the breast, mouth, or outer vulva
         // rim can still be grabbed and dragged back to rest or to another predefined pose without breaking
-        // inner-vulva touch priority.
-        val leftHandPosed = deform.leftArmPose != BlossomArmPose.REST && deform.leftArmProgress > 0.15f ||
-            (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f)
-        val rightHandPosed = deform.rightArmPose != BlossomArmPose.REST && deform.rightArmProgress > 0.15f ||
-            (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f)
+        // inner-vulva touch priority. Disabled in All Fours because hands bear weight on the table.
+        val leftHandPosed = !deform.allFoursMode && (deform.leftArmPose != BlossomArmPose.REST && deform.leftArmProgress > 0.15f ||
+            (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f))
+        val rightHandPosed = !deform.allFoursMode && (deform.rightArmPose != BlossomArmPose.REST && deform.rightArmProgress > 0.15f ||
+            (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f))
 
         // Inner vulva always wins over hands so spreading/touching labia never misfires.
         // Fast-path skips both arm-IK hand capsule solves when inner vulva wins or neither hand is posed.
@@ -312,8 +343,8 @@ internal object BlossomTouchHitResolver {
         } else 0f
         val worldBreastR = (0.50f + 0.12f * sizeNorm) * (1f + 0.52f * effectiveBoost)
         val breastZ = BlossomBodyBuilder.mattressSurfaceZ(BlossomUpperBodyBuilder.BREAST_CENTER_Y) +
-            1.48f + 0.24f * sizeNorm + 0.46f * effectiveBoost
-        val supineShiftX = 0.04f * sizeNorm
+            1.48f + 0.24f * sizeNorm + 0.46f * effectiveBoost + (if (deform.allFoursMode) 0.12f else 0f)
+        val supineShiftX = if (deform.allFoursMode) 0f else 0.04f * sizeNorm
         val leftBreastDist = evaluateBreastEllipseDist(
             touch = rawScreenNorm,
             projector = projector,
@@ -351,7 +382,8 @@ internal object BlossomTouchHitResolver {
         //    Tracks live spread + leg extension + knee shift; distinguishes upper thigh (spread/adduct)
         //    from lower leg / shin / ankle / foot (manual pull-down to extend or push-up to flex).
         //    Solve pair IK once for both legs and defer finite-difference extendScreenDir until a leg wins.
-        val useLegIk = deform.betaRealismHipThighSwing ||
+        val useLegIk = deform.allFoursMode ||
+            deform.betaRealismHipThighSwing ||
             deform.betaRealismFullFrontThigh ||
             deform.leftLegExtend.coerceIn(0f, 1f) > 1e-4f ||
             deform.rightLegExtend.coerceIn(0f, 1f) > 1e-4f ||
@@ -370,7 +402,8 @@ internal object BlossomTouchHitResolver {
                 useUpperThighPivot = deform.betaRealismUpperThighPivot,
                 useFullFrontThigh = deform.betaRealismFullFrontThigh,
                 leftExtend = deform.leftLegExtend,
-                rightExtend = deform.rightLegExtend
+                rightExtend = deform.rightLegExtend,
+                allFoursMode = deform.allFoursMode
             )
         } else null
         val leftLegHit = evaluateLegCapsuleHit(rawScreenNorm, projector, side = -1f, deform = deform, sharedPairSol = sharedPairSol)
@@ -380,29 +413,31 @@ internal object BlossomTouchHitResolver {
         if (bestLegDist <= 1.0f) {
             val isLeft = leftLegHit.dist <= rightLegHit.dist
             val chosen = if (isLeft) leftLegHit else rightLegHit
-            val extendDir = if (sharedPairSol != null) {
+            val extendDir = if (sharedPairSol != null && !deform.allFoursMode) {
                 resolveIkLegExtendScreenDir(projector, side = if (isLeft) -1f else +1f, deform = deform)
             } else {
                 chosen.extendScreenDir
             }
             return TouchHitResult(
                 zone = if (isLeft) TouchTargetZone.LEFT_LEG else TouchTargetZone.RIGHT_LEG,
-                isLowerLegFoot = chosen.isLowerLegFoot,
+                isLowerLegFoot = if (deform.allFoursMode) false else chosen.isLowerLegFoot,
                 legExtendScreenDir = extendDir
             )
         }
 
-        // 5. Snug 3D-Projected Resting Left & Right Hands (palm + fingers only; upper arms, forearms & mid-wrists remain NONE)
-        if (leftHandDist.isNaN()) {
-            leftHandDist = evaluateHandCapsuleDist(rawScreenNorm, projector, side = -1f, deform = deform)
-        }
-        if (rightHandDist.isNaN()) {
-            rightHandDist = evaluateHandCapsuleDist(rawScreenNorm, projector, side = +1f, deform = deform)
-        }
-        if (leftHandDist <= 1.0f || rightHandDist <= 1.0f) {
-            return TouchHitResult(
-                zone = if (leftHandDist <= rightHandDist) TouchTargetZone.LEFT_HAND else TouchTargetZone.RIGHT_HAND
-            )
+        // 5. Snug 3D-Projected Resting Left & Right Hands (disabled in All Fours where hands support body weight)
+        if (!deform.allFoursMode) {
+            if (leftHandDist.isNaN()) {
+                leftHandDist = evaluateHandCapsuleDist(rawScreenNorm, projector, side = -1f, deform = deform)
+            }
+            if (rightHandDist.isNaN()) {
+                rightHandDist = evaluateHandCapsuleDist(rawScreenNorm, projector, side = +1f, deform = deform)
+            }
+            if (leftHandDist <= 1.0f || rightHandDist <= 1.0f) {
+                return TouchHitResult(
+                    zone = if (leftHandDist <= rightHandDist) TouchTargetZone.LEFT_HAND else TouchTargetZone.RIGHT_HAND
+                )
+            }
         }
 
         // 6. Everything else (upper arms, forearms, waist, belly, shoulders, neck, mattress, background) -> NONE!

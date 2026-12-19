@@ -135,6 +135,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -852,9 +853,21 @@ private enum class CameraAnglePreset(
     RIGHT_34("3/4 Right", 30f, 10f, 0.92f),
     LOW_ANGLE("Low Angle", 0f, -24f, 1.02f);
 
-    fun resolveCamera(blossomBodyEnabled: Boolean): VulvaCamera3D {
+    fun resolveCamera(blossomBodyEnabled: Boolean, allFours: Boolean = false): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
+        }
+        if (allFours) {
+            return when (this) {
+                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -24f, zoom = 0.88f, targetY = -0.18f, targetZ = 0.04f, allFours = true)
+                FULL_LEGS -> VulvaCamera3D(yawDeg = -34f, pitchDeg = 12f, zoom = 0.165f, targetY = 1.95f, targetZ = 0.85f, allFours = true)
+                UPPER_BODY -> VulvaCamera3D(yawDeg = -88f, pitchDeg = 6f, zoom = 0.185f, targetY = 2.20f, targetZ = 0.90f, allFours = true)
+                FACE_CLOSE -> VulvaCamera3D(yawDeg = 166f, pitchDeg = -4f, zoom = 0.72f, targetY = 6.35f, targetZ = -0.60f, allFours = true)
+                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -26f, zoom = 1.48f, targetY = -0.04f, targetZ = 0.10f, allFours = true)
+                LEFT_34 -> VulvaCamera3D(yawDeg = -46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
+                RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
+                LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -36f, zoom = 0.62f, targetY = -0.08f, targetZ = 0.20f, allFours = true)
+            }
         }
         return when (this) {
             EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = 5f, zoom = 1.02f, targetY = 0.02f, targetZ = 0.08f)
@@ -894,12 +907,13 @@ internal fun computeResponsiveCameraFraming(
     val adjustedZoom = (base.zoom * aspectZoomScale * foldableComfortScale).coerceIn(minZoom, 1.95f)
 
     // Subtle pan shift so right-aligned floating panels or bottom talk overlay don't occlude Blossom
+    val panelXSign = if (base.allFours && cos(Math.toRadians(base.yawDeg.toDouble())) >= 0.0) -1f else 1f
     val panelTargetXShift = if (hasFloatingPanelOpen && viewportWidthDp < 720f) {
-        (0.115f / adjustedZoom.coerceIn(0.18f, 1.60f)).coerceIn(0.06f, 0.46f)
+        (0.115f / adjustedZoom.coerceIn(0.18f, 1.60f)).coerceIn(0.06f, 0.46f) * panelXSign
     } else {
         0f
     }
-    val bottomTargetYShift = if (hasBottomOverlay) {
+    val bottomTargetYShift = if (hasBottomOverlay && !base.allFours) {
         -(0.085f / adjustedZoom.coerceIn(0.22f, 1.60f)).coerceIn(0.04f, 0.36f)
     } else {
         0f
@@ -1356,6 +1370,7 @@ fun InteractiveVulva3DCanvas(
     val clitoralRubRadiusScaleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubRadiusScale) }
     var showMovementsMenu by sessionState.showMovementsMenuState
     var eyesHeldClosed by sessionState.eyesHeldClosedState
+    var allFoursMode by sessionState.allFoursModeState
 
     // Live Blossom appearance customization: Hair color (default Chestnut Brown), Eye color (default Ocean Blue), Breast size (default Medium), Pubic hair (default Natural 0.45)
     var hairStyleIndex by sessionState.hairStyleIndexState
@@ -1760,6 +1775,7 @@ fun InteractiveVulva3DCanvas(
     val latestLeftArmPose by rememberUpdatedState(leftArmPose)
     val latestRightArmPose by rememberUpdatedState(rightArmPose)
     val latestEyesHeldClosed by rememberUpdatedState(eyesHeldClosed)
+    val latestAllFoursMode by rememberUpdatedState(allFoursMode)
     // Note: touchStimulus & heartRateBpm are intentionally read directly from sessionState inside
     // coroutines/callbacks and scoped HUD composables so 20 Hz physiological ticks never recompose the root canvas.
     val latestBetaLifeDoubleBlinking by rememberUpdatedState(betaLifeDoubleBlinking)
@@ -1775,6 +1791,12 @@ fun InteractiveVulva3DCanvas(
 
     fun applyAutoArmCommands(output: EventGestureArmOutput) {
         if (!output.hasCommands) return
+        if (allFoursMode) {
+            blossomSpreadPoseActive = false
+            leftArmPose = BlossomArmPose.REST
+            rightArmPose = BlossomArmPose.REST
+            return
+        }
         output.leftCommand?.let { cmd ->
             if (blossomSpreadPoseActive && cmd != BlossomArmPose.SPREAD_LABIA_2H) {
                 blossomSpreadPoseActive = false
@@ -1790,6 +1812,7 @@ fun InteractiveVulva3DCanvas(
     }
 
     fun setTwoHandSpreadActive(active: Boolean) {
+        if (allFoursMode && active) return
         sessionState.eventGestureController.onUserBothArmsCommand()
         if (active) {
             blossomSpreadPoseActive = true
@@ -1803,6 +1826,7 @@ fun InteractiveVulva3DCanvas(
     }
 
     fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose) {
+        if (allFoursMode && targetPose != BlossomArmPose.REST) return
         sessionState.eventGestureController.onUserArmCommand(isLeft)
         val (nextLeft, nextRight, nextTwoHand) = resolveSideArmPoseTransition(
             currentLeft = leftArmPose,
@@ -1820,6 +1844,7 @@ fun InteractiveVulva3DCanvas(
     }
 
     fun setClitoralRubActive(active: Boolean) {
+        if (allFoursMode && active) return
         if (active) {
             val useLeft = leftArmPose == BlossomArmPose.RUB_CLITORIS ||
                 (rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST)
@@ -1840,6 +1865,7 @@ fun InteractiveVulva3DCanvas(
     }
 
     fun setLegExtension(leftTarget: Float? = null, rightTarget: Float? = null) {
+        if (allFoursMode) return
         val extSpec = tween<Float>(durationMillis = 950, easing = FastOutSlowInEasing)
         leftTarget?.let { target ->
             val clamped = target.coerceIn(0f, 1f)
@@ -2028,12 +2054,13 @@ fun InteractiveVulva3DCanvas(
 
     fun resolveFramedPresetCamera(
         preset: CameraAnglePreset,
-        legsEnabled: Boolean = showExperimentalLegs
+        legsEnabled: Boolean = showExperimentalLegs,
+        allFours: Boolean = allFoursMode
     ): VulvaCamera3D {
-        val base = preset.resolveCamera(legsEnabled).copy(fovDeg = cameraFovDeg)
+        val base = preset.resolveCamera(legsEnabled, allFours = allFours && legsEnabled).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
-        return if (legsEnabled && (preset == CameraAnglePreset.FULL_LEGS ||
+        return if (legsEnabled && !allFours && (preset == CameraAnglePreset.FULL_LEGS ||
                 preset == CameraAnglePreset.LEFT_34 || preset == CameraAnglePreset.RIGHT_34)) {
             frameBlossomFullBody(base, viewportAspect, panelOpen && viewportWidthDp < 720f, talkAlphaEnabled)
         } else {
@@ -2058,10 +2085,75 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { camTargetZ.animateTo(target.targetZ, camSpring) }
     }
 
-    fun animateToPreset(preset: CameraAnglePreset, legsEnabled: Boolean = showExperimentalLegs) {
+    fun snapCameraTo(target: VulvaCamera3D) {
+        coroutineScope.launch {
+            camYaw.snapTo(target.yawDeg)
+            camPitch.snapTo(target.pitchDeg)
+            camZoom.snapTo(target.zoom)
+            camTargetX.snapTo(target.targetX)
+            camTargetY.snapTo(target.targetY)
+            camTargetZ.snapTo(target.targetZ)
+        }
+    }
+
+    fun animateToPreset(
+        preset: CameraAnglePreset,
+        legsEnabled: Boolean = showExperimentalLegs,
+        allFours: Boolean = allFoursMode
+    ) {
         hasManualCameraAdjustment = false
         activePresetOrdinal = preset.ordinal
-        animateCameraTo(resolveFramedPresetCamera(preset, legsEnabled))
+        animateCameraTo(resolveFramedPresetCamera(preset, legsEnabled, allFours))
+    }
+
+    fun setAllFoursPosition(enabled: Boolean) {
+        if (allFoursMode == enabled) return
+        if (enabled) {
+            if (!showExperimentalLegs) showExperimentalLegs = true
+            sessionState.eventGestureController.onEventEndedOrCancelled()
+            sessionState.eventGestureController.stopPreview()
+            gesturePreviewActive = false
+            gesturePreviewStatusText = ""
+            blossomSpreadPoseActive = false
+            leftArmPose = BlossomArmPose.REST
+            rightArmPose = BlossomArmPose.REST
+            leftArmActivePose = BlossomArmPose.REST
+            rightArmActivePose = BlossomArmPose.REST
+            leftArmFromPose = BlossomArmPose.REST
+            rightArmFromPose = BlossomArmPose.REST
+            clitoralRubRadiusScaleState.floatValue = 0f
+            sessionLeftFootPlanted = false
+            sessionRightFootPlanted = false
+            val clampedL = leftLegSpread.value.coerceIn(
+                BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD,
+                BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD
+            )
+            val clampedR = rightLegSpread.value.coerceIn(
+                BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD,
+                BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD
+            )
+            coroutineScope.launch {
+                selfSpreadPose.snapTo(0f)
+                leftArmProgress.snapTo(0f)
+                rightArmProgress.snapTo(0f)
+                leftArmTransition.snapTo(1f)
+                rightArmTransition.snapTo(1f)
+                leftLegExtend.snapTo(0f)
+                rightLegExtend.snapTo(0f)
+                leftLegSpread.snapTo(clampedL)
+                rightLegSpread.snapTo(clampedR)
+            }
+            allFoursMode = true
+            hasManualCameraAdjustment = false
+            activePresetOrdinal = CameraAnglePreset.EXAM_FRONT.ordinal
+            snapCameraTo(resolveFramedPresetCamera(CameraAnglePreset.EXAM_FRONT, legsEnabled = true, allFours = true))
+        } else {
+            allFoursMode = false
+            hasManualCameraAdjustment = false
+            val targetPreset = activePreset ?: CameraAnglePreset.EXAM_FRONT
+            activePresetOrdinal = targetPreset.ordinal
+            snapCameraTo(resolveFramedPresetCamera(targetPreset, legsEnabled = showExperimentalLegs, allFours = false))
+        }
     }
 
     fun resetCamera() {
@@ -2070,8 +2162,8 @@ fun InteractiveVulva3DCanvas(
         hasManualCameraAdjustment = false
         val camSpring = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
         coroutineScope.launch { camFovDeg.animateTo(defaultFov, camSpring) }
-        val defaultPreset = if (showExperimentalLegs) CameraAnglePreset.FULL_LEGS else CameraAnglePreset.EXAM_FRONT
-        animateToPreset(defaultPreset, legsEnabled = showExperimentalLegs)
+        val defaultPreset = if (showExperimentalLegs && !allFoursMode) CameraAnglePreset.FULL_LEGS else CameraAnglePreset.EXAM_FRONT
+        animateToPreset(defaultPreset, legsEnabled = showExperimentalLegs, allFours = allFoursMode)
     }
 
     // Automatic responsive camera framing for viewport size, orientation, foldables & UI overlays.
@@ -2082,6 +2174,7 @@ fun InteractiveVulva3DCanvas(
         activePresetOrdinal,
         hasManualCameraAdjustment,
         showExperimentalLegs,
+        allFoursMode,
         viewportAspect,
         viewportWidthDp,
         showBetaMenu,
@@ -2092,7 +2185,7 @@ fun InteractiveVulva3DCanvas(
     ) {
         if (!responsiveCameraFraming || hasManualCameraAdjustment) return@LaunchedEffect
         val preset = activePreset ?: return@LaunchedEffect
-        animateCameraTo(resolveFramedPresetCamera(preset, showExperimentalLegs))
+        animateCameraTo(resolveFramedPresetCamera(preset, showExperimentalLegs, allFoursMode))
     }
 
     LaunchedEffect(blossomSpreadPoseActive) {
@@ -7214,8 +7307,12 @@ fun InteractiveVulva3DCanvas(
                                         activePresetOrdinal = null
                                         hasManualCameraAdjustment = true
                                         val minZoom = if (latestShowFullBody) 0.10f else 0.42f
-                                        val maxYaw = if (latestShowFullBody) 82f else 54f
-                                        val minPitch = if (latestShowFullBody) -36f else -36f
+                                        val maxYaw = when {
+                                            latestShowFullBody && latestAllFoursMode -> 180f
+                                            latestShowFullBody -> 82f
+                                            else -> 54f
+                                        }
+                                        val minPitch = if (latestShowFullBody && latestAllFoursMode) -44f else -36f
                                         val maxPitch = if (latestShowFullBody) 58f else 42f
                                         if (pressed.size >= 2) {
                                             pressed.forEach { it.consume() }
@@ -7234,8 +7331,24 @@ fun InteractiveVulva3DCanvas(
                                                 val panDy = (midY - lastPinchMidY) / h
                                                 val panSpanY = (2.1f / camZoom.value.coerceIn(0.10f, 1.50f)).coerceIn(0.8f, 11.0f)
                                                 val panSpanX = (panSpanY * (w / h)).coerceIn(0.6f, 6.5f)
-                                                val nextTargetX = (camTargetX.value - panDx * panSpanX).coerceIn(-2.4f, 2.4f)
-                                                if (latestShowFullBody) {
+                                                if (latestShowFullBody && latestAllFoursMode) {
+                                                    val yawRad = Math.toRadians(camYaw.value.toDouble())
+                                                    val cosY = cos(yawRad).toFloat()
+                                                    val sinY = sin(yawRad).toFloat()
+                                                    // Pan horizontally along camera right and vertically along ALL_FOURS_UP
+                                                    val rightX = -cosY
+                                                    val rightY = -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Y
+                                                    val rightZ = -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX * rightX).coerceIn(-2.4f, 2.4f)
+                                                    val nextTargetY = (camTargetY.value - panDx * panSpanX * rightY + panDy * panSpanY * BlossomBodyBuilder.ALL_FOURS_UP_Y).coerceIn(-3.2f, 8.2f)
+                                                    val nextTargetZ = (camTargetZ.value - panDx * panSpanX * rightZ + panDy * panSpanY * BlossomBodyBuilder.ALL_FOURS_UP_Z).coerceIn(-2.0f, 3.0f)
+                                                    coroutineScope.launch {
+                                                        camTargetX.snapTo(nextTargetX)
+                                                        camTargetY.snapTo(nextTargetY)
+                                                        camTargetZ.snapTo(nextTargetZ)
+                                                    }
+                                                } else if (latestShowFullBody) {
+                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX).coerceIn(-2.4f, 2.4f)
                                                     val nextTargetY = (camTargetY.value + panDy * panSpanY).coerceIn(-3.2f, 8.2f)
                                                     val nextTargetZ = BlossomBodyBuilder.mattressSurfaceZ(nextTargetY) + 0.92f
                                                     coroutineScope.launch {
@@ -7244,9 +7357,10 @@ fun InteractiveVulva3DCanvas(
                                                         camTargetZ.snapTo(nextTargetZ.coerceIn(-1.45f, 0.14f))
                                                     }
                                                 } else {
+                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX).coerceIn(-1.2f, 1.2f)
                                                     val nextTargetY = (camTargetY.value + panDy * panSpanY * 0.6f).coerceIn(-1.2f, 1.2f)
                                                     coroutineScope.launch {
-                                                        camTargetX.snapTo(nextTargetX.coerceIn(-1.2f, 1.2f))
+                                                        camTargetX.snapTo(nextTargetX)
                                                         camTargetY.snapTo(nextTargetY)
                                                     }
                                                 }
@@ -7320,7 +7434,8 @@ fun InteractiveVulva3DCanvas(
                                                 targetY = camTargetY.value,
                                                 targetZ = camTargetZ.value,
                                                 targetX = camTargetX.value,
-                                                fovDeg = camFovDeg.value
+                                                fovDeg = camFovDeg.value,
+                                                allFours = latestAllFoursMode && latestShowFullBody
                                             ).also { cachedLiveCam = it }
                                         }
                                         var cachedLiveDeform: VulvaDeformationState? = null
@@ -7408,7 +7523,8 @@ fun InteractiveVulva3DCanvas(
                                                 creampiePulse = creampiePulse.floatValue,
                                                 creampiePhase = creampiePhase.floatValue,
                                                 penisSpurtT = penisSpurtT.floatValue,
-                                                showBra = showBra
+                                                showBra = showBra,
+                                                allFoursMode = latestAllFoursMode && latestShowFullBody
                                             ).also { cachedLiveDeform = it }
                                         }
 
@@ -7624,7 +7740,8 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_BREAST -> {
                                                         val breastGain = (1.65f / zoomScale.coerceAtLeast(0.22f)).coerceIn(2.6f, 7.5f)
-                                                        dLeftBreastX += rawDx * breastGain
+                                                        val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                        dLeftBreastX += rawDx * viewXSign * breastGain
                                                         dLeftBreastY += -rawDy * breastGain
                                                         if (hypot(rawDx, rawDy) > 0.002f) {
                                                             registerPhysiologicalStimulus(0.58f, isDragMotion = true)
@@ -7639,7 +7756,8 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.RIGHT_BREAST -> {
                                                         val breastGain = (1.65f / zoomScale.coerceAtLeast(0.22f)).coerceIn(2.6f, 7.5f)
-                                                        dRightBreastX += rawDx * breastGain
+                                                        val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                        dRightBreastX += rawDx * viewXSign * breastGain
                                                         dRightBreastY += -rawDy * breastGain
                                                         if (hypot(rawDx, rawDy) > 0.002f) {
                                                             registerPhysiologicalStimulus(0.58f, isDragMotion = true)
@@ -7654,7 +7772,10 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_LEG -> {
                                                         val legGain = (1.55f / zoomScale.coerceAtLeast(0.16f)).coerceIn(2.4f, 8.0f)
-                                                        if (existing.isLowerLegFoot) {
+                                                        if (latestAllFoursMode) {
+                                                            val afSign = if (cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            dLeftLeg += (-rawDx * afSign) * (legGain * 0.85f)
+                                                        } else if (existing.isLowerLegFoot) {
                                                             val dir = existing.legExtendScreenDir
                                                             val projExt = rawDx * dir.x + rawDy * dir.y
                                                             val extGain = (1.85f / zoomScale.coerceAtLeast(0.14f)).coerceIn(2.6f, 6.2f)
@@ -7680,7 +7801,10 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.RIGHT_LEG -> {
                                                         val legGain = (1.55f / zoomScale.coerceAtLeast(0.16f)).coerceIn(2.4f, 8.0f)
-                                                        if (existing.isLowerLegFoot) {
+                                                        if (latestAllFoursMode) {
+                                                            val afSign = if (cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            dRightLeg += (rawDx * afSign) * (legGain * 0.85f)
+                                                        } else if (existing.isLowerLegFoot) {
                                                             val dir = existing.legExtendScreenDir
                                                             val projExt = rawDx * dir.x + rawDy * dir.y
                                                             val extGain = (1.85f / zoomScale.coerceAtLeast(0.14f)).coerceIn(2.6f, 6.2f)
@@ -7768,7 +7892,8 @@ fun InteractiveVulva3DCanvas(
                                                             if (existing.headModeLocked) {
                                                                 val headGain = (1.95f / zoomScale.coerceAtLeast(0.24f)).coerceIn(2.6f, 7.2f)
                                                                 val headPitchGain = (1.65f / zoomScale.coerceAtLeast(0.24f)).coerceIn(2.2f, 6.2f)
-                                                                dHeadTurn += rawDx * headGain
+                                                                val headXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                                dHeadTurn += rawDx * headXSign * headGain
                                                                 dHeadPitch += rawDy * headPitchGain
                                                                 val nowMs = System.currentTimeMillis()
                                                                 if (hypot(rawDx, rawDy) > 0.005f && nowMs - lastDragFeedbackMs >= 120L) {
@@ -7915,15 +8040,17 @@ fun InteractiveVulva3DCanvas(
                                         }
 
                                         if ((dLeftLeg != 0f || dRightLeg != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
-                                            val nextLL = (leftLegSpread.value + dLeftLeg).coerceIn(BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD, 1f)
-                                            val nextRL = (rightLegSpread.value + dRightLeg).coerceIn(BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD, 1f)
+                                            val minLeg = if (latestAllFoursMode) BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD else BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
+                                            val maxLeg = if (latestAllFoursMode) BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD else 1f
+                                            val nextLL = (leftLegSpread.value + dLeftLeg).coerceIn(minLeg, maxLeg)
+                                            val nextRL = (rightLegSpread.value + dRightLeg).coerceIn(minLeg, maxLeg)
                                             coroutineScope.launch {
                                                 leftLegSpread.snapTo(nextLL)
                                                 rightLegSpread.snapTo(nextRL)
                                             }
                                         }
 
-                                        if ((dLeftLegExtend != 0f || dRightLegExtend != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                        if (!latestAllFoursMode && (dLeftLegExtend != 0f || dRightLegExtend != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
                                             val nextLE = (leftLegExtend.value + dLeftLegExtend).coerceIn(0f, 1f)
                                             val nextRE = (rightLegExtend.value + dRightLegExtend).coerceIn(0f, 1f)
                                             if (dLeftLegExtend != 0f && nextLE > 0.25f) {
@@ -8018,6 +8145,7 @@ fun InteractiveVulva3DCanvas(
                         primaryColor = primaryColor,
                         surfaceColor = surfaceColor,
                         tone = tone,
+                        allFours = allFoursMode && showExperimentalLegs,
                         onPinClick = { part, normX, normY ->
                             trigger3DSensory(part, normX, normY, isDrag = false)
                         }
@@ -8337,16 +8465,28 @@ fun InteractiveVulva3DCanvas(
                                             .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
-                                                setTwoHandSpreadActive(false)
-                                                leftArmPose = BlossomArmPose.REST
-                                                rightArmPose = BlossomArmPose.REST
-                                                setLegExtension(leftTarget = 0f, rightTarget = 0f)
+                                                if (allFoursMode) {
+                                                    val relaxSpring = spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow)
+                                                    coroutineScope.launch {
+                                                        leftLegSpread.animateTo(0f, relaxSpring)
+                                                        rightLegSpread.animateTo(0f, relaxSpring)
+                                                    }
+                                                } else {
+                                                    setTwoHandSpreadActive(false)
+                                                    leftArmPose = BlossomArmPose.REST
+                                                    rightArmPose = BlossomArmPose.REST
+                                                    setLegExtension(leftTarget = 0f, rightTarget = 0f)
+                                                }
                                                 eyesHeldClosed = false
                                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                             }
                                             .testTag("movements_relax_all")
                                             .semantics {
-                                                contentDescription = "Relax all arm movements, bend legs to rest, and open eyes"
+                                                contentDescription = if (allFoursMode) {
+                                                    "Center knees and open eyes"
+                                                } else {
+                                                    "Relax all arm movements, bend legs to rest, and open eyes"
+                                                }
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -8396,360 +8536,486 @@ fun InteractiveVulva3DCanvas(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
+                                    text = "Position",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFE7BDC6)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MovementChoicePill(
+                                        label = "On Back",
+                                        selected = !allFoursMode,
+                                        tag = "movements_position_on_back",
+                                        onClick = {
+                                            setAllFoursPosition(false)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    MovementChoicePill(
+                                        label = "All Fours",
+                                        selected = allFoursMode,
+                                        tag = "movements_position_all_fours",
+                                        onClick = {
+                                            setAllFoursPosition(true)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Text(
                                     text = "Quick Poses",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFFE7BDC6)
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "2-Hand Spread",
-                                        selected = blossomSpreadPoseActive,
-                                        tag = "movements_two_hand_spread",
-                                        onClick = {
-                                            setTwoHandSpreadActive(!blossomSpreadPoseActive)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MovementChoicePill(
-                                        label = if (eyesHeldClosed) "Eyes: Closed" else "Eyes: Open",
-                                        selected = eyesHeldClosed,
-                                        tag = "movements_toggle_eyes",
-                                        onClick = {
-                                            eyesHeldClosed = !eyesHeldClosed
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = if (clitoralRubActive) "Clitoral Rub (On)" else "Clitoral Rub",
-                                        selected = clitoralRubActive,
-                                        tag = "movements_clitoral_rub",
-                                        onClick = {
-                                            setClitoralRubActive(!clitoralRubActive)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MovementChoicePill(
-                                        label = if (urinating) "Urinating" else "Urinate",
-                                        selected = urinating,
-                                        tag = "movements_urinate",
-                                        onClick = {
-                                            urinating = !urinating
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    // Tapping it again wipes it away.
-                                    MovementChoicePill(
-                                        label = when {
-                                            !creampieActive -> "Creampie"
-                                            creampieLoadCount > 1 -> "Creampie (x$creampieLoadCount)"
-                                            else -> "Creampie (On)"
-                                        },
-                                        selected = creampieActive,
-                                        tag = "movements_creampie",
-                                        onClick = {
-                                            creampieActive = !creampieActive
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                                if (allFoursMode) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = if (eyesHeldClosed) "Eyes: Closed" else "Eyes: Open",
+                                            selected = eyesHeldClosed,
+                                            tag = "movements_toggle_eyes",
+                                            onClick = {
+                                                eyesHeldClosed = !eyesHeldClosed
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = if (urinating) "Urinating" else "Urinate",
+                                            selected = urinating,
+                                            tag = "movements_urinate",
+                                            onClick = {
+                                                urinating = !urinating
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = when {
+                                                !creampieActive -> "Creampie"
+                                                creampieLoadCount > 1 -> "Creampie (x$creampieLoadCount)"
+                                                else -> "Creampie (On)"
+                                            },
+                                            selected = creampieActive,
+                                            tag = "movements_creampie",
+                                            onClick = {
+                                                creampieActive = !creampieActive
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
 
-                                Text(
-                                    text = "Left Arm",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFE7BDC6)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "Rest",
-                                        selected = !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST,
-                                        tag = "movements_left_rest",
-                                        onClick = {
-                                            setSideArmPose(isLeft = true, BlossomArmPose.REST)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
+                                    Text(
+                                        text = "Kneeling Stance",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFE7BDC6)
                                     )
-                                    MovementChoicePill(
-                                        label = "V-Spread",
-                                        selected = leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
-                                            leftArmPose == BlossomArmPose.SPREAD_LABIA_2H,
-                                        tag = "movements_left_v_spread",
-                                        onClick = {
-                                            val next = if (leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
-                                                leftArmPose == BlossomArmPose.SPREAD_LABIA_2H
-                                            ) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.SPREAD_LABIA_1H_V
-                                            }
-                                            setSideArmPose(isLeft = true, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
+                                    val kneesNarrow = leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
+                                    val kneesWide = leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Narrow Knees",
+                                            selected = kneesNarrow,
+                                            tag = "movements_knees_narrow",
+                                            onClick = {
+                                                val target = if (kneesNarrow) 0f else BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD
+                                                val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
+                                                coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
+                                                coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "Wide Knees",
+                                            selected = kneesWide,
+                                            tag = "movements_knees_wide",
+                                            onClick = {
+                                                val target = if (kneesWide) 0f else BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD
+                                                val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
+                                                coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
+                                                coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Hands support her weight on the table in All Fours. Vulva touch, items, and dragging knees remain active.",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                                        color = Color(0xFFE7BDC6).copy(alpha = 0.82f),
+                                        modifier = Modifier.padding(top = 2.dp)
                                     )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "Grab Breast",
-                                        selected = leftArmPose == BlossomArmPose.GRAB_BREAST,
-                                        tag = "movements_left_grab_breast",
-                                        onClick = {
-                                            val next = if (leftArmPose == BlossomArmPose.GRAB_BREAST) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.GRAB_BREAST
-                                            }
-                                            setSideArmPose(isLeft = true, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MovementChoicePill(
-                                        label = "Over Mouth",
-                                        selected = leftArmPose == BlossomArmPose.HAND_OVER_MOUTH,
-                                        tag = "movements_left_hand_over_mouth",
-                                        onClick = {
-                                            val next = if (leftArmPose == BlossomArmPose.HAND_OVER_MOUTH) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.HAND_OVER_MOUTH
-                                            }
-                                            setSideArmPose(isLeft = true, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "Upper Chest",
-                                        selected = leftArmPose == BlossomArmPose.UPPER_CHEST_REST,
-                                        tag = "movements_left_upper_chest",
-                                        onClick = {
-                                            val next = if (leftArmPose == BlossomArmPose.UPPER_CHEST_REST) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.UPPER_CHEST_REST
-                                            }
-                                            setSideArmPose(isLeft = true, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MovementChoicePill(
-                                        label = "Clit Rub",
-                                        selected = leftArmPose == BlossomArmPose.RUB_CLITORIS,
-                                        tag = "movements_left_clit_rub",
-                                        onClick = {
-                                            val next = if (leftArmPose == BlossomArmPose.RUB_CLITORIS) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.RUB_CLITORIS
-                                            }
-                                            setSideArmPose(isLeft = true, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "2-Hand Spread",
+                                            selected = blossomSpreadPoseActive,
+                                            tag = "movements_two_hand_spread",
+                                            onClick = {
+                                                setTwoHandSpreadActive(!blossomSpreadPoseActive)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = if (eyesHeldClosed) "Eyes: Closed" else "Eyes: Open",
+                                            selected = eyesHeldClosed,
+                                            tag = "movements_toggle_eyes",
+                                            onClick = {
+                                                eyesHeldClosed = !eyesHeldClosed
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = if (clitoralRubActive) "Clitoral Rub (On)" else "Clitoral Rub",
+                                            selected = clitoralRubActive,
+                                            tag = "movements_clitoral_rub",
+                                            onClick = {
+                                                setClitoralRubActive(!clitoralRubActive)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = if (urinating) "Urinating" else "Urinate",
+                                            selected = urinating,
+                                            tag = "movements_urinate",
+                                            onClick = {
+                                                urinating = !urinating
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        // Tapping it again wipes it away.
+                                        MovementChoicePill(
+                                            label = when {
+                                                !creampieActive -> "Creampie"
+                                                creampieLoadCount > 1 -> "Creampie (x$creampieLoadCount)"
+                                                else -> "Creampie (On)"
+                                            },
+                                            selected = creampieActive,
+                                            tag = "movements_creampie",
+                                            onClick = {
+                                                creampieActive = !creampieActive
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
 
-                                Text(
-                                    text = "Right Arm",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFE7BDC6)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "Rest",
-                                        selected = !blossomSpreadPoseActive && rightArmPose == BlossomArmPose.REST,
-                                        tag = "movements_right_rest",
-                                        onClick = {
-                                            setSideArmPose(isLeft = false, BlossomArmPose.REST)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
+                                    Text(
+                                        text = "Left Arm",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFE7BDC6)
                                     )
-                                    MovementChoicePill(
-                                        label = "V-Spread",
-                                        selected = rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
-                                            rightArmPose == BlossomArmPose.SPREAD_LABIA_2H,
-                                        tag = "movements_right_v_spread",
-                                        onClick = {
-                                            val next = if (rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
-                                                rightArmPose == BlossomArmPose.SPREAD_LABIA_2H
-                                            ) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.SPREAD_LABIA_1H_V
-                                            }
-                                            setSideArmPose(isLeft = false, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "Grab Breast",
-                                        selected = rightArmPose == BlossomArmPose.GRAB_BREAST,
-                                        tag = "movements_right_grab_breast",
-                                        onClick = {
-                                            val next = if (rightArmPose == BlossomArmPose.GRAB_BREAST) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.GRAB_BREAST
-                                            }
-                                            setSideArmPose(isLeft = false, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MovementChoicePill(
-                                        label = "Over Mouth",
-                                        selected = rightArmPose == BlossomArmPose.HAND_OVER_MOUTH,
-                                        tag = "movements_right_hand_over_mouth",
-                                        onClick = {
-                                            val next = if (rightArmPose == BlossomArmPose.HAND_OVER_MOUTH) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.HAND_OVER_MOUTH
-                                            }
-                                            setSideArmPose(isLeft = false, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "Upper Chest",
-                                        selected = rightArmPose == BlossomArmPose.UPPER_CHEST_REST,
-                                        tag = "movements_right_upper_chest",
-                                        onClick = {
-                                            val next = if (rightArmPose == BlossomArmPose.UPPER_CHEST_REST) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.UPPER_CHEST_REST
-                                            }
-                                            setSideArmPose(isLeft = false, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MovementChoicePill(
-                                        label = "Clit Rub",
-                                        selected = rightArmPose == BlossomArmPose.RUB_CLITORIS,
-                                        tag = "movements_right_clit_rub",
-                                        onClick = {
-                                            val next = if (rightArmPose == BlossomArmPose.RUB_CLITORIS) {
-                                                BlossomArmPose.REST
-                                            } else {
-                                                BlossomArmPose.RUB_CLITORIS
-                                            }
-                                            setSideArmPose(isLeft = false, next)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Rest",
+                                            selected = !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST,
+                                            tag = "movements_left_rest",
+                                            onClick = {
+                                                setSideArmPose(isLeft = true, BlossomArmPose.REST)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "V-Spread",
+                                            selected = leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                                leftArmPose == BlossomArmPose.SPREAD_LABIA_2H,
+                                            tag = "movements_left_v_spread",
+                                            onClick = {
+                                                val next = if (leftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                                    leftArmPose == BlossomArmPose.SPREAD_LABIA_2H
+                                                ) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.SPREAD_LABIA_1H_V
+                                                }
+                                                setSideArmPose(isLeft = true, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Grab Breast",
+                                            selected = leftArmPose == BlossomArmPose.GRAB_BREAST,
+                                            tag = "movements_left_grab_breast",
+                                            onClick = {
+                                                val next = if (leftArmPose == BlossomArmPose.GRAB_BREAST) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.GRAB_BREAST
+                                                }
+                                                setSideArmPose(isLeft = true, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "Over Mouth",
+                                            selected = leftArmPose == BlossomArmPose.HAND_OVER_MOUTH,
+                                            tag = "movements_left_hand_over_mouth",
+                                            onClick = {
+                                                val next = if (leftArmPose == BlossomArmPose.HAND_OVER_MOUTH) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.HAND_OVER_MOUTH
+                                                }
+                                                setSideArmPose(isLeft = true, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Upper Chest",
+                                            selected = leftArmPose == BlossomArmPose.UPPER_CHEST_REST,
+                                            tag = "movements_left_upper_chest",
+                                            onClick = {
+                                                val next = if (leftArmPose == BlossomArmPose.UPPER_CHEST_REST) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.UPPER_CHEST_REST
+                                                }
+                                                setSideArmPose(isLeft = true, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "Clit Rub",
+                                            selected = leftArmPose == BlossomArmPose.RUB_CLITORIS,
+                                            tag = "movements_left_clit_rub",
+                                            onClick = {
+                                                val next = if (leftArmPose == BlossomArmPose.RUB_CLITORIS) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.RUB_CLITORIS
+                                                }
+                                                setSideArmPose(isLeft = true, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
 
-                                val leftLegIsExtended = leftLegExtend.targetValue > 0.5f
-                                val rightLegIsExtended = rightLegExtend.targetValue > 0.5f
-                                Text(
-                                    text = "Legs",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFE7BDC6)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = if (leftLegIsExtended) "Bend Left" else "Extend Left",
-                                        selected = leftLegIsExtended,
-                                        tag = "movements_extend_left_leg",
-                                        onClick = {
-                                            setLegExtension(leftTarget = if (leftLegIsExtended) 0f else 1f)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
+                                    Text(
+                                        text = "Right Arm",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFE7BDC6)
                                     )
-                                    MovementChoicePill(
-                                        label = if (rightLegIsExtended) "Bend Right" else "Extend Right",
-                                        selected = rightLegIsExtended,
-                                        tag = "movements_extend_right_leg",
-                                        onClick = {
-                                            setLegExtension(rightTarget = if (rightLegIsExtended) 0f else 1f)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Rest",
+                                            selected = !blossomSpreadPoseActive && rightArmPose == BlossomArmPose.REST,
+                                            tag = "movements_right_rest",
+                                            onClick = {
+                                                setSideArmPose(isLeft = false, BlossomArmPose.REST)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "V-Spread",
+                                            selected = rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                                rightArmPose == BlossomArmPose.SPREAD_LABIA_2H,
+                                            tag = "movements_right_v_spread",
+                                            onClick = {
+                                                val next = if (rightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
+                                                    rightArmPose == BlossomArmPose.SPREAD_LABIA_2H
+                                                ) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.SPREAD_LABIA_1H_V
+                                                }
+                                                setSideArmPose(isLeft = false, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Grab Breast",
+                                            selected = rightArmPose == BlossomArmPose.GRAB_BREAST,
+                                            tag = "movements_right_grab_breast",
+                                            onClick = {
+                                                val next = if (rightArmPose == BlossomArmPose.GRAB_BREAST) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.GRAB_BREAST
+                                                }
+                                                setSideArmPose(isLeft = false, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "Over Mouth",
+                                            selected = rightArmPose == BlossomArmPose.HAND_OVER_MOUTH,
+                                            tag = "movements_right_hand_over_mouth",
+                                            onClick = {
+                                                val next = if (rightArmPose == BlossomArmPose.HAND_OVER_MOUTH) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.HAND_OVER_MOUTH
+                                                }
+                                                setSideArmPose(isLeft = false, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Upper Chest",
+                                            selected = rightArmPose == BlossomArmPose.UPPER_CHEST_REST,
+                                            tag = "movements_right_upper_chest",
+                                            onClick = {
+                                                val next = if (rightArmPose == BlossomArmPose.UPPER_CHEST_REST) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.UPPER_CHEST_REST
+                                                }
+                                                setSideArmPose(isLeft = false, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "Clit Rub",
+                                            selected = rightArmPose == BlossomArmPose.RUB_CLITORIS,
+                                            tag = "movements_right_clit_rub",
+                                            onClick = {
+                                                val next = if (rightArmPose == BlossomArmPose.RUB_CLITORIS) {
+                                                    BlossomArmPose.REST
+                                                } else {
+                                                    BlossomArmPose.RUB_CLITORIS
+                                                }
+                                                setSideArmPose(isLeft = false, next)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    val leftLegIsExtended = leftLegExtend.targetValue > 0.5f
+                                    val rightLegIsExtended = rightLegExtend.targetValue > 0.5f
+                                    Text(
+                                        text = "Legs",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFE7BDC6)
                                     )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MovementChoicePill(
-                                        label = "Extend Both",
-                                        selected = leftLegIsExtended && rightLegIsExtended,
-                                        tag = "movements_extend_both_legs",
-                                        onClick = {
-                                            setLegExtension(leftTarget = 1f, rightTarget = 1f)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    MovementChoicePill(
-                                        label = "Bend Legs",
-                                        selected = !leftLegIsExtended && !rightLegIsExtended,
-                                        tag = "movements_bend_both_legs",
-                                        onClick = {
-                                            setLegExtension(leftTarget = 0f, rightTarget = 0f)
-                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = if (leftLegIsExtended) "Bend Left" else "Extend Left",
+                                            selected = leftLegIsExtended,
+                                            tag = "movements_extend_left_leg",
+                                            onClick = {
+                                                setLegExtension(leftTarget = if (leftLegIsExtended) 0f else 1f)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = if (rightLegIsExtended) "Bend Right" else "Extend Right",
+                                            selected = rightLegIsExtended,
+                                            tag = "movements_extend_right_leg",
+                                            onClick = {
+                                                setLegExtension(rightTarget = if (rightLegIsExtended) 0f else 1f)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Extend Both",
+                                            selected = leftLegIsExtended && rightLegIsExtended,
+                                            tag = "movements_extend_both_legs",
+                                            onClick = {
+                                                setLegExtension(leftTarget = 1f, rightTarget = 1f)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = "Bend Legs",
+                                            selected = !leftLegIsExtended && !rightLegIsExtended,
+                                            tag = "movements_bend_both_legs",
+                                            onClick = {
+                                                setLegExtension(leftTarget = 0f, rightTarget = 0f)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -9101,10 +9367,11 @@ fun InteractiveVulva3DCanvas(
             if (showExperimentalLegs) {
                 item {
                     val activeMoves =
-                        (if (leftArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
-                            (if (rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
-                            (if (leftLegExtend.targetValue > 0.5f) 1 else 0) +
-                            (if (rightLegExtend.targetValue > 0.5f) 1 else 0) +
+                        (if (allFoursMode) 1 else 0) +
+                            (if (!allFoursMode && leftArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
+                            (if (!allFoursMode && rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
+                            (if (!allFoursMode && leftLegExtend.targetValue > 0.5f) 1 else 0) +
+                            (if (!allFoursMode && rightLegExtend.targetValue > 0.5f) 1 else 0) +
                             (if (eyesHeldClosed) 1 else 0)
                     FilterChip(
                         selected = showMovementsMenu || activeMoves > 0,
@@ -9203,8 +9470,9 @@ fun InteractiveVulva3DCanvas(
                         val nextLegs = !showExperimentalLegs
                         showExperimentalLegs = nextLegs
                         if (nextLegs) {
-                            animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true)
+                            animateToPreset(CameraAnglePreset.FULL_LEGS, legsEnabled = true, allFours = allFoursMode)
                         } else {
+                            allFoursMode = false
                             setTwoHandSpreadActive(false)
                             leftArmPose = BlossomArmPose.REST
                             rightArmPose = BlossomArmPose.REST
@@ -9222,7 +9490,7 @@ fun InteractiveVulva3DCanvas(
                                 leftArmTransition.snapTo(1f)
                                 rightArmTransition.snapTo(1f)
                             }
-                            animateToPreset(CameraAnglePreset.EXAM_FRONT, legsEnabled = false)
+                            animateToPreset(CameraAnglePreset.EXAM_FRONT, legsEnabled = false, allFours = false)
                         }
                     },
                     modifier = Modifier.testTag("toggle_3d_experimental_legs"),
@@ -9252,10 +9520,10 @@ fun InteractiveVulva3DCanvas(
             }
             items(visiblePresets) { preset ->
                 val selected = activePreset == preset
-                val chipLabel = if (preset == CameraAnglePreset.FULL_LEGS && showExperimentalLegs) {
-                    "Full Body"
-                } else {
-                    preset.label
+                val chipLabel = when {
+                    preset == CameraAnglePreset.FULL_LEGS && showExperimentalLegs -> "Full Body"
+                    preset == CameraAnglePreset.UPPER_BODY && showExperimentalLegs && allFoursMode -> "Side View"
+                    else -> preset.label
                 }
                 FilterChip(
                     selected = selected,
@@ -10760,21 +11028,24 @@ private fun BlossomGlViewportSync(
     } else {
         BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
     }
+    val activeAllFours = sessionState.allFoursMode && sessionState.showExperimentalLegs
+    val effectiveLegMin = if (activeAllFours) BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD else activeLegMinSpread
+    val effectiveLegMax = if (activeAllFours) BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD else 1f
     // When 2-bone IK leg rig is active, route tremor separately into knee target BEFORE contact constraints
     // so held squeezes tremble cleanly without pulling planted heels sideways; preserve exact legacy sum when OFF.
     val effectiveLeftLegSpread = if (betaRealismHipThighSwing) {
         (animatables.leftLegSpread.value + animatables.settleLegL.value + animatables.idleLegSpreadL.value)
-            .coerceIn(activeLegMinSpread, 1f)
+            .coerceIn(effectiveLegMin, effectiveLegMax)
     } else {
         (animatables.leftLegSpread.value + animatables.settleLegL.value + animatables.peakLegShakeL.value + animatables.idleLegSpreadL.value)
-            .coerceIn(activeLegMinSpread, 1f)
+            .coerceIn(effectiveLegMin, effectiveLegMax)
     }
     val effectiveRightLegSpread = if (betaRealismHipThighSwing) {
         (animatables.rightLegSpread.value + animatables.settleLegR.value + animatables.idleLegSpreadR.value)
-            .coerceIn(activeLegMinSpread, 1f)
+            .coerceIn(effectiveLegMin, effectiveLegMax)
     } else {
         (animatables.rightLegSpread.value + animatables.settleLegR.value + animatables.peakLegShakeR.value + animatables.idleLegSpreadR.value)
-            .coerceIn(activeLegMinSpread, 1f)
+            .coerceIn(effectiveLegMin, effectiveLegMax)
     }
 
     // Beta "Legs move the labia" and "Closer resting labia": the spread each side of the labia shows.
@@ -10983,7 +11254,8 @@ private fun BlossomGlViewportSync(
         creampiePulse = animatables.creampiePulse.floatValue,
         creampiePhase = animatables.creampiePhase.floatValue,
         penisSpurtT = animatables.penisSpurtT.floatValue,
-        showBra = sessionState.showBra
+        showBra = sessionState.showBra,
+        allFoursMode = activeAllFours
     )
     val currentCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,
@@ -10992,7 +11264,8 @@ private fun BlossomGlViewportSync(
         targetY = animatables.camTargetY.value,
         targetZ = animatables.camTargetZ.value,
         targetX = animatables.camTargetX.value,
-        fovDeg = animatables.camFovDeg.value
+        fovDeg = animatables.camFovDeg.value,
+        allFours = activeAllFours
     )
     val currentGlow = VulvaTouchGlow(
         normX = animatables.touchGlowXState.floatValue,
@@ -11082,6 +11355,7 @@ private fun Blossom3DLabelsOverlay(
     primaryColor: Color,
     surfaceColor: Color,
     tone: VulvaToneStyle,
+    allFours: Boolean = false,
     onPinClick: (AnatomyPart, Float, Float) -> Unit
 ) {
     val labelDeform = VulvaDeformationState(
@@ -11098,7 +11372,8 @@ private fun Blossom3DLabelsOverlay(
         targetY = animatables.camTargetY.value,
         targetZ = animatables.camTargetZ.value,
         targetX = animatables.camTargetX.value,
-        fovDeg = animatables.camFovDeg.value
+        fovDeg = animatables.camFovDeg.value,
+        allFours = allFours
     )
     val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
     // Compute the camera MVP matrix ONCE per frame into reusable scratch buffers instead of

@@ -889,13 +889,25 @@ internal object BlossomUpperBodyBuilder {
                 )
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val invNLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
-                dst[base] = tmp6[0]; dst[base + 1] = tmp6[1]; dst[base + 2] = tmp6[2]
+                val outPy = tmp6[1]
+                var outPz = tmp6[2]
+                if (sol.isAllFours) {
+                    val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.004f
+                    if (outPz > maxZ) outPz = maxZ
+                }
+                dst[base] = tmp6[0]; dst[base + 1] = outPy; dst[base + 2] = outPz
                 dst[base + 3] = wnx * invNLen; dst[base + 4] = wny * invNLen; dst[base + 5] = wnz * invNLen
             } else {
                 BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restHand, sol.poseHand, px, py, pz, nx, ny, nz, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val invNLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
-                dst[base] = tmp6[0]; dst[base + 1] = tmp6[1]; dst[base + 2] = tmp6[2]
+                val outPy = tmp6[1]
+                var outPz = tmp6[2]
+                if (sol.isAllFours) {
+                    val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.004f
+                    if (outPz > maxZ) outPz = maxZ
+                }
+                dst[base] = tmp6[0]; dst[base + 1] = outPy; dst[base + 2] = outPz
                 dst[base + 3] = wnx * invNLen; dst[base + 4] = wny * invNLen; dst[base + 5] = wnz * invNLen
             }
             dst[base + 6] = src[base + 6]
@@ -1249,7 +1261,13 @@ internal object BlossomUpperBodyBuilder {
                         )
                         val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                         val invWnLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
-                        data[vOff] = tmp6[0]; data[vOff + 1] = tmp6[1]; data[vOff + 2] = tmp6[2]
+                        val outPy = tmp6[1]
+                        var outPz = tmp6[2]
+                        if (sol.isAllFours) {
+                            val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.004f
+                            if (outPz > maxZ) outPz = maxZ
+                        }
+                        data[vOff] = tmp6[0]; data[vOff + 1] = outPy; data[vOff + 2] = outPz
                         data[vOff + 3] = wnx * invWnLen; data[vOff + 4] = wny * invWnLen; data[vOff + 5] = wnz * invWnLen
                         data[vOff + 6] = restData[vOff + 6]
                         data[vOff + 7] = restData[vOff + 7]
@@ -1360,7 +1378,13 @@ internal object BlossomUpperBodyBuilder {
                         )
                         val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                         val invWnLen = 1f / sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
-                        data[vOff] = tmp6[0]; data[vOff + 1] = tmp6[1]; data[vOff + 2] = tmp6[2]
+                        val outPy = tmp6[1]
+                        var outPz = tmp6[2]
+                        if (sol.isAllFours) {
+                            val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.006f
+                            if (outPz > maxZ) outPz = maxZ
+                        }
+                        data[vOff] = tmp6[0]; data[vOff + 1] = outPy; data[vOff + 2] = outPz
                         data[vOff + 3] = wnx * invWnLen; data[vOff + 4] = wny * invWnLen; data[vOff + 5] = wnz * invWnLen
                         data[vOff + 6] = restData[vOff + 6]
                         data[vOff + 7] = restData[vOff + 7]
@@ -1559,6 +1583,7 @@ internal object BlossomUpperBodyBuilder {
         internal var lastRenderedArmSqueeze = Float.NaN
         internal var lastAsymmetry = false
         internal var lastChestBlend = false
+        internal var lastAllFours = false
     }
 
     class BlossomBreastsCache(
@@ -1678,15 +1703,20 @@ internal object BlossomUpperBodyBuilder {
         // True 3D volume-proportional scaling: X/Y base footprint AND Z projection grow together harmoniously!
         val supineFlattenZ = 1f - 0.13f * gravityMobility
         val supineBroaden = 1f / sqrt(supineFlattenZ)
+        val allFours = state.allFoursMode
+        val allFoursMobility = if (allFours) (0.28f + 0.72f * sizeNorm) else 0f
+        val effGravityZ = if (allFours) 1f + 0.24f * allFoursMobility else supineFlattenZ
+        val effGravityBroaden = if (allFours) 1f - 0.07f * allFoursMobility else supineBroaden
+        val effSupineLatMob = if (allFours) 0f else gravityMobility
         // Beta slider (betaBreastSizeBoost): scales breast size 0%..+50% at every setting except the most petite (sizeNorm <= 0.08)
         val boostFrac = state.betaBreastSizeBoost.coerceIn(0f, 0.50f)
         val effectiveBoost = boostFrac * smoothStep(0.08f, 0.28f, sizeNorm)
         val boostXY = 1f + effectiveBoost * 0.56f
         val boostZ = 1f + effectiveBoost * 1.03f
         val sizeBloom = ((sizeNorm - 0.45f) / 0.55f).coerceIn(0f, 1f)
-        val footprintScaleX = (0.72f + sizeNorm * 0.48f) * (0.95f + 0.05f * supineBroaden) * boostXY
-        val footprintScaleY = (0.72f + sizeNorm * 0.48f) * (0.95f + 0.05f * supineBroaden) * boostXY
-        val moundZScale = (0.60f + sizeNorm * 0.52f) * supineFlattenZ * boostZ
+        val footprintScaleX = (0.72f + sizeNorm * 0.48f) * (0.95f + 0.05f * effGravityBroaden) * boostXY
+        val footprintScaleY = (0.72f + sizeNorm * 0.48f) * (0.95f + 0.05f * effGravityBroaden) * boostXY
+        val moundZScale = (0.60f + sizeNorm * 0.52f) * effGravityZ * boostZ
 
         // Default outer seam-guarantee collar envelope (reaches exact zero cleanly by edgeR <= 0.925)
         // while letting the continuous cos^p teardrop dome govern the entire organic side profile!
@@ -1725,7 +1755,8 @@ internal object BlossomUpperBodyBuilder {
                 sideCache.lastRenderedBoostFrac == boostFrac &&
                 sideCache.lastRenderedArmSqueeze == armSqueeze &&
                 sideCache.lastAsymmetry == state.astra.asymmetry &&
-                sideCache.lastChestBlend == state.astra.chestBlend
+                sideCache.lastChestBlend == state.astra.chestBlend &&
+                sideCache.lastAllFours == allFours
             ) {
                 return
             }
@@ -1736,6 +1767,7 @@ internal object BlossomUpperBodyBuilder {
             sideCache.lastRenderedBoostFrac = boostFrac
             sideCache.lastRenderedArmSqueeze = armSqueeze
             sideCache.lastAsymmetry = state.astra.asymmetry
+            sideCache.lastAllFours = allFours
             val blendChest = state.astra.chestBlend
             val blendChanged = sideCache.lastChestBlend != blendChest
             sideCache.lastChestBlend = blendChest
@@ -1792,30 +1824,30 @@ internal object BlossomUpperBodyBuilder {
             // Keep the footprint fixed. Offset the mound and its landmarks
             // together, in local coordinates, before gravity and interaction.
             val bias = if (state.astra.asymmetry) side else 0f
-            val apexEx = side * (-0.018f + 0.148f * gravityMobility - 0.062f * armSqueeze - 0.065f * manualMedialT)
+            val apexEx = side * (-0.018f + 0.148f * effSupineLatMob - 0.062f * armSqueeze - 0.065f * manualMedialT)
             val apexEy = -(0.085f + 0.055f * sizeNorm) - 0.018f * bias
             val areolaX = 0.98f - 0.035f * bias
             val areolaY = 1.02f - 0.016f * bias
             val latBlendApex = smoothStep(-0.35f, 0.35f, apexEx * side)
             val rxWorldAtApex = BREAST_MEDIAL_R * (1f - latBlendApex) + BREAST_LATERAL_R * latBlendApex
-            val areolaLatComp = 1f / (1f + 0.06f * gravityMobility * largeT)
+            val areolaLatComp = 1f / (1f + 0.06f * effSupineLatMob * largeT)
             val rxWorldScale = rxWorldAtApex * areolaLatComp
 
             val medialSpread = (0.88f + 0.14f * sizeNorm + 0.14f * (armSqueeze + manualMedialT)) * footprintScaleX
-            val lateralSpread = (0.90f + 0.14f * gravityMobility - 0.09f * armSqueeze) * footprintScaleX
+            val lateralSpread = (0.90f + 0.14f * effSupineLatMob - 0.09f * armSqueeze) * footprintScaleX
             val upperSpread = (1.14f + 0.10f * sizeNorm) * footprintScaleY
             val lowerSpread = (0.86f + 0.14f * sizeNorm) * footprintScaleY
             val moundBaseAmp = 0.485f * moundZScale * (1f + 0.021f * bias) + medialGather * 0.16f + liftFullness
-            val latDrapeNorm = (0.035f + 0.085f * gravityMobility - 0.075f * armSqueeze - 0.07f * manualMedialT).coerceIn(-0.04f, 0.15f)
+            val latDrapeNorm = (0.035f + 0.085f * effSupineLatMob - 0.075f * armSqueeze - 0.07f * manualMedialT).coerceIn(-0.04f, 0.15f)
             val sideLatDrape = side * latDrapeNorm
             val nySizeTerm = 0.006f + 0.014f * sizeNorm
             val pzShiftCoeff = medialGather * 0.06f - abs(sx) * 0.025f
-            val supineLatBase = side * (0.006f + 0.076f * gravityMobility)
+            val supineLatBase = side * (0.006f + 0.076f * effSupineLatMob)
             val lowerGravBase = -(0.018f + 0.026f * sizeNorm)
-            val upperSlopeGain = 0.08f + 0.05f * gravityMobility
-            val medialSupineGain = 0.14f * gravityMobility * (1f - armSqueeze)
+            val upperSlopeGain = 0.08f + 0.05f * effSupineLatMob
+            val medialSupineGain = 0.14f * effSupineLatMob * (1f - armSqueeze)
             val lowerPlushGain = 0.04f + 0.07f * sizeNorm
-            val latGravGain = 0.04f + 0.14f * gravityMobility
+            val latGravGain = 0.04f + 0.14f * effSupineLatMob
             val medCompGain = 0.14f * (armSqueeze + manualMedialT)
             val tailAmp = 0.034f * moundZScale
 
