@@ -241,6 +241,7 @@ class VulvaGlTextureView(
         val uStretchLoc = GLES20.glGetUniformLocation(programId, "uStretch")
         val uLightModeLoc = GLES20.glGetUniformLocation(programId, "uLightMode")
         val uAllFoursModeLoc = GLES20.glGetUniformLocation(programId, "uAllFoursMode")
+        val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -1203,6 +1204,13 @@ class VulvaGlTextureView(
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
+            if (h.uAfWarpLoc >= 0) {
+                val afOn = legsMode && currentDeform.allFoursMode
+                GLES20.glUniform4f(
+                    h.uAfWarpLoc, VulvaAnatomySceneMesh.AF_PIVOT_Y, VulvaAnatomySceneMesh.allFoursPivotZ,
+                    VulvaAnatomySceneMesh.AF_TILT_RAD, if (afOn) 1f else 0f
+                )
+            }
             if (h.uBodyRealismLoc >= 0) GLES20.glUniform1f(h.uBodyRealismLoc, bodyRealismVal)
             if (h.uSoftShouldersLoc >= 0) GLES20.glUniform1f(h.uSoftShouldersLoc, softShouldersVal)
             if (h.uBetaSmoothNeckSeamLoc >= 0) GLES20.glUniform1f(h.uBetaSmoothNeckSeamLoc, smoothNeckSeamVal)
@@ -3384,6 +3392,7 @@ class VulvaGlTextureView(
             uniform vec3 uLeftWristPos;
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
+            uniform vec4 uAfWarp;
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3500,6 +3509,25 @@ class VulvaGlTextureView(
                     }
                 }
 
+                // All fours (rough): tip her vulva back and up toward her buttocks, fill out her cheeks and thighs.
+                if (uAfWarp.w > 0.5 && uMaterialType != 11.0) {
+                    float ax = abs(pos.x);
+                    float wP = smoothstep(-0.84, -0.50, pos.y) * (1.0 - smoothstep(0.05, 0.45, pos.y)) *
+                        (1.0 - smoothstep(0.22, 0.55, ax));
+                    float ang = uAfWarp.z * wP;
+                    float ca = cos(ang); float sa = sin(ang);
+                    float ry = pos.y - uAfWarp.x; float rz = pos.z - uAfWarp.y;
+                    pos.y = uAfWarp.x + ry * ca - rz * sa - 0.06 * wP;
+                    pos.z = uAfWarp.y + ry * sa + rz * ca;
+                    nrm = vec3(nrm.x, nrm.y * ca - nrm.z * sa, nrm.y * sa + nrm.z * ca);
+                    float gx = (ax - 0.40) / 0.24;
+                    float gy = (pos.y + 0.95) / 0.32;
+                    float glute = exp(-gx * gx - gy * gy) * smoothstep(-0.05, 0.55, -nrm.y - 0.3 * nrm.z);
+                    float tx = (ax - 0.42) / 0.26;
+                    float thigh = exp(-tx * tx) * smoothstep(-0.70, -0.35, pos.y) * (1.0 - smoothstep(0.10, 0.55, pos.y)) *
+                        smoothstep(uAfWarp.y - 0.10, uAfWarp.y + 0.25, pos.z) * (1.0 - wP);
+                    pos += nrm * (0.075 * glute + 0.045 * thigh);
+                }
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;

@@ -2307,6 +2307,9 @@ class VulvaAnatomySceneMesh(
                 lastBetaSoftHair = state.betaSoftHair
             }
 
+            if (state.allFoursMode) {
+                allFoursPivotZ = evaluateCentralBaseCurveZ(0f, AF_PIVOT_Y, true, resolveAnteriorLut(state))
+            }
             val vulvaNeedsUpdate = betaChanged ||
                 lastVulvaLithotomy != true ||
                 state.allFoursMode != lastAppliedAllFoursMode ||
@@ -5454,7 +5457,18 @@ class VulvaAnatomySceneMesh(
         val deepY = 0.011f + 0.060f * open
         val aoDeep = 0.42f
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
-            BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz, flip = s.allFoursMode && !spec)
+            if (s.allFoursMode && !spec) {
+                // Items are not warped by the shader, so carry the frame through the same tilt as her vulva.
+                val pz = evaluateCentralBaseCurveZ(0f, AF_PIVOT_Y, true, resolveAnteriorLut(s))
+                val ca = cos(AF_TILT_RAD); val sa = sin(AF_TILT_RAD)
+                val ry = cy - AF_PIVOT_Y; val rz = z0 - pz
+                BlossomSpeculumBuilder.SpeculumFrame(
+                    cx, AF_PIVOT_Y + ry * ca - rz * sa - AF_BACK_SHIFT, pz + ry * sa + rz * ca,
+                    dy * ca - dz * sa, dy * sa + dz * ca, flip = true
+                )
+            } else {
+                BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz)
+            }
         } else {
             null
         }
@@ -6964,6 +6978,13 @@ class VulvaAnatomySceneMesh(
         internal const val CANAL_UP_TILT = 0.14f
         /** All fours: the canal climbs at about 37° to her body (vs about 82° lying back), so he enters from behind. */
         internal const val CANAL_UP_TILT_ALL_FOURS = 1.33f
+
+        /** All fours (rough shader warp): her vulva tips back this far about her mons, pivot height published here. */
+        const val AF_PIVOT_Y = 0.15f
+        const val AF_TILT_RAD = 0.44f
+        const val AF_BACK_SHIFT = 0.06f
+        @Volatile
+        var allFoursPivotZ = 0f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
