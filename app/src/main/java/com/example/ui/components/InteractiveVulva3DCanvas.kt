@@ -1089,7 +1089,17 @@ private const val URINE_SOAK_SEC = 30f
 private const val CREAMPIE_WIPE_SEC = 1.2f
 /** The penis: how long after coming before he can again, and how far drawn back before it seeps out of her. */
 private const val PENIS_REFRACTORY_MS = 6000L
-private const val PENIS_SEEP_INSERT = 0.30f
+/** How often the phone's hum is renewed while he is worked (ms), and how long each slice of it lasts (ms). */
+private const val PENIS_BUZZ_EVERY_MS = 100L
+private const val PENIS_BUZZ_SLICE_MS = 130L
+/** After he comes the pulses play out undisturbed by the hum (ms). */
+private const val PENIS_COME_HAPTIC_QUIET_MS = 1700L
+/** How long a spurt takes across the gap from a tip out in front of her (s), and how long the spurts and the drop
+ * at his tip are shown after he starts to come (s). */
+private const val PENIS_SPURT_FLIGHT_SEC = 0.10f
+private const val PENIS_SPURT_SHOW_SEC = 20f
+/** How long a moan asked for by a cervix push is left to play before her usual sounds pick up again (ms). */
+private const val CERVIX_MOAN_HOLD_MS = 2200L
 
 @Composable
 fun InteractiveVulva3DCanvas(
@@ -1196,8 +1206,6 @@ fun InteractiveVulva3DCanvas(
     val canalToyWet = remember(sessionState) { mutableFloatStateOf(0f) }
     val canalToyWetReach = remember(sessionState) { mutableFloatStateOf(0f) }
     val canalToyThrob = remember(sessionState) { mutableFloatStateOf(0f) }
-    // The penis has come in her and it has not yet seeped out (it does once he is drawn back).
-    var penisLoadPending by remember(sessionState) { mutableStateOf(false) }
     val urineFlow = remember(sessionState) { mutableFloatStateOf(0f) }
     val urinePhase = remember(sessionState) { mutableFloatStateOf(0f) }
     val urinePuddle = remember(sessionState) { mutableFloatStateOf(0f) }
@@ -1206,12 +1214,23 @@ fun InteractiveVulva3DCanvas(
     val creampieFront = remember(sessionState) { mutableFloatStateOf(0f) }
     val creampiePulse = remember(sessionState) { mutableFloatStateOf(0f) }
     val creampiePhase = remember(sessionState) { mutableFloatStateOf(0f) }
+    // Seconds since the penis started to come (its spurts, the drop at its tip), -1 when it is not; and where the
+    // semen is (in her, on her).
+    val penisSpurtT = remember(sessionState) { mutableFloatStateOf(-1f) }
+    val creampieFlow = remember(sessionState) { CreampieFlow() }
     var creampieActive by remember(sessionState) { mutableStateOf(false) }
-    // When each load in her started to seep out (nanoTime), oldest first; up to three stack.
-    val creampieLoads = remember(sessionState) { mutableStateListOf<Long>() }
+    // How many loads she has had (up to five stack), for the action's label.
+    var creampieLoadCount by remember(sessionState) { mutableIntStateOf(0) }
+    // What drives her involuntary leg movements (how much she is being penetrated, 0..1) and a cervix push to kick
+    // a twitch (strength, 0 when none waits); a moan asked for by a cervix push while she is otherwise quiet.
+    val legDrive = remember(sessionState) { FloatArray(2) }
+    var cervixMoanTick by remember(sessionState) { mutableIntStateOf(0) }
+    var cervixMoanStrength by remember(sessionState) { mutableFloatStateOf(0f) }
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
+    val penisTaps = remember { PenisTapTrigger() }
+    var penisTapComeRequests by remember { mutableIntStateOf(0) }
     // Moans: when she was last touched somewhere sensitive (wall clock) and how strongly (decaying); whether a moan
     // may come now (heart rate up and that touch recent) and how intense; her mouth opening with a moan; and how far
     // she has looked down to watch herself.
@@ -1646,6 +1665,7 @@ fun InteractiveVulva3DCanvas(
             creampieFront = creampieFront,
             creampiePulse = creampiePulse,
             creampiePhase = creampiePhase,
+            penisSpurtT = penisSpurtT,
             moanMouth = moanMouth,
             watchDown = watchDown,
             leftGluteX = leftGluteX,
@@ -2665,17 +2685,14 @@ fun InteractiveVulva3DCanvas(
     // Vibrator, dildo or tampon: each starts barely in; only the vibrator can vibrate. A fresh tampon is clean, and
     // picks up a little blood each time it is pulled back out after being well in.
     LaunchedEffect(canalToy) {
-        canalToyInsert.snapTo(0f)
+        // The penis starts out hovering in front of her, a little gap between its tip and her opening.
+        canalToyInsert.snapTo(BlossomCanalToyBuilder.startInsert(canalToy))
         canalToyStain.floatValue = 0f
-        // A fresh item is dry. A penis taken away after coming in her leaves its load to seep out.
+        // A fresh item is dry. Whatever a penis left in her goes on seeping out after it is taken away.
         canalToyWet.floatValue = 0f
         canalToyWetReach.floatValue = 0f
         canalToyThrob.floatValue = 0f
-        if (canalToy != BlossomCanalToyBuilder.PENIS && penisLoadPending) {
-            penisLoadPending = false
-            if (creampieLoads.size < BlossomCreampieBuilder.MAX_LOADS) creampieLoads.add(System.nanoTime())
-            creampieActive = true
-        }
+        penisSpurtT.floatValue = -1f
         if (canalToy != BlossomCanalToyBuilder.VIBRATOR && vibratorOn) vibratorOn = false
         if (canalToy != BlossomCanalToyBuilder.TAMPON) return@LaunchedEffect
         var wasIn = false
@@ -2708,9 +2725,15 @@ fun InteractiveVulva3DCanvas(
         var phase = 0f
         var wet = canalToyWet.floatValue
         var reach = canalToyWetReach.floatValue
-        val strokeCounter = PenisStrokeCounter()
+        val arousal = PenisArousal()
+        val cervixPress = PenisCervixPress()
+        val pulseRng = kotlin.random.Random(System.nanoTime())
         var throbStartNs = 0L
+        var spurtsDone = 0
         var refractoryUntilMs = 0L
+        var hapticQuietUntilMs = 0L
+        var tapComesSeen = penisTapComeRequests
+        try {
         while (true) {
             delay(16L)
             val nowNs = System.nanoTime()
@@ -2719,34 +2742,85 @@ fun InteractiveVulva3DCanvas(
             val ins = canalToyInsert.value
             speed += ((ins - lastIns) / dtSec - speed) * min(1f, dtSec * 10f)
             // Her wetness gathers on whatever has been inside her, a little more with every stroke in and out.
-            wet = BlossomCanalToyBuilder.wetAfter(wet, ins - lastIns)
+            val inside = BlossomCanalToyBuilder.isInside(canalToy, ins)
+            if (inside) wet = BlossomCanalToyBuilder.wetAfter(wet, ins - lastIns)
             reach = max(reach, BlossomCanalToyBuilder.tipDepth(canalToy, ins))
             if (abs(wet - canalToyWet.floatValue) > 0.004f) canalToyWet.floatValue = wet
             if (abs(reach - canalToyWetReach.floatValue) > 0.004f) canalToyWetReach.floatValue = reach
             lastIns = ins
             val nowMs = System.currentTimeMillis()
+            val pen = BlossomCanalToyBuilder.penetration(canalToy, ins)
+            legDrive[0] = (0.65f * pen + 0.35f * (if (inside) min(1f, abs(speed) * 0.8f) else 0f)).coerceIn(0f, 1f)
             if (canalToy == BlossomCanalToyBuilder.PENIS) {
-                // Enough quick, full thrusts and he comes in her (up to three loads stack); he throbs as he does,
-                // and it seeps out of her once he is drawn back.
-                val loadsInHer = creampieLoads.size + (if (penisLoadPending) 1 else 0)
-                if (strokeCounter.onInsert(ins, nowMs) && nowMs >= refractoryUntilMs &&
-                    loadsInHer < BlossomCreampieBuilder.MAX_LOADS
-                ) {
-                    penisLoadPending = true
+                // Thrusting brings him closer (the phone hums, faint at first and strong just before he comes, and
+                // goes quiet within a moment of him stopping); enough quick, deep thrusts and he comes, at the next
+                // push in, up to five times. He throbs as he does and the phone gives two or three hard pulses.
+                val mayCome = nowMs >= refractoryUntilMs && creampieFlow.loads < BlossomCreampieBuilder.MAX_LOADS
+                val tapCome = penisTapComeRequests != tapComesSeen
+                tapComesSeen = penisTapComeRequests
+                if (tapCome && mayCome) arousal.forceCome()
+                if (arousal.step(ins, speed, dtSec, nowMs, mayCome) || (tapCome && mayCome)) {
                     refractoryUntilMs = nowMs + PENIS_REFRACTORY_MS
                     throbStartNs = nowNs
+                    spurtsDone = 0
+                    creampieFlow.beginLoad()
+                    creampieLoadCount = creampieFlow.loads
+                    creampieActive = true
+                    if (latestHapticsEnabled) {
+                        if (pulseRng.nextBoolean()) {
+                            hapticsEngine.playIrregularPeakWaveform(PenisArousal.COME_PULSE_TIMINGS_3, PenisArousal.COME_PULSE_AMPS_3)
+                        } else {
+                            hapticsEngine.playIrregularPeakWaveform(PenisArousal.COME_PULSE_TIMINGS_2, PenisArousal.COME_PULSE_AMPS_2)
+                        }
+                    }
+                    hapticQuietUntilMs = nowMs + PENIS_COME_HAPTIC_QUIET_MS
                 }
                 val tThrob = if (throbStartNs != 0L) (nowNs - throbStartNs) / 1_000_000_000f else 99f
                 val throb = BlossomCanalToyBuilder.penisThrobAt(tThrob)
                 if (abs(throb - canalToyThrob.floatValue) > 0.003f || (throb < 0.003f && canalToyThrob.floatValue != 0f)) {
                     canalToyThrob.floatValue = if (throb < 0.003f) 0f else throb
                 }
-                if (penisLoadPending && tThrob > 1.2f && ins < PENIS_SEEP_INSERT &&
-                    creampieLoads.size < BlossomCreampieBuilder.MAX_LOADS
+                // Each throb is a spurt: into her while the tip is in her, else across the gap onto her opening
+                // (it lands a moment after it leaves the tip).
+                val times = BlossomCanalToyBuilder.THROB_TIMES
+                while (throbStartNs != 0L && spurtsDone < times.size &&
+                    tThrob >= times[spurtsDone] + (if (inside) 0f else PENIS_SPURT_FLIGHT_SEC)
                 ) {
-                    penisLoadPending = false
-                    creampieLoads.add(System.nanoTime())
-                    creampieActive = true
+                    creampieFlow.deposit(BlossomCanalToyBuilder.SPURT_SHARES[spurtsDone], intoHer = inside)
+                    spurtsDone++
+                }
+                val spurtT = if (tThrob < PENIS_SPURT_SHOW_SEC) tThrob else -1f
+                if (spurtT != penisSpurtT.floatValue) penisSpurtT.floatValue = spurtT
+                if (latestHapticsEnabled && nowMs >= hapticQuietUntilMs && nowMs - lastBuzzMs >= PENIS_BUZZ_EVERY_MS) {
+                    val buzz = arousal.buzz
+                    if (buzz > 0.02f) {
+                        lastBuzzMs = nowMs
+                        hapticsEngine.playContinuousIntensity(buzz, PENIS_BUZZ_SLICE_MS)
+                    }
+                }
+                // Pushed on against her cervix: a moan, a catch in her face, and her legs jerk.
+                val press = cervixPress.step(ins, dtSec, nowMs)
+                if (press != null) {
+                    registerPhysiologicalStimulus(min(1f, 0.75f + 0.25f * press), isDragMotion = true)
+                    legDrive[1] = max(legDrive[1], press)
+                    if (!latestPeakEpisodeActive && !latestPeakPreEventActive) {
+                        if (peakAudioEngine.currentMode == BlossomPeakAudioEngine.AudioMode.PLUG_MOAN) {
+                            peakAudioEngine.requestMoan(0.55f + 0.45f * press)
+                        } else {
+                            cervixMoanStrength = 0.55f + 0.45f * press
+                            cervixMoanTick++
+                        }
+                        launch {
+                            val browBefore = faceBrow.value
+                            faceBrow.animateTo(-0.35f * press, tween(140, easing = FastOutSlowInEasing))
+                            delay(520L)
+                            faceBrow.animateTo(browBefore, tween(800, easing = FastOutSlowInEasing))
+                        }
+                        launch {
+                            peakHeadPitch.animateTo(-0.07f * press, tween(160, easing = FastOutSlowInEasing))
+                            peakHeadPitch.animateTo(0f, tween(900, easing = FastOutSlowInEasing))
+                        }
+                    }
                 }
             }
             if (vib) {
@@ -2757,19 +2831,24 @@ fun InteractiveVulva3DCanvas(
                     hapticsEngine.playContinuousIntensity(0.16f, 240L)
                 }
             }
-            if ((vib || abs(speed) > 0.02f) && nowMs - lastStimMs >= 42L) {
+            if (inside && (vib || abs(speed) > 0.02f) && nowMs - lastStimMs >= 42L) {
                 lastStimMs = nowMs
                 registerPhysiologicalStimulus(
                     BlossomCanalToyBuilder.stimulusLevel(canalToy, ins, speed, vib),
                     isDragMotion = vib || abs(speed) > 0.05f
                 )
             }
-            toyMoanIntensity = (0.75f * ins + 0.25f * (if (vib) 1f else min(1f, abs(speed) * 0.6f))).coerceIn(0f, 1f)
-            toyMoanActive = if (toyMoanActive) {
-                (vib && ins > 0.15f) || abs(speed) > 0.10f
+            val insIn = if (inside) ins.coerceIn(0f, 1f) else 0f
+            toyMoanIntensity = (0.75f * insIn + 0.25f * (if (vib) 1f else min(1f, abs(speed) * 0.6f))).coerceIn(0f, 1f)
+            toyMoanActive = inside && if (toyMoanActive) {
+                (vib && insIn > 0.15f) || abs(speed) > 0.10f
             } else {
-                (vib && ins > 0.30f) || abs(speed) > 0.25f
+                (vib && insIn > 0.30f) || abs(speed) > 0.25f
             }
+        }
+        } finally {
+            legDrive[0] = 0f
+            penisSpurtT.floatValue = -1f
         }
     }
     LaunchedEffect(showButtPlug, buttPlugHeld) {
@@ -2854,7 +2933,7 @@ fun InteractiveVulva3DCanvas(
     // "Creampie" (Actions menu): semen seeps from the opening in a handful of gushes, each smaller than the last, pools
     // at the fourchette and creeps down over the perineum toward the cleft. It stays until the action is tapped again,
     // when it is wiped away over a second or so.
-    LaunchedEffect(creampieActive, creampieLoads.size) {
+    LaunchedEffect(creampieActive) {
         if (!creampieActive) {
             while (creampieAmount.floatValue > 0f) {
                 delay(16L)
@@ -2862,38 +2941,70 @@ fun InteractiveVulva3DCanvas(
                 creampiePulse.floatValue = 0f
             }
             creampieFront.floatValue = 0f
-            creampieLoads.clear()
+            creampieFlow.clear()
+            creampieLoadCount = 0
             return@LaunchedEffect
         }
-        // The action alone brings one load; a penis adds its own (up to three, each seeping out on its own clock).
-        if (creampieLoads.isEmpty()) {
-            creampieLoads.add(System.nanoTime())
-            return@LaunchedEffect
+        // The action alone leaves one load in her to seep out; a penis brings its own (see the toy loop).
+        if (creampieFlow.loads == 0) {
+            creampieFlow.beginLoad()
+            creampieFlow.deposit(1f, intoHer = true)
+            creampieLoadCount = creampieFlow.loads
         }
+        // How fast whatever is in her is moving (a penis thrusting pumps some out round it).
         var lastNs = System.nanoTime()
+        var lastIns = canalToyInsert.value
+        var speed = 0f
         while (true) {
             delay(16L)
             val nowNs = System.nanoTime()
             val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
             lastNs = nowNs
-            var sum = 0f
-            var pulse = 0f
-            var allOut = true
-            for (start in creampieLoads) {
-                val t = (nowNs - start) / 1_000_000_000f
-                sum += BlossomCreampieBuilder.amountAt(t)
-                pulse = max(pulse, BlossomCreampieBuilder.pulseAt(t))
-                if (t <= BlossomCreampieBuilder.DURATION_SEC) allOut = false
-            }
-            val amount = max(creampieAmount.floatValue, sum)
+            val toy = if (showSpeculum) BlossomCanalToyBuilder.NONE else canalToy
+            val ins = canalToyInsert.value
+            speed += ((ins - lastIns) / dt - speed) * min(1f, dt * 10f)
+            lastIns = ins
+            creampieFlow.step(dt, BlossomCanalToyBuilder.penetration(toy, ins), speed)
+            val amount = max(creampieAmount.floatValue, creampieFlow.out)
+            val pulse = creampieFlow.pulse
             val front = BlossomCreampieBuilder.advanceFront(creampieFront.floatValue, amount, pulse, dt)
-            val settled = allOut && front == creampieFront.floatValue
-            creampieAmount.floatValue = amount
-            creampiePulse.floatValue = pulse
-            creampieFront.floatValue = front
+            if (abs(amount - creampieAmount.floatValue) > 1e-4f) creampieAmount.floatValue = amount
+            if (abs(pulse - creampiePulse.floatValue) > 1e-3f) creampiePulse.floatValue = pulse
+            if (front != creampieFront.floatValue) creampieFront.floatValue = front
             creampiePhase.floatValue = creampiePhase.floatValue + dt
-            // Once all of it is out and the run has stopped, nothing moves until it is wiped (or another load comes).
-            if (settled) break
+        }
+    }
+
+    // Small involuntary leg movements while something is in her, more and bigger the more she is penetrated, and a
+    // jerk when a penis is pushed against her cervix. The climax drives her legs itself, so they are left to it then.
+    LaunchedEffect(canalToy, showExperimentalLegs) {
+        if (!showExperimentalLegs || !BlossomCanalToyBuilder.isToy(canalToy)) return@LaunchedEffect
+        val legs = BlossomInvoluntaryLegs(System.nanoTime())
+        var lastNs = System.nanoTime()
+        var mine = false
+        try {
+            while (true) {
+                delay(16L)
+                val nowNs = System.nanoTime()
+                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNs = nowNs
+                val kick = legDrive[1]
+                legDrive[1] = 0f
+                val off = legs.step(dt, legDrive[0], kick)
+                if (latestPeakEpisodeActive || latestPeakPreEventActive) {
+                    mine = false
+                    continue
+                }
+                if (!mine && (abs(off[0]) < 1e-4f && abs(off[1]) < 1e-4f)) continue
+                mine = true
+                peakLegShakeL.snapTo(off[0])
+                peakLegShakeR.snapTo(-off[1])
+            }
+        } finally {
+            if (mine && !latestPeakEpisodeActive && !latestPeakPreEventActive) {
+                coroutineScope.launch { peakLegShakeL.animateTo(0f, tween(300)) }
+                coroutineScope.launch { peakLegShakeR.animateTo(0f, tween(300)) }
+            }
         }
     }
 
@@ -3495,11 +3606,17 @@ fun InteractiveVulva3DCanvas(
     val anyMoanActive = touchMoanArmed
     val latestPlugMoanActive by rememberUpdatedState(anyMoanActive)
     val latestPlugMoanIntensity by rememberUpdatedState(touchMoanIntensity)
-    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive, anyMoanActive) {
+    LaunchedEffect(showExperimentalLegs, peakAudioEnabled, voiceClipSet, over100AudioArmed, peakPreEventActive, peakEpisodeActive, anyMoanActive, cervixMoanTick) {
         peakAudioEngine.voiceClipSet = voiceClipSet
         if (!showExperimentalLegs || !peakAudioEnabled) {
             peakAudioEngine.stop()
             return@LaunchedEffect
+        }
+        // A push against her cervix while she is otherwise quiet (or only humming): one moan, then on as before.
+        if (cervixMoanTick > 0 && cervixMoanStrength > 0f && !peakEpisodeActive && !peakPreEventActive && !anyMoanActive) {
+            peakAudioEngine.playSingleMoan(true, cervixMoanStrength, System.nanoTime())
+            cervixMoanStrength = 0f
+            delay(CERVIX_MOAN_HOLD_MS)
         }
         when {
             peakEpisodeActive -> {
@@ -7052,6 +7169,15 @@ fun InteractiveVulva3DCanvas(
                                                             toyTapClock[0] = tapMs
                                                         }
                                                     }
+                                                    // Ten quick taps on the penis and he comes, even out of her.
+                                                    if (gone.specTravel != null && !gone.specHoldActive &&
+                                                        canalToy == BlossomCanalToyBuilder.PENIS && !showSpeculum &&
+                                                        System.currentTimeMillis() - gone.downMs < BlossomButtPlugDrag.HOLD_ACTIVATION_MS &&
+                                                        hypot(gone.lastPos.x - gone.startPos.x, gone.lastPos.y - gone.startPos.y) < 14.dp.toPx()
+                                                    ) {
+                                                        if (penisTaps.onTap(System.currentTimeMillis())) penisTapComeRequests++
+                                                        if (latestHapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.HIGH)
+                                                    }
                                                     if (gone.plugHoldActive) {
                                                         buttPlugHeld = tracks.values.any { it.plugHoldActive }
                                                     }
@@ -7277,6 +7403,7 @@ fun InteractiveVulva3DCanvas(
                                                 creampieFront = creampieFront.floatValue,
                                                 creampiePulse = creampiePulse.floatValue,
                                                 creampiePhase = creampiePhase.floatValue,
+                                                penisSpurtT = penisSpurtT.floatValue,
                                                 showBra = showBra
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -7859,7 +7986,7 @@ fun InteractiveVulva3DCanvas(
                                                     speculumInsert.snapTo(nextInsert)
                                                 }
                                             } else if (canalToy != BlossomCanalToyBuilder.NONE) {
-                                                val nextInsert = BlossomCanalToyBuilder.applyDrag(canalToyInsert.value, dSpecInsert)
+                                                val nextInsert = BlossomCanalToyBuilder.applyDrag(canalToy, canalToyInsert.value, dSpecInsert)
                                                 coroutineScope.launch {
                                                     canalToyInsert.snapTo(nextInsert)
                                                 }
@@ -8100,7 +8227,7 @@ fun InteractiveVulva3DCanvas(
                                     tap()
                                 }
                                 VulvaBetaToggleRow(
-                                    "Penis", "Lifelike. Press and hold its base, then drag to slide it in. Thrust it in and out quickly and he comes inside her (up to three times)",
+                                    "Penis", "Lifelike. It hovers just in front of her: press and hold its base, then drag to slide it in (push on to reach her cervix). Thrust quickly and the phone hums stronger as he gets close; he comes when you push in (up to five times)",
                                     canalToy == BlossomCanalToyBuilder.PENIS, "toggle_blossom_penis", compact = true
                                 ) {
                                     if (canalToy == BlossomCanalToyBuilder.PENIS) {
@@ -8328,7 +8455,7 @@ fun InteractiveVulva3DCanvas(
                                     MovementChoicePill(
                                         label = when {
                                             !creampieActive -> "Creampie"
-                                            creampieLoads.size > 1 -> "Creampie (x${creampieLoads.size})"
+                                            creampieLoadCount > 1 -> "Creampie (x$creampieLoadCount)"
                                             else -> "Creampie (On)"
                                         },
                                         selected = creampieActive,
@@ -10268,6 +10395,7 @@ private class BlossomViewportAnimatables(
     val creampieFront: androidx.compose.runtime.MutableFloatState,
     val creampiePulse: androidx.compose.runtime.MutableFloatState,
     val creampiePhase: androidx.compose.runtime.MutableFloatState,
+    val penisSpurtT: androidx.compose.runtime.MutableFloatState,
     val moanMouth: androidx.compose.runtime.MutableFloatState,
     val watchDown: androidx.compose.runtime.MutableFloatState,
     val leftGluteX: Animatable<Float, AnimationVector1D>,
@@ -10595,6 +10723,7 @@ private fun BlossomGlViewportSync(
         creampieFront = animatables.creampieFront.floatValue,
         creampiePulse = animatables.creampiePulse.floatValue,
         creampiePhase = animatables.creampiePhase.floatValue,
+        penisSpurtT = animatables.penisSpurtT.floatValue,
         showBra = sessionState.showBra
     )
     val currentCam = VulvaCamera3D(

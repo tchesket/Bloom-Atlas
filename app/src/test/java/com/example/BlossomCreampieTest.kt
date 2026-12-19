@@ -1,6 +1,8 @@
 package com.example
 
+import com.example.ui.components.BlossomCanalToyBuilder
 import com.example.ui.components.BlossomCreampieBuilder
+import com.example.ui.components.CreampieFlow
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
@@ -61,8 +63,10 @@ class BlossomCreampieTest {
     @Test
     fun theRunCreepsDownSlowlyAndStopsWhenItRunsOut() {
         val (amount, front, lastMove) = simulate(BlossomCreampieBuilder.DURATION_SEC + 20f)
-        assertTrue("it reaches most of the way down: $front", front > 0.9f)
-        assertTrue("never past what there is to feed it", front <= (amount * 1.25f - 0.08f).coerceIn(0f, 1f) + 1e-5f)
+        // One load reaches about two thirds of the way; it takes a second load to reach the cleft.
+        assertTrue("one load reaches part of the way down: $front", front in 0.6f..0.72f)
+        assertTrue("never past what there is to feed it", front <= BlossomCreampieBuilder.reachFor(amount) + 1e-5f)
+        assertTrue("two loads reach all the way", BlossomCreampieBuilder.reachFor(1.9f) >= 1f)
         // A few millimetres a second: the 7 cm course takes most of half a minute, not a second.
         val (_, frontAt5, _) = simulate(5f)
         assertTrue("slow at first: $frontAt5", frontAt5 in 0.05f..0.45f)
@@ -90,6 +94,7 @@ class BlossomCreampieTest {
             assertEquals("unit normal", 1f, nl, 1e-3f)
             assertTrue("faces up off the skin", d[i + 5] >= -1e-4f)
             assertTrue("thickness 0..1", d[i + 8] in 0f..1f)
+            if (d[i + 9] == BlossomCreampieBuilder.ZONE_SPURT) continue
             val skin = scene.sampleBodySurfaceZForTest(x, y, s)
             assertTrue("never under the skin at ($x, $y): ${z - skin}", z >= skin + 0.002f)
             assertTrue("never floats off it: ${z - skin}", z <= skin + 0.06f)
@@ -97,7 +102,7 @@ class BlossomCreampieTest {
                 poolCount++
                 lowestPoolY = minOf(lowestPoolY, y)
                 assertTrue("the pool stays round the opening: ($x, $y)", abs(x) < 0.07f && y in -0.42f..-0.18f)
-            } else {
+            } else if (d[i + 9] == BlossomCreampieBuilder.ZONE_RUN) {
                 runFrontY = minOf(runFrontY, y)
                 assertTrue("the run keeps to the midline: $x", abs(x) < 0.05f)
             }
@@ -117,11 +122,17 @@ class BlossomCreampieTest {
     }
 
     @Test
-    fun loadsStackUpToThreeEachAddingMore() {
+    fun loadsStackUpToFiveEachClearlyMoreThanTheLast() {
         assertEquals(1f, BlossomCreampieBuilder.sizeFor(1f), 1e-6f)
-        assertTrue(BlossomCreampieBuilder.sizeFor(2f) > 1.15f && BlossomCreampieBuilder.sizeFor(3f) > BlossomCreampieBuilder.sizeFor(2f))
-        assertEquals("no more than three", BlossomCreampieBuilder.sizeFor(3f), BlossomCreampieBuilder.sizeFor(5f), 0f)
-        assertTrue("but it does not flood", BlossomCreampieBuilder.sizeFor(3f) < 1.5f)
+        for (k in 1..4) {
+            val step = BlossomCreampieBuilder.sizeFor(k + 1f) - BlossomCreampieBuilder.sizeFor(k.toFloat())
+            assertTrue("load ${k + 1} reads as clearly more than $k: +$step", step >= 0.4f)
+        }
+        assertEquals("no more than five", BlossomCreampieBuilder.sizeFor(5f), BlossomCreampieBuilder.sizeFor(7f), 0f)
+        assertEquals(5, BlossomCreampieBuilder.MAX_LOADS)
+        // From the second load on, one more stream down her buttocks for each load.
+        assertEquals(listOf(0, 1, 2, 3, 4), (1..5).map { BlossomCreampieBuilder.branchCount(it * 0.97f) })
+        assertTrue("full, the run reaches further", BlossomCreampieBuilder.runEndY(4.9f) < BlossomCreampieBuilder.RUN_END_Y - 0.05f)
         val scene = VulvaAnatomySceneMesh()
         fun poolSpan(amount: Float): Float {
             scene.update(base.copy(creampieAmount = amount, creampieFront = 0.9f), includeLithotomyBody = true)
@@ -131,10 +142,111 @@ class BlossomCreampieTest {
             for (v in 0 until 21 * 9) { lo = minOf(lo, d[v * st]); hi = maxOf(hi, d[v * st]) }
             return hi - lo
         }
-        val one = poolSpan(0.97f)
-        val two = poolSpan(1.94f)
-        val three = poolSpan(2.91f)
-        assertTrue("more with each load: $one < $two < $three", one < two && two < three)
+        val spans = (1..5).map { poolSpan(it * 0.97f) }
+        for (k in 0 until 4) assertTrue("the pool grows with each load: $spans", spans[k + 1] > spans[k] * 1.08f)
+    }
+
+    @Test
+    fun fullTheStreamsRunDownHerButtocksOnTheSkin() {
+        val scene = VulvaAnatomySceneMesh()
+        val s = base.copy(creampieAmount = 4.9f, creampieFront = 1f, creampiePulse = 0.5f, creampiePhase = 1f)
+        scene.update(s, includeLithotomyBody = true)
+        val d = scene.blossomCreampieMeshes[0].vertexData
+        var branchVerts = 0
+        var maxOut = 0f
+        var lowest = Float.POSITIVE_INFINITY
+        for (v in 0 until BlossomCreampieBuilder.VERTEX_COUNT) {
+            val i = v * st
+            if (d[i + 9] != BlossomCreampieBuilder.ZONE_BRANCH) continue
+            branchVerts++
+            val x = d[i]; val y = d[i + 1]; val z = d[i + 2]
+            assertTrue("finite", x.isFinite() && y.isFinite() && z.isFinite())
+            val skin = scene.sampleBodySurfaceZForTest(x, y, s)
+            assertTrue("a stream never sinks under the skin at ($x, $y): ${z - skin}", z >= skin + 0.002f)
+            assertTrue("nor floats off it: ${z - skin}", z <= skin + 0.06f)
+            maxOut = maxOf(maxOut, abs(x))
+            lowest = minOf(lowest, y)
+        }
+        assertEquals(4 * 7 * 30, branchVerts)
+        assertTrue("they run out over the cheeks: $maxOut", maxOut > 0.10f)
+        assertTrue("and down past the anus: $lowest", lowest < -1.0f)
+    }
+
+    @Test
+    fun aLoadLeftAloneSeepsOutButAPenisDeepInHerHoldsItIn() {
+        fun run(flow: CreampieFlow, seconds: Float, penetration: Float, speed: Float = 0f) {
+            var t = 0f
+            while (t < seconds) { flow.step(1f / 60f, penetration, speed); t += 1f / 60f }
+        }
+        val alone = CreampieFlow().apply { beginLoad(); deposit(1f, intoHer = true) }
+        run(alone, 60f, 0f)
+        assertTrue("left alone it comes out: ${alone.out}", alone.out in 0.9f..1.0001f)
+
+        val held = CreampieFlow().apply { beginLoad(); deposit(1f, intoHer = true) }
+        run(held, 30f, 1f)
+        assertTrue("deep in her he holds it in: ${held.out}", held.out < 0.3f)
+        val before = held.out
+        var swell = 0f
+        var tb = 0f
+        while (tb < 2.6f) { held.step(1f / 60f, if (tb < 0.6f) 0.2f else 0f, 0f); swell = maxOf(swell, held.pulse); tb += 1f / 60f }
+        assertTrue("drawn back, a gush comes out: ${held.out - before}", held.out - before > 0.15f)
+        assertTrue("and the pool swells with it: $swell", swell > 0.3f)
+
+        val pumped = CreampieFlow().apply { beginLoad(); deposit(1f, intoHer = true) }
+        val still = CreampieFlow().apply { beginLoad(); deposit(1f, intoHer = true) }
+        run(pumped, 10f, 0.6f, speed = 1.2f)
+        run(still, 10f, 0.6f)
+        assertTrue("thrusting pumps some out round him: ${pumped.out} > ${still.out}", pumped.out > still.out * 1.5f)
+    }
+
+    @Test
+    fun fiveLoadsOverflowAndEachLevelEndsDistinct() {
+        val full = CreampieFlow()
+        repeat(5) { full.beginLoad(); full.deposit(1f, intoHer = true) }
+        full.beginLoad()
+        assertEquals("capped at five", 5, full.loads)
+        var t = 0f
+        while (t < 3f) { full.step(1f / 60f, 0f, 0f); t += 1f / 60f }
+        assertTrue("five in her pour out fast: ${full.out}", full.out > 1.5f)
+        val finals = (1..5).map { n ->
+            val f = CreampieFlow()
+            repeat(n) { f.beginLoad(); f.deposit(1f, intoHer = true) }
+            var tt = 0f
+            while (tt < 70f) { f.step(1f / 60f, 0f, 0f); tt += 1f / 60f }
+            f.out
+        }
+        for (n in 1..5) assertEquals("level $n ends near $n: $finals", n.toFloat(), finals[n - 1], 0.12f)
+        // A spurt that misses her (the tip out in front of her) lands on her straight away.
+        val outside = CreampieFlow()
+        outside.deposit(0.4f, intoHer = false)
+        assertEquals(0.4f, outside.out, 1e-6f)
+        assertEquals(0f, outside.inside, 1e-6f)
+    }
+
+    @Test
+    fun aSpurtFliesFromTheTipToHerAndADropHangsAfter() {
+        val mesh = BlossomCreampieBuilder.createEmptyMesh()
+        fun spurt(t: Float, inside: Boolean) = BlossomCreampieBuilder.Spurt(
+            tipX = 0f, tipY = -0.33f, tipZ = 0.30f, dirX = 0f, dirY = 0.14f, dirZ = -0.99f,
+            landX = 0f, landY = -0.31f, landZ = 0.05f, inside = inside, t = t,
+            spurtTimes = BlossomCanalToyBuilder.THROB_TIMES, spurtSizes = BlossomCanalToyBuilder.SPURT_SHARES
+        )
+        fun spurtVerts(sp: BlossomCreampieBuilder.Spurt?): List<FloatArray> {
+            BlossomCreampieBuilder.updateMesh(mesh, 0.3f, 0.2f, 0f, 0f, sp) { _, _ -> 0f }
+            val d = mesh.vertexData
+            return (0 until BlossomCreampieBuilder.VERTEX_COUNT).map { it * st }
+                .filter { d[it + 9] == BlossomCreampieBuilder.ZONE_SPURT }
+                .map { floatArrayOf(d[it], d[it + 1], d[it + 2]) }
+        }
+        fun spread(vs: List<FloatArray>) = vs.maxOf { it[2] } - vs.minOf { it[2] }
+        assertTrue("nothing flies without a spurt", spread(spurtVerts(null)) < 1e-6f)
+        val flying = spurtVerts(spurt(0.06f, inside = false))
+        assertTrue("a rope spans from the tip toward her: ${spread(flying)}", spread(flying) > 0.08f)
+        flying.forEach { v -> assertTrue("between tip and landing: ${v[2]}", v[2] in 0.0f..0.32f && v.all { it.isFinite() }) }
+        assertTrue("inside her nothing shows", spread(spurtVerts(spurt(0.06f, inside = true))) < 1e-6f)
+        val drop = spurtVerts(spurt(6f, inside = false)).filter { abs(it[2] - 0.30f) < 0.03f }
+        assertTrue("a drop hangs at the tip afterwards", drop.size > 20)
+        assertTrue("and it is gone after a while", spread(spurtVerts(spurt(25f, inside = false))) < 1e-6f)
     }
 
     @Test

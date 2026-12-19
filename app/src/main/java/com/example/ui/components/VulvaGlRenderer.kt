@@ -3768,6 +3768,37 @@ class VulvaGlTextureView(
                             float wrP = vnoise3(vec3(vMat.x * 46.0, vMat.y * 14.0, 5.1)) * 0.65 + vnoise3(vec3(vMat.x * 110.0, vMat.y * 30.0, 2.7)) * 0.35;
                             albP = vec3(0.88, 0.60, 0.49) * (0.80 + 0.28 * wrP);
                             albP *= 1.0 - 0.35 * smoothstep(0.80, 0.92, vnoise3(vec3(vMat.x * 70.0, vMat.y * 9.0, 4.4)));
+                            // Sparse little hairs: each from its follicle, short, fine and a little curved, lying mostly
+                            // downward, some straying; fading out where they would be finer than a pixel.
+                            float psP = uPixelSlope / max(gl_FragCoord.w, 0.0001);
+                            float fadeH = 1.0 - smoothstep(0.0016, 0.0042, psP);
+                            if (fadeH > 0.01) {
+                                vec2 gH = vec2(vMat.x * 64.0, vMat.y * 21.0);
+                                vec2 cH = floor(gH);
+                                float hairH = 0.0;
+                                float rootH = 0.0;
+                                for (int k = 0; k < 9; k++) {
+                                    vec2 cc = cH + vec2(mod(float(k), 3.0) - 1.0, floor(float(k) / 3.0) - 1.0);
+                                    vec3 hc = vec3(mod(cc.x, 64.0), cc.y, 41.0);
+                                    float h0 = hash31(hc);
+                                    if (h0 > 0.58) continue;
+                                    vec2 p0 = cc + vec2(hash31(hc + vec3(3.1, 0.0, 0.0)), hash31(hc + vec3(0.0, 5.7, 0.0)));
+                                    float aH = -1.5708 + (hash31(hc + vec3(0.0, 0.0, 7.3)) - 0.5) * 2.4;
+                                    vec2 dH = vec2(cos(aH), sin(aH));
+                                    float lenH = 0.9 + 0.9 * hash31(hc + vec3(2.2, 4.4, 0.0));
+                                    vec2 rel = gH - p0;
+                                    float tH = clamp(dot(rel, dH) / lenH, 0.0, 1.0);
+                                    // Curling a little to one side along its length.
+                                    vec2 nH = vec2(-dH.y, dH.x);
+                                    float bend = (hash31(hc + vec3(9.0, 1.0, 2.0)) - 0.5) * 0.7 * tH * tH * lenH;
+                                    vec2 off = rel - dH * (tH * lenH) - nH * bend;
+                                    float wH = 0.055 * (1.0 - 0.6 * tH);
+                                    hairH = max(hairH, (1.0 - smoothstep(wH * 0.4, wH, length(off))) * (0.65 + 0.35 * h0 / 0.58));
+                                    rootH = max(rootH, 1.0 - smoothstep(0.05, 0.11, length(gH - p0)));
+                                }
+                                albP = mix(albP, albP * 0.82, rootH * 0.5 * fadeH);
+                                albP = mix(albP, vec3(0.22, 0.15, 0.11), hairH * 0.85 * fadeH);
+                            }
                         } else if (zt > 6.5) {
                             albP = mix(vec3(0.90, 0.52, 0.53), vec3(0.78, 0.40, 0.44), smoothstep(0.12, 0.20, vMat.y));
                         }
