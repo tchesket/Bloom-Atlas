@@ -851,12 +851,6 @@ class VulvaAnatomySceneMesh(
     var vaginalCanalVisible = false
         private set
 
-    /** Her rectum, behind the anus: shown with the internal anatomy (the canal switch) or with the butt plug. */
-    val rectumMesh = BlossomRectumBuilder.createEmptyMesh()
-    var rectumVisible = false
-        private set
-    private val lastRectum = FloatArray(5) { Float.NaN }
-
     // 3. ULTRA-HIGH-RES CONTINUOUS LABIA MINORA + CLITORAL HOOD ARCH MANIFOLD (48x216 = 10,368 vertices!)
     //    labiaHoodArchCcwIndexBuffer supplies true outward CCW triangle winding (used in Beta v1 mode)
     //    so gl_FrontFacing == true across the entire arch; labiaHoodArchMesh.indexBuffer preserves legacy CW winding.
@@ -2400,7 +2394,6 @@ class VulvaAnatomySceneMesh(
                         ))
                 updateBlossomVulvaPatch(state, commitPatch = !deferPatchCommit)
                 updateVaginalCanal(state)
-                updateRectum(state)
                 updateSpeculum(state)
                 updateCanalToy(state)
                 updateClitoralGlans(state, includeLithotomy = true)
@@ -3257,7 +3250,6 @@ class VulvaAnatomySceneMesh(
                 BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
                 BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
-            if (state.showButtPlug || rectumVisible) updateRectum(state)
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
@@ -3374,7 +3366,6 @@ class VulvaAnatomySceneMesh(
                 BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
                 BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
-            if (state.showButtPlug || rectumVisible) updateRectum(state, includeLithotomy = false)
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
@@ -3461,7 +3452,7 @@ class VulvaAnatomySceneMesh(
     }
 
     private fun updateBlossomBreasts(s: VulvaDeformationState, structureChanged: Boolean = true) {
-        BlossomUpperBodyBuilder.updateBlossomBreastsMesh(
+        val updatedMask = BlossomUpperBodyBuilder.updateBlossomBreastsMesh(
             mesh = blossomBreastsMesh,
             cache = blossomBreastsCache,
             state = s,
@@ -3469,15 +3460,21 @@ class VulvaAnatomySceneMesh(
         )
         val existing = breastTail
         if (!structureChanged && existing != null) {
-            // Pure breast drag: reuse the static rest body-vertex bindings and refresh only the
-            // displaced base positions/normals in O(tailVerts) instead of rebuilding k-NN (~42ms -> <0.1ms).
+            if (updatedMask == 0) return
+            // Pure breast drag: reuse the static rest body-vertex bindings and refresh ONLY the sides
+            // actually rewritten by updateBlossomBreastsMesh so the untouched side's already-followed
+            // tail coordinates are never copied back into base (preventing per-frame runaway growth!).
             val stride = DynamicGlMesh.FLOATS_PER_VERTEX
             val b = blossomBreastsMesh.vertexData
             val base = existing.base
             val baseNorm = existing.baseNorm
             val breastIdx = existing.breast
+            val leftVerts = blossomBreastsCache.left.count
             for (j in breastIdx.indices) {
-                val o = breastIdx[j] * stride
+                val vi = breastIdx[j]
+                val sideBit = if (vi < leftVerts) 1 else 2
+                if ((updatedMask and sideBit) == 0) continue
+                val o = vi * stride
                 val j3 = j * 3
                 base[j3] = b[o]
                 base[j3 + 1] = b[o + 1]
@@ -5198,30 +5195,9 @@ class VulvaAnatomySceneMesh(
     // -------------------------------------------------------------------------
     private fun skinMeshList(): List<DynamicGlMesh> = listOfNotNull(
         glansMesh, blossomVulvaPatchMesh, if (vaginalCanalVisible) vaginalCanalMesh else null,
-        if (rectumVisible) rectumMesh else null, blossomBreastsMesh, blossomPalmsMesh,
+        blossomBreastsMesh, blossomPalmsMesh,
         blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
     )
-
-    /**
-     * Her rectum behind the anus (see [BlossomRectumBuilder]), from the anus point and outward normal the butt plug
-     * uses, held open round the plug when it is in. Rebuilt only when the anus moves or the plug does.
-     */
-    private fun updateRectum(s: VulvaDeformationState, includeLithotomy: Boolean = true) {
-        val on = s.vulvaRealism.vaginalCanal || s.showButtPlug
-        if (on != rectumVisible) {
-            rectumVisible = on
-            blossomSkinMeshes = skinMeshList()
-        }
-        if (!on) return
-        val anchor = computeButtPlugAnchor(s.copy(buttPlugWithdraw = 0f), includeLithotomy)
-        val plugR = if (s.showButtPlug) BlossomButtPlugBuilder.radiusAtSphincter(s.buttPlugWithdraw) else 0f
-        val lith = if (includeLithotomy) 1f else 0f
-        val l = lastRectum
-        if (l[0] == anchor.cy && l[1] == anchor.cz && l[2] == anchor.ny && l[3] == plugR && l[4] == lith) return
-        l[0] = anchor.cy; l[1] = anchor.cz; l[2] = anchor.ny; l[3] = plugR; l[4] = lith
-        // The plug's anchor sits 0.012 proud of the skin; the anus itself is on it.
-        BlossomRectumBuilder.update(rectumMesh, anchor.cx, anchor.cy, anchor.cz - 0.012f, anchor.ny, anchor.nz, plugR)
-    }
 
     /** Builds the clear speculum in the canal's frame (set by [updateVaginalCanal]) and publishes its grip and light. */
     private fun updateSpeculum(s: VulvaDeformationState) {
