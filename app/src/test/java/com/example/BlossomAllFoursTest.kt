@@ -208,6 +208,72 @@ class BlossomAllFoursTest {
         assertTrue("Supine body mesh should restore cleanly after All Fours round-trip (maxDiff=$maxDiff)", maxDiff < 1e-4f)
     }
 
+    @Test
+    fun allFoursSingleBreastDragDoesNotAccumulateOrGrowGeometry() {
+        val scene = VulvaAnatomySceneMesh()
+        val baseAllFours = VulvaDeformationState(allFoursMode = true)
+        scene.update(baseAllFours, includeLithotomyBody = true)
+
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val totalVerts = scene.blossomBreastsMesh.vertexCount
+        val halfVerts = totalVerts / 2
+        val initialBreasts = scene.blossomBreastsMesh.vertexData.copyOf()
+
+        // Drag ONLY the left breast across 40 consecutive frames; right breast MUST stay completely unchanged!
+        for (step in 1..40) {
+            val sx = (step / 40f) * 0.85f
+            val sy = -(step / 40f) * 0.45f
+            scene.update(
+                baseAllFours.copy(leftBreastX = sx, leftBreastY = sy),
+                includeLithotomyBody = true
+            )
+            val data = scene.blossomBreastsMesh.vertexData
+            for (v in halfVerts until totalVerts) {
+                val o = v * stride
+                for (c in 0..2) {
+                    val diff = abs(data[o + c] - initialBreasts[o + c])
+                    assertTrue(
+                        "Untouched right breast vertex $v coord $c drifted by $diff at step $step (runaway growth bug!)",
+                        diff < 1e-5f
+                    )
+                }
+            }
+        }
+
+        // Release back to (0, 0) and drag ONLY the right breast for 40 frames; left breast MUST stay unchanged!
+        scene.update(baseAllFours, includeLithotomyBody = true)
+        val afterLeftRelease = scene.blossomBreastsMesh.vertexData.copyOf()
+        var maxReleaseDiff = 0f
+        for (v in 0 until totalVerts) {
+            val o = v * stride
+            for (c in 0..2) {
+                val d = abs(afterLeftRelease[o + c] - initialBreasts[o + c])
+                if (d > maxReleaseDiff) maxReleaseDiff = d
+            }
+        }
+        assertTrue("Breasts should return exactly to rest after drag release (maxDiff=$maxReleaseDiff)", maxReleaseDiff < 1e-4f)
+
+        for (step in 1..40) {
+            val sx = -(step / 40f) * 0.85f
+            val sy = (step / 40f) * 0.45f
+            scene.update(
+                baseAllFours.copy(rightBreastX = sx, rightBreastY = sy),
+                includeLithotomyBody = true
+            )
+            val data = scene.blossomBreastsMesh.vertexData
+            for (v in 0 until halfVerts) {
+                val o = v * stride
+                for (c in 0..2) {
+                    val diff = abs(data[o + c] - initialBreasts[o + c])
+                    assertTrue(
+                        "Untouched left breast vertex $v coord $c drifted by $diff at step $step (runaway growth bug!)",
+                        diff < 1e-5f
+                    )
+                }
+            }
+        }
+    }
+
     private fun assertAllVerticesFinite(label: String, mesh: DynamicGlMesh) {
         val data = mesh.vertexData
         for (i in 0 until mesh.vertexCount * DynamicGlMesh.FLOATS_PER_VERTEX) {

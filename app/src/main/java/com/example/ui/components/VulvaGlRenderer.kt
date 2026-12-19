@@ -7473,21 +7473,25 @@ ${analCreaseGlsl()}
                 }
 
                 // Navel: the opening, its hood and creases as relief on the soft dimple of the mesh, shaded deeper under
-                // the hood, with the lower rim catching a little light.
-                if (isBodyMeshBind) {
+                // the hood, with the lower rim catching a little light. Strictly guarded to the anterior abdomen so it
+                // never projects onto the lower back.
+                if (isBodyMeshBind && bindPos.z > -0.55) {
                     vec2 nq = bindPos.xy - vec2(0.0, 2.05);
                     if (dot(nq, nq) < 0.025) {
                         vec3 Nn = normalize(vNormal);
-                        vec2 nd = (V.xy - Nn.xy * dot(V, Nn)) / max(dot(V, Nn), 0.3) * 0.012;
-                        float h0 = navelH(nq, nd);
-                        vec2 ng = vec2(navelH(nq + vec2(0.0012, 0.0), nd) - h0, navelH(nq + vec2(0.0, 0.0012), nd) - h0) / 0.0012;
-                        float nFade = 1.0 - smoothstep(0.12, 0.158, length(nq));
-                        N = normalize(N - vec3(ng, 0.0) * (0.9 * nFade));
-                        vec2 no = nq / vec2(0.034, 0.054);
-                        float ne = dot(no, no);
-                        float cav = smoothstep(1.3, 0.3, ne) * (0.30 + 0.55 * smoothstep(-0.6, 0.8, no.y));
-                        albedo *= mix(vec3(1.0), vec3(0.62, 0.50, 0.48), cav * nFade);
-                        albedo *= 1.0 + 0.06 * exp(-sq((ne - 1.15) / 0.3)) * smoothstep(0.2, -0.6, no.y);
+                        float navelFront = smoothstep(0.15, 0.50, Nn.z);
+                        if (navelFront > 0.001) {
+                            vec2 nd = (V.xy - Nn.xy * dot(V, Nn)) / max(dot(V, Nn), 0.3) * 0.012;
+                            float h0 = navelH(nq, nd);
+                            vec2 ng = vec2(navelH(nq + vec2(0.0012, 0.0), nd) - h0, navelH(nq + vec2(0.0, 0.0012), nd) - h0) / 0.0012;
+                            float nFade = (1.0 - smoothstep(0.12, 0.158, length(nq))) * navelFront;
+                            N = normalize(N - vec3(ng, 0.0) * (0.9 * nFade));
+                            vec2 no = nq / vec2(0.034, 0.054);
+                            float ne = dot(no, no);
+                            float cav = smoothstep(1.3, 0.3, ne) * (0.30 + 0.55 * smoothstep(-0.6, 0.8, no.y));
+                            albedo *= mix(vec3(1.0), vec3(0.62, 0.50, 0.48), cav * nFade);
+                            albedo *= 1.0 + 0.06 * exp(-sq((ne - 1.15) / 0.3)) * smoothstep(0.2, -0.6, no.y) * navelFront;
+                        }
                     }
                 }
 
