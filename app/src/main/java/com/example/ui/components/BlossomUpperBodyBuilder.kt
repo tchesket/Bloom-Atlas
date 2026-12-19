@@ -1683,7 +1683,7 @@ internal object BlossomUpperBodyBuilder {
         cache: BlossomBreastsCache,
         state: VulvaDeformationState,
         computeNormals: (FloatArray, Int, Int, Boolean, Boolean) -> Unit
-    ) {
+    ): Int {
         val data = mesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val sideBuf = cache.scratchSideBuf
@@ -1746,9 +1746,9 @@ internal object BlossomUpperBodyBuilder {
         val areolaInnerR = 0.094f * areolaScale
         val areolaCullR = max(areolaOuterR * 1.07f + 0.01f, 0.14f)
 
-        var anySideUpdated = false
+        var updatedMask = 0
 
-        fun updateSide(sideCache: BreastSideCache, shiftX: Float, shiftY: Float, sideOffsetVerts: Int) {
+        fun updateSide(sideCache: BreastSideCache, shiftX: Float, shiftY: Float, sideOffsetVerts: Int, sideBit: Int) {
             if (sideCache.lastRenderedShiftX == shiftX &&
                 sideCache.lastRenderedShiftY == shiftY &&
                 sideCache.lastRenderedSizeNorm == sizeNorm &&
@@ -1760,7 +1760,7 @@ internal object BlossomUpperBodyBuilder {
             ) {
                 return
             }
-            anySideUpdated = true
+            updatedMask = updatedMask or sideBit
             sideCache.lastRenderedShiftX = shiftX
             sideCache.lastRenderedShiftY = shiftY
             sideCache.lastRenderedSizeNorm = sizeNorm
@@ -2071,11 +2071,12 @@ internal object BlossomUpperBodyBuilder {
             System.arraycopy(sideBuf, 0, data, sideOffsetVerts * stride, sideCache.count * stride)
         }
 
-        updateSide(cache.left, state.leftBreastX, state.leftBreastY, 0)
-        updateSide(cache.right, state.rightBreastX, state.rightBreastY, cache.left.count)
-        if (anySideUpdated) {
+        updateSide(cache.left, state.leftBreastX, state.leftBreastY, 0, 1)
+        updateSide(cache.right, state.rightBreastX, state.rightBreastY, cache.left.count, 2)
+        if (updatedMask != 0) {
             mesh.commitVertices()
         }
+        return updatedMask
     }
 
     internal data class BreastDomeSurfaceTarget(
