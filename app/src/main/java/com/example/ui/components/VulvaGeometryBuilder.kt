@@ -756,8 +756,12 @@ class VulvaAnatomySceneMesh(
     var blossomHeadMesh: DynamicGlMesh
         private set
     val blossomEyesMesh: DynamicGlMesh
-    private val baselineHairMesh: DynamicGlMesh
-    private val baselineHairWispsMesh: DynamicGlMesh
+    private var _baselineHairMesh: DynamicGlMesh? = null
+    private var _baselineHairWispsMesh: DynamicGlMesh? = null
+    private fun baselineHairMesh(): DynamicGlMesh =
+        _baselineHairMesh ?: BlossomUpperBodyBuilder.buildBlossomHairMesh().also { _baselineHairMesh = it }
+    private fun baselineHairWispsMesh(): DynamicGlMesh =
+        _baselineHairWispsMesh ?: BlossomUpperBodyBuilder.buildBlossomHairWispsMesh().also { _baselineHairWispsMesh = it }
     private var v4HairMesh: DynamicGlMesh? = null
     private var v4HairWispsMesh: DynamicGlMesh? = null
     private var v5HairMesh: DynamicGlMesh? = null
@@ -774,7 +778,9 @@ class VulvaAnatomySceneMesh(
     var blossomEyelashesMesh: DynamicGlMesh
         private set
     private val defaultEyelashesMesh: DynamicGlMesh
-    private val v4EyelidRimsMesh: DynamicGlMesh
+    private var _v4EyelidRimsMesh: DynamicGlMesh? = null
+    private fun v4EyelidRimsMesh(): DynamicGlMesh =
+        _v4EyelidRimsMesh ?: BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh().also { _v4EyelidRimsMesh = it }
     private var v5EyelidRimsMesh: DynamicGlMesh? = null
     private var v81EyelidRimsMesh: DynamicGlMesh? = null
     private var v82EyelidRimsMesh: DynamicGlMesh? = null
@@ -782,7 +788,9 @@ class VulvaAnatomySceneMesh(
     private var v84EyelidWaterlineMesh: DynamicGlMesh? = null
     var blossomEyelidRimsMesh: DynamicGlMesh
         private set
-    private val v4MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult
+    private var _v4MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
+    private fun v4MouthInteriorResult(): BlossomFaceHairV4Builder.MouthInteriorBuildResult =
+        _v4MouthInteriorResult ?: BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh().also { _v4MouthInteriorResult = it }
     private var v5MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
     private var v81MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
     private var v82MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
@@ -791,17 +799,17 @@ class VulvaAnatomySceneMesh(
     var blossomMouthInteriorMesh: DynamicGlMesh
         private set
     private var blossomMouthInteriorJawWeights: FloatArray
-    private val blossomAnteriorLut = BlossomSdfBodyBuilder.buildAnteriorSurfaceLut()
+    private val blossomAnteriorLut: BlossomSdfBodyBuilder.AnteriorSurfaceLut
     private var syncedAnteriorLut: BlossomSdfBodyBuilder.AnteriorSurfaceLut? = null
     private var syncedLutShortPerineum = false
     private var syncedLutSoftButtock = false
     private var syncedLutInfGluteReconcile = false
     private var syncedLutPerinealProportion = false
-    private val baselineVulvaPatchCache = BlossomSdfBodyBuilder.buildVulvaPatchCache()
+    private val baselineVulvaPatchCache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache
     private val blossomVulvaPatchCache = BlossomSdfBodyBuilder.BlossomVulvaPatchCache(
         BlossomSdfBodyBuilder.VULVA_PATCH_COLS,
         BlossomSdfBodyBuilder.VULVA_PATCH_ROWS
-    ).apply { copyFrom(baselineVulvaPatchCache) }
+    )
     val blossomVulvaPatchMesh = DynamicGlMesh(
         BlossomSdfBodyBuilder.VULVA_PATCH_COLS * BlossomSdfBodyBuilder.VULVA_PATCH_ROWS,
         (BlossomSdfBodyBuilder.VULVA_PATCH_COLS - 1) * (BlossomSdfBodyBuilder.VULVA_PATCH_ROWS - 1) * 6
@@ -1250,6 +1258,118 @@ class VulvaAnatomySceneMesh(
             BlossomSdfBodyBuilder.VULVA_PATCH_ROWS
         )
         blossomVulvaPatchMesh.setIndices(patchIndices)
+        blossomBreastsMesh.setIndices(BlossomUpperBodyBuilder.buildBreastsIndices())
+        glansMesh.setIndices(buildGridIndices(glansCols, glansRows))
+        labiaHoodArchMesh.setIndices(buildGridIndices(archCols, archRows))
+        labiaHoodArchCcwIndexBuffer.position(0)
+        labiaHoodArchCcwIndexBuffer.put(labiaHoodArchCcwIndices)
+        labiaHoodArchCcwIndexBuffer.position(0)
+
+        // Build Blossom's full head-to-toe unified watertight SDF body, limbs, sculpted palms, fingers, 20 nails, breasts, head, eyes, hair & exam cushion ONCE
+        // Run independent non-body builders concurrently to overlap startup latency!
+        val startWithDefaultV84 = initialState.betaV84CraniofacialSdf &&
+            !initialState.betaV5PortraitFace &&
+            !initialState.betaV84Original &&
+            !initialState.betaV84RefinedBaseline &&
+            !initialState.betaMakeHumanHead &&
+            !initialState.betaV4SculptedHair &&
+            !initialState.betaV5NaturalHair &&
+            !initialState.betaV4EyesAndEyelids &&
+            !initialState.betaV4MouthAndJaw
+
+        val lutPatchFuture = BlossomParallelWorkers.submit {
+            val anteriorLut = BlossomSdfBodyBuilder.buildAnteriorSurfaceLut()
+            val patchCache = BlossomSdfBodyBuilder.buildVulvaPatchCache()
+            Pair(anteriorLut, patchCache)
+        }
+        val limbMiscFuture = BlossomParallelWorkers.submit {
+            val toes = BlossomSdfBodyBuilder.buildBlossomToesMesh()
+            val palms = BlossomUpperBodyBuilder.buildBlossomPalmsMesh()
+            val hands = BlossomUpperBodyBuilder.buildBlossomHandsMesh()
+            val nailsPair = BlossomUpperBodyBuilder.buildBlossomNailsMesh()
+            val breastsCache = BlossomUpperBodyBuilder.buildBreastsCache()
+            val cushion = BlossomBodyBuilder.buildExamCushionMesh(
+                buildIndices = ::buildGridIndices,
+                computeNormals = ::computeGridNormals
+            )
+            arrayOf(toes, palms, hands, nailsPair, breastsCache, cushion)
+        }
+        val v84AncillaryFuture = if (startWithDefaultV84) {
+            BlossomParallelWorkers.submit {
+                val eyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(
+                    betaV4EyesAndEyelids = false,
+                    betaV5PortraitFace = false,
+                    betaV84CraniofacialSdf = true,
+                    convergenceRad = BlossomCraniofacialV84Builder.REFINED_EYE_CONVERGENCE_RAD
+                )
+                val hairCap = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairCapMesh(refinedBaseline = false)
+                val hairLocks = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh(refinedBaseline = false)
+                val waterline = BlossomCraniofacialV84FeaturesBuilder.buildV84EyelidWaterlineMesh(refinedBaseline = false)
+                val mouth = BlossomCraniofacialV84FeaturesBuilder.buildV84MouthInteriorMesh(refinedBaseline = false)
+                arrayOf(eyes, hairCap, hairLocks, waterline, mouth)
+            }
+        } else null
+        val classicHeadFuture = if (!startWithDefaultV84) {
+            BlossomParallelWorkers.submit {
+                val head = BlossomUpperBodyBuilder.buildBlossomHeadMesh(
+                    buildIndices = ::buildGridIndices,
+                    computeNormals = ::computeGridNormals
+                )
+                val eyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh()
+                val hair = BlossomUpperBodyBuilder.buildBlossomHairMesh()
+                val hairWisps = BlossomUpperBodyBuilder.buildBlossomHairWispsMesh()
+                val lashes = BlossomUpperBodyBuilder.buildBlossomEyelashesMesh(head)
+                val rims = BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh()
+                val mouth = BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh()
+                arrayOf(head, eyes, hair, hairWisps, lashes, rims, mouth)
+            }
+        } else null
+
+        // Run body SDF on the calling thread so BlossomParallelWorkers.parallelFor utilizes all CPU cores!
+        blossomBodyMesh = BlossomSdfBodyBuilder.buildUnifiedBodyMesh()
+
+        val limbMisc = limbMiscFuture.get()
+        blossomToesMesh = limbMisc[0] as DynamicGlMesh
+        blossomPalmsMesh = limbMisc[1] as DynamicGlMesh
+        blossomHandsMesh = limbMisc[2] as DynamicGlMesh
+        @Suppress("UNCHECKED_CAST")
+        val nailsPair = limbMisc[3] as Pair<DynamicGlMesh, Int>
+        val (nailsMesh, toeNailStartVert) = nailsPair
+        blossomNailsMesh = nailsMesh
+        blossomBreastsCache = limbMisc[4] as BlossomUpperBodyBuilder.BlossomBreastsCache
+        examCushionMesh = limbMisc[5] as DynamicGlMesh
+
+        // All body-mesh cache builders use thread-safe indexBuffer.duplicate() reads -> run concurrently!
+        val legGluteFuture = BlossomParallelWorkers.submit {
+            val leg = BlossomSdfBodyBuilder.buildLegSkinCache(
+                bodyMesh = blossomBodyMesh,
+                toesMesh = blossomToesMesh,
+                nailsMesh = blossomNailsMesh,
+                toeNailStartVert = toeNailStartVert
+            )
+            val glute = BlossomSdfBodyBuilder.buildGluteSkinCache(
+                bodyMesh = blossomBodyMesh,
+                legCache = leg
+            )
+            Pair(leg, glute)
+        }
+        val pelvisArmStitchFuture = BlossomParallelWorkers.submit {
+            val pelvis = BlossomSdfBodyBuilder.buildPelvisBetaCache(blossomBodyMesh)
+            val arm = BlossomArmIkRig.buildArmSkinCache(blossomBodyMesh)
+            val stitch = if (startWithDefaultV84) {
+                BlossomCraniofacialV84Builder.buildBodyNeckStitchCache(blossomBodyMesh, blossomBodyMesh.vertexData)
+            } else null
+            Triple(pelvis, arm, stitch)
+        }
+
+        val (lutBuilt, patchBuilt) = lutPatchFuture.get()
+        blossomAnteriorLut = lutBuilt
+        baselineVulvaPatchCache = patchBuilt
+
+        val seamTargetFuture = BlossomParallelWorkers.submit {
+            BlossomSdfBodyBuilder.populateVulvaPatchSeamTargets(blossomBodyMesh, baselineVulvaPatchCache)
+        }
+
         val patchEdgeR = baselineVulvaPatchCache.edgeR
         val interiorTemp = ShortArray(patchIndices.size)
         val seamTemp = ShortArray(patchIndices.size)
@@ -1293,112 +1413,173 @@ class VulvaAnatomySceneMesh(
                 put(seamTemp, 0, seamCount)
                 position(0)
             }
-        blossomBreastsMesh.setIndices(BlossomUpperBodyBuilder.buildBreastsIndices())
-        glansMesh.setIndices(buildGridIndices(glansCols, glansRows))
-        labiaHoodArchMesh.setIndices(buildGridIndices(archCols, archRows))
-        labiaHoodArchCcwIndexBuffer.position(0)
-        labiaHoodArchCcwIndexBuffer.put(labiaHoodArchCcwIndices)
-        labiaHoodArchCcwIndexBuffer.position(0)
 
-        // Build Blossom's full head-to-toe unified watertight SDF body, limbs, sculpted palms, fingers, 20 nails, breasts, head, eyes, hair & exam cushion ONCE
-        // Run independent non-body builders concurrently to overlap startup latency!
-        val limbMiscFuture = BlossomParallelWorkers.submit {
-            val toes = BlossomSdfBodyBuilder.buildBlossomToesMesh()
-            val palms = BlossomUpperBodyBuilder.buildBlossomPalmsMesh()
-            val hands = BlossomUpperBodyBuilder.buildBlossomHandsMesh()
-            val nailsPair = BlossomUpperBodyBuilder.buildBlossomNailsMesh()
-            val breastsCache = BlossomUpperBodyBuilder.buildBreastsCache()
-            val cushion = BlossomBodyBuilder.buildExamCushionMesh(
-                buildIndices = ::buildGridIndices,
-                computeNormals = ::computeGridNormals
-            )
-            arrayOf(toes, palms, hands, nailsPair, breastsCache, cushion)
-        }
-        val classicHeadFuture = BlossomParallelWorkers.submit {
-            val head = BlossomUpperBodyBuilder.buildBlossomHeadMesh(
-                buildIndices = ::buildGridIndices,
-                computeNormals = ::computeGridNormals
-            )
-            val eyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh()
-            val hair = BlossomUpperBodyBuilder.buildBlossomHairMesh()
-            val hairWisps = BlossomUpperBodyBuilder.buildBlossomHairWispsMesh()
-            val lashes = BlossomUpperBodyBuilder.buildBlossomEyelashesMesh(head)
-            val rims = BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh()
-            val mouth = BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh()
-            arrayOf(head, eyes, hair, hairWisps, lashes, rims, mouth)
-        }
-
-        blossomBodyMesh = BlossomSdfBodyBuilder.buildUnifiedBodyMesh()
-
-        val limbMisc = limbMiscFuture.get()
-        blossomToesMesh = limbMisc[0] as DynamicGlMesh
-        blossomPalmsMesh = limbMisc[1] as DynamicGlMesh
-        blossomHandsMesh = limbMisc[2] as DynamicGlMesh
-        @Suppress("UNCHECKED_CAST")
-        val nailsPair = limbMisc[3] as Pair<DynamicGlMesh, Int>
-        val (nailsMesh, toeNailStartVert) = nailsPair
-        blossomNailsMesh = nailsMesh
-        blossomBreastsCache = limbMisc[4] as BlossomUpperBodyBuilder.BlossomBreastsCache
-        examCushionMesh = limbMisc[5] as DynamicGlMesh
-
-        blossomLegSkinCache = BlossomSdfBodyBuilder.buildLegSkinCache(
-            bodyMesh = blossomBodyMesh,
-            toesMesh = blossomToesMesh,
-            nailsMesh = blossomNailsMesh,
-            toeNailStartVert = toeNailStartVert
-        )
-        blossomGluteSkinCache = BlossomSdfBodyBuilder.buildGluteSkinCache(
-            bodyMesh = blossomBodyMesh,
-            legCache = blossomLegSkinCache
-        )
-        blossomPelvisBetaCache = BlossomSdfBodyBuilder.buildPelvisBetaCache(blossomBodyMesh)
-        // Populate initial persistent barycentric body-triangle Seam D attachments on baseline & active caches
-        BlossomSdfBodyBuilder.populateVulvaPatchSeamTargets(blossomBodyMesh, baselineVulvaPatchCache)
-        blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
         blossomBodyBindHoleData = FloatArray(blossomBodyMesh.vertexCount * 4)
         blossomBodyBindHoleBuffer = ByteBuffer
             .allocateDirect(blossomBodyBindHoleData.size * 4)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
         syncBodyBindHoleFromMesh(onlyAnteriorPelvisCollar = false)
-        blossomArmSkinCache = BlossomArmIkRig.buildArmSkinCache(blossomBodyMesh)
 
-        val classicHead = classicHeadFuture.get()
-        blossomHeadMesh = classicHead[0] as DynamicGlMesh
-        blossomEyesMesh = classicHead[1] as DynamicGlMesh
-        baselineHairMesh = classicHead[2] as DynamicGlMesh
-        baselineHairWispsMesh = classicHead[3] as DynamicGlMesh
-        blossomHairMesh = baselineHairMesh
-        blossomHairWispsMesh = baselineHairWispsMesh
-        blossomEyelashesMesh = classicHead[4] as DynamicGlMesh
-        defaultEyelashesMesh = blossomEyelashesMesh
-        v4EyelidRimsMesh = classicHead[5] as DynamicGlMesh
-        blossomEyelidRimsMesh = v4EyelidRimsMesh
-        v4MouthInteriorResult = classicHead[6] as BlossomFaceHairV4Builder.MouthInteriorBuildResult
-        blossomMouthInteriorMesh = v4MouthInteriorResult.mesh
-        blossomMouthInteriorJawWeights = v4MouthInteriorResult.jawWeights
+        val (legBuilt, gluteBuilt) = legGluteFuture.get()
+        blossomLegSkinCache = legBuilt
+        blossomGluteSkinCache = gluteBuilt
+        val (pelvisBuilt, armBuilt, stitchBuilt) = pelvisArmStitchFuture.get()
+        blossomPelvisBetaCache = pelvisBuilt
+        blossomArmSkinCache = armBuilt
+        seamTargetFuture.get()
+        blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
 
-        val (headRig, headNeckBeta) = BlossomParallelWorkers.runPair(
-            taskA = {
-                BlossomUpperBodyBuilder.buildHeadRigCache(
-                    bodyMesh = blossomBodyMesh,
-                    headMesh = blossomHeadMesh,
-                    eyesMesh = blossomEyesMesh,
-                    hairMesh = blossomHairMesh,
-                    hairWispsMesh = blossomHairWispsMesh,
-                    eyelashesMesh = blossomEyelashesMesh
-                )
-            },
-            taskB = {
-                BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
-                    bodyMesh = blossomBodyMesh,
-                    headMesh = blossomHeadMesh,
-                    hairMesh = baselineHairMesh
-                )
+        if (startWithDefaultV84) {
+            val stitchCache = stitchBuilt!!
+            v84BodyNeckStitchCache = stitchCache
+            // Run v84 head SDF projection on the calling thread so parallelFor uses all CPU cores!
+            val builtV84 = BlossomCraniofacialV84Builder.buildV84HeadMesh(stitchCache, refinedBaseline = false)
+            v84HeadResult = builtV84
+            v84HeadRestVertexData = builtV84.mesh.vertexData.copyOf()
+            if (initialState.astra.face) {
+                BlossomUpperBodyBuilder.applyAstraFace(builtV84.mesh)
             }
-        )
-        blossomHeadRigCache = headRig
-        blossomHeadNeckHairBetaCache = headNeckBeta
+            BlossomCraniofacialV84Builder.applyBodyNeckStitch(
+                bodyMesh = blossomBodyMesh,
+                cache = stitchCache,
+                enabled = true
+            )
+            syncNeckBindCoordinates(stitchCache)
+
+            val v84Anc = v84AncillaryFuture!!.get()
+            blossomHeadMesh = builtV84.mesh
+            blossomEyesMesh = v84Anc[0] as DynamicGlMesh
+            val builtHairCap = v84Anc[1] as DynamicGlMesh
+            val builtHairLocks = v84Anc[2] as DynamicGlMesh
+            val builtWaterline = v84Anc[3] as DynamicGlMesh
+            val builtMouth = v84Anc[4] as BlossomFaceHairV4Builder.MouthInteriorBuildResult
+            v84HairMesh = builtHairCap
+            v84HairWispsMesh = builtHairLocks
+            blossomHairMesh = builtHairCap
+            blossomHairWispsMesh = builtHairLocks
+            v84EyelidWaterlineMesh = builtWaterline
+            blossomEyelidRimsMesh = builtWaterline
+            v84MouthInteriorResult = builtMouth
+            blossomMouthInteriorMesh = builtMouth.mesh
+            blossomMouthInteriorJawWeights = builtMouth.jawWeights
+
+            val v84Lashes = BlossomUpperBodyBuilder.buildBlossomEyelashesMesh(
+                headMesh = blossomHeadMesh,
+                betaV4EyesAndEyelids = false,
+                betaV5PortraitFace = false,
+                betaV82EyelidEyeIntegration = initialState.betaV82EyelidEyeIntegration,
+                betaV83AnatomicalFaceSculpt = true,
+                betaV84CraniofacialSdf = true,
+                v84Original = false,
+                v84RefinedBaseline = false
+            )
+            blossomEyelashesMesh = v84Lashes
+            defaultEyelashesMesh = v84Lashes
+
+            val (headRig, headNeckBeta) = BlossomParallelWorkers.runPair(
+                taskA = {
+                    BlossomUpperBodyBuilder.buildHeadRigCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        eyesMesh = blossomEyesMesh,
+                        hairMesh = blossomHairMesh,
+                        hairWispsMesh = blossomHairWispsMesh,
+                        eyelashesMesh = blossomEyelashesMesh,
+                        betaV4EyesAndEyelids = false,
+                        betaV4MouthAndJaw = false,
+                        betaV5PortraitFace = false,
+                        betaV81EyelidAndEyeRealism = initialState.betaV81EyelidAndEyeRealism,
+                        betaV81NoseAndLipMouth = initialState.betaV81NoseAndLipMouth,
+                        betaV82EyelidEyeIntegration = initialState.betaV82EyelidEyeIntegration,
+                        betaV82OpenMouthAndSkin = initialState.betaV82OpenMouthAndSkin,
+                        betaV83AnatomicalFaceSculpt = initialState.betaV83AnatomicalFaceSculpt,
+                        betaV84CraniofacialSdf = true,
+                        v84Original = false,
+                        v84RefinedBaseline = false,
+                        v84HeadCervicalWeights = builtV84.cervicalRotWeights,
+                        v84OralSleeveDepth = builtV84.oralSleeveDepth,
+                        v84OralUpperSign = builtV84.oralUpperSign,
+                        v84VertexTags = builtV84.vertexTags,
+                        eyelidRimsMesh = blossomEyelidRimsMesh,
+                        mouthInteriorMesh = blossomMouthInteriorMesh,
+                        mouthInteriorJawWeights = blossomMouthInteriorJawWeights
+                    )
+                },
+                taskB = {
+                    BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        hairMesh = blossomHairMesh
+                    )
+                }
+            )
+            blossomHeadRigCache = headRig
+            blossomHeadNeckHairBetaCache = headNeckBeta
+
+            lastBetaV4SculptedHair = initialState.betaV4SculptedHair
+            lastBetaV4FacialStructure = initialState.betaV4FacialStructure
+            lastBetaV4EyesAndEyelids = initialState.betaV4EyesAndEyelids
+            lastBetaV4MouthAndJaw = initialState.betaV4MouthAndJaw
+            lastBetaV5NaturalHair = initialState.betaV5NaturalHair
+            lastBetaV5PortraitFace = initialState.betaV5PortraitFace
+            lastBetaClassicFacePolish = initialState.betaClassicFacePolish
+            lastBetaV81EyelidAndEyeRealism = initialState.betaV81EyelidAndEyeRealism
+            lastBetaV81NoseAndLipMouth = initialState.betaV81NoseAndLipMouth
+            lastBetaV81FacialContourAndSkin = initialState.betaV81FacialContourAndSkin
+            lastBetaV82FacialSculptAndNose = initialState.betaV82FacialSculptAndNose
+            lastBetaV82EyelidEyeIntegration = initialState.betaV82EyelidEyeIntegration
+            lastBetaV82OpenMouthAndSkin = initialState.betaV82OpenMouthAndSkin
+            lastBetaV83AnatomicalFaceSculpt = initialState.betaV83AnatomicalFaceSculpt
+            lastBetaV84CraniofacialSdf = true
+            lastBetaV84Original = false
+            lastBetaV84RefinedBaseline = false
+            lastAstraFace = initialState.astra.face
+            lastUsedMakeHuman = false
+            lastBetaSmoothNeckSeam = initialState.betaSmoothNeckSeam
+            lastBetaSoftHair = initialState.betaSoftHair
+        } else {
+            val classicHead = classicHeadFuture!!.get()
+            blossomHeadMesh = classicHead[0] as DynamicGlMesh
+            blossomEyesMesh = classicHead[1] as DynamicGlMesh
+            val baseHair = classicHead[2] as DynamicGlMesh
+            val baseHairWisps = classicHead[3] as DynamicGlMesh
+            _baselineHairMesh = baseHair
+            _baselineHairWispsMesh = baseHairWisps
+            blossomHairMesh = baseHair
+            blossomHairWispsMesh = baseHairWisps
+            blossomEyelashesMesh = classicHead[4] as DynamicGlMesh
+            defaultEyelashesMesh = blossomEyelashesMesh
+            val rimsMesh = classicHead[5] as DynamicGlMesh
+            _v4EyelidRimsMesh = rimsMesh
+            blossomEyelidRimsMesh = rimsMesh
+            val mouthRes = classicHead[6] as BlossomFaceHairV4Builder.MouthInteriorBuildResult
+            _v4MouthInteriorResult = mouthRes
+            blossomMouthInteriorMesh = mouthRes.mesh
+            blossomMouthInteriorJawWeights = mouthRes.jawWeights
+
+            val (headRig, headNeckBeta) = BlossomParallelWorkers.runPair(
+                taskA = {
+                    BlossomUpperBodyBuilder.buildHeadRigCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        eyesMesh = blossomEyesMesh,
+                        hairMesh = blossomHairMesh,
+                        hairWispsMesh = blossomHairWispsMesh,
+                        eyelashesMesh = blossomEyelashesMesh
+                    )
+                },
+                taskB = {
+                    BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        hairMesh = baseHair
+                    )
+                }
+            )
+            blossomHeadRigCache = headRig
+            blossomHeadNeckHairBetaCache = headNeckBeta
+        }
 
         // v64.0 Front-to-back opaque draw order maximizes GPU Early-Z rejection in vulva close-up
         // (eliminating shaded overdraw of occluded body pixels behind vulva patch, breasts & limbs)
@@ -1819,7 +2000,7 @@ class VulvaAnatomySceneMesh(
                             }
                             blossomEyelidRimsMesh = v81EyelidRimsMesh!!
                         } else {
-                            blossomEyelidRimsMesh = v4EyelidRimsMesh
+                            blossomEyelidRimsMesh = v4EyelidRimsMesh()
                         }
                         if (useV84Original && !state.betaV4MouthAndJaw) {
                             if (v84OrigMouthInteriorResult == null) {
@@ -1867,8 +2048,9 @@ class VulvaAnatomySceneMesh(
                             blossomMouthInteriorMesh = v81MouthInteriorResult!!.mesh
                             blossomMouthInteriorJawWeights = v81MouthInteriorResult!!.jawWeights
                         } else {
-                            blossomMouthInteriorMesh = v4MouthInteriorResult.mesh
-                            blossomMouthInteriorJawWeights = v4MouthInteriorResult.jawWeights
+                            val v4Mouth = v4MouthInteriorResult()
+                            blossomMouthInteriorMesh = v4Mouth.mesh
+                            blossomMouthInteriorJawWeights = v4Mouth.jawWeights
                         }
                     }
                     if (useMakeHuman) {
@@ -1967,8 +2149,8 @@ class VulvaAnatomySceneMesh(
                         blossomHairMesh = v83HairMesh!!
                         blossomHairWispsMesh = v83HairWispsMesh!!
                     } else {
-                        blossomHairMesh = baselineHairMesh
-                        blossomHairWispsMesh = baselineHairWispsMesh
+                        blossomHairMesh = baselineHairMesh()
+                        blossomHairWispsMesh = baselineHairWispsMesh()
                     }
                     blossomHairMeshes = listOf(blossomHairMesh)
                     blossomHairWispMeshes = listOf(blossomHairWispsMesh)
@@ -2015,13 +2197,20 @@ class VulvaAnatomySceneMesh(
                 if (v4HeadMeshChanged) {
                     val savedBaseHair = blossomHeadNeckHairBetaCache.baseHairVertexData
                     val savedBetaHair = blossomHeadNeckHairBetaCache.betaHairVertexData
+                    val betaHairSrc = if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair && !useV83HairFraming) {
+                        baselineHairMesh()
+                    } else {
+                        blossomHairMesh
+                    }
                     blossomHeadNeckHairBetaCache = BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
                         bodyMesh = blossomBodyMesh,
                         headMesh = blossomHeadMesh,
-                        hairMesh = baselineHairMesh
+                        hairMesh = betaHairSrc
                     ).also {
-                        System.arraycopy(savedBaseHair, 0, it.baseHairVertexData, 0, savedBaseHair.size)
-                        it.betaHairVertexData = savedBetaHair
+                        if (savedBaseHair.size == it.baseHairVertexData.size) {
+                            System.arraycopy(savedBaseHair, 0, it.baseHairVertexData, 0, savedBaseHair.size)
+                            it.betaHairVertexData = savedBetaHair
+                        }
                     }
                     if (state.betaSmoothNeckSeam && !useV84Head) {
                         BlossomUpperBodyBuilder.applyNeckSeamBeta(
@@ -2038,8 +2227,16 @@ class VulvaAnatomySceneMesh(
                 }
                 if (v4HairChanged && !state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair) {
                     if (!useV83HairFraming) {
+                        val baseHair = baselineHairMesh()
+                        if (blossomHeadNeckHairBetaCache.baseHairVertexData.size != baseHair.vertexData.size) {
+                            blossomHeadNeckHairBetaCache = BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                                bodyMesh = blossomBodyMesh,
+                                headMesh = blossomHeadMesh,
+                                hairMesh = baseHair
+                            )
+                        }
                         BlossomUpperBodyBuilder.applyHairBeta(
-                            hairMesh = baselineHairMesh,
+                            hairMesh = baseHair,
                             headRigCache = blossomHeadRigCache,
                             betaCache = blossomHeadNeckHairBetaCache,
                             enabled = state.betaSoftHair
@@ -2084,8 +2281,16 @@ class VulvaAnatomySceneMesh(
             }
             if (state.betaSoftHair != lastBetaSoftHair) {
                 if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair && !useV83HairFraming) {
+                    val baseHair = baselineHairMesh()
+                    if (blossomHeadNeckHairBetaCache.baseHairVertexData.size != baseHair.vertexData.size) {
+                        blossomHeadNeckHairBetaCache = BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                            bodyMesh = blossomBodyMesh,
+                            headMesh = blossomHeadMesh,
+                            hairMesh = baseHair
+                        )
+                    }
                     BlossomUpperBodyBuilder.applyHairBeta(
-                        hairMesh = baselineHairMesh,
+                        hairMesh = baseHair,
                         headRigCache = blossomHeadRigCache,
                         betaCache = blossomHeadNeckHairBetaCache,
                         enabled = state.betaSoftHair

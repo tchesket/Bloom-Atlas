@@ -2850,7 +2850,7 @@ internal object BlossomSdfBodyBuilder {
                 }
             }
         }
-        val idxBufMesh = bodyMesh.indexBuffer
+        val idxBufMesh = bodyMesh.indexBuffer.duplicate()
         val triCount = bodyMesh.indexCount / 3
         idxBufMesh.position(0)
         for (t in 0 until triCount) {
@@ -3387,7 +3387,7 @@ internal object BlossomSdfBodyBuilder {
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
-        val idxBuf = bodyMesh.indexBuffer
+        val idxBuf = bodyMesh.indexBuffer.duplicate()
         val triCount = bodyMesh.indexCount / 3
 
         val boxMinX = -PATCH_RX - 0.18f
@@ -5483,7 +5483,7 @@ internal object BlossomSdfBodyBuilder {
         val activeNormalVert = BooleanArray(vCount)
         val activeKneeNormalVert = BooleanArray(vCount)
         val triCount = bodyMesh.indexCount / 3
-        val idxBufBody = bodyMesh.indexBuffer
+        val idxBufBody = bodyMesh.indexBuffer.duplicate()
         val triSelBuf = IntArray(triCount * 3)
         var triSelLen = 0
         val kneeTriSelBuf = IntArray(triCount * 3)

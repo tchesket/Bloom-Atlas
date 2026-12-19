@@ -113,6 +113,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -909,6 +910,24 @@ internal fun computeResponsiveCameraFraming(
     )
 }
 
+/**
+ * Computes a responsive 3D viewport height that scales with the container's aspect ratio so
+ * passport-shaped foldables, landscape windows, and standard phones all fit the full 3D viewport
+ * together with the first two rows of options underneath without clipping.
+ */
+internal fun computeResponsiveViewportHeight(
+    availableWidth: Dp,
+    availableHeight: Dp
+): Dp {
+    val contentWidth = (availableWidth - 32.dp).coerceAtLeast(220.dp)
+    val portraitDefaultHeight = contentWidth / 0.86f
+    // Reserve room for top padding + Row 1 (Camera/Actions/Items/Light) +
+    // Row 2 (Full Body/Chest & Face/Face/Macro/3-4 Left) + inter-row gaps + bottom margin.
+    val reservedForTwoOptionRows = 146.dp
+    val maxFittingHeight = (availableHeight - reservedForTwoOptionRows).coerceAtLeast(240.dp)
+    return minOf(portraitDefaultHeight, maxFittingHeight)
+}
+
 internal fun cameraFovPerspectiveLabel(fovDeg: Float): String = when {
     fovDeg < 30f -> "Telephoto"
     fovDeg < 37f -> "Portrait"
@@ -1083,6 +1102,7 @@ fun InteractiveVulva3DCanvas(
     toneIndex: Int,
     onSelectPart: (String) -> Unit,
     modifier: Modifier = Modifier,
+    maxViewportHeight: Dp = Dp.Unspecified,
     showExtraBetaOptions: Boolean = false,
     sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
     talkAlphaEnabled: Boolean = false,
@@ -6921,10 +6941,17 @@ fun InteractiveVulva3DCanvas(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
-            modifier = Modifier
+        val viewportSizeModifier = if (maxViewportHeight != Dp.Unspecified) {
+            Modifier
+                .fillMaxWidth()
+                .height(maxViewportHeight)
+        } else {
+            Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.86f)
+        }
+        Surface(
+            modifier = viewportSizeModifier
                 .testTag("interactive_vulva_3d_canvas"),
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFF1C1616),

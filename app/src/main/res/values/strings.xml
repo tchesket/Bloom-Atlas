@@ -21,6 +21,8 @@
     <string name="cd_clear_search">Clear search</string>
 
     <!-- Anatomy Screen -->
+    <string name="meet_blossom_title">Meet Blossom</string>
+    <string name="meet_blossom_subtitle">Explore, touch, and interact with Blossom in real-time 3D.</string>
     <string name="anatomy_title">Interactive Atlas</string>
     <string name="anatomy_subtitle">Tap any numbered marker on the diagram to explore anatomy, sensation, and facts.</string>
     <string name="anatomy_show_labels">Labels</string>

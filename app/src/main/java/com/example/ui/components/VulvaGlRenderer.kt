@@ -19,7 +19,10 @@ import androidx.compose.ui.graphics.Color
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 data class VulvaCamera3D(
@@ -516,16 +519,61 @@ class VulvaGlTextureView(
         }
     }
 
+    private var lastBackbufferDownscaled = false
+    @Volatile
+    private var isSoftwareRenderer = false
+    @Volatile
+    private var lastViewWidth = 1
+    @Volatile
+    private var lastViewHeight = 1
+
+    private fun applyOptimalBackbufferSize(surface: SurfaceTexture, viewWidth: Int, viewHeight: Int) {
+        val safeW = viewWidth.coerceAtLeast(1)
+        val safeH = viewHeight.coerceAtLeast(1)
+        lastViewWidth = safeW
+        lastViewHeight = safeH
+        val totalPixels = safeW.toLong() * safeH.toLong()
+        val pixelBudget = if (isSoftwareRenderer) SOFTWARE_RENDER_BUFFER_PIXELS else MAX_RENDER_BUFFER_PIXELS
+        val renderW: Int
+        val renderH: Int
+        val downscale = totalPixels > pixelBudget
+        if (downscale) {
+            val scale = sqrt(pixelBudget.toDouble() / totalPixels.toDouble())
+            renderW = ((safeW * scale).roundToInt() and 1.inv()).coerceAtLeast(2)
+            renderH = ((safeH * scale).roundToInt() and 1.inv()).coerceAtLeast(2)
+        } else {
+            renderW = safeW
+            renderH = safeH
+        }
+        if (downscale || lastBackbufferDownscaled) {
+            try {
+                surface.setDefaultBufferSize(renderW, renderH)
+            } catch (_: Throwable) {
+                // Fallback to native view dimensions if SurfaceTexture rejects resize
+            }
+            lastBackbufferDownscaled = downscale
+        }
+        surfaceWidth = renderW
+        surfaceHeight = renderH
+    }
+
+    private fun displayRefreshPeriodMs(): Long {
+        val hz = try {
+            display?.refreshRate ?: 60f
+        } catch (_: Throwable) {
+            60f
+        }.let { if (it.isFinite() && it >= 30f) it.coerceIn(60f, 120f) else 60f }
+        return (1000f / hz).roundToLong().coerceIn(8L, 16L)
+    }
+
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        surfaceWidth = width.coerceAtLeast(1)
-        surfaceHeight = height.coerceAtLeast(1)
+        applyOptimalBackbufferSize(surface, width, height)
         isHostVisible = windowVisibility == View.VISIBLE && visibility == View.VISIBLE
         startRenderThread(surface)
     }
 
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-        surfaceWidth = width.coerceAtLeast(1)
-        surfaceHeight = height.coerceAtLeast(1)
+        applyOptimalBackbufferSize(surface, width, height)
         val session = currentActiveSession() ?: return
         session.handler.post {
             if (isGlReady && session.generation == renderGeneration && !session.teardownPosted) {
@@ -703,6 +751,15 @@ class VulvaGlTextureView(
         session.eglSurface = eglSurf
 
         if (!EGL14.eglMakeCurrent(display, eglSurf, eglSurf, context)) return false
+
+        val glRenderer = GLES20.glGetString(GLES20.GL_RENDERER).orEmpty()
+        isSoftwareRenderer = glRenderer.contains("SwiftShader", ignoreCase = true) ||
+            glRenderer.contains("Android Emulator", ignoreCase = true) ||
+            glRenderer.contains("llvmpipe", ignoreCase = true) ||
+            glRenderer.contains("softpipe", ignoreCase = true)
+        if (isSoftwareRenderer) {
+            applyOptimalBackbufferSize(session.surface, lastViewWidth, lastViewHeight)
+        }
 
         // Immediately clear and swap one dark-backdrop frame so SurfaceTexture / SurfaceSyncGroup
         // receives a ready buffer right away before shader compilation and SDF mesh generation.
@@ -2240,7 +2297,8 @@ class VulvaGlTextureView(
             return
         }
 
-        // Schedule smooth ticks while hair spring is settling OR when the breathing abdomen/chest region is visible
+        // Schedule smooth display-refresh-paced ticks on fast hardware GPUs while gracefully backing
+        // off on slower/software GPUs so HWUI compositor fences never starve or time out.
         val headRegionVisible = hairSpringSettling && legsMode &&
             isAabbVisible(-1.25f, 1.25f, 4.95f, 7.20f, -0.75f, 1.35f, margin = 0.20f)
         val breathingRegionVisible = legsMode && isAabbVisible(-1.50f, 1.50f, 1.08f, 4.86f, -0.50f, 1.25f, margin = 0.10f)
@@ -2248,11 +2306,12 @@ class VulvaGlTextureView(
             session.generation == renderGeneration && !session.teardownPosted && !session.breathTickerScheduled
         ) {
             val frameMs = ((System.nanoTime() - frameStartNs) / 1_000_000L).coerceAtLeast(0L)
-            // Smooth 30-60fps pacing while hair trails/settles after head motion; calm GPU-aware pacing at idle
-            val nextDelayMs = if (headRegionVisible) {
-                maxOf(16L, frameMs).coerceAtMost(40L)
-            } else {
-                maxOf(66L, frameMs * 2L).coerceAtMost(220L)
+            val targetPeriodMs = displayRefreshPeriodMs()
+            val nextDelayMs = when {
+                frameMs <= targetPeriodMs -> (targetPeriodMs - frameMs).coerceAtLeast(1L)
+                frameMs <= 36L -> 4L
+                headRegionVisible -> frameMs.coerceIn(24L, 120L)
+                else -> (frameMs * 2L).coerceIn(66L, 350L)
             }
             session.breathTickerScheduled = true
             session.handler.postDelayed(breathTicker, nextDelayMs)
@@ -2376,6 +2435,13 @@ class VulvaGlTextureView(
     }
 
     companion object {
+        /**
+         * Cap TextureView GL backbuffer pixel count (~1162x1162 on a passport foldable, native 1.0x on 1080p)
+         * so ultra-high-DPI / QHD displays maintain 60+ FPS with crisp hardware-filtered upscaling.
+         */
+        internal const val MAX_RENDER_BUFFER_PIXELS = 1_350_000L
+        /** Lighter backbuffer cap for software/emulated GPUs (SwiftShader/llvmpipe) to keep frame times well under fence timeouts. */
+        internal const val SOFTWARE_RENDER_BUFFER_PIXELS = 320_000L
         internal const val SEAM_A_PATCH_POLY_OFFSET_FACTOR = -0.75f
         internal const val SEAM_A_PATCH_POLY_OFFSET_UNITS = -1.0f
         internal const val SEAM_D_HOLE_OVAL_R = 0.93f
