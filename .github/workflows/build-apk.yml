@@ -8,8 +8,13 @@ on:
       - feature/audio-clitrub-buttplug
       - claude
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  build-apk:
+    name: Build Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -22,7 +27,22 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Resolve Android SDK directory
+        id: sdk-dir
+        run: echo "dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Android SDK 36.1
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.sdk-dir.outputs.dir }}/platforms/android-36.1
+            ${{ steps.sdk-dir.outputs.dir }}/build-tools/36.0.0
+            ${{ steps.sdk-dir.outputs.dir }}/licenses
+          key: android-sdk-36.1-bt-36.0.0-v1
+
       - name: Set up Android SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'
@@ -46,16 +66,73 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Build APK
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.ref_name == 'feature/audio-clitrub-buttplug' && 'Bloom-Atlas-test-APK' || github.ref_name == 'claude' && 'Bloom-Atlas-claude-APK' || 'Bloom-Atlas-main-APK' }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  unit-tests:
+    name: Run Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Resolve Android SDK directory
+        id: sdk-dir
+        run: echo "dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Android SDK 36.1
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.sdk-dir.outputs.dir }}/platforms/android-36.1
+            ${{ steps.sdk-dir.outputs.dir }}/build-tools/36.0.0
+            ${{ steps.sdk-dir.outputs.dir }}/licenses
+          key: android-sdk-36.1-bt-36.0.0-v1
+
+      - name: Set up Android SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36.1 build-tools;36.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
       # Both Robolectric test classes use SDK 36. Keep this in sync with libs.robolectric.
+      - name: Cache Robolectric Android 36 runtime
+        id: robolectric-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/robolectric
+          key: robolectric-16-robolectric-13921718-i7-v1
+
       - name: Prepare Robolectric Android 36 runtime
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           version=16-robolectric-13921718-i7
           jar="android-all-instrumented-$version.jar"
           path="org/robolectric/android-all-instrumented/$version/$jar"
           sha256=16f1f751643d1d3d5592008846bbdfc1e57cff15e6ec303d26584de3b6ac25ec
-          mkdir -p "$RUNNER_TEMP/robolectric"
-          cd "$RUNNER_TEMP/robolectric"
+          mkdir -p "$HOME/.cache/robolectric"
+          cd "$HOME/.cache/robolectric"
           for repo in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
             if curl -fsSL --retry 2 --connect-timeout 15 --max-time 120 "$repo/$path" -o "$jar" &&
                echo "$sha256  $jar" | sha256sum --check; then
@@ -65,14 +142,5 @@ jobs:
           echo "::error::Could not download and verify $jar from either Maven Central mirror"
           exit 1
 
-      - name: Run Unit Tests & Build APK
-        env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric
-        run: gradle :app:testDebugUnitTest :app:assembleDebug --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ github.ref_name == 'feature/audio-clitrub-buttplug' && 'Bloom-Atlas-test-APK' || github.ref_name == 'claude' && 'Bloom-Atlas-claude-APK' || 'Bloom-Atlas-main-APK' }}
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      - name: Run Unit Tests
+        run: ROBOLECTRIC_DEPENDENCY_DIR="$HOME/.cache/robolectric" gradle :app:testDebugUnitTest --stacktrace

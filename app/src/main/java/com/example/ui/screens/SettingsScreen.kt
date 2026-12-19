@@ -74,6 +74,7 @@ import com.example.ui.viewmodel.OpenAiConnectionTestState
 fun SettingsScreen(
     uiState: AtlasUiState,
     onSetShowExtraBetaOptions: (Boolean) -> Unit,
+    onSetShowAdvancedRenderingOptions: (Boolean) -> Unit = {},
     onSetTalkToBlossomAlphaEnabled: (Boolean) -> Unit = {},
     onSetTalkLlmProvider: (BlossomLlmProvider) -> Unit = {},
     onSaveOpenAiApiKey: (String) -> Boolean = { false },
@@ -150,6 +151,58 @@ fun SettingsScreen(
                         )
                         Text(
                             text = stringResource(R.string.settings_show_extra_beta_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            role = Role.Checkbox,
+                            onClick = {
+                                onSetShowAdvancedRenderingOptions(!uiState.showAdvancedRenderingOptions)
+                            }
+                        )
+                        .testTag("checkbox_show_advanced_rendering_options")
+                        .semantics {
+                            contentDescription = "Show Advanced Rendering Options, " +
+                                if (uiState.showAdvancedRenderingOptions) "checked" else "unchecked"
+                        }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Checkbox(
+                        checked = uiState.showAdvancedRenderingOptions,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = MaterialTheme.colorScheme.primary,
+                            checkmarkColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_show_advanced_rendering_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_show_advanced_rendering_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

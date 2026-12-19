@@ -260,8 +260,6 @@ private fun TabContentHost(
                 onToggleMedicalPlates = viewModel::toggleUseMedicalPlates,
                 onToggleHaptics = viewModel::toggleHaptics,
                 onToggleTouchExplore = viewModel::toggleTouchExplore,
-                onReadArticle = viewModel::openArticleById,
-                onOpenDiversity = { viewModel.selectTab(AtlasTab.DIVERSITY) },
                 onSendTalkMessage = viewModel::sendTalkToBlossomMessage,
                 onRetryTalkMessage = viewModel::retryLastTalkMessage,
                 onDismissTalkBubble = viewModel::dismissTalkBubble,
@@ -295,7 +293,10 @@ private fun TabContentHost(
                 onToggleArticleBookmark = viewModel::toggleArticleBookmark,
                 onOpenCycleExplorer = viewModel::openCycleExplorer,
                 onOpenMythQuiz = viewModel::openMythQuiz,
-                onOpenGlossary = viewModel::openGlossary
+                onOpenGlossary = viewModel::openGlossary,
+                onSelectPart = viewModel::selectAnatomyPart,
+                onReadArticle = viewModel::openArticleById,
+                onOpenDiversity = { viewModel.selectTab(AtlasTab.DIVERSITY) }
             )
             AtlasTab.RESOURCES -> ResourcesScreen(
                 uiState = uiState,
@@ -305,6 +306,7 @@ private fun TabContentHost(
             AtlasTab.SETTINGS -> SettingsScreen(
                 uiState = uiState,
                 onSetShowExtraBetaOptions = viewModel::setShowExtraBetaOptions,
+                onSetShowAdvancedRenderingOptions = viewModel::setShowAdvancedRenderingOptions,
                 onSetTalkToBlossomAlphaEnabled = viewModel::setTalkToBlossomAlphaEnabled,
                 onSetTalkLlmProvider = viewModel::setTalkLlmProvider,
                 onSaveOpenAiApiKey = viewModel::saveOpenAiApiKey,

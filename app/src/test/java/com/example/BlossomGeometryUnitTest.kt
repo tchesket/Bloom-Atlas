@@ -3475,8 +3475,8 @@ class BlossomGeometryUnitTest {
         assertTrue("Beta Option #7 (Vestibule-labial patch alignment) must be ON by default in v23.0", session.betaV3MedialRootContinuity)
         assertEquals(0.75f, session.betaV3MedialRootStrength, 1e-6f)
         assertTrue(session.betaBreastSizeBoostEnabled)
-        assertEquals(0.45f, session.betaBreastSizeBoost, 1e-6f)
-        assertEquals(0.45f, session.effectiveBreastSizeBoost, 1e-6f)
+        assertEquals(0.50f, session.betaBreastSizeBoost, 1e-6f)
+        assertEquals(0.50f, session.effectiveBreastSizeBoost, 1e-6f)
 
         // All 6 Life toggles ON, all 7 Life+ realism toggles ON, Heart Rate HUD OFF
         assertTrue(session.betaLifeEyeMicrosaccades && session.betaLifeDoubleBlinking && session.betaLifeHeadRepositioning)
@@ -6061,10 +6061,10 @@ class BlossomGeometryUnitTest {
         assertTrue(session.betaV3HoodMonsUpperBlend)
         assertTrue(session.betaVulvaElasticityEnabled)
         assertTrue(session.betaBreastSizeBoostEnabled)
-        // v47.0 independent Vulva sliders: Inner tissue sheen 30%, Rounder vaginal opening 53%, Peak wetness intensity 40%, Elastic resistance 69%
-        assertEquals(0.30f, session.betaV3InnerTissueSheenStrength, 1e-5f)
+        // Independent Vulva sliders: Inner tissue sheen 69%, Rounder vaginal opening 53%, Peak wetness intensity 69%, Elastic resistance 69%
+        assertEquals(0.69f, session.betaV3InnerTissueSheenStrength, 1e-5f)
         assertEquals(0.53f, session.betaV3IntroitusRoundness, 1e-5f)
-        assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
+        assertEquals(0.69f, session.betaV3PeakWetnessIntensity, 1e-5f)
         assertEquals(0.69f, session.betaVulvaElasticity, 1e-5f)
         assertEquals(0f, session.arousalWetness, 0f)
 
@@ -7831,7 +7831,7 @@ class BlossomGeometryUnitTest {
         assertEquals(13f, session.camPitch, 1e-5f)
         assertEquals(1.05f, session.camTargetY, 1e-5f)
         assertEquals(-0.62f, session.camTargetZ, 1e-5f)
-        assertEquals(0.40f, session.betaV3PeakWetnessIntensity, 1e-5f)
+        assertEquals(0.69f, session.betaV3PeakWetnessIntensity, 1e-5f)
         assertEquals(0f, session.clitoralEngorgement, 0f)
         assertTrue("Full front-thigh hip mobility beta toggle must default ON in v53.0", session.betaRealismFullFrontThigh)
         assertFalse("Persistent eyesHeldClosed must default OFF", session.eyesHeldClosed)
@@ -7843,16 +7843,16 @@ class BlossomGeometryUnitTest {
         // 3. Heart-rate-linked wetness & clitoral engorgement outside/before the 136 BPM event:
         //    - 66 BPM -> 0% / 0%
         //    - 101 BPM -> strictly positive intermediate buildup
-        //    - 136 BPM -> prior maximums (37% effective wetness = 0.925 * 0.40, 27% clitoral engorgement)
-        //    - 152 BPM main event -> new maximums (40% effective wetness = 1.0 * 0.40, 60% clitoral engorgement)
+        //    - 136 BPM -> 0.925 * default peak wetness intensity (69%), 27% clitoral engorgement
+        //    - 152 BPM main event -> 1.0 * default peak wetness intensity (69%), 60% clitoral engorgement
         val w66 = computeArousalWetness(false, 0L, 0f, false, 0L, false, heartRateBpm = 66f)
         val w101 = computeArousalWetness(false, 0L, 0f, false, 0L, false, heartRateBpm = 101f)
         val w136 = computeArousalWetness(false, 0L, 0f, false, 0L, false, heartRateBpm = 136f)
         val wPeak = computeArousalWetness(false, 0L, 0f, true, 0L, false, heartRateBpm = 152f)
         assertEquals("66 BPM wetness must be 0", 0f, w66, 1e-6f)
         assertTrue("101 BPM wetness must climb smoothly between 0 and 136-max ($w101)", w101 in 0.30f..0.60f)
-        assertEquals("136 BPM effective wetness must equal prior 37% max", 0.37f, w136 * session.betaV3PeakWetnessIntensity, 1e-4f)
-        assertEquals("152 BPM peak effective wetness must equal new 40% max", 0.40f, wPeak * session.betaV3PeakWetnessIntensity, 1e-4f)
+        assertEquals("136 BPM effective wetness must scale by 69% peak intensity", 0.925f * 0.69f, w136 * session.betaV3PeakWetnessIntensity, 1e-4f)
+        assertEquals("152 BPM peak effective wetness must equal 69% max", 0.69f, wPeak * session.betaV3PeakWetnessIntensity, 1e-4f)
 
         val e66 = computeClitoralEngorgement(false, 0L, 0f, false, 0L, false, heartRateBpm = 66f)
         val e101 = computeClitoralEngorgement(false, 0L, 0f, false, 0L, false, heartRateBpm = 101f)

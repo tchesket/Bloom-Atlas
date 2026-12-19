@@ -131,6 +131,7 @@ data class AtlasUiState(
     val bookmarkedStudyNumbers: Set<Int> = emptySet(),
     val masteredMythIds: Set<String> = emptySet(),
     val showExtraBetaOptions: Boolean = false,
+    val showAdvancedRenderingOptions: Boolean = false,
     val talkToBlossomAlphaEnabled: Boolean = false,
     val talkToBlossomVoiceEnabled: Boolean = true,
     val talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI,
@@ -220,6 +221,7 @@ class AtlasViewModel private constructor(
                             masteredMythIds = prefs.masteredMythIds,
                             audienceMode = prefs.audienceMode,
                             showExtraBetaOptions = prefs.showExtraBetaOptions,
+                            showAdvancedRenderingOptions = prefs.showAdvancedRenderingOptions,
                             talkToBlossomAlphaEnabled = prefs.talkToBlossomAlphaEnabled,
                             talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled,
                             talkLlmProvider = prefs.talkLlmProvider
@@ -541,6 +543,13 @@ class AtlasViewModel private constructor(
         _uiState.update { it.copy(showExtraBetaOptions = show) }
         viewModelScope.launch {
             preferencesRepository.setShowExtraBetaOptions(show)
+        }
+    }
+
+    fun setShowAdvancedRenderingOptions(show: Boolean) {
+        _uiState.update { it.copy(showAdvancedRenderingOptions = show) }
+        viewModelScope.launch {
+            preferencesRepository.setShowAdvancedRenderingOptions(show)
         }
     }
 

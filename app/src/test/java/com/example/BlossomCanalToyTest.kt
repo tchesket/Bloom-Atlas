@@ -151,6 +151,111 @@ class BlossomCanalToyTest {
         assertTrue(BlossomCanalToyBuilder.tipDepth(dildo, 1f) > VulvaAnatomySceneMesh.CANAL_LENGTH)
     }
 
+    /** A ring's mean radius about its own centre (the root droops off the canal's axis). */
+    private fun ringRadius(d: FloatArray, cols: Int, row: Int, f: Frame): Float {
+        var cx = 0f
+        var cv = 0f
+        for (c in 0 until cols - 1) {
+            val i = (row * cols + c) * st
+            cx += d[i]; cv += f.v(d[i + 1], d[i + 2])
+        }
+        cx /= (cols - 1); cv /= (cols - 1)
+        var sum = 0f
+        for (c in 0 until cols - 1) {
+            val i = (row * cols + c) * st
+            val dx = d[i] - cx
+            val v = f.v(d[i + 1], d[i + 2]) - cv
+            sum += sqrt(dx * dx + v * v)
+        }
+        return sum / (cols - 1)
+    }
+
+    @Test
+    fun thePenisIsTheDildoShapeInSkinAndThrobsAsItComes() {
+        val penis = BlossomCanalToyBuilder.PENIS
+        assertTrue(BlossomCanalToyBuilder.isToy(penis) && BlossomCanalToyBuilder.isPenisShaped(penis))
+        assertEquals(BlossomCanalToyBuilder.stimulusLevel(dildo, 0.7f, 1.5f, false), BlossomCanalToyBuilder.stimulusLevel(penis, 0.7f, 1.5f, false), 0f)
+        assertEquals(BlossomCanalToyBuilder.handGripS(dildo), BlossomCanalToyBuilder.handGripS(penis), 0f)
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(toy(dildo, 0.6f), includeLithotomyBody = true)
+        val f = frameOf(scene)
+        val dil = copyOf(scene.blossomCanalToyMeshes.single())
+        scene.update(toy(penis, 0.6f), includeLithotomyBody = true)
+        val pen = copyOf(scene.blossomCanalToyMeshes.single())
+        val cols = 97
+        val rows = 110
+        val zones = HashSet<Float>()
+        for (v in 0 until pen.size / st) zones += pen[v * st + 9]
+        assertEquals("skin, glans, scrotum and the inner skin behind the glans",
+            setOf(BlossomCanalToyBuilder.ZONE_SKIN, BlossomCanalToyBuilder.ZONE_PENIS_GLANS, BlossomCanalToyBuilder.ZONE_PENIS_SCROTUM,
+                BlossomCanalToyBuilder.ZONE_INNER_SKIN), zones)
+        // The glans is at the tip, the inner skin just behind it, and skin from there on.
+        assertEquals(BlossomCanalToyBuilder.ZONE_PENIS_GLANS, pen[(5 * cols) * st + 9], 0f)
+        assertEquals(BlossomCanalToyBuilder.ZONE_SKIN, pen[(60 * cols) * st + 9], 0f)
+        // Mid-shaft it is the dildo's shape; at the root it rounds off instead of ending in a flat base.
+        assertEquals(ringRadius(dil, cols, 60, f), ringRadius(pen, cols, 60, f), 1e-5f)
+        assertTrue("rounded root", ringRadius(pen, cols, rows - 3, f) < 0.7f * ringRadius(dil, cols, rows - 3, f))
+        // A throb swells it a few per cent.
+        scene.update(toy(penis, 0.6f).copy(canalToyThrob = 1f), includeLithotomyBody = true)
+        val swollen = ringRadius(scene.blossomCanalToyMeshes.single().vertexData, cols, 60, f) / ringRadius(pen, cols, 60, f)
+        assertEquals(1f + BlossomCanalToyBuilder.PENIS_THROB, swollen, 0.004f)
+        // Its throbs: strong at once, weakening, over in about five seconds.
+        assertEquals(1f, BlossomCanalToyBuilder.penisThrobAt(0f), 1e-4f)
+        assertTrue(BlossomCanalToyBuilder.penisThrobAt(0.4f) < 0.05f)
+        assertTrue(BlossomCanalToyBuilder.penisThrobAt(3.2f) < BlossomCanalToyBuilder.penisThrobAt(0.75f))
+        assertTrue(BlossomCanalToyBuilder.penisThrobAt(6f) < 1e-3f)
+    }
+
+    @Test
+    fun quickThrustsMakeHimComeAndSlowOnesDoNot() {
+        fun strokesEvery(ms: Long, count: Int): Int {
+            val c = com.example.ui.components.PenisStrokeCounter()
+            var came = 0
+            var t = 0L
+            repeat(count) {
+                // In deep, then back out: one stroke.
+                if (c.onInsert(0.8f, t + ms / 3)) came++
+                if (c.onInsert(0.1f, t + ms)) came++
+                t += ms
+            }
+            return came
+        }
+        assertEquals("eight quick strokes", 1, strokesEvery(900L, 8))
+        assertEquals("not seven", 0, strokesEvery(900L, 7))
+        assertEquals("sixteen quick strokes, twice", 2, strokesEvery(900L, 16))
+        assertEquals("slow strokes never", 0, strokesEvery(2200L, 30))
+        // Shallow strokes do not count.
+        val c = com.example.ui.components.PenisStrokeCounter()
+        var t = 0L
+        repeat(20) { c.onInsert(0.45f, t); c.onInsert(0.1f, t + 400); t += 800 }
+        assertEquals(0, c.strokes)
+    }
+
+    @Test
+    fun itemsGetWetterWithEachStrokeOnlyWhereTheyHaveBeenInside() {
+        var wet = 0f
+        var last = 0f
+        repeat(6) {
+            wet = BlossomCanalToyBuilder.wetAfter(wet, 0.8f)
+            assertTrue("wetter each stroke", wet > last)
+            last = wet
+        }
+        assertTrue("well wet after a few strokes: $wet", wet > 0.6f && wet <= 1f)
+        assertEquals(0f, BlossomCanalToyBuilder.wetAt(tamp, 0.1f, 1f, 0.5f), 0f)
+        assertEquals(0.8f, BlossomCanalToyBuilder.wetAt(dildo, 0.1f, 0.8f, 0.5f), 1e-6f)
+        assertEquals(0f, BlossomCanalToyBuilder.wetAt(dildo, 0.6f, 0.8f, 0.5f), 0f)
+        // On the mesh: wet at the tip, dry at the base and on the scrotum.
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(toy(BlossomCanalToyBuilder.PENIS, 0.3f).copy(canalToyWet = 0.9f, canalToyWetReach = 0.5f), includeLithotomyBody = true)
+        val d = scene.blossomCanalToyMeshes.single().vertexData
+        assertEquals(0.9f, d[(3 * 97) * st + 8], 1e-4f)
+        assertEquals(0f, d[(105 * 97) * st + 8], 0f)
+        assertEquals(0f, d[(97 * 110 + 200) * st + 8], 0f)
+        // The vibrator too.
+        scene.update(toy(vib, 0.3f).copy(canalToyWet = 0.5f, canalToyWetReach = 0.4f), includeLithotomyBody = true)
+        assertEquals(0.5f, scene.blossomCanalToyMeshes.single().vertexData[(2 * 33) * st + 8], 1e-4f)
+    }
+
     @Test
     fun theToysStirHerEnoughToClimaxAndTheTamponDoesNot() {
         for (ins in floatArrayOf(0f, 0.5f, 1f)) {
@@ -262,9 +367,9 @@ class BlossomCanalToyTest {
             }
         }
         assertTrue(cottonStained > 100)
-        // The vibrator and dildo carry no stain.
+        // The vibrator and dildo carry no stain (that channel holds her wetness on them, none while they are dry).
         scene.update(toy(dildo, 0.6f).copy(canalToyStain = 0.44f), includeLithotomyBody = true)
         val d = scene.blossomCanalToyMeshes.single()
-        for (k in 0 until d.vertexCount) assertEquals(1f, d.vertexData[k * st + 8], 0f)
+        for (k in 0 until d.vertexCount) assertEquals(0f, d.vertexData[k * st + 8], 0f)
     }
 }

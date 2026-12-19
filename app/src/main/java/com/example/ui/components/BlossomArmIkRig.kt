@@ -188,7 +188,8 @@ internal object BlossomArmIkRig {
         val isActivePose: Boolean = false,
         val pose: BlossomArmPose = BlossomArmPose.REST,
         val fromPose: BlossomArmPose = BlossomArmPose.REST,
-        val poseTransition: Float = 1f
+        val poseTransition: Float = 1f,
+        val isAllFours: Boolean = false
     )
 
     internal data class FingerFlexPose(
@@ -209,7 +210,8 @@ internal object BlossomArmIkRig {
         val wHand: FloatArray,
         val hForearm: FloatArray,
         val wClavicle: FloatArray = FloatArray(bodyVertIndices.size),
-        val wAxilla: FloatArray = FloatArray(bodyVertIndices.size)
+        val wAxilla: FloatArray = FloatArray(bodyVertIndices.size),
+        val armpit: ArmpitRelax? = null
     ) {
         // Share the solved elbows with the linen contact shadow pass.
         @Volatile var lastLeftElbowPos: Vec3 = Vec3(-ELBOW_AX, ELBOW_Y, ELBOW_Z)
@@ -271,7 +273,17 @@ internal object BlossomArmIkRig {
             val inNeckExclusion = (ax < 0.64f && y >= 4.64f)
 
             // Continuous SDF ownership weight (ZERO hard spatial cutoffs -> ZERO arm-to-table skin spikes!)
-            val armEnable = if (ax >= 0.96f) BlossomSdfBodyBuilder.evaluateArmVsTorsoWeight(x, y, z) else 0f
+            // Faded out before the |x| = 0.96 cut, where it was still up to ~0.2 at the shoulder and armpit: the step
+            // between a vertex that followed the raised arm and its neighbour that stayed put showed as a sawtooth.
+            // Gently taper armEnable on the medial superior trapezius/acromion ridge so it glides smoothly
+            // with the clavicle into the deltoid cap without creating a hard weight cliff across the top of the shoulder.
+            val superiorTrapFade = 1f - 0.72f * smoothStep(SHOULDER_Y + 0.16f, SHOULDER_Y + 0.50f, y) *
+                (1f - smoothStep(SHOULDER_AX - 0.10f, SHOULDER_AX + 0.30f, ax))
+            val armEnable = if (ax >= 0.96f) {
+                BlossomSdfBodyBuilder.evaluateArmVsTorsoWeight(x, y, z) *
+                    smoothStep(0.96f, ARM_WEIGHT_FADE_END_AX, ax) *
+                    superiorTrapFade
+            } else 0f
 
             // v67.0 Smooth anatomical clavicle / shoulder-girdle participation weight (sternoclavicular root -> acromion)
             // Strictly excludes neck, breasts (y < 4.18 medially), and posterior mattress-resting back
@@ -295,7 +307,10 @@ internal object BlossomArmIkRig {
                 (axY * axLat * axAnt).coerceIn(0f, 1f)
             } else 0f
 
-            if (armEnable <= 0.001f && wClav <= 0.004f && wAxilla <= 0.004f) continue
+            // Relaxed armpit and shoulder-junction skin is rewritten every frame so relaxation never accumulates.
+            if (armEnable <= 0.001f && wClav <= 0.004f && wAxilla <= 0.004f &&
+                armpitRelaxMask(ax, y, z) <= 0.001f && shoulderFairMask(ax, y, z) <= 0.001f
+            ) continue
 
             // Normalized parameter along forearm (E -> W) for progressive anatomical pronation twist
             val (hFa, _) = closestSegmentParamAndDist(
@@ -358,9 +373,269 @@ internal object BlossomArmIkRig {
             wHand = wHandBuf.copyOf(count),
             hForearm = hForBuf.copyOf(count),
             wClavicle = wClavBuf.copyOf(count),
-            wAxilla = wAxillaBuf.copyOf(count)
+            wAxilla = wAxillaBuf.copyOf(count),
+            armpit = buildArmpitRelax(bodyMesh, indices)
         )
     }
+
+    /**
+     * The armpit's skin, relaxed after skinning while an arm is raised. Raising the arm forward sweeps its inner
+     * surface past the front of the armpit (the pectoral fold, which stays with the chest), and no share of the arm's
+     * turn per vertex keeps that from folding the skin through itself there: the change from chest to arm would have
+     * to spread over more than the armpit's own width. So the displacement skinning gives each vertex there is
+     * smoothed over its neighbours (a few dozen Jacobi steps), which turns the fold into a stretched, rounded hollow.
+     *
+     * Local vertex numbering: the [relaxCount] relaxed vertices first, then their neighbours (fixed). [mesh] maps a
+     * local index to the body mesh's; [rest] holds their rest positions; [nbrStart]/[nbr] and [triStart]/[tri] are
+     * each relaxed vertex's neighbours and incident triangles (local indices, mesh winding).
+     */
+    class ArmpitRelax(
+        val relaxCount: Int,
+        val mesh: IntArray,
+        val rest: FloatArray,
+        val mask: FloatArray,
+        val fairMask: FloatArray,
+        val side: FloatArray,
+        val nbrStart: IntArray,
+        val nbr: IntArray,
+        val triStart: IntArray,
+        val tri: IntArray
+    ) {
+        val d = FloatArray(mesh.size * 3)
+        val d2 = FloatArray(mesh.size * 3)
+    }
+
+    /** Where (rest coordinates) the armpit's skin is relaxed, 0..1. */
+    internal fun armpitRelaxMask(ax: Float, y: Float, z: Float): Float =
+        smoothStep(3.38f, 3.72f, y) * (1f - smoothStep(4.24f, 4.46f, y)) *
+            smoothStep(0.95f, 1.12f, ax) * (1f - smoothStep(1.44f, 1.62f, ax)) *
+            (1f - smoothStep(-0.82f, -0.60f, z)) * smoothStep(-1.66f, -1.44f, z)
+
+    /**
+     * Volume-preserving Taubin fairing zone covering the superior acromion/deltoid bridge and proximal
+     * upper-arm exit so raised-arm poses never form a top-of-shoulder V-notch or pinched armpit waist.
+     */
+    internal fun shoulderFairMask(ax: Float, y: Float, z: Float): Float {
+        val supBridge = smoothStep(4.06f, 4.38f, y) * (1f - smoothStep(5.12f, 5.32f, y)) *
+            smoothStep(1.04f, 1.24f, ax) * (1f - smoothStep(1.72f, 1.96f, ax)) *
+            (1f - smoothStep(-0.52f, -0.30f, z)) * smoothStep(-1.68f, -1.42f, z)
+        val proxExit = smoothStep(3.36f, 3.72f, y) * (1f - smoothStep(4.42f, 4.72f, y)) *
+            smoothStep(1.22f, 1.44f, ax) * (1f - smoothStep(1.70f, 1.94f, ax)) *
+            (1f - smoothStep(-0.56f, -0.34f, z)) * smoothStep(-1.72f, -1.48f, z)
+        return max(supBridge, proxExit)
+    }
+
+    internal fun buildArmpitRelax(bodyMesh: DynamicGlMesh, skinned: IntArray): ArmpitRelax? {
+        val nIdx = bodyMesh.indexCount
+        if (nIdx < 3) return null
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val v = bodyMesh.vertexData
+        fun index(i: Int): Int = if (bodyMesh.usesIntIndices) bodyMesh.intIndexBuffer!!.get(i) else (bodyMesh.indexBuffer.get(i).toInt() and 0xffff)
+        val nV = bodyMesh.vertexCount
+        val maskOf = FloatArray(nV)
+        val fairOf = FloatArray(nV)
+        val relaxed = ArrayList<Int>()
+        val isSkinned = BooleanArray(nV)
+        for (i in skinned) isSkinned[i] = true
+        for (i in 0 until nV) {
+            // Only skinned vertices: the skinning rewrites them every frame, so the relaxation never accumulates.
+            if (!isSkinned[i]) continue
+            val ax = abs(v[i * stride]); val vy = v[i * stride + 1]; val vz = v[i * stride + 2]
+            val pitM = armpitRelaxMask(ax, vy, vz)
+            // Softly continue the anterior axillary crease unfolding up through the deltopectoral groove
+            // and across the acromial top so the shoulder rounds into a gentle curve with no top V-notch.
+            val supCrease = 0.62f * smoothStep(4.14f, 4.44f, vy) * (1f - smoothStep(5.06f, 5.26f, vy)) *
+                smoothStep(1.08f, 1.26f, ax) * (1f - smoothStep(1.58f, 1.82f, ax)) *
+                (1f - smoothStep(-0.58f, -0.36f, vz)) * smoothStep(-1.48f, -1.18f, vz)
+            // Feather the anterior axillary fold edge smoothly into the upper-lateral chest wall so
+            // no sharp pinch forms where the underarm meets the lateral breast contour.
+            val antFold = 0.36f * smoothStep(3.46f, 3.74f, vy) * (1f - smoothStep(4.26f, 4.50f, vy)) *
+                smoothStep(1.06f, 1.24f, ax) * (1f - smoothStep(1.48f, 1.66f, ax)) *
+                smoothStep(-0.92f, -0.72f, vz) * (1f - smoothStep(-0.54f, -0.36f, vz))
+            val m = max(pitM, max(supCrease, antFold))
+            val fm = shoulderFairMask(ax, vy, vz)
+            if (m > 0.001f || fm > 0.001f) { maskOf[i] = m; fairOf[i] = fm; relaxed += i }
+        }
+        if (relaxed.isEmpty()) return null
+        val local = HashMap<Int, Int>()
+        val meshList = ArrayList<Int>(relaxed)
+        for ((li, mi) in relaxed.withIndex()) local[mi] = li
+        val nbrSets = Array(relaxed.size) { LinkedHashSet<Int>() }
+        val triLists = Array(relaxed.size) { ArrayList<Int>() }
+        fun localOf(mi: Int): Int = local.getOrPut(mi) { meshList += mi; meshList.size - 1 }
+        for (t in 0 until nIdx / 3) {
+            val a = index(3 * t); val b = index(3 * t + 1); val c = index(3 * t + 2)
+            if (maskOf[a] <= 0f && maskOf[b] <= 0f && maskOf[c] <= 0f &&
+                fairOf[a] <= 0f && fairOf[b] <= 0f && fairOf[c] <= 0f
+            ) continue
+            val la = localOf(a); val lb = localOf(b); val lc = localOf(c)
+            for ((p, q, r) in listOf(Triple(la, lb, lc), Triple(lb, lc, la), Triple(lc, la, lb))) {
+                if (p < relaxed.size) {
+                    nbrSets[p].add(q); nbrSets[p].add(r)
+                    triLists[p].add(la); triLists[p].add(lb); triLists[p].add(lc)
+                }
+            }
+        }
+        val mesh = meshList.toIntArray()
+        val rest = FloatArray(mesh.size * 3)
+        for (li in mesh.indices) for (k in 0..2) rest[li * 3 + k] = v[mesh[li] * stride + k]
+        val nbrStart = IntArray(relaxed.size + 1)
+        val triStart = IntArray(relaxed.size + 1)
+        for (i in relaxed.indices) {
+            nbrStart[i + 1] = nbrStart[i] + nbrSets[i].size
+            triStart[i + 1] = triStart[i] + triLists[i].size
+        }
+        val nbr = IntArray(nbrStart[relaxed.size])
+        val tri = IntArray(triStart[relaxed.size])
+        for (i in relaxed.indices) {
+            var o = nbrStart[i]; for (q in nbrSets[i]) nbr[o++] = q
+            o = triStart[i]; for (q in triLists[i]) tri[o++] = q
+        }
+        return ArmpitRelax(
+            relaxCount = relaxed.size,
+            mesh = mesh,
+            rest = rest,
+            mask = FloatArray(relaxed.size) { maskOf[relaxed[it]] },
+            fairMask = FloatArray(relaxed.size) { fairOf[relaxed[it]] },
+            side = FloatArray(relaxed.size) { if (v[relaxed[it] * stride] >= 0f) 1f else -1f },
+            nbrStart = nbrStart, nbr = nbr, triStart = triStart, tri = tri
+        )
+    }
+
+    /**
+     * Relaxes the armpit's skinned displacement on each side by [leftAmount]/[rightAmount] (0 none .. 1 full),
+     * applies volume-preserving Taubin fairing across the superior shoulder bridge and proximal upper-arm exit,
+     * then gives relaxed vertices area-weighted normals from their smooth surface. Writes into [bData].
+     */
+    internal fun relaxArmpits(r: ArmpitRelax, bData: FloatArray, leftAmount: Float, rightAmount: Float) {
+        if (leftAmount <= 0.001f && rightAmount <= 0.001f) return
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val d = r.d
+        val keepRest = ARMPIT_RELAX_KEEP_REST
+        for (li in r.mesh.indices) {
+            val o = r.mesh[li] * stride
+            val d3 = li * 3
+            d[d3] = bData[o] - r.rest[d3] * keepRest
+            d[d3 + 1] = bData[o + 1] - r.rest[d3 + 1] * keepRest
+            d[d3 + 2] = bData[o + 2] - r.rest[d3 + 2] * keepRest
+        }
+        val n = r.relaxCount
+        val nbrStart = r.nbrStart
+        val nbr = r.nbr
+        val mask = r.mask
+        val fairMask = r.fairMask
+        val side = r.side
+        val rate = ARMPIT_RELAX_RATE
+        // Phase 1: Unfold the concave armpit hollow (exact existing armpit relaxation).
+        repeat(ARMPIT_RELAX_STEPS) {
+            for (i in 0 until n) {
+                val amt = if (side[i] < 0f) leftAmount else rightAmount
+                if (amt <= 0.001f) continue
+                val w = mask[i] * amt * rate
+                if (w <= 0f) continue
+                var sx = 0f; var sy = 0f; var sz = 0f
+                val a = nbrStart[i]; val b = nbrStart[i + 1]
+                for (j in a until b) {
+                    val q = nbr[j] * 3
+                    sx += d[q]; sy += d[q + 1]; sz += d[q + 2]
+                }
+                val inv = 1f / (b - a).coerceAtLeast(1)
+                val i3 = i * 3
+                d[i3] += (sx * inv - d[i3]) * w
+                d[i3 + 1] += (sy * inv - d[i3 + 1]) * w
+                d[i3 + 2] += (sz * inv - d[i3 + 2]) * w
+            }
+        }
+        // Phase 2: Shrink-free Taubin (+lambda / -mu) fairing across the shoulder-to-arm bridge and proximal exit.
+        val d2 = r.d2
+        if (ARMPIT_RELAX_STEPS > 0) {
+            repeat(SHOULDER_FAIR_STEPS) {
+                // Forward shrink step (+lambda)
+                d.copyInto(d2, 0, 0, r.mesh.size * 3)
+                for (i in 0 until n) {
+                    val amt = if (side[i] < 0f) leftAmount else rightAmount
+                    if (amt <= 0.001f) continue
+                    val fm = max(fairMask[i], mask[i] * 0.45f) * amt
+                    if (fm <= 0.001f) continue
+                    var sx = 0f; var sy = 0f; var sz = 0f
+                    val a = nbrStart[i]; val b = nbrStart[i + 1]
+                    for (j in a until b) {
+                        val q = nbr[j] * 3
+                        sx += d2[q]; sy += d2[q + 1]; sz += d2[q + 2]
+                    }
+                    val inv = 1f / (b - a).coerceAtLeast(1)
+                    val i3 = i * 3
+                    val w = fm * SHOULDER_FAIR_LAMBDA
+                    d[i3] = d2[i3] + (sx * inv - d2[i3]) * w
+                    d[i3 + 1] = d2[i3 + 1] + (sy * inv - d2[i3 + 1]) * w
+                    d[i3 + 2] = d2[i3 + 2] + (sz * inv - d2[i3 + 2]) * w
+                }
+                // Reverse inflate step (-mu) to preserve rounded convex deltoid & bicep volume
+                d.copyInto(d2, 0, 0, r.mesh.size * 3)
+                for (i in 0 until n) {
+                    val amt = if (side[i] < 0f) leftAmount else rightAmount
+                    if (amt <= 0.001f) continue
+                    val fm = max(fairMask[i], mask[i] * 0.45f) * amt
+                    if (fm <= 0.001f) continue
+                    var sx = 0f; var sy = 0f; var sz = 0f
+                    val a = nbrStart[i]; val b = nbrStart[i + 1]
+                    for (j in a until b) {
+                        val q = nbr[j] * 3
+                        sx += d2[q]; sy += d2[q + 1]; sz += d2[q + 2]
+                    }
+                    val inv = 1f / (b - a).coerceAtLeast(1)
+                    val i3 = i * 3
+                    val w = fm * SHOULDER_FAIR_MU
+                    d[i3] = d2[i3] - (sx * inv - d2[i3]) * w
+                    d[i3 + 1] = d2[i3 + 1] - (sy * inv - d2[i3 + 1]) * w
+                    d[i3 + 2] = d2[i3 + 2] - (sz * inv - d2[i3 + 2]) * w
+                }
+            }
+        }
+        for (i in 0 until n) {
+            val amt = if (side[i] < 0f) leftAmount else rightAmount
+            if (amt <= 0.001f) continue
+            val o = r.mesh[i] * stride
+            val i3 = i * 3
+            bData[o] = r.rest[i3] * keepRest + d[i3]
+            bData[o + 1] = r.rest[i3 + 1] * keepRest + d[i3 + 1]
+            bData[o + 2] = r.rest[i3 + 2] * keepRest + d[i3 + 2]
+        }
+        // Normals from the relaxed surface (area-weighted; the mesh's winding faces out).
+        for (i in 0 until n) {
+            val amt = if (side[i] < 0f) leftAmount else rightAmount
+            val w = (max(mask[i], fairMask[i]) * amt).coerceIn(0f, 1f)
+            if (w <= 0f) continue
+            var gx = 0f; var gy = 0f; var gz = 0f
+            var t = r.triStart[i]
+            while (t < r.triStart[i + 1]) {
+                val pa = r.mesh[r.tri[t]] * stride; val pb = r.mesh[r.tri[t + 1]] * stride; val pc = r.mesh[r.tri[t + 2]] * stride
+                val ux = bData[pb] - bData[pa]; val uy = bData[pb + 1] - bData[pa + 1]; val uz = bData[pb + 2] - bData[pa + 2]
+                val vx = bData[pc] - bData[pa]; val vy = bData[pc + 1] - bData[pa + 1]; val vz = bData[pc + 2] - bData[pa + 2]
+                gx += uy * vz - uz * vy; gy += uz * vx - ux * vz; gz += ux * vy - uy * vx
+                t += 3
+            }
+            val o = r.mesh[i] * stride
+            val nx = bData[o + 3]; val ny = bData[o + 4]; val nz = bData[o + 5]
+            val gl = sqrt(gx * gx + gy * gy + gz * gz)
+            if (gl < 1e-9f) continue
+            val sgn = 1f / gl
+            val mx = nx + (gx * sgn - nx) * w; val my = ny + (gy * sgn - ny) * w; val mz = nz + (gz * sgn - nz) * w
+            val ml = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-6f)
+            bData[o + 3] = mx / ml; bData[o + 4] = my / ml; bData[o + 5] = mz / ml
+        }
+    }
+
+    /** How far the upper arm has swung from rest (radians) before the armpit is relaxed, and by when fully. */
+    private const val ARMPIT_RELAX_FROM_SWING = 0.30f
+    private const val ARMPIT_RELAX_FULL_SWING = 1.10f
+    internal var ARMPIT_RELAX_STEPS = 44
+    /** 1: smooth the displacement skinning gave (keeps the rest shape's detail); 0: smooth the posed surface itself. */
+    internal var ARMPIT_RELAX_KEEP_REST = 0f
+    private const val ARMPIT_RELAX_RATE = 0.72f
+    private const val SHOULDER_FAIR_STEPS = 18
+    private const val SHOULDER_FAIR_LAMBDA = 0.54f
+    private const val SHOULDER_FAIR_MU = 0.38f
 
     /**
      * Solves exact 2-bone analytical IK + natural 3-phase wrist choreography for one arm (`side = -1` left, `+1` right).
@@ -834,9 +1109,9 @@ internal object BlossomArmIkRig {
                 val reachT = smoothStep(0.05f, 0.75f, p)
                 // v67.0 Natural shoulder-girdle elevation & gentle anterior protraction while raising hand to mouth
                 shoulder = Vec3(
-                    s0.x + side * (0.022f * reachT + 0.010f * microArm * microFade),
-                    s0.y + 0.105f * reachT + 0.016f * abs(microArm) * microFade,
-                    s0.z + 0.33f * reachT + 0.016f * abs(microArm) * microFade
+                    s0.x + side * (0.020f * reachT + 0.010f * microArm * microFade),
+                    s0.y + 0.072f * reachT + 0.016f * abs(microArm) * microFade,
+                    s0.z + 0.25f * reachT + 0.016f * abs(microArm) * microFade
                 )
                 val uArc = smoothStep(0.0f, 0.82f, p)
                 val arcSin = sin(uArc * PI.toFloat())
@@ -857,7 +1132,7 @@ internal object BlossomArmIkRig {
                 ).normalized()
                 handAimTarget = mouthOrigin + mouthFwd * (0.14f + 0.26f * arcSin) +
                     mouthUp * 0.20f + Vec3(-side * 0.08f, 0f, 0f) + dualLayerOffset
-                polePose = Vec3(side * 0.84f, -0.22f, 0.50f).normalized()
+                polePose = Vec3(side * 0.88f, -0.46f, 0.12f).normalized()
                 checkBreastClearance = true
             }
 
@@ -1235,6 +1510,103 @@ internal object BlossomArmIkRig {
             fingerMicroCurl = microFinger * (1f - p * 0.78f).coerceIn(0.15f, 1f),
             isActivePose = true,
             pose = pose
+        )
+    }
+
+    /**
+     * Weight-bearing All-Fours support arm IK solver: plants Blossom's palms flat on the sloped
+     * All-Fours exam table directly beneath her shoulders with fingers pointing forward toward her
+     * head, thumbs facing medially inward, and soft anatomical elbow flexion pointing backward
+     * toward her hips. Preserves exact `UPPER_ARM_LEN` and `FOREARM_LEN`.
+     */
+    internal fun solveAllFoursSupportArm(
+        side: Float,
+        armMicroShift: Float = 0f,
+        fingerMicroCurl: Float = 0f
+    ): SideArmIkSolution {
+        val s0 = Vec3(side * SHOULDER_AX, SHOULDER_Y, SHOULDER_Z)
+        val e0 = Vec3(side * ELBOW_AX, ELBOW_Y, ELBOW_Z)
+        val w0 = Vec3(side * WRIST_AX, WRIST_Y, WRIST_Z)
+        val palmTip0 = Vec3(side * PALM_TIP_AX, PALM_TIP_Y, PALM_TIP_Z)
+
+        val restUpper = buildBoneFrame(s0, e0, Vec3(0f, 0f, 1f))
+        val restForearm = buildBoneFrame(e0, w0, Vec3(0f, 0f, 1f))
+        val restHand = buildBoneFrame(w0, palmTip0, Vec3(0f, 0f, 1f))
+
+        val microArm = armMicroShift.coerceIn(-1f, 1f)
+        val microFinger = fingerMicroCurl.coerceIn(0f, 1f)
+        val shoulder = Vec3(
+            s0.x + side * 0.06f,
+            s0.y - 0.04f + microArm * 0.012f,
+            s0.z + 0.08f
+        )
+
+        val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
+        val minReach = abs(UPPER_ARM_LEN - FOREARM_LEN) + 0.30f
+        val wristY = 4.52f + microArm * 0.015f
+        val rawWrist = Vec3(
+            side * 1.46f,
+            wristY,
+            BlossomBodyBuilder.allFoursTableSurfaceZ(wristY) - 0.125f
+        )
+        val swRaw = rawWrist - shoulder
+        val swRawLen = swRaw.len().coerceAtLeast(1e-5f)
+        val swClamped = swRawLen.coerceIn(minReach, maxReach)
+        val wrist = if (abs(swClamped - swRawLen) > 1e-5f) {
+            shoulder + swRaw * (swClamped / swRawLen)
+        } else {
+            rawWrist
+        }
+
+        // Elbows bend backward toward hips & slightly outward, staying well clear of ribcage/breasts
+        val swVec = wrist - shoulder
+        val swDist = swVec.len().coerceAtLeast(1e-5f)
+        val swDir = swVec * (1f / swDist)
+        val polePose = Vec3(side * 0.26f, -0.94f, -0.18f).normalized()
+        var polePerp = polePose - swDir * polePose.dot(swDir)
+        if (polePerp.len() < 1e-4f) {
+            val fb = Vec3(side * 0.45f, -0.88f, 0f)
+            polePerp = fb - swDir * fb.dot(swDir)
+        }
+        polePerp = polePerp.normalized()
+        val a = (UPPER_ARM_LEN * UPPER_ARM_LEN - FOREARM_LEN * FOREARM_LEN + swDist * swDist) / (2f * swDist)
+        val h = sqrt((UPPER_ARM_LEN * UPPER_ARM_LEN - a * a).coerceAtLeast(0f))
+        val elbow = shoulder + swDir * a + polePerp * h
+
+        val fwdHint = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z)
+        val upHint = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
+        val poseUpper = buildBoneFrame(shoulder, elbow, fwdHint)
+        val poseForearm = buildBoneFrame(elbow, wrist, fwdHint)
+        val handFwd = Vec3(
+            side * 0.10f,
+            BlossomBodyBuilder.ALL_FOURS_FWD_Y,
+            BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        ).normalized()
+        val poseHand = buildFrameFromYAndZHint(wrist, handFwd, upHint)
+
+        val targetZOnForearm = (poseHand.axisZ - poseForearm.axisY * poseHand.axisZ.dot(poseForearm.axisY)).normalized()
+        val cosTwist = poseForearm.axisZ.dot(targetZOnForearm).coerceIn(-1f, 1f)
+        val sinTwist = (-poseForearm.axisX.dot(targetZOnForearm)).coerceIn(-1f, 1f)
+        val wristTwistRad = atan2(sinTwist, cosTwist).coerceIn(-1.25f, 1.25f)
+
+        return SideArmIkSolution(
+            side = side,
+            shoulder = shoulder,
+            elbow = elbow,
+            wrist = wrist,
+            restUpper = restUpper,
+            poseUpper = poseUpper,
+            restForearm = restForearm,
+            poseForearm = poseForearm,
+            restHand = restHand,
+            poseHand = poseHand,
+            wristTwistRad = wristTwistRad,
+            fingerCurlWeight = 0f,
+            poseProgress = 1f,
+            fingerMicroCurl = microFinger * 0.20f,
+            isActivePose = true,
+            pose = BlossomArmPose.REST,
+            isAllFours = true
         )
     }
 
@@ -1685,7 +2057,7 @@ internal object BlossomArmIkRig {
         val w = curlWeight.coerceIn(0f, 1f)
         val m = microCurl.coerceIn(0f, 1f)
         return when (pose) {
-            BlossomArmPose.REST,
+            BlossomArmPose.REST -> fingerFlexForIndex(fingerIndex, w, m, relaxedHands)
             BlossomArmPose.SPREAD_LABIA_2H -> fingerFlexForIndex(fingerIndex, w, m, relaxedHands)
 
             BlossomArmPose.SPREAD_LABIA_1H_V -> when (fingerIndex) {
@@ -1936,6 +2308,42 @@ internal object BlossomArmIkRig {
         sol: SideArmIkSolution,
         relaxedHands: Boolean
     ): FingerFlexPose {
+        if (sol.isAllFours) {
+            val m = sol.fingerMicroCurl.coerceIn(0f, 1f)
+            return when (specIdx) {
+                0 -> FingerFlexPose(
+                    mcpFlexRad = 0.03f + 0.02f * m,
+                    pipFlexRad = 0.04f + 0.02f * m,
+                    dipFlexRad = 0f,
+                    splayRad = -0.18f,
+                    rollRad = 0.16f
+                )
+                1 -> FingerFlexPose(
+                    mcpFlexRad = -0.02f,
+                    pipFlexRad = 0.04f + 0.03f * m,
+                    dipFlexRad = 0.03f + 0.02f * m,
+                    splayRad = -0.07f
+                )
+                2 -> FingerFlexPose(
+                    mcpFlexRad = -0.02f,
+                    pipFlexRad = 0.04f + 0.03f * m,
+                    dipFlexRad = 0.03f + 0.02f * m,
+                    splayRad = 0.00f
+                )
+                3 -> FingerFlexPose(
+                    mcpFlexRad = -0.02f,
+                    pipFlexRad = 0.05f + 0.03f * m,
+                    dipFlexRad = 0.03f + 0.02f * m,
+                    splayRad = +0.06f
+                )
+                else -> FingerFlexPose(
+                    mcpFlexRad = -0.01f,
+                    pipFlexRad = 0.06f + 0.03f * m,
+                    dipFlexRad = 0.04f + 0.02f * m,
+                    splayRad = +0.12f
+                )
+            }
+        }
         val baseFlex = if (sol.fromPose != BlossomArmPose.REST &&
             sol.fromPose != sol.pose &&
             sol.poseTransition < 0.999f
@@ -2056,10 +2464,19 @@ internal object BlossomArmIkRig {
         leftContactTarget: Vec3? = null,
         rightContactTarget: Vec3? = null,
         useJointVolumePreservation: Boolean = false,
-        astraHands: Boolean = false
+        astraHands: Boolean = false,
+        allFoursMode: Boolean = false
     ) {
-        val leftSol = solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
-        val rightSol = solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
+        val leftSol = if (allFoursMode) {
+            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl)
+        } else {
+            solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
+        }
+        val rightSol = if (allFoursMode) {
+            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl)
+        } else {
+            solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
+        }
         applySolvedArmAndHandPose(
             bodyMesh = bodyMesh,
             palmsMesh = palmsMesh,
@@ -2104,8 +2521,28 @@ internal object BlossomArmIkRig {
         leftTransition: Float = 1f,
         rightFromPose: BlossomArmPose = BlossomArmPose.REST,
         rightTransition: Float = 1f,
-        astraHands: Boolean = false
+        astraHands: Boolean = false,
+        allFoursMode: Boolean = false
     ) {
+        if (allFoursMode) {
+            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl)
+            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl)
+            applySolvedArmAndHandPose(
+                bodyMesh = bodyMesh,
+                palmsMesh = palmsMesh,
+                handsMesh = handsMesh,
+                nailsMesh = nailsMesh,
+                cache = cache,
+                leftSol = leftSol,
+                rightSol = rightSol,
+                relaxedHands = relaxedHands,
+                astraHands = astraHands,
+                commitBody = commitBody,
+                commitNails = commitNails,
+                useJointVolumePreservation = useJointVolumePreservation
+            )
+            return
+        }
         val dualMouthBlend = if (leftPose == BlossomArmPose.HAND_OVER_MOUTH && rightPose == BlossomArmPose.HAND_OVER_MOUTH) {
             val lEff = if (leftFromPose != BlossomArmPose.REST && leftFromPose != leftPose) leftTransition else leftProgress
             val rEff = if (rightFromPose != BlossomArmPose.REST && rightFromPose != rightPose) rightTransition else rightProgress
@@ -2190,14 +2627,14 @@ internal object BlossomArmIkRig {
         val hFor = cache.hForearm
 
         // Precompute constant per-side delta-rotation basis columns once outside the vertex loop
-        val lUp0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
-        val lUp1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restUpper, leftSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
+        // The upper arm's skin turns with its own frames (see [ArmSkinFrames]), not the IK bone frame's.
+        val lSkin = if (leftSol.isActivePose) armSkinFrames(leftSol) else null
+        val rSkin = if (rightSol.isActivePose) armSkinFrames(rightSol) else null
+        val rot9 = FloatArray(9)
         val lFor0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restForearm, leftSol.poseForearm, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val lFor1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restForearm, leftSol.poseForearm, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val lHd0 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val lHd1 = if (leftSol.isActivePose) rotWorldAxis(leftSol.restHand, leftSol.poseHand, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
-        val rUp0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
-        val rUp1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restUpper, rightSol.poseUpper, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val rFor0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restForearm, rightSol.poseForearm, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val rFor1 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restForearm, rightSol.poseForearm, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
         val rHd0 = if (rightSol.isActivePose) rotWorldAxis(rightSol.restHand, rightSol.poseHand, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
@@ -2239,6 +2676,10 @@ internal object BlossomArmIkRig {
                 (rightSol.poseUpper.axisY.y - rightSol.restUpper.axisY.y).coerceAtLeast(0f) * 0.55f).coerceIn(0f, 1f)
         } else 0f
         val tmp6 = FloatArray(6)
+        // How far the IK forearm frame is rolled about its own length from a pure bend off the upper arm's skin frame:
+        // none of it at the elbow (a hinge), all of it by the wrist, the way pronation is.
+        val lElbowTwist = lSkin?.tau ?: 0f
+        val rElbowTwist = rSkin?.tau ?: 0f
 
         for (k in bIdx.indices) {
             val isLeft = bSides[k] < 0f
@@ -2274,15 +2715,15 @@ internal object BlossomArmIkRig {
                     val shDz = if (isLeft) lShDz else rShDz
                     val armRaise = if (isLeft) lArmRaise else rArmRaise
                     val cw = wc * lever
-                    val clavLiftY = shDy * 0.56f + 0.036f * armRaise
-                    val clavProtZ = shDz * 0.48f + 0.024f * armRaise
-                    val clavSlideX = shDx * 0.42f
+                    val clavLiftY = shDy * 0.44f + 0.020f * armRaise
+                    val clavProtZ = shDz * 0.34f + 0.014f * armRaise
+                    val clavSlideX = shDx * 0.38f
                     torsoPx += clavSlideX * cw
                     torsoPy += clavLiftY * cw
                     torsoPz += clavProtZ * cw
                     // Subtle matching normal tilt along the elevating clavicle ridge
-                    torsoNy += (-clavProtZ * 0.32f) * cw
-                    torsoNz += (clavLiftY * 0.28f) * cw
+                    torsoNy += (-clavProtZ * 0.28f) * cw
+                    torsoNz += (clavLiftY * 0.24f) * cw
                 }
             }
 
@@ -2292,13 +2733,14 @@ internal object BlossomArmIkRig {
             val armNx: Float
             val armNy: Float
             val armNz: Float
+            var upperOnly = false
 
             if (wt >= 0.9999f) {
                 armPx = torsoPx; armPy = torsoPy; armPz = torsoPz
                 armNx = torsoNx; armNy = torsoNy; armNz = torsoNz
             } else if (wf > 0.0001f && wh > 0.0001f) {
                 // Volume-preserving orthonormal wrist joint blend around w0 -> wrist (ZERO wrist pinch or kink!)
-                val angleRad = sol.wristTwistRad * hFor[k]
+                val angleRad = sol.wristTwistRad * hFor[k] + (if (isLeft) lElbowTwist else rElbowTwist) * elbowTwistShare(hFor[k])
                 val f0x: Float; val f0y: Float; val f0z: Float
                 val f1x: Float; val f1y: Float; val f1z: Float
                 if (abs(angleRad) < 1e-5f) {
@@ -2338,7 +2780,8 @@ internal object BlossomArmIkRig {
                 armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
             } else if (wu > 0.0001f && wf > 0.0001f) {
                 // Volume-preserving orthonormal elbow joint blend around e0 -> elbow (ZERO elbow collapse!)
-                val angleRad = sol.wristTwistRad * hFor[k]
+                // The elbow is a hinge: the band takes none of the forearm frame's roll; the forearm gives it back.
+                val angleRad = sol.wristTwistRad * hFor[k] + (if (isLeft) lElbowTwist else rElbowTwist) * elbowTwistShare(hFor[k])
                 val f0x: Float; val f0y: Float; val f0z: Float
                 val f1x: Float; val f1y: Float; val f1z: Float
                 if (abs(angleRad) < 1e-5f) {
@@ -2363,15 +2806,17 @@ internal object BlossomArmIkRig {
                     f1y = txY * rf.axisX.y + pf.axisY.y * rf.axisY.y + tzY * rf.axisZ.y
                     f1z = txZ * rf.axisX.y + pf.axisY.z * rf.axisY.y + tzZ * rf.axisZ.y
                 }
-                val up0 = if (isLeft) lUp0 else rUp0
-                val up1 = if (isLeft) lUp1 else rUp1
+                upperSkinRotation((if (isLeft) lSkin else rSkin)!!, sol, px, py, pz, rot9)
                 val tBlend = wf / (wu + wf)
-                applyBlendedJointTransformPrecomputed(
+                // The elbow bends far (up to ~130°, a hand over the mouth): turn through it at an even rate. Averaging
+                // the two frames' axes crowded the turn into the middle of the band, folding the inner crease's skin
+                // over itself.
+                applySlerpJointTransform(
                     px, py, pz, nx, ny, nz,
                     sol.restForearm.origin.x, sol.restForearm.origin.y, sol.restForearm.origin.z,
                     sol.elbow.x, sol.elbow.y, sol.elbow.z,
-                    up0.x, up0.y, up0.z, f0x, f0y, f0z,
-                    up1.x, up1.y, up1.z, f1x, f1y, f1z,
+                    rot9[0], rot9[3], rot9[6], rot9[1], rot9[4], rot9[7],
+                    f0x, f0y, f0z, f1x, f1y, f1z,
                     tBlend, tmp6
                 )
                 armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
@@ -2383,7 +2828,7 @@ internal object BlossomArmIkRig {
             } else if (wf >= wu) {
                 val rf = sol.restForearm
                 val pf = sol.poseForearm
-                val angleRad = sol.wristTwistRad * hFor[k]
+                val angleRad = sol.wristTwistRad * hFor[k] + (if (isLeft) lElbowTwist else rElbowTwist) * elbowTwistShare(hFor[k])
                 val txX: Float; val txY: Float; val txZ: Float
                 val tzX: Float; val tzY: Float; val tzZ: Float
                 if (abs(angleRad) < 1e-5f) {
@@ -2415,15 +2860,52 @@ internal object BlossomArmIkRig {
                 armNy = txY * lnx + pf.axisY.y * lny + tzY * lnz
                 armNz = txZ * lnx + pf.axisY.z * lny + tzZ * lnz
             } else {
-                transformPointAndNormalBetweenFrames(sol.restUpper, sol.poseUpper, px, py, pz, nx, ny, nz, tmp6)
-                armPx = tmp6[0]; armPy = tmp6[1]; armPz = tmp6[2]
-                armNx = tmp6[3]; armNy = tmp6[4]; armNz = tmp6[5]
+                upperOnly = true
+                upperSkinRotation((if (isLeft) lSkin else rSkin)!!, sol, px, py, pz, rot9)
+                val ro = sol.restUpper.origin
+                val po = sol.poseUpper.origin
+                val dx = px - ro.x; val dy = py - ro.y; val dz = pz - ro.z
+                armPx = po.x + rot9[0] * dx + rot9[1] * dy + rot9[2] * dz
+                armPy = po.y + rot9[3] * dx + rot9[4] * dy + rot9[5] * dz
+                armPz = po.z + rot9[6] * dx + rot9[7] * dy + rot9[8] * dz
+                armNx = rot9[0] * nx + rot9[1] * ny + rot9[2] * nz
+                armNy = rot9[3] * nx + rot9[4] * ny + rot9[5] * nz
+                armNz = rot9[6] * nx + rot9[7] * ny + rot9[8] * nz
             }
 
             val wArm = 1f - wt
+            val armRaiseHere = if (isLeft) lArmRaise else rArmRaise
+            // Superior deltoid / acromion crown glide: as the arm raises forward/upward, the top of the
+            // deltoid slides smoothly over the humeral head instead of rotating 90° backward/downward into a V-notch.
+            val supCapSlide = if (upperOnly && armRaiseHere > 0.001f && py > SHOULDER_Y - 0.16f) {
+                val supY = smoothStep(SHOULDER_Y - 0.16f, SHOULDER_Y + 0.32f, py)
+                val supLat = 1f - smoothStep(SHOULDER_AX + 0.24f, SHOULDER_AX + 0.62f, abs(px))
+                0.70f * supY * supLat * armRaiseHere
+            } else 0f
             var outPx: Float; var outPy: Float; var outPz: Float
             val outNx: Float; val outNy: Float; val outNz: Float
-            if (wt > 0.0001f) {
+            if (upperOnly && (wt > 0.0001f || supCapSlide > 0.001f)) {
+                // Shoulder and armpit skin between the torso and the upper arm: turned part of the way about the
+                // shoulder (with superior deltoid cap rotation softened so the crown stays rounded over the humeral head).
+                val ro = sol.restUpper.origin
+                val po = sol.poseUpper.origin
+                val wRot = wArm * (1f - supCapSlide)
+                applySlerpJointTransform(
+                    px, py, pz, nx, ny, nz,
+                    ro.x, ro.y, ro.z,
+                    ro.x + (po.x - ro.x) * wArm, ro.y + (po.y - ro.y) * wArm, ro.z + (po.z - ro.z) * wArm,
+                    1f, 0f, 0f, 0f, 1f, 0f,
+                    rot9[0], rot9[3], rot9[6], rot9[1], rot9[4], rot9[7],
+                    wRot, tmp6
+                )
+                // The torso's own movement (the clavicle girdle) on its share.
+                outPx = tmp6[0] + (torsoPx - px) * wt
+                outPy = tmp6[1] + (torsoPy - py) * wt
+                outPz = tmp6[2] + (torsoPz - pz) * wt
+                outNx = tmp6[3] + (torsoNx - nx) * wt
+                outNy = tmp6[4] + (torsoNy - ny) * wt
+                outNz = tmp6[5] + (torsoNz - nz) * wt
+            } else if (wt > 0.0001f) {
                 outPx = torsoPx * wt + armPx * wArm
                 outPy = torsoPy * wt + armPy * wArm
                 outPz = torsoPz * wt + armPz * wArm
@@ -2478,6 +2960,11 @@ internal object BlossomArmIkRig {
             val dst = bIdx[k] * stride
             bData[dst] = outPx; bData[dst + 1] = outPy; bData[dst + 2] = outPz
             bData[dst + 3] = outNx * invNLen; bData[dst + 4] = outNy * invNLen; bData[dst + 5] = outNz * invNLen
+        }
+        cache.armpit?.let { pit ->
+            fun swingOf(sol: SideArmIkSolution): Float = if (!sol.isActivePose) 0f else
+                smoothStep(ARMPIT_RELAX_FROM_SWING, ARMPIT_RELAX_FULL_SWING, acos(sol.restUpper.axisY.dot(sol.poseUpper.axisY).coerceIn(-1f, 1f)))
+            relaxArmpits(pit, bData, swingOf(leftSol), swingOf(rightSol))
         }
         if (commitBody) {
             bodyMesh.commitVertices()
@@ -2576,6 +3063,199 @@ internal object BlossomArmIkRig {
         out6[4] = pose.axisX.y * lnx + pose.axisY.y * lny + pose.axisZ.y * lnz
         out6[5] = pose.axisX.z * lnx + pose.axisY.z * lny + pose.axisZ.z * lnz
     }
+
+    /**
+     * A joint blend turning at an even rate: the rotation [t] of the way from A (columns a0, a1, a0 x a1: where the
+     * unit x and y go) to B (b0, b1), as an axis-angle slerp, applied to the rest point and normal about the rest pivot
+     * and carried to the posed pivot. Writes (x, y, z, nx, ny, nz) into [out6].
+     */
+    internal fun applySlerpJointTransform(
+        px: Float, py: Float, pz: Float,
+        nx: Float, ny: Float, nz: Float,
+        restPivotX: Float, restPivotY: Float, restPivotZ: Float,
+        posePivotX: Float, posePivotY: Float, posePivotZ: Float,
+        a0x: Float, a0y: Float, a0z: Float, a1x: Float, a1y: Float, a1z: Float,
+        b0x: Float, b0y: Float, b0z: Float, b1x: Float, b1y: Float, b1z: Float,
+        t: Float,
+        out6: FloatArray
+    ) {
+        // A and B as matrices (columns c0, c1, c2).
+        val a2x = a0y * a1z - a0z * a1y; val a2y = a0z * a1x - a0x * a1z; val a2z = a0x * a1y - a0y * a1x
+        val b2x = b0y * b1z - b0z * b1y; val b2y = b0z * b1x - b0x * b1z; val b2z = b0x * b1y - b0y * b1x
+        // Q = B * A^T, the turn from A to B.
+        val q00 = b0x * a0x + b1x * a1x + b2x * a2x; val q01 = b0x * a0y + b1x * a1y + b2x * a2y; val q02 = b0x * a0z + b1x * a1z + b2x * a2z
+        val q10 = b0y * a0x + b1y * a1x + b2y * a2x; val q11 = b0y * a0y + b1y * a1y + b2y * a2y; val q12 = b0y * a0z + b1y * a1z + b2y * a2z
+        val q20 = b0z * a0x + b1z * a1x + b2z * a2x; val q21 = b0z * a0y + b1z * a1y + b2z * a2y; val q22 = b0z * a0z + b1z * a1z + b2z * a2z
+        val cosT = ((q00 + q11 + q22 - 1f) * 0.5f).coerceIn(-1f, 1f)
+        val theta = acos(cosT)
+        var kx = q21 - q12; var ky = q02 - q20; var kz = q10 - q01
+        val kl = sqrt(kx * kx + ky * ky + kz * kz)
+        val tc = t.coerceIn(0f, 1f)
+        // The partial turn R(t) applied after A: M = R(t) * A.
+        val m00: Float; val m01: Float; val m02: Float
+        val m10: Float; val m11: Float; val m12: Float
+        val m20: Float; val m21: Float; val m22: Float
+        if (kl < 1e-6f || theta < 1e-5f) {
+            // No turn to speak of (or a half turn, which this joint never makes): fall back to A or B.
+            val useB = tc >= 0.5f && theta >= 1e-5f
+            m00 = if (useB) b0x else a0x; m10 = if (useB) b0y else a0y; m20 = if (useB) b0z else a0z
+            m01 = if (useB) b1x else a1x; m11 = if (useB) b1y else a1y; m21 = if (useB) b1z else a1z
+            m02 = if (useB) b2x else a2x; m12 = if (useB) b2y else a2y; m22 = if (useB) b2z else a2z
+        } else {
+            kx /= kl; ky /= kl; kz /= kl
+            val ang = theta * tc
+            val c = cos(ang); val sn = sin(ang); val v = 1f - c
+            val r00 = c + kx * kx * v; val r01 = kx * ky * v - kz * sn; val r02 = kx * kz * v + ky * sn
+            val r10 = ky * kx * v + kz * sn; val r11 = c + ky * ky * v; val r12 = ky * kz * v - kx * sn
+            val r20 = kz * kx * v - ky * sn; val r21 = kz * ky * v + kx * sn; val r22 = c + kz * kz * v
+            m00 = r00 * a0x + r01 * a0y + r02 * a0z; m10 = r10 * a0x + r11 * a0y + r12 * a0z; m20 = r20 * a0x + r21 * a0y + r22 * a0z
+            m01 = r00 * a1x + r01 * a1y + r02 * a1z; m11 = r10 * a1x + r11 * a1y + r12 * a1z; m21 = r20 * a1x + r21 * a1y + r22 * a1z
+            m02 = r00 * a2x + r01 * a2y + r02 * a2z; m12 = r10 * a2x + r11 * a2y + r12 * a2z; m22 = r20 * a2x + r21 * a2y + r22 * a2z
+        }
+        val dx = px - restPivotX; val dy = py - restPivotY; val dz = pz - restPivotZ
+        out6[0] = posePivotX + m00 * dx + m01 * dy + m02 * dz
+        out6[1] = posePivotY + m10 * dx + m11 * dy + m12 * dz
+        out6[2] = posePivotZ + m20 * dx + m21 * dy + m22 * dz
+        out6[3] = m00 * nx + m01 * ny + m02 * nz
+        out6[4] = m10 * nx + m11 * ny + m12 * nz
+        out6[5] = m20 * nx + m21 * ny + m22 * nz
+    }
+
+    /**
+     * How much of the forearm frame's roll at the elbow ([elbowTwistAngle]) is taken back out at [hFor] along the
+     * forearm (0 elbow .. 1 wrist): all of it through the elbow's blend band (whose forearm edge lies near 0.25), given
+     * back along the forearm the way pronation is, none left at the wrist. One function for every branch, so the
+     * band, the forearm and the wrist blend meet without a step.
+     */
+    internal fun elbowTwistShare(hFor: Float): Float = 1f - smoothStep(0.22f, 0.92f, hFor)
+
+    /**
+     * The skinning rotations of one arm's upper arm and elbow. The IK's bone frames take their roll from a world-up
+     * hint, which spins as a bone passes upright (a hand over her mouth raises the upper arm almost straight up: ~100°
+     * of roll the skin then had to wring out through the elbow, tearing its inner crease). The skin uses these instead:
+     *  - [sw]: the swing taking the rest upper arm onto the posed one, with no roll of its own (row-major 3x3);
+     *  - [rho]: a roll about the posed upper arm ([ux], [uy], [uz]) turning the elbow's rest hinge onto its posed hinge
+     *    (the humerus turning so the inner crease faces into the bend), brought in as the elbow bends from ~50° to
+     *    ~90° (a nearly straight elbow's hinge is barely defined), and given to the upper arm gradually down its length;
+     *  - [tau]: the IK forearm frame's roll about the forearm from a pure bend off the upper arm's frame at the elbow,
+     *    as an angle that, added to the forearm's twist, undoes that much of it.
+     */
+    internal class ArmSkinFrames(
+        val sw: FloatArray,
+        val ux: Float, val uy: Float, val uz: Float,
+        val rho: Float,
+        val tau: Float,
+        val upperLen: Float
+    )
+
+    internal fun armSkinFrames(sol: SideArmIkSolution): ArmSkinFrames {
+        val rU = sol.restUpper.axisY
+        val pU = sol.poseUpper.axisY
+        val rF = sol.restForearm.axisY
+        val pF = sol.poseForearm.axisY
+        val sw = FloatArray(9)
+        swingMatrix(rU.x, rU.y, rU.z, pU.x, pU.y, pU.z, sw)
+        // Hinges: the elbow's bending axis at rest and posed.
+        var rhx = rU.y * rF.z - rU.z * rF.y; var rhy = rU.z * rF.x - rU.x * rF.z; var rhz = rU.x * rF.y - rU.y * rF.x
+        var phx = pU.y * pF.z - pU.z * pF.y; var phy = pU.z * pF.x - pU.x * pF.z; var phz = pU.x * pF.y - pU.y * pF.x
+        val rhl = sqrt(rhx * rhx + rhy * rhy + rhz * rhz)
+        val phl = sqrt(phx * phx + phy * phy + phz * phz)
+        val bend = acos((pU.x * pF.x + pU.y * pF.y + pU.z * pF.z).coerceIn(-1f, 1f))
+        var rho = 0f
+        if (rhl > 1e-4f && phl > 1e-4f) {
+            rhx /= rhl; rhy /= rhl; rhz /= rhl
+            phx /= phl; phy /= phl; phz /= phl
+            // The rest hinge as the swing carries it, and the roll about the posed upper arm onto the posed hinge.
+            val shx = sw[0] * rhx + sw[1] * rhy + sw[2] * rhz
+            val shy = sw[3] * rhx + sw[4] * rhy + sw[5] * rhz
+            val shz = sw[6] * rhx + sw[7] * rhy + sw[8] * rhz
+            val cx = shy * phz - shz * phy; val cy = shz * phx - shx * phz; val cz = shx * phy - shy * phx
+            val rollH = atan2(pU.x * cx + pU.y * cy + pU.z * cz, shx * phx + shy * phy + shz * phz)
+            rho = rollH * smoothStep(HINGE_ROLL_FROM_BEND, HINGE_ROLL_FULL_BEND, bend)
+        }
+        // The upper arm's skin rotation at the elbow, the forearm's pure bend off it, and the IK forearm's roll from that.
+        val ue = FloatArray(9)
+        rollThen(pU.x, pU.y, pU.z, rho, sw, ue)
+        val ftx = ue[0] * rF.x + ue[1] * rF.y + ue[2] * rF.z
+        val fty = ue[3] * rF.x + ue[4] * rF.y + ue[5] * rF.z
+        val ftz = ue[6] * rF.x + ue[7] * rF.y + ue[8] * rF.z
+        val bnd = FloatArray(9)
+        swingMatrix(ftx, fty, ftz, pF.x, pF.y, pF.z, bnd)
+        val rx = sol.restForearm.axisX
+        val x0 = ue[0] * rx.x + ue[1] * rx.y + ue[2] * rx.z
+        val x1 = ue[3] * rx.x + ue[4] * rx.y + ue[5] * rx.z
+        val x2 = ue[6] * rx.x + ue[7] * rx.y + ue[8] * rx.z
+        val xbx = bnd[0] * x0 + bnd[1] * x1 + bnd[2] * x2
+        val xby = bnd[3] * x0 + bnd[4] * x1 + bnd[5] * x2
+        val xbz = bnd[6] * x0 + bnd[7] * x1 + bnd[8] * x2
+        val pf = sol.poseForearm
+        val tau = atan2(xbx * pf.axisZ.x + xby * pf.axisZ.y + xbz * pf.axisZ.z, xbx * pf.axisX.x + xby * pf.axisX.y + xbz * pf.axisX.z)
+        val ro = sol.restUpper.origin
+        val re = sol.restForearm.origin
+        val upperLen = sqrt((re.x - ro.x) * (re.x - ro.x) + (re.y - ro.y) * (re.y - ro.y) + (re.z - ro.z) * (re.z - ro.z)).coerceAtLeast(1e-3f)
+        return ArmSkinFrames(sw, pU.x, pU.y, pU.z, rho, tau, upperLen)
+    }
+
+    /** The forearm frame's roll from a pure bend at the elbow (see [ArmSkinFrames.tau]). */
+    internal fun elbowTwistAngle(sol: SideArmIkSolution): Float = armSkinFrames(sol).tau
+
+    /** Share of [ArmSkinFrames.rho] the upper arm's skin takes at [u] along it (0 shoulder .. 1 elbow). */
+    internal fun upperRollShare(u: Float): Float = smoothStep(0.24f, 0.80f, u)
+
+    /** The upper arm skin's rotation (row-major, into [out9]) for the rest point ([px], [py], [pz]). */
+    internal fun upperSkinRotation(f: ArmSkinFrames, sol: SideArmIkSolution, px: Float, py: Float, pz: Float, out9: FloatArray) {
+        val ro = sol.restUpper.origin
+        val ra = sol.restUpper.axisY
+        val u = (((px - ro.x) * ra.x + (py - ro.y) * ra.y + (pz - ro.z) * ra.z) / f.upperLen).coerceIn(0f, 1f)
+        rollThen(f.ux, f.uy, f.uz, f.rho * upperRollShare(u), f.sw, out9)
+    }
+
+    /** Row-major rotation turning unit (ax, ay, az) onto unit (bx, by, bz) the short way (identity if they agree). */
+    internal fun swingMatrix(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, out9: FloatArray) {
+        var kx = ay * bz - az * by; var ky = az * bx - ax * bz; var kz = ax * by - ay * bx
+        val sn = sqrt(kx * kx + ky * ky + kz * kz)
+        val c = (ax * bx + ay * by + az * bz).coerceIn(-1f, 1f)
+        if (sn < 1e-6f) {
+            out9[0] = 1f; out9[1] = 0f; out9[2] = 0f; out9[3] = 0f; out9[4] = 1f; out9[5] = 0f; out9[6] = 0f; out9[7] = 0f; out9[8] = 1f
+            return
+        }
+        kx /= sn; ky /= sn; kz /= sn
+        axisAngleMatrix(kx, ky, kz, c, sn, out9)
+    }
+
+    /** Row-major rotation by [angle] about unit (kx, ky, kz), applied after [m] (out = R * m). [out9] may not be [m]. */
+    internal fun rollThen(kx: Float, ky: Float, kz: Float, angle: Float, m: FloatArray, out9: FloatArray) {
+        if (abs(angle) < 1e-6f) {
+            m.copyInto(out9)
+            return
+        }
+        val r0 = out9
+        val c = cos(angle); val sn = sin(angle)
+        val v = 1f - c
+        val a00 = c + kx * kx * v; val a01 = kx * ky * v - kz * sn; val a02 = kx * kz * v + ky * sn
+        val a10 = ky * kx * v + kz * sn; val a11 = c + ky * ky * v; val a12 = ky * kz * v - kx * sn
+        val a20 = kz * kx * v - ky * sn; val a21 = kz * ky * v + kx * sn; val a22 = c + kz * kz * v
+        for (j in 0..2) {
+            val m0 = m[j]; val m1 = m[3 + j]; val m2 = m[6 + j]
+            r0[j] = a00 * m0 + a01 * m1 + a02 * m2
+            r0[3 + j] = a10 * m0 + a11 * m1 + a12 * m2
+            r0[6 + j] = a20 * m0 + a21 * m1 + a22 * m2
+        }
+    }
+
+    private fun axisAngleMatrix(kx: Float, ky: Float, kz: Float, c: Float, sn: Float, out9: FloatArray) {
+        val v = 1f - c
+        out9[0] = c + kx * kx * v; out9[1] = kx * ky * v - kz * sn; out9[2] = kx * kz * v + ky * sn
+        out9[3] = ky * kx * v + kz * sn; out9[4] = c + ky * ky * v; out9[5] = ky * kz * v - kx * sn
+        out9[6] = kz * kx * v - ky * sn; out9[7] = kz * ky * v + kx * sn; out9[8] = c + kz * kz * v
+    }
+
+    /** |x| by which the arm's ownership of the body skin reaches its full SDF weight (from none at the 0.96 cut). */
+    private const val ARM_WEIGHT_FADE_END_AX = 1.10f
+
+    /** Elbow bends (radians) between which the upper arm's skin turns to face its inner crease into the bend. */
+    private const val HINGE_ROLL_FROM_BEND = 0.87f
+    private const val HINGE_ROLL_FULL_BEND = 1.57f
 
     /**
      * Zero-allocation scalar equivalent of [applyBlendedJointTransform] using precomputed

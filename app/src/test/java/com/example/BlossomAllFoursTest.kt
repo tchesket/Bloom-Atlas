@@ -1,0 +1,217 @@
+package com.example
+
+import com.example.ui.components.BlossomArmIkRig
+import com.example.ui.components.BlossomBodyBuilder
+import com.example.ui.components.BlossomCameraProjector
+import com.example.ui.components.BlossomCanalToyBuilder
+import com.example.ui.components.BlossomLegIkRig
+import com.example.ui.components.BlossomTouchHitResolver
+import com.example.ui.components.DynamicGlMesh
+import com.example.ui.components.VulvaAnatomySceneMesh
+import com.example.ui.components.VulvaCamera3D
+import com.example.ui.components.VulvaDeformationState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+class BlossomAllFoursTest {
+
+    private fun dist(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float): Float {
+        val dx = bx - ax
+        val dy = by - ay
+        val dz = bz - az
+        return sqrt(dx * dx + dy * dy + dz * dz)
+    }
+
+    @Test
+    fun allFoursTableBasisIsExactOrthonormal() {
+        val upLen = sqrt(
+            BlossomBodyBuilder.ALL_FOURS_UP_Y * BlossomBodyBuilder.ALL_FOURS_UP_Y +
+                BlossomBodyBuilder.ALL_FOURS_UP_Z * BlossomBodyBuilder.ALL_FOURS_UP_Z
+        )
+        val fwdLen = sqrt(
+            BlossomBodyBuilder.ALL_FOURS_FWD_Y * BlossomBodyBuilder.ALL_FOURS_FWD_Y +
+                BlossomBodyBuilder.ALL_FOURS_FWD_Z * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        )
+        val dot = BlossomBodyBuilder.ALL_FOURS_UP_Y * BlossomBodyBuilder.ALL_FOURS_FWD_Y +
+            BlossomBodyBuilder.ALL_FOURS_UP_Z * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+
+        assertEquals(1f, upLen, 1e-4f)
+        assertEquals(1f, fwdLen, 1e-4f)
+        assertEquals(0f, dot, 1e-4f)
+        // Table plane slope matches tangent: z(y + fwdY) - z(y) == fwdZ
+        val z0 = BlossomBodyBuilder.allFoursTableSurfaceZ(0f)
+        val z1 = BlossomBodyBuilder.allFoursTableSurfaceZ(BlossomBodyBuilder.ALL_FOURS_FWD_Y)
+        assertEquals(BlossomBodyBuilder.ALL_FOURS_FWD_Z, z1 - z0, 1e-4f)
+    }
+
+    @Test
+    fun allFoursLegsPreserveBoneLengthsStayOnTableAndRespondToSpread() {
+        val restPair = BlossomLegIkRig.solveLegPairIk(
+            leftSpread = 0f,
+            rightSpread = 0f,
+            leftKneeShift = 0f,
+            rightKneeShift = 0f,
+            allFoursMode = true
+        )
+        assertTrue(restPair.isAllFours)
+        assertTrue(restPair.left.isAllFours)
+        assertTrue(restPair.right.isAllFours)
+
+        for (sol in listOf(restPair.left, restPair.right)) {
+            val femurLen = dist(sol.hip.x, sol.hip.y, sol.hip.z, sol.knee.x, sol.knee.y, sol.knee.z)
+            val shinLen = dist(sol.knee.x, sol.knee.y, sol.knee.z, sol.ankle.x, sol.ankle.y, sol.ankle.z)
+            assertEquals("Femur length drift in all fours", sol.femurLength, femurLen, 0.02f)
+            assertEquals("Shin length drift in all fours", sol.shinLength, shinLen, 0.02f)
+
+            // Knee and ankle rest flush above the table (Z < tableSurfaceZ because -Z is UP in all fours)
+            val tableKneeZ = BlossomBodyBuilder.allFoursTableSurfaceZ(sol.knee.y)
+            val tableAnkleZ = BlossomBodyBuilder.allFoursTableSurfaceZ(sol.ankle.y)
+            assertTrue("Knee should sit near table surface", abs(sol.knee.z - (tableKneeZ - 0.42f)) < 0.15f)
+            assertTrue("Ankle should sit near table surface", abs(sol.ankle.z - (tableAnkleZ - 0.18f)) < 0.15f)
+            assertTrue("Ankle must extend behind knee (toward -Y)", sol.ankle.y < sol.knee.y - 2.0f)
+        }
+
+        val narrow = BlossomLegIkRig.solveLegPairIk(
+            leftSpread = -1f, // beyond clamp; must clamp safely without crossing midline
+            rightSpread = -1f,
+            leftKneeShift = 0f,
+            rightKneeShift = 0f,
+            allFoursMode = true
+        )
+        val wide = BlossomLegIkRig.solveLegPairIk(
+            leftSpread = 1f,
+            rightSpread = 1f,
+            leftKneeShift = 0f,
+            rightKneeShift = 0f,
+            allFoursMode = true
+        )
+        assertTrue("Left knee must stay strictly on left side (x < -0.5)", narrow.left.knee.x < -0.5f)
+        assertTrue("Right knee must stay strictly on right side (x > 0.5)", narrow.right.knee.x > 0.5f)
+        assertTrue("Wide stance widens knees beyond rest", abs(wide.left.knee.x) > abs(restPair.left.knee.x) + 0.25f)
+        assertTrue("Narrow stance narrows knees inside rest", abs(narrow.left.knee.x) < abs(restPair.left.knee.x) - 0.15f)
+    }
+
+    @Test
+    fun allFoursSupportArmsPreserveBoneLengthsAndPlantPalmsOnTable() {
+        for (side in floatArrayOf(-1f, +1f)) {
+            val sol = BlossomArmIkRig.solveAllFoursSupportArm(side)
+            assertTrue(sol.isAllFours)
+            val upperLen = dist(sol.shoulder.x, sol.shoulder.y, sol.shoulder.z, sol.elbow.x, sol.elbow.y, sol.elbow.z)
+            val forearmLen = dist(sol.elbow.x, sol.elbow.y, sol.elbow.z, sol.wrist.x, sol.wrist.y, sol.wrist.z)
+            assertEquals("Upper arm length drift in all fours", BlossomArmIkRig.UPPER_ARM_LEN, upperLen, 0.02f)
+            assertEquals("Forearm length drift in all fours", BlossomArmIkRig.FOREARM_LEN, forearmLen, 0.02f)
+
+            val tableWristZ = BlossomBodyBuilder.allFoursTableSurfaceZ(sol.wrist.y)
+            assertTrue("Wrist should sit right above table", abs(sol.wrist.z - (tableWristZ - 0.125f)) < 0.05f)
+            // Elbow bends backward toward hips (elbow.y < shoulder.y and elbow.y < wrist.y)
+            assertTrue("Elbow should point back toward hips", sol.elbow.y < sol.shoulder.y && sol.elbow.y < sol.wrist.y)
+            // Fingers point forward along table (+Y) and dorsal hand faces UP (-Z)
+            assertTrue("Fingers should point forward along table", sol.poseHand.axisY.y > 0.85f)
+            assertTrue("Dorsal hand should face upward (-Z)", sol.poseHand.axisZ.z < -0.85f)
+        }
+    }
+
+    @Test
+    fun allFoursExamCameraProjectsVulvaUpsideDownAndMapsDragsIntuitively() {
+        val examCam = VulvaCamera3D(
+            yawDeg = 0f,
+            pitchDeg = -24f,
+            zoom = 0.88f,
+            targetY = -0.18f,
+            targetZ = 0.04f,
+            allFours = true
+        )
+        val projector = BlossomCameraProjector(examCam, aspect = 0.9f)
+        val deform = VulvaDeformationState(allFoursMode = true)
+
+        val perineumPt = VulvaAnatomySceneMesh.computeLandmark3D("ext_perineum", deform)
+        val introitusPt = VulvaAnatomySceneMesh.computeLandmark3D("ext_introitus", deform)
+        val hoodPt = VulvaAnatomySceneMesh.computeLandmark3D("ext_hood", deform)
+        val monsPt = VulvaAnatomySceneMesh.computeLandmark3D("ext_mons", deform)
+
+        val sPerineum = projector.projectUnclamped(perineumPt[0], perineumPt[1], perineumPt[2])
+        val sIntroitus = projector.projectUnclamped(introitusPt[0], introitusPt[1], introitusPt[2])
+        val sHood = projector.projectUnclamped(hoodPt[0], hoodPt[1], hoodPt[2])
+        val sMons = projector.projectUnclamped(monsPt[0], monsPt[1], monsPt[2])
+
+        assertNotNull(sPerineum)
+        assertNotNull(sIntroitus)
+        assertNotNull(sHood)
+        assertNotNull(sMons)
+        // Screen Y increases downward: Perineum/Anus MUST be above Introitus, above Clitoral Hood, above Mons (upside down!)
+        assertTrue("Perineum should appear above introitus in All Fours (periY=${sPerineum!!.y}, introY=${sIntroitus!!.y})", sPerineum.y < sIntroitus.y)
+        assertTrue("Introitus should appear above clitoral hood in All Fours (introY=${sIntroitus.y}, hoodY=${sHood!!.y})", sIntroitus.y < sHood.y)
+        assertTrue("Clitoral hood should appear above mons pubis in All Fours (hoodY=${sHood.y}, monsY=${sMons!!.y})", sHood.y < sMons.y)
+
+        // Vulva touch frame should automatically invert drag directions cleanly:
+        // dragging screen-down (+dy) over the upside-down clitoral hood -> negative local dyNorm -> positive dHood!
+        val vFrame = BlossomTouchHitResolver.buildProjectedVulvaFrame(projector, deform)
+        assertNotNull(vFrame)
+        val downwardDragLocal = vFrame!!.screenDeltaToLocalDelta(0f, +0.10f)
+        assertTrue(
+            "Dragging downward on upside-down clitoral hood should produce negative local dyNorm (retract hood), got ${downwardDragLocal.y}",
+            downwardDragLocal.y < -0.05f
+        )
+        // Dragging outward toward screen-right (+dx) on screen-right side (local x < 0.5) -> negative dxNorm -> positive pull on leftOuter
+        val rightwardDragLocal = vFrame.screenDeltaToLocalDelta(+0.10f, 0f)
+        assertTrue(
+            "Dragging screen-right in rear view should map to negative local dxNorm, got ${rightwardDragLocal.x}",
+            rightwardDragLocal.x < -0.05f
+        )
+    }
+
+    @Test
+    fun sceneMeshUpdatesCleanlyInAllFoursAndRestoresSupineBitIdentically() {
+        val scene = VulvaAnatomySceneMesh()
+        val supineState = VulvaDeformationState(allFoursMode = false)
+        scene.update(supineState, includeLithotomyBody = true)
+        val supineDrape = scene.blossomDrapeMeshes.first()
+        val supineBodySnapshot = scene.blossomBodyMesh.vertexData.copyOf()
+
+        // Switch to All Fours with active vulva spread, hood lift, items, and bra
+        val allFoursState = VulvaDeformationState(
+            leftOuter = 0.55f,
+            rightOuter = 0.55f,
+            leftInner = 0.60f,
+            rightInner = 0.60f,
+            hoodRetract = 0.45f,
+            leftLegSpread = 0.30f,
+            rightLegSpread = 0.30f,
+            showButtPlug = true,
+            canalToy = BlossomCanalToyBuilder.VIBRATOR,
+            canalToyInsert = 0.65f,
+            showBra = true,
+            allFoursMode = true
+        )
+        scene.update(allFoursState, includeLithotomyBody = true)
+
+        assertFalse("Exam cushion should swap to all-fours table mesh", scene.blossomDrapeMeshes.first() === supineDrape)
+        assertAllVerticesFinite("blossomBodyMesh", scene.blossomBodyMesh)
+        assertAllVerticesFinite("blossomBreastsMesh", scene.blossomBreastsMesh)
+        assertAllVerticesFinite("allFoursTableMesh", scene.blossomDrapeMeshes.first())
+
+        // Switch back to supine and confirm drape swaps back cleanly and mesh remains finite
+        scene.update(supineState, includeLithotomyBody = true)
+        assertSame("Switching back to supine should restore original exam cushion", supineDrape, scene.blossomDrapeMeshes.first())
+        assertEquals(supineBodySnapshot.size, scene.blossomBodyMesh.vertexData.size)
+        var maxDiff = 0f
+        for (i in supineBodySnapshot.indices) {
+            val d = abs(supineBodySnapshot[i] - scene.blossomBodyMesh.vertexData[i])
+            if (d > maxDiff) maxDiff = d
+        }
+        assertTrue("Supine body mesh should restore cleanly after All Fours round-trip (maxDiff=$maxDiff)", maxDiff < 1e-4f)
+    }
+
+    private fun assertAllVerticesFinite(label: String, mesh: DynamicGlMesh) {
+        val data = mesh.vertexData
+        for (i in 0 until mesh.vertexCount * DynamicGlMesh.FLOATS_PER_VERTEX) {
+            assertTrue("Non-finite vertex float at $i in $label: ${data[i]}", data[i].isFinite())
+        }
+    }
+}

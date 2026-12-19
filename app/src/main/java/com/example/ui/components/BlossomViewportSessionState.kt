@@ -111,6 +111,8 @@ class BlossomViewportSessionState {
     var showItemsMenu: Boolean by showItemsMenuState
     internal val eyesHeldClosedState = mutableStateOf(false)
     var eyesHeldClosed: Boolean by eyesHeldClosedState
+    internal val allFoursModeState = mutableStateOf(false)
+    var allFoursMode: Boolean by allFoursModeState
     var breathPhase: Float = 0f
 
     // --- Physiology & heart-rate continuity ---
@@ -350,17 +352,17 @@ class BlossomViewportSessionState {
     internal val betaV3HoodMonsUpperStrengthState = mutableFloatStateOf(0.75f)
     var betaV3HoodMonsUpperStrength: Float by betaV3HoodMonsUpperStrengthState
 
-    // v33.0–v38.0 Independent Vulva Beta Sliders:
-    // - Inner tissue sheen defaults ON at 30%
+    // Independent Vulva Beta Sliders:
+    // - Inner tissue sheen defaults ON at 69%
     // - Rounder vaginal opening defaults ON at 53%
-    // - Peak wetness intensity defaults ON at 37% (scales automatic soaking/dripping peak wetness)
-    internal val betaV3InnerTissueSheenStrengthState = mutableFloatStateOf(0.30f)
+    // - Peak wetness intensity defaults ON at 69% (scales automatic soaking/dripping peak wetness)
+    internal val betaV3InnerTissueSheenStrengthState = mutableFloatStateOf(0.69f)
     var betaV3InnerTissueSheenStrength: Float by betaV3InnerTissueSheenStrengthState
 
     internal val betaV3IntroitusRoundnessState = mutableFloatStateOf(0.53f)
     var betaV3IntroitusRoundness: Float by betaV3IntroitusRoundnessState
 
-    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.40f)
+    internal val betaV3PeakWetnessIntensityState = mutableFloatStateOf(0.69f)
     var betaV3PeakWetnessIntensity: Float by betaV3PeakWetnessIntensityState
 
     // v74.0->v76.0 Mucosal pinkness Beta control (69% default ON for healthy rosy-pink tone; toggle OFF or 0% preserves baseline bit-identically)
@@ -376,7 +378,7 @@ class BlossomViewportSessionState {
 
     internal val betaBreastSizeBoostEnabledState = mutableStateOf(true)
     var betaBreastSizeBoostEnabled: Boolean by betaBreastSizeBoostEnabledState
-    internal val betaBreastSizeBoostState = mutableFloatStateOf(0.45f)
+    internal val betaBreastSizeBoostState = mutableFloatStateOf(0.50f)
     var betaBreastSizeBoost: Float by betaBreastSizeBoostState
 
     // --- Tab 1 (Life): all 6 promoted ON by default ---

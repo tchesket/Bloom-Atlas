@@ -22,6 +22,26 @@ internal object BlossomBodyBuilder {
     // Balanced anatomical perineal elevation above table (-1.14): vulva sits naturally nestled near mattress & between thighs
     const val MATTRESS_TOP_Z = -1.14f
 
+    // All-Fours examination table plane (gently sloped parallel to Blossom's canonical reclining spine
+    // so that in the All-Fours camera view the exam table is perfectly horizontal and both knees & palms
+    // rest flush on the exact same flat surface).
+    const val ALL_FOURS_TABLE_Z0 = 3.54f
+    const val ALL_FOURS_TABLE_SLOPE = -0.24f
+    // Exact unit basis vectors of the All-Fours table frame in canonical world coordinates:
+    //  UP  = normalize(0,  slope, -1)  (exact outward normal of z = z0 + slope*(y - 0.72) toward -Z)
+    //  FWD = normalize(0,  1,  slope)  (points along table from behind her toward her head)
+    const val ALL_FOURS_UP_Y = -0.23337296f
+    const val ALL_FOURS_UP_Z = -0.9723873f
+    const val ALL_FOURS_FWD_Y = 0.9723873f
+    const val ALL_FOURS_FWD_Z = -0.23337296f
+
+    /**
+     * Exact flat All-Fours clinical exam table top surface Z(y) in canonical body coordinates.
+     * Blossom's knees, shins, insteps, and palms rest on the `-Z` side (`z <= allFoursTableSurfaceZ(y)`).
+     */
+    fun allFoursTableSurfaceZ(y: Float): Float =
+        ALL_FOURS_TABLE_Z0 + ALL_FOURS_TABLE_SLOPE * (y - 0.72f)
+
     /**
      * C1-continuous clinical reclining exam table surface height Z(y).
      * Matches v3.1 identically for y <= 3.00 so the calibrated lower body is unchanged,
@@ -151,6 +171,86 @@ internal object BlossomBodyBuilder {
                 } else 0f
                 data[idx + 8] = ao
                 data[idx + 9] = (0.5f + drapeFold * 14f + pillowBase * 0.16f).coerceIn(0f, 1f)
+            }
+        }
+
+        computeNormals(data, cols, rows, false, true)
+        mesh.commitVertices()
+        return mesh
+    }
+
+    /**
+     * Builds the flat clinical exam table cushion positioned beneath Blossom's knees, shins, insteps,
+     * and planted palms for the All-Fours examination position. The top surface sits flush at
+     * [allFoursTableSurfaceZ] with outward normals pointing upward toward Blossom (`ALL_FOURS_UP`).
+     */
+    fun buildAllFoursExamCushionMesh(
+        buildIndices: (Int, Int) -> ShortArray,
+        computeNormals: (FloatArray, Int, Int, Boolean, Boolean) -> Unit
+    ): DynamicGlMesh {
+        val cols = CUSHION_COLS
+        val rows = CUSHION_ROWS
+        val mesh = DynamicGlMesh(cols * rows, (cols - 1) * (rows - 1) * 6)
+        mesh.setIndices(buildIndices(cols, rows))
+
+        val data = mesh.vertexData
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+
+        for (r in 0 until rows) {
+            val v = r.toFloat() / (rows - 1)
+            // Spans comfortably past planted toes (-6.90) through past planted fingertips (+8.30)
+            val y = -6.90f + v * 15.20f
+            val baseHalfW = 3.22f
+            val topEndT = smoothStep(0.955f, 1.0f, v)
+            val botEndT = 1f - smoothStep(0.0f, 0.045f, v)
+            val endScale = min(
+                cos(topEndT * (PI.toFloat() * 0.5f)).coerceAtLeast(0.03f),
+                cos(botEndT * (PI.toFloat() * 0.5f)).coerceAtLeast(0.03f)
+            )
+            val halfW = baseHalfW * endScale
+            val halfThick = 0.28f * endScale
+
+            val surfaceZ = allFoursTableSurfaceZ(y)
+            // Cushion thickness extends downward into +Z so the -Z face sits flush at surfaceZ
+            val centerZ = surfaceZ + halfThick
+
+            for (c in 0 until cols) {
+                val u = (c.toFloat() / (cols - 1)) * 2f - 1f
+                val theta = u * PI.toFloat()
+                val sinT = sin(theta)
+                val cosT = cos(theta)
+
+                val flatX = if (sinT >= 0f) {
+                    Math.pow(sinT.toDouble(), 0.68).toFloat()
+                } else {
+                    -Math.pow((-sinT).toDouble(), 0.68).toFloat()
+                }
+                val flatZ = if (cosT >= 0f) {
+                    Math.pow(cosT.toDouble(), 0.46).toFloat()
+                } else {
+                    -Math.pow((-cosT).toDouble(), 0.46).toFloat()
+                }
+
+                val x = halfW * flatX
+                val ax = abs(x)
+                // Top surface in All Fours is the -Z side (cosT -> -1)
+                val isTopFace = smoothStep(0.10f, -0.45f, cosT)
+                val drapeFold = (0.016f * sin(y * 2.8f + ax * 1.7f) + 0.009f * cos(y * 6.4f - x * 2.3f)) *
+                    smoothStep(1.65f, 2.75f, ax)
+                val z = centerZ + halfThick * flatZ - drapeFold * isTopFace
+
+                // Gentle underside shading on the +Z bottom face; contact shadows on top are driven dynamically in shader
+                val undersideAo = 1f - 0.46f * smoothStep(0.10f, 0.85f, cosT)
+                val ao = undersideAo.coerceIn(0.22f, 1f)
+
+                val idx = (r * cols + c) * stride
+                data[idx] = x
+                data[idx + 1] = y
+                data[idx + 2] = z
+                data[idx + 6] = 0f
+                data[idx + 7] = 0f
+                data[idx + 8] = ao
+                data[idx + 9] = (0.5f + drapeFold * 14f).coerceIn(0f, 1f)
             }
         }
 

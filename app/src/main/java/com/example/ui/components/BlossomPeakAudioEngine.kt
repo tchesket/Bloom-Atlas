@@ -552,7 +552,17 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         PRE_EVENT_136,
         PEAK_CLIMAX_152,
         POST_SIGH,
-        PLUG_MOAN
+        PLUG_MOAN,
+        SINGLE_MOAN
+    }
+
+    /** A moan asked for now (a push against her cervix), at this strength; 0 when none is waiting. */
+    @Volatile
+    private var moanRequested = 0f
+
+    /** Asks the touch-moan loop ([playPlugMoans]) for a moan now, at [strength] (0..1), instead of at its next turn. */
+    fun requestMoan(strength: Float) {
+        moanRequested = max(moanRequested, strength.coerceIn(0.05f, 1f))
     }
 
     /** Which recorded voice set to use for the next session (read on the audio thread). */
@@ -681,9 +691,11 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
         }
         startSession("blossom_plug_moan_audio", AudioMode.PLUG_MOAN, System.nanoTime()) { sink, rng, clips ->
             // A beat before the first, so being touched does not set her off at once.
-            waitMs(sink, TOUCH_MOAN_FIRST_MIN_MS + rng.nextInt(TOUCH_MOAN_FIRST_JITTER_MS), shouldKeepPlaying)
+            val waitUnlessAsked = { shouldKeepPlaying() && moanRequested == 0f }
+            waitMs(sink, TOUCH_MOAN_FIRST_MIN_MS + rng.nextInt(TOUCH_MOAN_FIRST_JITTER_MS), waitUnlessAsked)
             while (isSessionCurrent(sink.gen) && shouldKeepPlaying()) {
-                val k = getIntensity().coerceIn(0f, 1f)
+                val k = max(getIntensity(), moanRequested).coerceIn(0f, 1f)
+                moanRequested = 0f
                 val progress = plugMoanProgress(k)
                 val samples = if (clips != null) {
                     clips.buildupCycle(progress)
@@ -693,7 +705,7 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
                 markMoan(sink, samples, 0.35f + 0.55f * k)
                 sink.write(samples, gain = if (clips != null) 1f else 0.62f + 0.18f * k)
                 if (!isSessionCurrent(sink.gen) || !shouldKeepPlaying()) break
-                waitMs(sink, plugMoanGapMs(k, rng.nextInt(TOUCH_MOAN_JITTER_MS)), shouldKeepPlaying)
+                waitMs(sink, plugMoanGapMs(k, rng.nextInt(TOUCH_MOAN_JITTER_MS)), waitUnlessAsked)
             }
         }
     }
@@ -762,6 +774,23 @@ internal class BlossomPeakAudioEngine(context: Context? = null) {
                 sink.silenceMs(pause)
                 waveIdx++
             }
+        }
+    }
+
+    /** One moan now at [strength] (0..1), outside the touch-moan loop (a push against her cervix while it is quiet). */
+    fun playSingleMoan(enabled: Boolean, strength: Float, seed: Long) {
+        if (!enabled) return
+        moanRequested = 0f
+        startSession("blossom_single_moan_audio", AudioMode.SINGLE_MOAN, seed) { sink, rng, clips ->
+            val k = strength.coerceIn(0f, 1f)
+            val progress = plugMoanProgress(k)
+            val samples = if (clips != null) {
+                clips.buildupCycle(progress)
+            } else {
+                BlossomVocalSynth.synthesizePhrase(BlossomVocalSynth.buildPreEventPhrase(progress, rng.nextLong()))
+            }
+            markMoan(sink, samples, 0.35f + 0.55f * k)
+            sink.write(samples, gain = if (clips != null) 1f else 0.62f + 0.18f * k)
         }
     }
 

@@ -40,6 +40,11 @@ internal object BlossomParallelWorkers {
         }
     }
 
+    /** Primitive-specialized functional interface avoiding Int boxing and 4x inline bytecode bloat. */
+    fun interface RangeWorker {
+        fun run(workerIndex: Int, start: Int, end: Int)
+    }
+
     /**
      * Splits `[0, count)` into disjoint contiguous chunks `[start, end)` and executes [body]
      * across the worker pool + calling thread, waiting for all chunks to finish before returning.
@@ -47,19 +52,19 @@ internal object BlossomParallelWorkers {
      * Falls back to inline single-threaded execution when [count] is small or when already inside
      * a worker thread (preventing nested thread-pool starvation).
      */
-    inline fun parallelFor(
+    fun parallelFor(
         count: Int,
         minChunk: Int = 256,
-        crossinline body: (workerIndex: Int, start: Int, end: Int) -> Unit
+        body: RangeWorker
     ) {
         if (count <= 0) return
         if (count < minChunk * 2 || parallelism <= 1 || inWorkerThread.get() == true) {
-            body(0, 0, count)
+            body.run(0, 0, count)
             return
         }
         val chunks = minOf(parallelism, (count + minChunk - 1) / minChunk)
         if (chunks <= 1) {
-            body(0, 0, count)
+            body.run(0, 0, count)
             return
         }
         val chunkSize = (count + chunks - 1) / chunks
@@ -71,14 +76,14 @@ internal object BlossomParallelWorkers {
             if (s >= e) break
             val workerIdx = c + 1
             futures[submitted++] = executor.submit {
-                body(workerIdx, s, e)
+                body.run(workerIdx, s, e)
             }
         }
         val lastStart = (chunks - 1) * chunkSize
         var firstError: Throwable? = null
         if (lastStart < count) {
             try {
-                body(0, lastStart, count)
+                body.run(0, lastStart, count)
             } catch (t: Throwable) {
                 firstError = t
             }

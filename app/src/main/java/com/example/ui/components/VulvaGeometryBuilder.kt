@@ -124,6 +124,8 @@ data class VulvaDeformationState(
     val eyeGazeX: Float = 0f,
     val eyeGazeY: Float = 0f,
     val headRollOffset: Float = 0f,
+    val hairSwayX: Float = 0f,
+    val hairSwayY: Float = 0f,
     val faceWarmth: Float = 0f,
     val faceBrow: Float = 0f,
     val faceLipSoft: Float = 0f,
@@ -174,6 +176,13 @@ data class VulvaDeformationState(
     val rightPullX: Float = 0f,
     val rightPullY: Float = 0f,
     val rightPullAnchorY: Float = 0f,
+    // A second finger on the same side: its own pull, grabbed at its own height (the two stretch the labium at once)
+    val leftPull2X: Float = 0f,
+    val leftPull2Y: Float = 0f,
+    val leftPull2AnchorY: Float = 0f,
+    val rightPull2X: Float = 0f,
+    val rightPull2Y: Float = 0f,
+    val rightPull2AnchorY: Float = 0f,
     // v27.0–v30.0 Photorealistic Visual Realism Beta toggles (all default false so baseline stays bit-identical)
     val betaRealismLayeredHair: Boolean = false,
     val betaRealismEyesAndLashes: Boolean = false,
@@ -303,6 +312,11 @@ data class VulvaDeformationState(
     val canalToyBuzz: Float = 0f,
     // Blood the tampon has picked up (0 clean .. 1 soaked), a little more each time it is pulled out
     val canalToyStain: Float = 0f,
+    // How wet the item is from her (0 dry .. 1 coated), and the length of it that has been inside her (its deepest
+    // tip depth past the opening); the penis's throb as it comes (0..1)
+    val canalToyWet: Float = 0f,
+    val canalToyWetReach: Float = 0f,
+    val canalToyThrob: Float = 0f,
     // "Urinate" action: how hard the stream runs (0 none .. 1 full), its animation clock (s), and the puddle (0..1)
     val urineFlow: Float = 0f,
     val urinePhase: Float = 0f,
@@ -313,12 +327,16 @@ data class VulvaDeformationState(
     val creampieFront: Float = 0f,
     val creampiePulse: Float = 0f,
     val creampiePhase: Float = 0f,
+    /** Seconds since the penis started to come (its spurts and the drop at its tip), or -1 when it is not. */
+    val penisSpurtT: Float = -1f,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
     val clitoralRubAngleRad: Float = 0f,
     val clitoralRubRadiusScale: Float = 0f,
-    val astra: AstraOptions = AstraOptions()
+    val astra: AstraOptions = AstraOptions(),
+    /** Examination position: false = On Back (supine lithotomy default), true = All Fours (hands & knees). */
+    val allFoursMode: Boolean = false
 )
 
 data class AstraOptions(
@@ -540,6 +558,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBetaRealismInferomedialGlutealVolumeStrength = Float.NaN
     private var lastAppliedBetaRealismDistributedGlutealVolume: Boolean? = null
     private var lastAppliedArmJointVolumePreservation: Boolean? = null
+    private var lastAppliedAllFoursMode: Boolean = false
     private var lastAppliedDiagWeightHeatmap: Boolean = false
     private var lastAppliedDiagWeightMode: Int = -1
     private var lastAppliedDiagDeformStage: Int = 0
@@ -594,6 +613,8 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedEyeGazeX = Float.NaN
     private var lastAppliedEyeGazeY = Float.NaN
     private var lastAppliedHeadRollOffset = Float.NaN
+    private var lastAppliedHairSwayX = Float.NaN
+    private var lastAppliedHairSwayY = Float.NaN
     private var lastAppliedFaceWarmth = Float.NaN
     private var lastAppliedFaceBrow = Float.NaN
     private var lastAppliedFaceLipSoft = Float.NaN
@@ -606,6 +627,9 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBreastRightY = Float.NaN
     private var lastAppliedBreastSize = Float.NaN
     private var lastAppliedBreastSizeBoost = Float.NaN
+    // The breasts' armpit tail, carried with the skin under it while an arm is raised (see [followBreastTailToArms]).
+    private var breastTail: BreastTailFollow? = null
+    private var breastTailDirty = true
     private var lastVulvaLeftOuter = Float.NaN
     private var lastVulvaRightOuter = Float.NaN
     private var lastVulvaLeftInner = Float.NaN
@@ -647,7 +671,7 @@ class VulvaAnatomySceneMesh(
     private var lastVulvaBetaV3HoodMonsUpperBlend = false
     private var lastVulvaBetaV3HoodMonsUpperStrength = Float.NaN
     private var lastVulvaRealism = VulvaRealism()
-    private val lastLabiaPull = FloatArray(6)
+    private val lastLabiaPull = FloatArray(12)
     private var lastVulvaBetaV3IntroitusRoundness = Float.NaN
     private var lastVulvaSelfSpreadPose = Float.NaN
     private var lastVulvaRubW = 0f
@@ -737,8 +761,12 @@ class VulvaAnatomySceneMesh(
     var blossomHeadMesh: DynamicGlMesh
         private set
     val blossomEyesMesh: DynamicGlMesh
-    private val baselineHairMesh: DynamicGlMesh
-    private val baselineHairWispsMesh: DynamicGlMesh
+    private var _baselineHairMesh: DynamicGlMesh? = null
+    private var _baselineHairWispsMesh: DynamicGlMesh? = null
+    private fun baselineHairMesh(): DynamicGlMesh =
+        _baselineHairMesh ?: BlossomUpperBodyBuilder.buildBlossomHairMesh().also { _baselineHairMesh = it }
+    private fun baselineHairWispsMesh(): DynamicGlMesh =
+        _baselineHairWispsMesh ?: BlossomUpperBodyBuilder.buildBlossomHairWispsMesh().also { _baselineHairWispsMesh = it }
     private var v4HairMesh: DynamicGlMesh? = null
     private var v4HairWispsMesh: DynamicGlMesh? = null
     private var v5HairMesh: DynamicGlMesh? = null
@@ -755,7 +783,9 @@ class VulvaAnatomySceneMesh(
     var blossomEyelashesMesh: DynamicGlMesh
         private set
     private val defaultEyelashesMesh: DynamicGlMesh
-    private val v4EyelidRimsMesh: DynamicGlMesh
+    private var _v4EyelidRimsMesh: DynamicGlMesh? = null
+    private fun v4EyelidRimsMesh(): DynamicGlMesh =
+        _v4EyelidRimsMesh ?: BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh().also { _v4EyelidRimsMesh = it }
     private var v5EyelidRimsMesh: DynamicGlMesh? = null
     private var v81EyelidRimsMesh: DynamicGlMesh? = null
     private var v82EyelidRimsMesh: DynamicGlMesh? = null
@@ -763,7 +793,9 @@ class VulvaAnatomySceneMesh(
     private var v84EyelidWaterlineMesh: DynamicGlMesh? = null
     var blossomEyelidRimsMesh: DynamicGlMesh
         private set
-    private val v4MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult
+    private var _v4MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
+    private fun v4MouthInteriorResult(): BlossomFaceHairV4Builder.MouthInteriorBuildResult =
+        _v4MouthInteriorResult ?: BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh().also { _v4MouthInteriorResult = it }
     private var v5MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
     private var v81MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
     private var v82MouthInteriorResult: BlossomFaceHairV4Builder.MouthInteriorBuildResult? = null
@@ -772,17 +804,17 @@ class VulvaAnatomySceneMesh(
     var blossomMouthInteriorMesh: DynamicGlMesh
         private set
     private var blossomMouthInteriorJawWeights: FloatArray
-    private val blossomAnteriorLut = BlossomSdfBodyBuilder.buildAnteriorSurfaceLut()
+    private val blossomAnteriorLut: BlossomSdfBodyBuilder.AnteriorSurfaceLut
     private var syncedAnteriorLut: BlossomSdfBodyBuilder.AnteriorSurfaceLut? = null
     private var syncedLutShortPerineum = false
     private var syncedLutSoftButtock = false
     private var syncedLutInfGluteReconcile = false
     private var syncedLutPerinealProportion = false
-    private val baselineVulvaPatchCache = BlossomSdfBodyBuilder.buildVulvaPatchCache()
+    private val baselineVulvaPatchCache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache
     private val blossomVulvaPatchCache = BlossomSdfBodyBuilder.BlossomVulvaPatchCache(
         BlossomSdfBodyBuilder.VULVA_PATCH_COLS,
         BlossomSdfBodyBuilder.VULVA_PATCH_ROWS
-    ).apply { copyFrom(baselineVulvaPatchCache) }
+    )
     val blossomVulvaPatchMesh = DynamicGlMesh(
         BlossomSdfBodyBuilder.VULVA_PATCH_COLS * BlossomSdfBodyBuilder.VULVA_PATCH_ROWS,
         (BlossomSdfBodyBuilder.VULVA_PATCH_COLS - 1) * (BlossomSdfBodyBuilder.VULVA_PATCH_ROWS - 1) * 6
@@ -795,6 +827,7 @@ class VulvaAnatomySceneMesh(
     val vulvaPatchInteriorIndexCount: Int
     val vulvaPatchSeamIndexCount: Int
     val examCushionMesh: DynamicGlMesh
+    private var allFoursExamCushionMesh: DynamicGlMesh? = null
 
     // 2. High-Resolution Pearl 3D Clitoral Glans (exact analytic outward normals — zero apex singularity)
     private val glansCols = 36
@@ -817,6 +850,12 @@ class VulvaAnatomySceneMesh(
     val vaginalCanalCut = FloatArray(4)
     var vaginalCanalVisible = false
         private set
+
+    /** Her rectum, behind the anus: shown with the internal anatomy (the canal switch) or with the butt plug. */
+    val rectumMesh = BlossomRectumBuilder.createEmptyMesh()
+    var rectumVisible = false
+        private set
+    private val lastRectum = FloatArray(5) { Float.NaN }
 
     // 3. ULTRA-HIGH-RES CONTINUOUS LABIA MINORA + CLITORAL HOOD ARCH MANIFOLD (48x216 = 10,368 vertices!)
     //    labiaHoodArchCcwIndexBuffer supplies true outward CCW triangle winding (used in Beta v1 mode)
@@ -856,10 +895,22 @@ class VulvaAnatomySceneMesh(
     var labiaHoodArchAlphaVersion: Int = 1
         private set
 
-    // Reusable per-frame scratch storage (eliminates ~40k heap allocations per interactive drag frame)
-    private val scratchDetailSample = VulvaSurfaceSample()
+    // Reusable per-worker scratch storage (zero allocations per interactive drag frame + cache-line
+    // padded to prevent cross-core L1 false sharing during parallel vulva patch/arch updates).
+    private class WorkerScratch {
+        @Suppress("unused") private val padBefore = LongArray(16)
+        val detailSample = VulvaSurfaceSample()
+        val detailWork = VulvaDetailWork()
+        val pullScratch = FloatArray(32)
+        val lutMatScratch = FloatArray(32)
+        var alphaChanged = false
+        @Suppress("unused") private val padAfter = LongArray(16)
+    }
+    private val workerCount = BlossomParallelWorkers.parallelism
+    private val workerScratches = Array(workerCount) { WorkerScratch() }
+    private val scratchDetailSample = workerScratches[0].detailSample
     private val detailFrameParams = VulvaDetailFrameParams()
-    private val detailWork = VulvaDetailWork()
+    private val detailWork = workerScratches[0].detailWork
     private var lastDetailParamsState: VulvaDeformationState? = null
     private val archCx = FloatArray(archRows)
     private val archCy = FloatArray(archRows)
@@ -879,12 +930,20 @@ class VulvaAnatomySceneMesh(
     private val archHeightFracSmoothFleshyL = FloatArray(archCols)
     private val archHeightFracSmoothFleshyR = FloatArray(archCols)
     private var lastArchHeightFracAsymS = Float.NaN
-    private val archLutMatScratch = FloatArray(2)
     private var archIndicesInitialized = false
     private var activePatchEvalState = VulvaDeformationState()
-    private val pullSourceScratch = FloatArray(2)
-    private val reusablePatchEvaluator = BlossomSdfBodyBuilder.VulvaDetailEvaluator { x, y ->
-        evaluateVulvaDetailDirect(x, y, activePatchEvalState, detailFrameParams, scratchDetailSample, true)
+    private val pullSourceScratch = workerScratches[0].pullScratch
+    private val reusablePatchEvaluator = object : BlossomSdfBodyBuilder.IndexedVulvaDetailEvaluator {
+        override fun evaluate(x: Float, y: Float): VulvaSurfaceSample =
+            evaluateVulvaDetailDirect(x, y, activePatchEvalState, detailFrameParams, scratchDetailSample, true, detailWork, pullSourceScratch)
+
+        override fun evaluateForWorker(workerIndex: Int, x: Float, y: Float): VulvaSurfaceSample {
+            val ws = workerScratches[workerIndex.coerceIn(0, workerCount - 1)]
+            return evaluateVulvaDetailDirect(
+                x, y, activePatchEvalState, detailFrameParams,
+                ws.detailSample, true, ws.detailWork, ws.pullScratch
+            )
+        }
     }
     private val archU = FloatArray(archCols) { c -> c.toFloat() / (archCols - 1) }
     private val archInnerFaceMask = FloatArray(archCols) { c ->
@@ -1051,14 +1110,13 @@ class VulvaAnatomySceneMesh(
         var rubTy = 1f
         var rubDragX = 0f
         var rubDragY = 0f
-        // Experimental local labia pull (copied from the state when the switch is on and a pull is active)
+        // Experimental local labia pulls, up to three a side applied in turn: an item's parting at the opening, then
+        // each finger's pull at its own height. Entries are (x, y, anchor y); [pullLN]/[pullRN] count them.
         var pullActive = false
-        var pullLX = 0f
-        var pullLY = 0f
-        var pullLA = 0f
-        var pullRX = 0f
-        var pullRY = 0f
-        var pullRA = 0f
+        val pullL = FloatArray(9)
+        var pullLN = 0
+        val pullR = FloatArray(9)
+        var pullRN = 0
         var leftPadX = 0f
         var rightPadX = 0f
         var concavityActive = false
@@ -1150,7 +1208,8 @@ class VulvaAnatomySceneMesh(
     var blossomHairWispMeshes: List<DynamicGlMesh>
         private set
     val blossomNailMeshes: List<DynamicGlMesh>
-    val blossomDrapeMeshes: List<DynamicGlMesh>
+    var blossomDrapeMeshes: List<DynamicGlMesh>
+        private set
     var blossomButtPlugMesh: DynamicGlMesh? = null
         private set
     var blossomButtPlugMeshes: List<DynamicGlMesh> = emptyList()
@@ -1175,12 +1234,15 @@ class VulvaAnatomySceneMesh(
     /** The vibrator or tampon in the canal (opaque, legs view only), its mesh per kind, and what it was built at. */
     var blossomCanalToyMeshes: List<DynamicGlMesh> = emptyList()
         private set
-    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(4)
+    private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(BlossomCanalToyBuilder.PENIS + 1)
     private val canalToyWall = FloatArray(2)
     private var lastVulvaCanalToy = 0
     private var lastVulvaCanalToyInsert = 0f
     private var lastCanalToyBuzz = 0f
     private var lastCanalToyStain = 0f
+    private var lastCanalToyWet = 0f
+    private var lastCanalToyWetReach = 0f
+    private var lastCanalToyThrob = 0f
     /** The "Urinate" stream and puddle (blended, legs view only), and what they were last built at. */
     var blossomUrineMeshes: List<DynamicGlMesh> = emptyList()
         private set
@@ -1194,7 +1256,7 @@ class VulvaAnatomySceneMesh(
     var blossomCreampieMeshes: List<DynamicGlMesh> = emptyList()
         private set
     private var creampieMesh: DynamicGlMesh? = null
-    private var lastCreampie = FloatArray(4)
+    private var lastCreampie = FloatArray(6)
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -1209,6 +1271,118 @@ class VulvaAnatomySceneMesh(
             BlossomSdfBodyBuilder.VULVA_PATCH_ROWS
         )
         blossomVulvaPatchMesh.setIndices(patchIndices)
+        blossomBreastsMesh.setIndices(BlossomUpperBodyBuilder.buildBreastsIndices())
+        glansMesh.setIndices(buildGridIndices(glansCols, glansRows))
+        labiaHoodArchMesh.setIndices(buildGridIndices(archCols, archRows))
+        labiaHoodArchCcwIndexBuffer.position(0)
+        labiaHoodArchCcwIndexBuffer.put(labiaHoodArchCcwIndices)
+        labiaHoodArchCcwIndexBuffer.position(0)
+
+        // Build Blossom's full head-to-toe unified watertight SDF body, limbs, sculpted palms, fingers, 20 nails, breasts, head, eyes, hair & exam cushion ONCE
+        // Run independent non-body builders concurrently to overlap startup latency!
+        val startWithDefaultV84 = initialState.betaV84CraniofacialSdf &&
+            !initialState.betaV5PortraitFace &&
+            !initialState.betaV84Original &&
+            !initialState.betaV84RefinedBaseline &&
+            !initialState.betaMakeHumanHead &&
+            !initialState.betaV4SculptedHair &&
+            !initialState.betaV5NaturalHair &&
+            !initialState.betaV4EyesAndEyelids &&
+            !initialState.betaV4MouthAndJaw
+
+        val lutPatchFuture = BlossomParallelWorkers.submit {
+            val anteriorLut = BlossomSdfBodyBuilder.buildAnteriorSurfaceLut()
+            val patchCache = BlossomSdfBodyBuilder.buildVulvaPatchCache()
+            Pair(anteriorLut, patchCache)
+        }
+        val limbMiscFuture = BlossomParallelWorkers.submit {
+            val toes = BlossomSdfBodyBuilder.buildBlossomToesMesh()
+            val palms = BlossomUpperBodyBuilder.buildBlossomPalmsMesh()
+            val hands = BlossomUpperBodyBuilder.buildBlossomHandsMesh()
+            val nailsPair = BlossomUpperBodyBuilder.buildBlossomNailsMesh()
+            val breastsCache = BlossomUpperBodyBuilder.buildBreastsCache()
+            val cushion = BlossomBodyBuilder.buildExamCushionMesh(
+                buildIndices = ::buildGridIndices,
+                computeNormals = ::computeGridNormals
+            )
+            arrayOf(toes, palms, hands, nailsPair, breastsCache, cushion)
+        }
+        val v84AncillaryFuture = if (startWithDefaultV84) {
+            BlossomParallelWorkers.submit {
+                val eyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh(
+                    betaV4EyesAndEyelids = false,
+                    betaV5PortraitFace = false,
+                    betaV84CraniofacialSdf = true,
+                    convergenceRad = BlossomCraniofacialV84Builder.REFINED_EYE_CONVERGENCE_RAD
+                )
+                val hairCap = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairCapMesh(refinedBaseline = false)
+                val hairLocks = BlossomCraniofacialV84HairBuilder.buildV84ReferenceHairLocksMesh(refinedBaseline = false)
+                val waterline = BlossomCraniofacialV84FeaturesBuilder.buildV84EyelidWaterlineMesh(refinedBaseline = false)
+                val mouth = BlossomCraniofacialV84FeaturesBuilder.buildV84MouthInteriorMesh(refinedBaseline = false)
+                arrayOf(eyes, hairCap, hairLocks, waterline, mouth)
+            }
+        } else null
+        val classicHeadFuture = if (!startWithDefaultV84) {
+            BlossomParallelWorkers.submit {
+                val head = BlossomUpperBodyBuilder.buildBlossomHeadMesh(
+                    buildIndices = ::buildGridIndices,
+                    computeNormals = ::computeGridNormals
+                )
+                val eyes = BlossomUpperBodyBuilder.buildBlossomEyesMesh()
+                val hair = BlossomUpperBodyBuilder.buildBlossomHairMesh()
+                val hairWisps = BlossomUpperBodyBuilder.buildBlossomHairWispsMesh()
+                val lashes = BlossomUpperBodyBuilder.buildBlossomEyelashesMesh(head)
+                val rims = BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh()
+                val mouth = BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh()
+                arrayOf(head, eyes, hair, hairWisps, lashes, rims, mouth)
+            }
+        } else null
+
+        // Run body SDF on the calling thread so BlossomParallelWorkers.parallelFor utilizes all CPU cores!
+        blossomBodyMesh = BlossomSdfBodyBuilder.buildUnifiedBodyMesh()
+
+        val limbMisc = limbMiscFuture.get()
+        blossomToesMesh = limbMisc[0] as DynamicGlMesh
+        blossomPalmsMesh = limbMisc[1] as DynamicGlMesh
+        blossomHandsMesh = limbMisc[2] as DynamicGlMesh
+        @Suppress("UNCHECKED_CAST")
+        val nailsPair = limbMisc[3] as Pair<DynamicGlMesh, Int>
+        val (nailsMesh, toeNailStartVert) = nailsPair
+        blossomNailsMesh = nailsMesh
+        blossomBreastsCache = limbMisc[4] as BlossomUpperBodyBuilder.BlossomBreastsCache
+        examCushionMesh = limbMisc[5] as DynamicGlMesh
+
+        // All body-mesh cache builders use thread-safe indexBuffer.duplicate() reads -> run concurrently!
+        val legGluteFuture = BlossomParallelWorkers.submit {
+            val leg = BlossomSdfBodyBuilder.buildLegSkinCache(
+                bodyMesh = blossomBodyMesh,
+                toesMesh = blossomToesMesh,
+                nailsMesh = blossomNailsMesh,
+                toeNailStartVert = toeNailStartVert
+            )
+            val glute = BlossomSdfBodyBuilder.buildGluteSkinCache(
+                bodyMesh = blossomBodyMesh,
+                legCache = leg
+            )
+            Pair(leg, glute)
+        }
+        val pelvisArmStitchFuture = BlossomParallelWorkers.submit {
+            val pelvis = BlossomSdfBodyBuilder.buildPelvisBetaCache(blossomBodyMesh)
+            val arm = BlossomArmIkRig.buildArmSkinCache(blossomBodyMesh)
+            val stitch = if (startWithDefaultV84) {
+                BlossomCraniofacialV84Builder.buildBodyNeckStitchCache(blossomBodyMesh, blossomBodyMesh.vertexData)
+            } else null
+            Triple(pelvis, arm, stitch)
+        }
+
+        val (lutBuilt, patchBuilt) = lutPatchFuture.get()
+        blossomAnteriorLut = lutBuilt
+        baselineVulvaPatchCache = patchBuilt
+
+        val seamTargetFuture = BlossomParallelWorkers.submit {
+            BlossomSdfBodyBuilder.populateVulvaPatchSeamTargets(blossomBodyMesh, baselineVulvaPatchCache)
+        }
+
         val patchEdgeR = baselineVulvaPatchCache.edgeR
         val interiorTemp = ShortArray(patchIndices.size)
         val seamTemp = ShortArray(patchIndices.size)
@@ -1252,75 +1426,173 @@ class VulvaAnatomySceneMesh(
                 put(seamTemp, 0, seamCount)
                 position(0)
             }
-        blossomBreastsMesh.setIndices(BlossomUpperBodyBuilder.buildBreastsIndices())
-        glansMesh.setIndices(buildGridIndices(glansCols, glansRows))
-        labiaHoodArchMesh.setIndices(buildGridIndices(archCols, archRows))
-        labiaHoodArchCcwIndexBuffer.position(0)
-        labiaHoodArchCcwIndexBuffer.put(labiaHoodArchCcwIndices)
-        labiaHoodArchCcwIndexBuffer.position(0)
 
-        // Build Blossom's full head-to-toe unified watertight SDF body, limbs, sculpted palms, fingers, 20 nails, breasts, head, eyes, hair & exam cushion ONCE
-        blossomBodyMesh = BlossomSdfBodyBuilder.buildUnifiedBodyMesh()
-        blossomToesMesh = BlossomSdfBodyBuilder.buildBlossomToesMesh()
-        blossomPalmsMesh = BlossomUpperBodyBuilder.buildBlossomPalmsMesh()
-        blossomHandsMesh = BlossomUpperBodyBuilder.buildBlossomHandsMesh()
-        val (nailsMesh, toeNailStartVert) = BlossomUpperBodyBuilder.buildBlossomNailsMesh()
-        blossomNailsMesh = nailsMesh
-        blossomLegSkinCache = BlossomSdfBodyBuilder.buildLegSkinCache(
-            bodyMesh = blossomBodyMesh,
-            toesMesh = blossomToesMesh,
-            nailsMesh = blossomNailsMesh,
-            toeNailStartVert = toeNailStartVert
-        )
-        blossomGluteSkinCache = BlossomSdfBodyBuilder.buildGluteSkinCache(
-            bodyMesh = blossomBodyMesh,
-            legCache = blossomLegSkinCache
-        )
-        blossomPelvisBetaCache = BlossomSdfBodyBuilder.buildPelvisBetaCache(blossomBodyMesh)
-        // Populate initial persistent barycentric body-triangle Seam D attachments on baseline & active caches
-        BlossomSdfBodyBuilder.populateVulvaPatchSeamTargets(blossomBodyMesh, baselineVulvaPatchCache)
-        blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
         blossomBodyBindHoleData = FloatArray(blossomBodyMesh.vertexCount * 4)
         blossomBodyBindHoleBuffer = ByteBuffer
             .allocateDirect(blossomBodyBindHoleData.size * 4)
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
         syncBodyBindHoleFromMesh(onlyAnteriorPelvisCollar = false)
-        blossomArmSkinCache = BlossomArmIkRig.buildArmSkinCache(blossomBodyMesh)
-        blossomBreastsCache = BlossomUpperBodyBuilder.buildBreastsCache()
-        blossomHeadMesh = BlossomUpperBodyBuilder.buildBlossomHeadMesh(
-            buildIndices = ::buildGridIndices,
-            computeNormals = ::computeGridNormals
-        )
-        blossomEyesMesh = BlossomUpperBodyBuilder.buildBlossomEyesMesh()
-        baselineHairMesh = BlossomUpperBodyBuilder.buildBlossomHairMesh()
-        baselineHairWispsMesh = BlossomUpperBodyBuilder.buildBlossomHairWispsMesh()
-        blossomHairMesh = baselineHairMesh
-        blossomHairWispsMesh = baselineHairWispsMesh
-        blossomEyelashesMesh = BlossomUpperBodyBuilder.buildBlossomEyelashesMesh(blossomHeadMesh)
-        defaultEyelashesMesh = blossomEyelashesMesh
-        v4EyelidRimsMesh = BlossomFaceHairV4Builder.buildBlossomEyelidRimsMesh()
-        blossomEyelidRimsMesh = v4EyelidRimsMesh
-        v4MouthInteriorResult = BlossomFaceHairV4Builder.buildBlossomMouthInteriorMesh()
-        blossomMouthInteriorMesh = v4MouthInteriorResult.mesh
-        blossomMouthInteriorJawWeights = v4MouthInteriorResult.jawWeights
-        blossomHeadRigCache = BlossomUpperBodyBuilder.buildHeadRigCache(
-            bodyMesh = blossomBodyMesh,
-            headMesh = blossomHeadMesh,
-            eyesMesh = blossomEyesMesh,
-            hairMesh = blossomHairMesh,
-            hairWispsMesh = blossomHairWispsMesh,
-            eyelashesMesh = blossomEyelashesMesh
-        )
-        blossomHeadNeckHairBetaCache = BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
-            bodyMesh = blossomBodyMesh,
-            headMesh = blossomHeadMesh,
-            hairMesh = baselineHairMesh
-        )
-        examCushionMesh = BlossomBodyBuilder.buildExamCushionMesh(
-            buildIndices = ::buildGridIndices,
-            computeNormals = ::computeGridNormals
-        )
+
+        val (legBuilt, gluteBuilt) = legGluteFuture.get()
+        blossomLegSkinCache = legBuilt
+        blossomGluteSkinCache = gluteBuilt
+        val (pelvisBuilt, armBuilt, stitchBuilt) = pelvisArmStitchFuture.get()
+        blossomPelvisBetaCache = pelvisBuilt
+        blossomArmSkinCache = armBuilt
+        seamTargetFuture.get()
+        blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
+
+        if (startWithDefaultV84) {
+            val stitchCache = stitchBuilt!!
+            v84BodyNeckStitchCache = stitchCache
+            // Run v84 head SDF projection on the calling thread so parallelFor uses all CPU cores!
+            val builtV84 = BlossomCraniofacialV84Builder.buildV84HeadMesh(stitchCache, refinedBaseline = false)
+            v84HeadResult = builtV84
+            v84HeadRestVertexData = builtV84.mesh.vertexData.copyOf()
+            if (initialState.astra.face) {
+                BlossomUpperBodyBuilder.applyAstraFace(builtV84.mesh)
+            }
+            BlossomCraniofacialV84Builder.applyBodyNeckStitch(
+                bodyMesh = blossomBodyMesh,
+                cache = stitchCache,
+                enabled = true
+            )
+            syncNeckBindCoordinates(stitchCache)
+
+            val v84Anc = v84AncillaryFuture!!.get()
+            blossomHeadMesh = builtV84.mesh
+            blossomEyesMesh = v84Anc[0] as DynamicGlMesh
+            val builtHairCap = v84Anc[1] as DynamicGlMesh
+            val builtHairLocks = v84Anc[2] as DynamicGlMesh
+            val builtWaterline = v84Anc[3] as DynamicGlMesh
+            val builtMouth = v84Anc[4] as BlossomFaceHairV4Builder.MouthInteriorBuildResult
+            v84HairMesh = builtHairCap
+            v84HairWispsMesh = builtHairLocks
+            blossomHairMesh = builtHairCap
+            blossomHairWispsMesh = builtHairLocks
+            v84EyelidWaterlineMesh = builtWaterline
+            blossomEyelidRimsMesh = builtWaterline
+            v84MouthInteriorResult = builtMouth
+            blossomMouthInteriorMesh = builtMouth.mesh
+            blossomMouthInteriorJawWeights = builtMouth.jawWeights
+
+            val v84Lashes = BlossomUpperBodyBuilder.buildBlossomEyelashesMesh(
+                headMesh = blossomHeadMesh,
+                betaV4EyesAndEyelids = false,
+                betaV5PortraitFace = false,
+                betaV82EyelidEyeIntegration = initialState.betaV82EyelidEyeIntegration,
+                betaV83AnatomicalFaceSculpt = true,
+                betaV84CraniofacialSdf = true,
+                v84Original = false,
+                v84RefinedBaseline = false
+            )
+            blossomEyelashesMesh = v84Lashes
+            defaultEyelashesMesh = v84Lashes
+
+            val (headRig, headNeckBeta) = BlossomParallelWorkers.runPair(
+                taskA = {
+                    BlossomUpperBodyBuilder.buildHeadRigCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        eyesMesh = blossomEyesMesh,
+                        hairMesh = blossomHairMesh,
+                        hairWispsMesh = blossomHairWispsMesh,
+                        eyelashesMesh = blossomEyelashesMesh,
+                        betaV4EyesAndEyelids = false,
+                        betaV4MouthAndJaw = false,
+                        betaV5PortraitFace = false,
+                        betaV81EyelidAndEyeRealism = initialState.betaV81EyelidAndEyeRealism,
+                        betaV81NoseAndLipMouth = initialState.betaV81NoseAndLipMouth,
+                        betaV82EyelidEyeIntegration = initialState.betaV82EyelidEyeIntegration,
+                        betaV82OpenMouthAndSkin = initialState.betaV82OpenMouthAndSkin,
+                        betaV83AnatomicalFaceSculpt = initialState.betaV83AnatomicalFaceSculpt,
+                        betaV84CraniofacialSdf = true,
+                        v84Original = false,
+                        v84RefinedBaseline = false,
+                        v84HeadCervicalWeights = builtV84.cervicalRotWeights,
+                        v84OralSleeveDepth = builtV84.oralSleeveDepth,
+                        v84OralUpperSign = builtV84.oralUpperSign,
+                        v84VertexTags = builtV84.vertexTags,
+                        eyelidRimsMesh = blossomEyelidRimsMesh,
+                        mouthInteriorMesh = blossomMouthInteriorMesh,
+                        mouthInteriorJawWeights = blossomMouthInteriorJawWeights
+                    )
+                },
+                taskB = {
+                    BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        hairMesh = blossomHairMesh
+                    )
+                }
+            )
+            blossomHeadRigCache = headRig
+            blossomHeadNeckHairBetaCache = headNeckBeta
+
+            lastBetaV4SculptedHair = initialState.betaV4SculptedHair
+            lastBetaV4FacialStructure = initialState.betaV4FacialStructure
+            lastBetaV4EyesAndEyelids = initialState.betaV4EyesAndEyelids
+            lastBetaV4MouthAndJaw = initialState.betaV4MouthAndJaw
+            lastBetaV5NaturalHair = initialState.betaV5NaturalHair
+            lastBetaV5PortraitFace = initialState.betaV5PortraitFace
+            lastBetaClassicFacePolish = initialState.betaClassicFacePolish
+            lastBetaV81EyelidAndEyeRealism = initialState.betaV81EyelidAndEyeRealism
+            lastBetaV81NoseAndLipMouth = initialState.betaV81NoseAndLipMouth
+            lastBetaV81FacialContourAndSkin = initialState.betaV81FacialContourAndSkin
+            lastBetaV82FacialSculptAndNose = initialState.betaV82FacialSculptAndNose
+            lastBetaV82EyelidEyeIntegration = initialState.betaV82EyelidEyeIntegration
+            lastBetaV82OpenMouthAndSkin = initialState.betaV82OpenMouthAndSkin
+            lastBetaV83AnatomicalFaceSculpt = initialState.betaV83AnatomicalFaceSculpt
+            lastBetaV84CraniofacialSdf = true
+            lastBetaV84Original = false
+            lastBetaV84RefinedBaseline = false
+            lastAstraFace = initialState.astra.face
+            lastUsedMakeHuman = false
+            lastBetaSmoothNeckSeam = initialState.betaSmoothNeckSeam
+            lastBetaSoftHair = initialState.betaSoftHair
+        } else {
+            val classicHead = classicHeadFuture!!.get()
+            blossomHeadMesh = classicHead[0] as DynamicGlMesh
+            blossomEyesMesh = classicHead[1] as DynamicGlMesh
+            val baseHair = classicHead[2] as DynamicGlMesh
+            val baseHairWisps = classicHead[3] as DynamicGlMesh
+            _baselineHairMesh = baseHair
+            _baselineHairWispsMesh = baseHairWisps
+            blossomHairMesh = baseHair
+            blossomHairWispsMesh = baseHairWisps
+            blossomEyelashesMesh = classicHead[4] as DynamicGlMesh
+            defaultEyelashesMesh = blossomEyelashesMesh
+            val rimsMesh = classicHead[5] as DynamicGlMesh
+            _v4EyelidRimsMesh = rimsMesh
+            blossomEyelidRimsMesh = rimsMesh
+            val mouthRes = classicHead[6] as BlossomFaceHairV4Builder.MouthInteriorBuildResult
+            _v4MouthInteriorResult = mouthRes
+            blossomMouthInteriorMesh = mouthRes.mesh
+            blossomMouthInteriorJawWeights = mouthRes.jawWeights
+
+            val (headRig, headNeckBeta) = BlossomParallelWorkers.runPair(
+                taskA = {
+                    BlossomUpperBodyBuilder.buildHeadRigCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        eyesMesh = blossomEyesMesh,
+                        hairMesh = blossomHairMesh,
+                        hairWispsMesh = blossomHairWispsMesh,
+                        eyelashesMesh = blossomEyelashesMesh
+                    )
+                },
+                taskB = {
+                    BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                        bodyMesh = blossomBodyMesh,
+                        headMesh = blossomHeadMesh,
+                        hairMesh = baseHair
+                    )
+                }
+            )
+            blossomHeadRigCache = headRig
+            blossomHeadNeckHairBetaCache = headNeckBeta
+        }
 
         // v64.0 Front-to-back opaque draw order maximizes GPU Early-Z rejection in vulva close-up
         // (eliminating shaded overdraw of occluded body pixels behind vulva patch, breasts & limbs)
@@ -1741,7 +2013,7 @@ class VulvaAnatomySceneMesh(
                             }
                             blossomEyelidRimsMesh = v81EyelidRimsMesh!!
                         } else {
-                            blossomEyelidRimsMesh = v4EyelidRimsMesh
+                            blossomEyelidRimsMesh = v4EyelidRimsMesh()
                         }
                         if (useV84Original && !state.betaV4MouthAndJaw) {
                             if (v84OrigMouthInteriorResult == null) {
@@ -1789,8 +2061,9 @@ class VulvaAnatomySceneMesh(
                             blossomMouthInteriorMesh = v81MouthInteriorResult!!.mesh
                             blossomMouthInteriorJawWeights = v81MouthInteriorResult!!.jawWeights
                         } else {
-                            blossomMouthInteriorMesh = v4MouthInteriorResult.mesh
-                            blossomMouthInteriorJawWeights = v4MouthInteriorResult.jawWeights
+                            val v4Mouth = v4MouthInteriorResult()
+                            blossomMouthInteriorMesh = v4Mouth.mesh
+                            blossomMouthInteriorJawWeights = v4Mouth.jawWeights
                         }
                     }
                     if (useMakeHuman) {
@@ -1889,8 +2162,8 @@ class VulvaAnatomySceneMesh(
                         blossomHairMesh = v83HairMesh!!
                         blossomHairWispsMesh = v83HairWispsMesh!!
                     } else {
-                        blossomHairMesh = baselineHairMesh
-                        blossomHairWispsMesh = baselineHairWispsMesh
+                        blossomHairMesh = baselineHairMesh()
+                        blossomHairWispsMesh = baselineHairWispsMesh()
                     }
                     blossomHairMeshes = listOf(blossomHairMesh)
                     blossomHairWispMeshes = listOf(blossomHairWispsMesh)
@@ -1937,13 +2210,20 @@ class VulvaAnatomySceneMesh(
                 if (v4HeadMeshChanged) {
                     val savedBaseHair = blossomHeadNeckHairBetaCache.baseHairVertexData
                     val savedBetaHair = blossomHeadNeckHairBetaCache.betaHairVertexData
+                    val betaHairSrc = if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair && !useV83HairFraming) {
+                        baselineHairMesh()
+                    } else {
+                        blossomHairMesh
+                    }
                     blossomHeadNeckHairBetaCache = BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
                         bodyMesh = blossomBodyMesh,
                         headMesh = blossomHeadMesh,
-                        hairMesh = baselineHairMesh
+                        hairMesh = betaHairSrc
                     ).also {
-                        System.arraycopy(savedBaseHair, 0, it.baseHairVertexData, 0, savedBaseHair.size)
-                        it.betaHairVertexData = savedBetaHair
+                        if (savedBaseHair.size == it.baseHairVertexData.size) {
+                            System.arraycopy(savedBaseHair, 0, it.baseHairVertexData, 0, savedBaseHair.size)
+                            it.betaHairVertexData = savedBetaHair
+                        }
                     }
                     if (state.betaSmoothNeckSeam && !useV84Head) {
                         BlossomUpperBodyBuilder.applyNeckSeamBeta(
@@ -1960,8 +2240,16 @@ class VulvaAnatomySceneMesh(
                 }
                 if (v4HairChanged && !state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair) {
                     if (!useV83HairFraming) {
+                        val baseHair = baselineHairMesh()
+                        if (blossomHeadNeckHairBetaCache.baseHairVertexData.size != baseHair.vertexData.size) {
+                            blossomHeadNeckHairBetaCache = BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                                bodyMesh = blossomBodyMesh,
+                                headMesh = blossomHeadMesh,
+                                hairMesh = baseHair
+                            )
+                        }
                         BlossomUpperBodyBuilder.applyHairBeta(
-                            hairMesh = baselineHairMesh,
+                            hairMesh = baseHair,
                             headRigCache = blossomHeadRigCache,
                             betaCache = blossomHeadNeckHairBetaCache,
                             enabled = state.betaSoftHair
@@ -2006,8 +2294,16 @@ class VulvaAnatomySceneMesh(
             }
             if (state.betaSoftHair != lastBetaSoftHair) {
                 if (!state.betaV4SculptedHair && !state.betaV5NaturalHair && !useV84Hair && !useV83HairFraming) {
+                    val baseHair = baselineHairMesh()
+                    if (blossomHeadNeckHairBetaCache.baseHairVertexData.size != baseHair.vertexData.size) {
+                        blossomHeadNeckHairBetaCache = BlossomUpperBodyBuilder.buildHeadNeckHairBetaCache(
+                            bodyMesh = blossomBodyMesh,
+                            headMesh = blossomHeadMesh,
+                            hairMesh = baseHair
+                        )
+                    }
                     BlossomUpperBodyBuilder.applyHairBeta(
-                        hairMesh = baselineHairMesh,
+                        hairMesh = baseHair,
                         headRigCache = blossomHeadRigCache,
                         betaCache = blossomHeadNeckHairBetaCache,
                         enabled = state.betaSoftHair
@@ -2082,9 +2378,11 @@ class VulvaAnatomySceneMesh(
                         lastVulvaSelfSpreadPose > SELF_SPREAD_INDENT_POSE_START - 0.01f))
             val effectiveEngorgement = resolveClitoralEngorgement(state)
             if (!vulvaNeedsUpdate && state.canalToy != 0 &&
-                (state.canalToyBuzz != lastCanalToyBuzz || state.canalToyStain != lastCanalToyStain)
+                (state.canalToyBuzz != lastCanalToyBuzz || state.canalToyStain != lastCanalToyStain ||
+                    state.canalToyWet != lastCanalToyWet || state.canalToyWetReach != lastCanalToyWetReach ||
+                    state.canalToyThrob != lastCanalToyThrob)
             ) {
-                // Vibrating, or the tampon's stain growing: only the item changes.
+                // Vibrating, the tampon's stain growing, getting wetter or throbbing: only the item changes.
                 updateCanalToy(state)
             }
             if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle) {
@@ -2102,6 +2400,7 @@ class VulvaAnatomySceneMesh(
                         ))
                 updateBlossomVulvaPatch(state, commitPatch = !deferPatchCommit)
                 updateVaginalCanal(state)
+                updateRectum(state)
                 updateSpeculum(state)
                 updateCanalToy(state)
                 updateClitoralGlans(state, includeLithotomy = true)
@@ -2124,17 +2423,32 @@ class VulvaAnatomySceneMesh(
                 lastGlansEngorgement = effectiveEngorgement
             }
 
+            val allFoursChanged = state.allFoursMode != lastAppliedAllFoursMode
+            if (allFoursChanged) {
+                blossomDrapeMeshes = if (state.allFoursMode) {
+                    val afMesh = allFoursExamCushionMesh ?: BlossomBodyBuilder.buildAllFoursExamCushionMesh(
+                        buildIndices = ::buildGridIndices,
+                        computeNormals = ::computeGridNormals
+                    ).also { allFoursExamCushionMesh = it }
+                    listOf(afMesh)
+                } else {
+                    listOf(examCushionMesh)
+                }
+            }
             val asymmetryChanged = state.astra.asymmetry != lastAstraAsymmetry
-            val breastsChanged = asymmetryChanged || state.astra.chestBlend != lastChestBlend ||
+            val breastStructureChanged = asymmetryChanged ||
+                allFoursChanged ||
+                state.astra.chestBlend != lastChestBlend ||
+                state.breastSize != lastAppliedBreastSize ||
+                state.betaBreastSizeBoost != lastAppliedBreastSizeBoost
+            val breastsChanged = breastStructureChanged ||
                 (state.astra.chestBlend && state.selfSpreadPose != lastAppliedSelfSpreadPose) ||
                 state.leftBreastX != lastAppliedBreastLeftX ||
                 state.leftBreastY != lastAppliedBreastLeftY ||
                 state.rightBreastX != lastAppliedBreastRightX ||
-                state.rightBreastY != lastAppliedBreastRightY ||
-                state.breastSize != lastAppliedBreastSize ||
-                state.betaBreastSizeBoost != lastAppliedBreastSizeBoost
+                state.rightBreastY != lastAppliedBreastRightY
             if (breastsChanged) {
-                updateBlossomBreasts(state)
+                updateBlossomBreasts(state, structureChanged = breastStructureChanged)
                 lastAstraAsymmetry = state.astra.asymmetry
                 lastChestBlend = state.astra.chestBlend
                 lastAppliedBreastLeftX = state.leftBreastX
@@ -2213,7 +2527,7 @@ class VulvaAnatomySceneMesh(
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend
-            val legsChanged = legsSpreadChanged || kneeShiftChanged || toesChanged ||
+            val legsChanged = allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
                 gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged ||
@@ -2227,7 +2541,8 @@ class VulvaAnatomySceneMesh(
             var nailsMeshDirty = false
 
             if (legsChanged || glutesChanged) {
-                val legsAtExactRest = abs(state.leftLegSpread) < 1e-4f &&
+                val legsAtExactRest = !state.allFoursMode &&
+                    abs(state.leftLegSpread) < 1e-4f &&
                     abs(state.rightLegSpread) < 1e-4f &&
                     abs(state.leftKneeShift) < 1e-4f &&
                     abs(state.rightKneeShift) < 1e-4f &&
@@ -2290,7 +2605,8 @@ class VulvaAnatomySceneMesh(
                     useJointVolumePreservation = state.betaRealismJointVolumePreservation,
                     inferomedialGlutealVolumeStrength = effInfGluteVolStrength,
                     useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
-                    diagDeformStage = effDiagDeformStage
+                    diagDeformStage = effDiagDeformStage,
+                    allFoursMode = state.allFoursMode
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f
@@ -2336,7 +2652,9 @@ class VulvaAnatomySceneMesh(
                             )
                         )
                     )
-                    val normalStrength = if ((state.betaRealismFullFrontThigh || state.betaRealismKneeDeformationCorrection) && (!legsAtExactRest || !glutesNowZero)) {
+                    val normalStrength = if (state.allFoursMode) {
+                        1f
+                    } else if ((state.betaRealismFullFrontThigh || state.betaRealismKneeDeformationCorrection) && (!legsAtExactRest || !glutesNowZero)) {
                         (poseMag / 0.25f).coerceIn(0f, 1f)
                     } else 0f
                     BlossomLegIkRig.applyPelvicThighGeometricNormals(
@@ -2432,7 +2750,8 @@ class VulvaAnatomySceneMesh(
                         useUpperThighPivot = state.betaRealismUpperThighPivot,
                         useFullFrontThigh = state.betaRealismFullFrontThigh,
                         leftExtend = state.leftLegExtend,
-                        rightExtend = state.rightLegExtend
+                        rightExtend = state.rightLegExtend,
+                        allFoursMode = state.allFoursMode
                     )
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -2516,7 +2835,7 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
-            val armPoseNeedsUpdate = state.astra.hands != lastAstraHands || asymmetryChanged ||
+            val armPoseNeedsUpdate = allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -2589,7 +2908,8 @@ class VulvaAnatomySceneMesh(
                         commitNails = false,
                         leftContactTarget = leftContact,
                         rightContactTarget = rightContact,
-                        useJointVolumePreservation = state.betaRealismJointVolumePreservation
+                        useJointVolumePreservation = state.betaRealismJointVolumePreservation,
+                        allFoursMode = state.allFoursMode
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -2652,7 +2972,8 @@ class VulvaAnatomySceneMesh(
                         leftFromPose = state.leftArmFromPose,
                         leftTransition = state.leftArmTransition,
                         rightFromPose = state.rightArmFromPose,
-                        rightTransition = state.rightArmTransition
+                        rightTransition = state.rightArmTransition,
+                        allFoursMode = state.allFoursMode
                     )
                 }
                 bodyMeshDirty = true
@@ -2687,6 +3008,7 @@ class VulvaAnatomySceneMesh(
                 lastAppliedClitoralRubAngleRad = state.clitoralRubAngleRad
                 lastAppliedClitoralRubRadiusScale = state.clitoralRubRadiusScale
             }
+            if (armPoseNeedsUpdate || breastTailDirty) followBreastTailToArms()
             if (state.headTurn != lastAppliedHeadTurn ||
                 state.headPitch != lastAppliedHeadPitch ||
                 state.eyeBlink != lastAppliedEyeBlink ||
@@ -2695,6 +3017,8 @@ class VulvaAnatomySceneMesh(
                 state.eyeGazeX != lastAppliedEyeGazeX ||
                 state.eyeGazeY != lastAppliedEyeGazeY ||
                 state.headRollOffset != lastAppliedHeadRollOffset ||
+                state.hairSwayX != lastAppliedHairSwayX ||
+                state.hairSwayY != lastAppliedHairSwayY ||
                 state.faceWarmth != lastAppliedFaceWarmth ||
                 state.faceBrow != lastAppliedFaceBrow ||
                 state.faceLipSoft != lastAppliedFaceLipSoft ||
@@ -2728,7 +3052,9 @@ class VulvaAnatomySceneMesh(
                     eyelidRimsMesh = if (lastUsedMakeHuman) null else if (state.betaV4EyesAndEyelids || state.betaV5PortraitFace || state.betaV81EyelidAndEyeRealism || state.betaV82EyelidEyeIntegration || state.betaV83AnatomicalFaceSculpt || state.betaV84CraniofacialSdf) blossomEyelidRimsMesh else null,
                     mouthInteriorMesh = if (lastUsedMakeHuman) null else if (state.betaV4MouthAndJaw || state.betaV5PortraitFace || state.betaV81NoseAndLipMouth || state.betaV82OpenMouthAndSkin || state.betaV83AnatomicalFaceSculpt || state.betaV84CraniofacialSdf) blossomMouthInteriorMesh else null,
                     softRestingEyes = state.betaRealismSoftRestingEyes && !lastUsedMakeHuman,
-                    commitBody = false
+                    commitBody = false,
+                    hairSwayX = state.hairSwayX,
+                    hairSwayY = state.hairSwayY
                 )
                 if (blossomHeadRigCache.lastCallModifiedBody) {
                     bodyMeshDirty = true
@@ -2741,6 +3067,8 @@ class VulvaAnatomySceneMesh(
                 lastAppliedEyeGazeX = state.eyeGazeX
                 lastAppliedEyeGazeY = state.eyeGazeY
                 lastAppliedHeadRollOffset = state.headRollOffset
+                lastAppliedHairSwayX = state.hairSwayX
+                lastAppliedHairSwayY = state.hairSwayY
                 lastAppliedFaceWarmth = state.faceWarmth
                 lastAppliedFaceBrow = state.faceBrow
                 lastAppliedFaceLipSoft = state.faceLipSoft
@@ -2826,7 +3154,8 @@ class VulvaAnatomySceneMesh(
                             useUpperThighPivot = state.betaRealismUpperThighPivot,
                             useFullFrontThigh = state.betaRealismFullFrontThigh,
                             leftExtend = state.leftLegExtend,
-                            rightExtend = state.rightLegExtend
+                            rightExtend = state.rightLegExtend,
+                            allFoursMode = state.allFoursMode
                         )
                     } else {
                         null
@@ -2928,6 +3257,7 @@ class VulvaAnatomySceneMesh(
                 BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
                 BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
+            if (state.showButtPlug || rectumVisible) updateRectum(state)
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
@@ -2961,6 +3291,7 @@ class VulvaAnatomySceneMesh(
                 }
                 lastAppliedBraShow = state.showBra
             }
+            lastAppliedAllFoursMode = state.allFoursMode
         } else {
             if (blossomBraMeshes.isNotEmpty()) {
                 blossomBraMeshes = emptyList()
@@ -3043,6 +3374,7 @@ class VulvaAnatomySceneMesh(
                 BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
                 BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
+            if (state.showButtPlug || rectumVisible) updateRectum(state, includeLithotomy = false)
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
@@ -3112,6 +3444,8 @@ class VulvaAnatomySceneMesh(
         lastVulvaRealism = state.vulvaRealism
         lastLabiaPull[0] = state.leftPullX; lastLabiaPull[1] = state.leftPullY; lastLabiaPull[2] = state.leftPullAnchorY
         lastLabiaPull[3] = state.rightPullX; lastLabiaPull[4] = state.rightPullY; lastLabiaPull[5] = state.rightPullAnchorY
+        lastLabiaPull[6] = state.leftPull2X; lastLabiaPull[7] = state.leftPull2Y; lastLabiaPull[8] = state.leftPull2AnchorY
+        lastLabiaPull[9] = state.rightPull2X; lastLabiaPull[10] = state.rightPull2Y; lastLabiaPull[11] = state.rightPull2AnchorY
         lastVulvaBetaV3IntroitusRoundness = state.betaV3IntroitusRoundness
         lastVulvaButtPlugShow = state.showButtPlug
         lastVulvaButtPlugWithdraw = state.buttPlugWithdraw
@@ -3126,13 +3460,263 @@ class VulvaAnatomySceneMesh(
         lastVulvaRubScale = if (rubW > 1e-5f) state.clitoralRubRadiusScale else 0f
     }
 
-    private fun updateBlossomBreasts(s: VulvaDeformationState) {
+    private fun updateBlossomBreasts(s: VulvaDeformationState, structureChanged: Boolean = true) {
         BlossomUpperBodyBuilder.updateBlossomBreastsMesh(
             mesh = blossomBreastsMesh,
             cache = blossomBreastsCache,
             state = s,
             computeNormals = ::computeGridNormals
         )
+        val existing = breastTail
+        if (!structureChanged && existing != null) {
+            // Pure breast drag: reuse the static rest body-vertex bindings and refresh only the
+            // displaced base positions/normals in O(tailVerts) instead of rebuilding k-NN (~42ms -> <0.1ms).
+            val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+            val b = blossomBreastsMesh.vertexData
+            val base = existing.base
+            val baseNorm = existing.baseNorm
+            val breastIdx = existing.breast
+            for (j in breastIdx.indices) {
+                val o = breastIdx[j] * stride
+                val j3 = j * 3
+                base[j3] = b[o]
+                base[j3 + 1] = b[o + 1]
+                base[j3 + 2] = b[o + 2]
+                baseNorm[j3] = b[o + 3]
+                baseNorm[j3 + 1] = b[o + 4]
+                baseNorm[j3 + 2] = b[o + 5]
+            }
+            existing.applied = false
+        } else {
+            breastTail = null
+        }
+        breastTailDirty = true
+    }
+
+    /**
+     * The breasts' outer tail reaches up into the front of the armpit, over the body's own skin there. Raising an arm
+     * moves that skin (it partly follows the arm) but not the breasts, so the tail was left standing out of the armpit
+     * or slicing through the moved chest wall in jagged patches. Each tail/upper-lateral breast vertex takes a smooth
+     * 4-nearest inverse-distance-weighted displacement from the skinned body vertices near it at rest, and the flat
+     * zero-dome outer skirt tucks slightly inward along its rest normal when the chest wall moves so it stays cleanly
+     * flush behind the body surface.
+     */
+    internal class BreastTailFollow(
+        val breast: IntArray,
+        val base: FloatArray,
+        val baseNorm: FloatArray,
+        val skirtTuck: FloatArray,
+        val bodyIdx4: IntArray,
+        val bodyW4: FloatArray,
+        val bodyRest4: FloatArray,
+        val weight: FloatArray
+    ) {
+        var applied = false
+    }
+
+    private fun buildBreastTailFollow(): BreastTailFollow? {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = blossomBreastsMesh.vertexData
+        val cache = blossomArmSkinCache
+        val rest = cache.bodyBasePosNorm
+        // Side-split Y-bucketed primitive index over skinned upper-chest/clavicle/armpit candidates:
+        // guarantees mathematically identical 4-NN results to brute-force scan with ~20x fewer distance checks.
+        val yMin = 3.10f
+        val yMax = 4.80f
+        val numBuckets = 32
+        val bucketH = (yMax - yMin) / numBuckets
+        val invBucketH = 1f / bucketH
+        val totalBuckets = numBuckets * 2 // [0..31] = left (x < 0), [32..63] = right (x >= 0)
+        val counts = IntArray(totalBuckets)
+        var totalCand = 0
+        for (k in cache.bodyVertIndices.indices) {
+            val rx = rest[k * 6]
+            val ry = rest[k * 6 + 1]
+            if (abs(rx) in 0.40f..1.72f && ry in yMin..yMax) {
+                val yb = ((ry - yMin) * invBucketH).toInt().coerceIn(0, numBuckets - 1)
+                val sb = if (rx >= 0f) numBuckets + yb else yb
+                counts[sb]++
+                totalCand++
+            }
+        }
+        if (totalCand == 0) return null
+        val offsets = IntArray(totalBuckets + 1)
+        for (sb in 0 until totalBuckets) offsets[sb + 1] = offsets[sb] + counts[sb]
+        val cursor = offsets.copyOf(totalBuckets)
+        val candK = IntArray(totalCand)
+        val candX = FloatArray(totalCand)
+        val candY = FloatArray(totalCand)
+        val candZ = FloatArray(totalCand)
+        for (k in cache.bodyVertIndices.indices) {
+            val r6 = k * 6
+            val rx = rest[r6]
+            val ry = rest[r6 + 1]
+            if (abs(rx) in 0.40f..1.72f && ry in yMin..yMax) {
+                val yb = ((ry - yMin) * invBucketH).toInt().coerceIn(0, numBuckets - 1)
+                val sb = if (rx >= 0f) numBuckets + yb else yb
+                val dst = cursor[sb]++
+                candK[dst] = k
+                candX[dst] = rx
+                candY[dst] = ry
+                candZ[dst] = rest[r6 + 2]
+            }
+        }
+
+        val leftVerts = blossomBreastsCache.left.count
+        val leftEdgeR = blossomBreastsCache.left.edgeR
+        val rightEdgeR = blossomBreastsCache.right.edgeR
+        val maxVerts = blossomBreastsMesh.vertexCount
+        val bi = IntArray(maxVerts)
+        val bw = FloatArray(maxVerts)
+        val bTuck = FloatArray(maxVerts)
+        val bIdx4 = IntArray(maxVerts * 4)
+        val bW4 = FloatArray(maxVerts * 4)
+        val bRest4 = FloatArray(maxVerts * 12)
+        var outCount = 0
+        val topK = IntArray(4)
+        val topD = FloatArray(4)
+        val tmpW = FloatArray(4)
+
+        fun scanBucket(sb: Int, x: Float, y: Float, z: Float) {
+            val start = offsets[sb]
+            val end = offsets[sb + 1]
+            var idx = start
+            while (idx < end) {
+                val dx = candX[idx] - x
+                val dy = candY[idx] - y
+                val dz = candZ[idx] - z
+                val dd = dx * dx + dy * dy + dz * dz
+                if (dd < topD[3]) {
+                    var pos = 3
+                    while (pos > 0 && dd < topD[pos - 1]) {
+                        topD[pos] = topD[pos - 1]; topK[pos] = topK[pos - 1]
+                        pos--
+                    }
+                    topD[pos] = dd; topK[pos] = candK[idx]
+                }
+                idx++
+            }
+        }
+
+        for (i in 0 until maxVerts) {
+            val o = i * stride
+            val x = b[o]; val y = b[o + 1]; val z = b[o + 2]
+            val ax = abs(x)
+            val latRegion = smoothStep(0.76f, 1.02f, ax) * smoothStep(3.22f, 3.58f, y)
+            val supRegion = smoothStep(0.46f, 0.78f, ax) * smoothStep(4.02f, 4.30f, y)
+            val region = max(latRegion, supRegion)
+            if (region <= 0.001f) continue
+            topK[0] = -1; topK[1] = -1; topK[2] = -1; topK[3] = -1
+            topD[0] = Float.MAX_VALUE; topD[1] = Float.MAX_VALUE; topD[2] = Float.MAX_VALUE; topD[3] = Float.MAX_VALUE
+
+            val sideOff = if (x >= 0f) numBuckets else 0
+            val b0 = ((y - yMin) * invBucketH).toInt().coerceIn(0, numBuckets - 1)
+            scanBucket(sideOff + b0, x, y, z)
+            var r = 1
+            while (b0 - r >= 0 || b0 + r < numBuckets) {
+                if (topK[3] >= 0) {
+                    val minDy = (r - 1) * bucketH
+                    if (minDy * minDy >= topD[3]) break
+                }
+                if (b0 - r >= 0) scanBucket(sideOff + b0 - r, x, y, z)
+                if (b0 + r < numBuckets) scanBucket(sideOff + b0 + r, x, y, z)
+                r++
+            }
+            if (topK[0] < 0) continue
+            val w = region * (1f - smoothStep(0.14f, 0.30f, sqrt(topD[0])))
+            if (w <= 0.001f) continue
+            var wSum = 0f
+            for (m in 0..3) {
+                if (topK[m] >= 0) {
+                    val wi = 1f / (topD[m] + 0.0016f)
+                    tmpW[m] = wi
+                    wSum += wi
+                } else {
+                    topK[m] = topK[0]
+                    tmpW[m] = 0f
+                }
+            }
+            val invWSum = 1f / wSum.coerceAtLeast(1e-6f)
+            val edgeR = if (i < leftVerts) leftEdgeR[i] else rightEdgeR[i - leftVerts]
+            val j = outCount++
+            bi[j] = i
+            bw[j] = w
+            bTuck[j] = smoothStep(0.60f, 0.86f, edgeR)
+            val j4 = j * 4
+            val j12 = j * 12
+            for (m in 0..3) {
+                val km = topK[m]
+                bIdx4[j4 + m] = cache.bodyVertIndices[km]
+                bW4[j4 + m] = tmpW[m] * invWSum
+                val km6 = km * 6
+                val r3 = j12 + m * 3
+                bRest4[r3] = rest[km6]
+                bRest4[r3 + 1] = rest[km6 + 1]
+                bRest4[r3 + 2] = rest[km6 + 2]
+            }
+        }
+        if (outCount == 0) return null
+        val base = FloatArray(outCount * 3)
+        val baseNorm = FloatArray(outCount * 3)
+        for (j in 0 until outCount) {
+            val o = bi[j] * stride
+            val j3 = j * 3
+            base[j3] = b[o]
+            base[j3 + 1] = b[o + 1]
+            base[j3 + 2] = b[o + 2]
+            baseNorm[j3] = b[o + 3]
+            baseNorm[j3 + 1] = b[o + 4]
+            baseNorm[j3 + 2] = b[o + 5]
+        }
+        return BreastTailFollow(
+            breast = bi.copyOf(outCount),
+            base = base,
+            baseNorm = baseNorm,
+            skirtTuck = bTuck.copyOf(outCount),
+            bodyIdx4 = bIdx4.copyOf(outCount * 4),
+            bodyW4 = bW4.copyOf(outCount * 4),
+            bodyRest4 = bRest4.copyOf(outCount * 12),
+            weight = bw.copyOf(outCount)
+        )
+    }
+
+    private fun followBreastTailToArms() {
+        breastTailDirty = false
+        val tail = breastTail ?: buildBreastTailFollow()?.also { breastTail = it } ?: return
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = blossomBreastsMesh.vertexData
+        val body = blossomBodyMesh.vertexData
+        var moved = false
+        for (j in tail.breast.indices) {
+            val o = tail.breast[j] * stride
+            val w = tail.weight[j]
+            val j4 = j * 4
+            val j12 = j * 12
+            var dx = 0f; var dy = 0f; var dz = 0f
+            for (m in 0..3) {
+                val q = tail.bodyIdx4[j4 + m] * stride
+                val wm = tail.bodyW4[j4 + m]
+                val r = j12 + m * 3
+                dx += (body[q] - tail.bodyRest4[r]) * wm
+                dy += (body[q + 1] - tail.bodyRest4[r + 1]) * wm
+                dz += (body[q + 2] - tail.bodyRest4[r + 2]) * wm
+            }
+            dx *= w; dy *= w; dz *= w
+            val dispLen = sqrt(dx * dx + dy * dy + dz * dz)
+            if (dispLen > 1e-6f) moved = true
+            val tuck = tail.skirtTuck[j]
+            if (tuck > 0.001f && dispLen > 0.001f) {
+                val inset = -0.034f * tuck * smoothStep(0.002f, 0.032f, dispLen)
+                dx += tail.baseNorm[j * 3] * inset
+                dy += tail.baseNorm[j * 3 + 1] * inset
+                dz += tail.baseNorm[j * 3 + 2] * inset
+            }
+            b[o] = tail.base[j * 3] + dx
+            b[o + 1] = tail.base[j * 3 + 1] + dy
+            b[o + 2] = tail.base[j * 3 + 2] + dz
+        }
+        if (moved || tail.applied) blossomBreastsMesh.commitVertices()
+        tail.applied = moved
     }
 
     // -------------------------------------------------------------------------
@@ -3296,10 +3880,9 @@ class VulvaAnatomySceneMesh(
 
     /** Where the experimental local pull carries the skin at (x0, y0). */
     internal fun labiaPullForwardForTest(x0: Float, y0: Float, s: VulvaDeformationState): FloatArray {
-        syncDetailFrameParams(s)
-        val p = detailFrameParams
-        val g = labiaPullWeight(x0, y0, p)
-        return floatArrayOf(x0 + (if (x0 < 0f) p.pullLX else p.pullRX) * g, y0 + (if (x0 < 0f) p.pullLY else p.pullRY) * g)
+        val out = FloatArray(2)
+        labiaPullForward(x0, y0, syncDetailFrameParams(s), out)
+        return out
     }
 
     internal fun getVulvaPatchEdgeRForTest(): FloatArray = baselineVulvaPatchCache.edgeR.copyOf()
@@ -3384,10 +3967,8 @@ class VulvaAnatomySceneMesh(
             p.rubDragX = p.rubX * RUB_DRAG_GAIN
             p.rubDragY = (p.rubY - 0.278f) * RUB_DRAG_GAIN
         }
-        p.pullActive = s.vulvaRealism.pullUnderFinger &&
-            (abs(s.leftPullX) + abs(s.leftPullY) + abs(s.rightPullX) + abs(s.rightPullY)) > 1e-6f
-        p.pullLX = s.leftPullX; p.pullLY = s.leftPullY; p.pullLA = s.leftPullAnchorY
-        p.pullRX = s.rightPullX; p.pullRY = s.rightPullY; p.pullRA = s.rightPullAnchorY
+        p.pullLN = 0
+        p.pullRN = 0
         val partBase = when {
             s.showSpeculum -> SPECULUM_PART
             // The vibrator and dildo, about as wide as the speculum's blades, part them a little less.
@@ -3397,16 +3978,22 @@ class VulvaAnatomySceneMesh(
         if (partBase > 0f) {
             // The blades hold the labia apart where they pass: a local parting around the opening, on top of whatever
             // the hands are doing. The spread itself (and so its elastic limits) is left alone; parted labia need less.
+            // It stays at the opening whatever the fingers do, so the labia can be held open there and stretched
+            // higher up (to reach the clitoris) at once.
             val inner = ((s.leftInner + s.rightInner) * 0.5f).coerceIn(0f, 1f)
             val part = partBase * (1f - smoothStep(0f, SPECULUM_PART_SPREAD, inner))
             if (part > 0f) {
-                if (abs(s.leftPullX) + abs(s.leftPullY) < 1e-6f) p.pullLA = SPECULUM_PART_ANCHOR_Y
-                if (abs(s.rightPullX) + abs(s.rightPullY) < 1e-6f) p.pullRA = SPECULUM_PART_ANCHOR_Y
-                p.pullLX -= part
-                p.pullRX += part
-                p.pullActive = true
+                p.pullLN = addPull(p.pullL, p.pullLN, -part, 0f, SPECULUM_PART_ANCHOR_Y)
+                p.pullRN = addPull(p.pullR, p.pullRN, part, 0f, SPECULUM_PART_ANCHOR_Y)
             }
         }
+        if (s.vulvaRealism.pullUnderFinger) {
+            p.pullLN = addPull(p.pullL, p.pullLN, s.leftPullX, s.leftPullY, s.leftPullAnchorY)
+            p.pullLN = addPull(p.pullL, p.pullLN, s.leftPull2X, s.leftPull2Y, s.leftPull2AnchorY)
+            p.pullRN = addPull(p.pullR, p.pullRN, s.rightPullX, s.rightPullY, s.rightPullAnchorY)
+            p.pullRN = addPull(p.pullR, p.pullRN, s.rightPull2X, s.rightPull2Y, s.rightPull2AnchorY)
+        }
+        p.pullActive = p.pullLN > 0 || p.pullRN > 0
         val cVal = if (s.betaV2AdjustableVestibularConcavity) s.betaV2VestibularConcavity.coerceIn(0f, 1f) else 1f
         p.concavityC = cVal
         p.concavityReduce = 1f - cVal
@@ -3448,9 +4035,11 @@ class VulvaAnatomySceneMesh(
         s: VulvaDeformationState,
         p: VulvaDetailFrameParams,
         out: VulvaSurfaceSample = scratchDetailSample,
-        computeMaterial: Boolean = true
+        computeMaterial: Boolean = true,
+        work: VulvaDetailWork = detailWork,
+        pullScratch: FloatArray = pullSourceScratch
     ): VulvaSurfaceSample {
-        val w = detailWork
+        val w = work
         // Round 5: while rubbing, the hood and the tops of the labia travel with the fingers — the surface here shows
         // the rest skin from where it was dragged from (the pad dent itself stays at the true position)
         w.rubTrueX = xIn
@@ -3460,10 +4049,9 @@ class VulvaAnatomySceneMesh(
         var y = yIn - p.rubDragY * dragG
         if (p.pullActive) {
             // Experimental local pull: show the skin from where the finger dragged it from.
-            val src = pullSourceScratch
-            labiaPullSource(xIn, yIn, p, src)
-            x += src[0] - xIn
-            y += src[1] - yIn
+            labiaPullSource(xIn, yIn, p, pullScratch)
+            x += pullScratch[0] - xIn
+            y += pullScratch[1] - yIn
         }
 
         val tArch = ((y + 0.54f) * (1f / 1.06f)).coerceIn(0f, 1f)
@@ -3786,7 +4374,9 @@ class VulvaAnatomySceneMesh(
     /** How much of the fingers' offset the skin at (x, y) follows: most on the hood, a little at the labia tops. */
     private fun labiaPullChanged(s: VulvaDeformationState): Boolean =
         s.leftPullX != lastLabiaPull[0] || s.leftPullY != lastLabiaPull[1] || s.leftPullAnchorY != lastLabiaPull[2] ||
-            s.rightPullX != lastLabiaPull[3] || s.rightPullY != lastLabiaPull[4] || s.rightPullAnchorY != lastLabiaPull[5]
+            s.rightPullX != lastLabiaPull[3] || s.rightPullY != lastLabiaPull[4] || s.rightPullAnchorY != lastLabiaPull[5] ||
+            s.leftPull2X != lastLabiaPull[6] || s.leftPull2Y != lastLabiaPull[7] || s.leftPull2AnchorY != lastLabiaPull[8] ||
+            s.rightPull2X != lastLabiaPull[9] || s.rightPull2Y != lastLabiaPull[10] || s.rightPull2AnchorY != lastLabiaPull[11]
 
     /**
      * Experimental local pull: how much of a side's pull the skin at (x, y) follows. Strongest along the labium at
@@ -3800,8 +4390,16 @@ class VulvaAnatomySceneMesh(
      */
     private fun labiaPullSource(x: Float, y: Float, p: VulvaDetailFrameParams, out: FloatArray) {
         out[0] = x; out[1] = y
-        val px = if (x < 0f) p.pullLX else p.pullRX
-        val py = if (x < 0f) p.pullLY else p.pullRY
+        val left = x < 0f
+        val pulls = if (left) p.pullL else p.pullR
+        val n = if (left) p.pullLN else p.pullRN
+        // The pulls are applied in turn, so their inverses are undone in the reverse order.
+        for (k in n - 1 downTo 0) labiaPullSourceOne(out[0], out[1], pulls[3 * k], pulls[3 * k + 1], pulls[3 * k + 2], out)
+    }
+
+    /** One pull's inverse (see [labiaPullSource]); [x] keeps its side. */
+    private fun labiaPullSourceOne(x: Float, y: Float, px: Float, py: Float, anchor: Float, out: FloatArray) {
+        out[0] = x; out[1] = y
         if (px == 0f && py == 0f) return
         // Skin moves at most |pull| from where it starts, so points further than that outside the weight's support stay.
         if (abs(x) > LABIA_PULL_OUTER_X + abs(px) || y > LABIA_PULL_TOP_Y + abs(py) || y < LABIA_PULL_BOTTOM_Y - abs(py)) return
@@ -3811,7 +4409,7 @@ class VulvaAnatomySceneMesh(
             val mid = (lo + hi) * 0.5f
             val sx = x - px * mid
             // Each side's pull only carries that side's skin: a source across the midline gets no weight.
-            val g = if (sx * x > 0f) labiaPullWeight(sx, y - py * mid, p) else 0f
+            val g = if (sx * x > 0f) labiaPullWeightAt(sx, y - py * mid, anchor) else 0f
             if (mid < g) lo = mid else hi = mid
         }
         val g = (lo + hi) * 0.5f
@@ -3819,10 +4417,31 @@ class VulvaAnatomySceneMesh(
         out[1] = y - py * g
     }
 
-    private fun labiaPullWeight(x: Float, y: Float, p: VulvaDetailFrameParams): Float {
+    /** Where the local pulls carry the skin at ([x0], [y0]): each of that side's pulls in turn. */
+    private fun labiaPullForward(x0: Float, y0: Float, p: VulvaDetailFrameParams, out: FloatArray) {
+        var x = x0
+        var y = y0
+        val left = x0 < 0f
+        val pulls = if (left) p.pullL else p.pullR
+        val n = if (left) p.pullLN else p.pullRN
+        for (k in 0 until n) {
+            val g = if (x * x0 > 0f) labiaPullWeightAt(x, y, pulls[3 * k + 2]) else 0f
+            x += pulls[3 * k] * g
+            y += pulls[3 * k + 1] * g
+        }
+        out[0] = x; out[1] = y
+    }
+
+    /** Appends a pull (x, y, anchor) to a side's list unless it is nil; returns the new count. */
+    private fun addPull(list: FloatArray, n: Int, px: Float, py: Float, anchor: Float): Int {
+        if (abs(px) + abs(py) <= 1e-6f || n >= 3) return n
+        list[3 * n] = px; list[3 * n + 1] = py; list[3 * n + 2] = anchor
+        return n + 1
+    }
+
+    private fun labiaPullWeightAt(x: Float, y: Float, anchor: Float): Float {
         val ax = abs(x)
         if (ax > LABIA_PULL_OUTER_X || y > LABIA_PULL_TOP_Y || y < LABIA_PULL_BOTTOM_Y) return 0f
-        val anchor = if (x < 0f) p.pullLA else p.pullRA
         val t = (y - anchor) / LABIA_PULL_SIGMA_Y
         val along = fastExpNeg(t * t)
         val attached = smoothStep(LABIA_PULL_TOP_Y, LABIA_PULL_TOP_Y - 0.12f, y) * smoothStep(LABIA_PULL_BOTTOM_Y, LABIA_PULL_BOTTOM_Y + 0.12f, y)
@@ -4577,16 +5196,31 @@ class VulvaAnatomySceneMesh(
     // -------------------------------------------------------------------------
     // BETA: VAGINAL CANAL
     // -------------------------------------------------------------------------
-    private fun skinMeshList(): List<DynamicGlMesh> = if (vaginalCanalVisible) {
-        listOf(
-            glansMesh, blossomVulvaPatchMesh, vaginalCanalMesh, blossomBreastsMesh, blossomPalmsMesh,
-            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
-        )
-    } else {
-        listOf(
-            glansMesh, blossomVulvaPatchMesh, blossomBreastsMesh, blossomPalmsMesh,
-            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
-        )
+    private fun skinMeshList(): List<DynamicGlMesh> = listOfNotNull(
+        glansMesh, blossomVulvaPatchMesh, if (vaginalCanalVisible) vaginalCanalMesh else null,
+        if (rectumVisible) rectumMesh else null, blossomBreastsMesh, blossomPalmsMesh,
+        blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
+    )
+
+    /**
+     * Her rectum behind the anus (see [BlossomRectumBuilder]), from the anus point and outward normal the butt plug
+     * uses, held open round the plug when it is in. Rebuilt only when the anus moves or the plug does.
+     */
+    private fun updateRectum(s: VulvaDeformationState, includeLithotomy: Boolean = true) {
+        val on = s.vulvaRealism.vaginalCanal || s.showButtPlug
+        if (on != rectumVisible) {
+            rectumVisible = on
+            blossomSkinMeshes = skinMeshList()
+        }
+        if (!on) return
+        val anchor = computeButtPlugAnchor(s.copy(buttPlugWithdraw = 0f), includeLithotomy)
+        val plugR = if (s.showButtPlug) BlossomButtPlugBuilder.radiusAtSphincter(s.buttPlugWithdraw) else 0f
+        val lith = if (includeLithotomy) 1f else 0f
+        val l = lastRectum
+        if (l[0] == anchor.cy && l[1] == anchor.cz && l[2] == anchor.ny && l[3] == plugR && l[4] == lith) return
+        l[0] = anchor.cy; l[1] = anchor.cz; l[2] = anchor.ny; l[3] = plugR; l[4] = lith
+        // The plug's anchor sits 0.012 proud of the skin; the anus itself is on it.
+        BlossomRectumBuilder.update(rectumMesh, anchor.cx, anchor.cy, anchor.cz - 0.012f, anchor.ny, anchor.nz, plugR)
     }
 
     /** Builds the clear speculum in the canal's frame (set by [updateVaginalCanal]) and publishes its grip and light. */
@@ -4679,25 +5313,48 @@ class VulvaAnatomySceneMesh(
      */
     private fun creampieNeedsUpdate(s: VulvaDeformationState, skinMoved: Boolean): Boolean {
         val l = lastCreampie
-        if (s.creampieAmount <= 0f) return blossomCreampieMeshes.isNotEmpty()
+        val spurting = s.penisSpurtT >= 0f && s.canalToy == BlossomCanalToyBuilder.PENIS
+        if (s.creampieAmount <= 0f && !spurting) return blossomCreampieMeshes.isNotEmpty()
         return skinMoved || blossomCreampieMeshes.isEmpty() ||
             abs(s.creampieAmount - l[0]) > 0.002f || abs(s.creampieFront - l[1]) > 0.002f ||
-            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - l[3]) > 0.05f
+            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - l[3]) > 0.05f ||
+            (spurting && (s.penisSpurtT != l[4] || s.canalToyInsert != l[5])) || (!spurting && l[4] >= 0f)
     }
 
     /** Builds the "Creampie" pool at the opening and the run down the perineum on the live skin, or clears them. */
     private fun updateCreampie(s: VulvaDeformationState) {
         val l = lastCreampie
         l[0] = s.creampieAmount; l[1] = s.creampieFront; l[2] = s.creampiePulse; l[3] = s.creampiePhase
-        if (s.creampieAmount <= 0f) {
+        val spurt = penisSpurt(s)
+        l[4] = if (spurt != null) s.penisSpurtT else -1f
+        l[5] = s.canalToyInsert
+        if (s.creampieAmount <= 0f && spurt == null) {
             if (blossomCreampieMeshes.isNotEmpty()) blossomCreampieMeshes = emptyList()
             return
         }
         val mesh = creampieMesh ?: BlossomCreampieBuilder.createEmptyMesh().also { creampieMesh = it }
-        BlossomCreampieBuilder.updateMesh(mesh, s.creampieAmount, s.creampieFront, s.creampiePulse, s.creampiePhase) { x, y ->
+        BlossomCreampieBuilder.updateMesh(mesh, s.creampieAmount, s.creampieFront, s.creampiePulse, s.creampiePhase, spurt) { x, y ->
             sampleBodySurfaceZ(x, y, s, true)
         }
         if (blossomCreampieMeshes.isEmpty()) blossomCreampieMeshes = listOf(mesh)
+    }
+
+    /**
+     * The penis coming, for the creampie mesh: its tip and the way it points from the canal's frame, and where a
+     * rope from a tip out in front of her lands (the opening); null when no penis is coming.
+     */
+    private fun penisSpurt(s: VulvaDeformationState): BlossomCreampieBuilder.Spurt? {
+        val frame = speculumFrame ?: return null
+        if (s.penisSpurtT < 0f || s.canalToy != BlossomCanalToyBuilder.PENIS || s.showSpeculum) return null
+        val tip = BlossomCanalToyBuilder.tipDepth(BlossomCanalToyBuilder.PENIS, s.canalToyInsert)
+        val landY = frame.cy - 0.012f
+        return BlossomCreampieBuilder.Spurt(
+            tipX = frame.cx, tipY = frame.cy + frame.dy * tip, tipZ = frame.cz + frame.dz * tip,
+            dirX = 0f, dirY = frame.dy, dirZ = frame.dz,
+            landX = frame.cx, landY = landY, landZ = sampleBodySurfaceZ(frame.cx, landY, s, true) + 0.003f,
+            inside = tip > 0.004f, t = s.penisSpurtT,
+            spurtTimes = BlossomCanalToyBuilder.THROB_TIMES, spurtSizes = BlossomCanalToyBuilder.SPURT_SHARES
+        )
     }
 
     /** Builds the vibrator or tampon in the canal's frame (set by [updateVaginalCanal]) and publishes its grip. */
@@ -4706,6 +5363,9 @@ class VulvaAnatomySceneMesh(
         val kind = if (s.showSpeculum) BlossomCanalToyBuilder.NONE else s.canalToy
         lastCanalToyBuzz = s.canalToyBuzz
         lastCanalToyStain = s.canalToyStain
+        lastCanalToyWet = s.canalToyWet
+        lastCanalToyWetReach = s.canalToyWetReach
+        lastCanalToyThrob = s.canalToyThrob
         if (kind == BlossomCanalToyBuilder.NONE || frame == null) {
             if (blossomCanalToyMeshes.isNotEmpty()) blossomCanalToyMeshes = emptyList()
             BlossomCanalToyBuilder.publishedAnchor = null
@@ -4716,7 +5376,9 @@ class VulvaAnatomySceneMesh(
         BlossomCanalToyBuilder.publishedHandGrip =
             if (BlossomCanalToyBuilder.handGrip(kind, frame, s.canalToyInsert, grip)) grip else null
         val mesh = canalToyMeshByKind[kind] ?: BlossomCanalToyBuilder.createEmptyMesh(kind).also { canalToyMeshByKind[kind] = it }
-        BlossomCanalToyBuilder.updateMesh(mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain)
+        BlossomCanalToyBuilder.updateMesh(
+            mesh, kind, frame, s.canalToyInsert, s.canalToyBuzz, s.canalToyStain, s.canalToyWet, s.canalToyWetReach, s.canalToyThrob
+        )
         BlossomCanalToyBuilder.publishedAnchor = BlossomCanalToyBuilder.anchorFor(kind, frame, s.canalToyInsert, mesh)
         if (blossomCanalToyMeshes.singleOrNull() !== mesh) blossomCanalToyMeshes = listOf(mesh)
     }
@@ -4734,7 +5396,13 @@ class VulvaAnatomySceneMesh(
         val toy = if (spec) BlossomCanalToyBuilder.NONE else s.canalToy
         val on = s.vulvaRealism.vaginalCanal || spec || toy != BlossomCanalToyBuilder.NONE
         // Aroused and stretched round a vibrator or dildo, the canal lengthens (tents) so it can take more of it.
-        val canalLen = if (BlossomCanalToyBuilder.isToy(toy)) CANAL_LENGTH_TOY else CANAL_LENGTH
+        // A penis pushed on past the cervix tents the vault further still, so the canal always runs on past its tip.
+        val canalLen = when {
+            toy == BlossomCanalToyBuilder.PENIS ->
+                max(CANAL_LENGTH_TOY, BlossomCanalToyBuilder.tipDepth(toy, s.canalToyInsert) + CANAL_PAST_PENIS)
+            BlossomCanalToyBuilder.isToy(toy) -> CANAL_LENGTH_TOY
+            else -> CANAL_LENGTH
+        }
         if (on != vaginalCanalVisible) {
             vaginalCanalVisible = on
             blossomSkinMeshes = skinMeshList()
@@ -5469,11 +6137,17 @@ class VulvaAnatomySceneMesh(
         val nonInv = s.betaV2NonInvertingLabiaFold
         val hoodCrestBoost = if (s.betaV2BalancedUpperVulvaDepthWithCrest) 0.014f else 0f
         val detailParams = detailFrameParams
-        val lutMatScratch = archLutMatScratch
         val seamBStart2 = BlossomSdfBodyBuilder.SEAM_B_MAT_FEATHER_START * BlossomSdfBodyBuilder.SEAM_B_MAT_FEATHER_START
-        var archAlphaChanged = !archIndicesInitialized
+        for (k in 0 until workerCount) workerScratches[k].alphaChanged = false
 
-        for (r in 0 until archRows) {
+        BlossomParallelWorkers.parallelFor(archRows, minChunk = 24) { workerIdx, startRow, endRow ->
+            val ws = workerScratches[workerIdx.coerceIn(0, workerCount - 1)]
+            val localDetailSample = ws.detailSample
+            val localDetailWork = ws.detailWork
+            val localPullScratch = ws.pullScratch
+            val lutMatScratch = ws.lutMatScratch
+            var localAlphaChanged = false
+            for (r in startRow until endRow) {
             val arcS = (r.toFloat() / (archRows - 1)) * 2f - 1f
             val absS = abs(arcS)
             val isLeft = arcS < 0f
@@ -5698,9 +6372,13 @@ class VulvaAnatomySceneMesh(
                 val py0 = rowCy + rowOy * lateralOffset
                 // Experimental local pull: the inner labia travel with the skin under the finger (same falloff as the
                 // patch, so the ground sampled under the moved vertex is the skin that moved with it).
-                val pullG = if (detailParams.pullActive) labiaPullWeight(px0, py0, detailParams) else 0f
-                val px = if (pullG > 0f) px0 + (if (px0 < 0f) detailParams.pullLX else detailParams.pullRX) * pullG else px0
-                val py = if (pullG > 0f) py0 + (if (px0 < 0f) detailParams.pullLY else detailParams.pullRY) * pullG else py0
+                var px = px0
+                var py = py0
+                if (detailParams.pullActive) {
+                    labiaPullForward(px0, py0, detailParams, localPullScratch)
+                    px = localPullScratch[0]
+                    py = localPullScratch[1]
+                }
 
                 val seamBlend = smoothStep(seamStart, seamEnd, u)
                 val innerBaseBlend = if (hasBlendS && u < crestU) {
@@ -5714,7 +6392,10 @@ class VulvaAnatomySceneMesh(
                 val bodyLerp = max(max(seamBlend, tipBlendScaled), max(max(innerBaseBlend, alignedRootBlend), seamlessInnerMatBlend)).coerceIn(0f, 1f)
                 val needGroundMat = bodyLerp > 1e-5f
 
-                val groundMat = evaluateVulvaDetailDirect(px, py, s, detailParams, scratchDetailSample, computeMaterial = needGroundMat)
+                val groundMat = evaluateVulvaDetailDirect(
+                    px, py, s, detailParams, localDetailSample,
+                    computeMaterial = needGroundMat, work = localDetailWork, pullScratch = localPullScratch
+                )
                 val needLutMat = needGroundMat && hasSoftArchEdge && includeLithotomy
                 val baseCurveZ = if (includeLithotomy) {
                     activeLut.sampleZAndMat(px, py, needLutMat, lutMatScratch)
@@ -5873,7 +6554,7 @@ class VulvaAnatomySceneMesh(
                 val alphaIdx = rowBaseIdx + c
                 if (labiaHoodArchAlphaData[alphaIdx] != archAlpha) {
                     labiaHoodArchAlphaData[alphaIdx] = archAlpha
-                    archAlphaChanged = true
+                    localAlphaChanged = true
                 }
                 val idx = alphaIdx * DynamicGlMesh.FLOATS_PER_VERTEX
                 if (detailParams.rubW > 1e-5f) {
@@ -5923,6 +6604,15 @@ class VulvaAnatomySceneMesh(
                     data[idx + 8] = archAo
                     data[idx + 9] = archPigment
                 }
+            }
+            }
+            if (localAlphaChanged) ws.alphaChanged = true
+        }
+        var archAlphaChanged = !archIndicesInitialized
+        for (k in 0 until workerCount) {
+            if (workerScratches[k].alphaChanged) {
+                archAlphaChanged = true
+                break
             }
         }
 
@@ -6055,6 +6745,56 @@ class VulvaAnatomySceneMesh(
         val sign = if (flipNormals) -1f else 1f
         val rowStride = cols * stride
         val lastCol = cols - 1
+
+        if (rows >= 32 && cols * rows >= 2048) {
+            BlossomParallelWorkers.parallelFor(rows, minChunk = 16) { _, startR, endR ->
+                for (r in startR until endR) {
+                    val rOff = r * rowStride
+                    val rPrevOff = (if (r > 0) r - 1 else 0) * rowStride
+                    val rNextOff = (if (r < rows - 1) r + 1 else rows - 1) * rowStride
+                    for (c in 0 until cols) {
+                        val cOff = c * stride
+                        val cPrevOff = (if (c > 0) c - 1 else if (wrapU) cols - 2 else 0) * stride
+                        val cNextOff = (if (c < lastCol) c + 1 else if (wrapU) 1 else lastCol) * stride
+
+                        val iL = rOff + cPrevOff
+                        val iR = rOff + cNextOff
+                        val iD = rPrevOff + cOff
+                        val iU = rNextOff + cOff
+
+                        val tx = data[iR] - data[iL]
+                        val ty = data[iR + 1] - data[iL + 1]
+                        val tz = data[iR + 2] - data[iL + 2]
+
+                        val bx = data[iU] - data[iD]
+                        val by = data[iU + 1] - data[iD + 1]
+                        val bz = data[iU + 2] - data[iD + 2]
+
+                        var nx = (ty * bz - tz * by) * sign
+                        var ny = (tz * bx - tx * bz) * sign
+                        var nz = (tx * by - ty * bx) * sign
+
+                        val len = sqrt(nx * nx + ny * ny + nz * nz)
+                        if (len > 1e-5f) {
+                            val invLen = 1f / len
+                            nx *= invLen
+                            ny *= invLen
+                            nz *= invLen
+                        } else {
+                            nx = 0f
+                            ny = 0f
+                            nz = 1f
+                        }
+
+                        val idx = rOff + cOff
+                        data[idx + 3] = nx
+                        data[idx + 4] = ny
+                        data[idx + 5] = nz
+                    }
+                }
+            }
+            return
+        }
 
         for (r in 0 until rows) {
             val rOff = r * rowStride
@@ -6235,6 +6975,8 @@ class VulvaAnatomySceneMesh(
         internal const val CANAL_LENGTH = 0.62f
         /** Its length while a vibrator or dildo is in (about 8.8 cm): tented, as when aroused. */
         internal const val CANAL_LENGTH_TOY = 0.80f
+        /** How far the tented vault runs on past a penis pushed against the cervix (units). */
+        internal const val CANAL_PAST_PENIS = 0.035f
         internal const val CANAL_UP_TILT = 0.14f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f

@@ -16,9 +16,9 @@ enum class AnatomyViewType(
     val subtitle: String
 ) {
     EXTERNAL_VULVA(
-        title = "External Vulva",
-        shortLabel = "Vulva",
-        subtitle = "Outer landmarks — every vulva has its own unique shape, symmetry, and proportion."
+        title = "Meet Blossom",
+        shortLabel = "Blossom",
+        subtitle = "Explore, touch, and interact with Blossom in real-time 3D."
     ),
     INTERNAL_FRONT(
         title = "Internal Reproductive System",
