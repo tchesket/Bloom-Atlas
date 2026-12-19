@@ -432,7 +432,8 @@ internal object BlossomSdfBodyBuilder {
         betaShortPerineum: Boolean = false,
         betaSoftButtockTable: Boolean = false,
         betaInferiorGlutealReconcile: Boolean = false,
-        betaPerinealProportion: Boolean = false
+        betaPerinealProportion: Boolean = false,
+        supineContact: Boolean = true
     ): Float {
         val ax = abs(x)
 
@@ -595,7 +596,7 @@ internal object BlossomSdfBodyBuilder {
         // Beta 2: Soft natural infragluteal fold under each buttock cheek that fades smoothly toward
         // the outer thigh (posterior-inferior only; no squared shelf against the mattress)
         if (betaSoftButtockTable && y in -1.34f..-0.62f && ax in 0.16f..1.38f && z < -0.10f) {
-            val foldAboveMat = smoothStep(mattressSurfaceZ(y) + 0.04f, mattressSurfaceZ(y) + 0.18f, z)
+            val foldAboveMat = if (!supineContact) 1f else smoothStep(mattressSurfaceZ(y) + 0.04f, mattressSurfaceZ(y) + 0.18f, z)
             val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
             val foldBand = exp(-((y - foldY) / 0.105f).let { it * it })
             val foldLat = smoothBell(ax, 0.26f, 1.08f, 0.22f)
@@ -866,7 +867,13 @@ internal object BlossomSdfBodyBuilder {
             dBody = smin(dBody, dNeck, 0.17f)
         }
 
-        // Softly flatten posterior torso, buttocks, arms, palms & foot soles onto the reclined exam mattress
+        return if (supineContact) applySupineContact(dBody, ax, y, z, betaSoftButtockTable) else dBody
+    }
+
+    // The reclining spine defines the bind frame. Only this contact operation clips its surface.
+    private fun applySupineContact(
+        dBody: Float, ax: Float, y: Float, z: Float, betaSoftButtockTable: Boolean
+    ): Float {
         val matPlane = (mattressSurfaceZ(y) + 0.005f) - z
         val matBlendK = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
             val buttockTableZone = smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
@@ -874,9 +881,7 @@ internal object BlossomSdfBodyBuilder {
         } else {
             0.12f
         }
-        dBody = smax(dBody, matPlane, matBlendK)
-
-        return dBody
+        return smax(dBody, matPlane, matBlendK)
     }
 
     internal data class BodySdfBreakdown(
@@ -1321,14 +1326,15 @@ internal object BlossomSdfBodyBuilder {
         betaShortPerineum: Boolean = false,
         betaSoftButtockTable: Boolean = false,
         betaInferiorGlutealReconcile: Boolean = false,
-        betaPerinealProportion: Boolean = false
+        betaPerinealProportion: Boolean = false,
+        supineContact: Boolean = true
     ): FloatArray {
-        val dx = evaluateBodySdf(x + eps, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion) -
-            evaluateBodySdf(x - eps, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion)
-        val dy = evaluateBodySdf(x, y + eps, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion) -
-            evaluateBodySdf(x, y - eps, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion)
-        val dz = evaluateBodySdf(x, y, z + eps, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion) -
-            evaluateBodySdf(x, y, z - eps, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion)
+        val dx = evaluateBodySdf(x + eps, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion, supineContact) -
+            evaluateBodySdf(x - eps, y, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion, supineContact)
+        val dy = evaluateBodySdf(x, y + eps, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion, supineContact) -
+            evaluateBodySdf(x, y - eps, z, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion, supineContact)
+        val dz = evaluateBodySdf(x, y, z + eps, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion, supineContact) -
+            evaluateBodySdf(x, y, z - eps, betaShortPerineum, betaSoftButtockTable, betaInferiorGlutealReconcile, betaPerinealProportion, supineContact)
         val len = sqrt(dx * dx + dy * dy + dz * dz)
         return if (len > 1e-6f) {
             floatArrayOf(dx / len, dy / len, dz / len)
@@ -5054,6 +5060,8 @@ internal object BlossomSdfBodyBuilder {
         val bodyV66DistGluteVolW: FloatArray = FloatArray(0),
         val v66DistGluteVolNormalBlendW: FloatArray = FloatArray(0)
     ) {
+        internal var activeFemurWeights = bodyIkHipW
+
         // Reusable zero-allocation scratch buffers for geometric normal accumulation passes
         internal var normalAccNx: FloatArray = FloatArray(0)
         internal var normalAccNy: FloatArray = FloatArray(0)
@@ -5898,7 +5906,8 @@ internal object BlossomSdfBodyBuilder {
         inferomedialGlutealVolumeStrength: Float = 0f,
         useDistributedGlutealVolume: Boolean = false,
         diagDeformStage: Int = BlossomLegIkRig.DEFORM_STAGE_FINAL,
-        allFoursMode: Boolean = false
+        allFoursMode: Boolean = false,
+        hipFlexion: BlossomHipFlexion? = null
     ): BlossomLegIkRig.LegShadowContact {
         if (allFoursMode || useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f || inferomedialGlutealVolumeStrength > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
@@ -5918,6 +5927,7 @@ internal object BlossomSdfBodyBuilder {
                 allFoursMode = allFoursMode
             )
             BlossomLegIkRig.applyTwoBoneIkLegPose(
+                hipFlexion = hipFlexion,
                 bodyMesh = bodyMesh,
                 toesMesh = toesMesh,
                 nailsMesh = nailsMesh,
@@ -6276,7 +6286,8 @@ internal object BlossomSdfBodyBuilder {
         leftGluteY: Float,
         rightGluteX: Float,
         rightGluteY: Float,
-        commitBody: Boolean = true
+        commitBody: Boolean = true,
+        supineContact: Boolean = true
     ) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -6326,7 +6337,7 @@ internal object BlossomSdfBodyBuilder {
             val dz = (-0.015f * compressMag + 0.020f * (-gx * side)) * w
 
             val newY = baseY + dy
-            val minZ = mattressSurfaceZ(newY) + 0.008f
+            val minZ = if (supineContact) mattressSurfaceZ(newY) + 0.008f else Float.NEGATIVE_INFINITY
             bData[dst] = baseX + dx
             bData[dst + 1] = newY
             bData[dst + 2] = max(baseZ + dz, minZ)

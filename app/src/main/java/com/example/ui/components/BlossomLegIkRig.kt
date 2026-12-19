@@ -2651,7 +2651,8 @@ internal object BlossomLegIkRig {
         useJointVolumePreservation: Boolean = false,
         inferomedialGlutealVolumeStrength: Float = 0f,
         useDistributedGlutealVolume: Boolean = false,
-        diagDeformStage: Int = DEFORM_STAGE_FINAL
+        diagDeformStage: Int = DEFORM_STAGE_FINAL,
+        hipFlexion: BlossomHipFlexion? = null
     ) {
         val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
         val effectiveV64CoreGlute = useFullFrontThigh && useCoreMaskSmoothAndGluteCurve && cache.bodyIkV64RefinedHipW.isNotEmpty()
@@ -2701,6 +2702,9 @@ internal object BlossomLegIkRig {
             effectiveUpper -> cache.bodyIkUpperThighHipW
             else -> cache.bodyIkHipW
         }
+        cache.activeFemurWeights = bHipW
+        val hipPass = hipFlexion?.takeIf { pairSol.isAllFours && diagDeformStage == DEFORM_STAGE_FINAL }
+        hipPass?.pose(pairSol)
         val bShinW = if (effectiveKneeCorrection) cache.bodyIkShinWV64 else cache.bodyIkShinW
         val bKneeFront = cache.bodyIkKneeFrontness
         val bFootW = cache.bodyIkFootW
@@ -2809,6 +2813,8 @@ internal object BlossomLegIkRig {
             val wHip = bHipW[k]
             val wShin = bShinW[k]
             val wFoot = bFootW[k]
+            // Hand off the table-dependent rest and pose deltas together.
+            val volumeStrength = infGluteVolStr * (hipPass?.recliningShare(bIdx[k]) ?: 1f)
             val v65W = if (hasInfGluteVol) bV65W[k] else 0f
             val useBilateralMidline = effectiveBilateralGlute && abs(restX) < 0.26f && wShin <= 0.001f && wFoot <= 0.001f
 
@@ -2831,14 +2837,14 @@ internal object BlossomLegIkRig {
                     restX, restY, restZ, nx, ny, nz, wHip, wHipLegacy, hFem,
                     lSol, lIdFem0, lIdFem1, lFem0, lFem1, lProxCtx, proxFemInf, needGluteContPose, tmpLeft6,
                     useV64CoreSmoothAndGluteCurve = effectiveV64CoreGlute,
-                    v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
+                    v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = volumeStrength,
                     useDistributedGlutealVolume = effectiveDistGluteVol
                 )
                 evaluateInfGluteBilateralSide(
                     restX, restY, restZ, nx, ny, nz, wHip, wHipLegacy, hFem,
                     rSol, rIdFem0, rIdFem1, rFem0, rFem1, rProxCtx, proxFemInf, needGluteContPose, tmpRight6,
                     useV64CoreSmoothAndGluteCurve = effectiveV64CoreGlute,
-                    v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
+                    v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = volumeStrength,
                     useDistributedGlutealVolume = effectiveDistGluteVol
                 )
                 val sideBlend = smoothStep(-0.26f, 0.26f, restX)
@@ -2877,7 +2883,7 @@ internal object BlossomLegIkRig {
                 wHip
             }
 
-            val restVolStr = effectiveDistributedRestVolStrength(infGluteVolStr, effectiveDistGluteVol, proxCtx)
+            val restVolStr = effectiveDistributedRestVolStrength(volumeStrength, effectiveDistGluteVol, proxCtx)
             var x = restX + v65Dx * restVolStr
             var y = restY + v65Dy * restVolStr
             var z = restZ + v65Dz * restVolStr
@@ -3034,11 +3040,11 @@ internal object BlossomLegIkRig {
             if (hasInfGluteVol && proxCtx != null && wFoot < 0.05f && !sol.isRestPose) {
                 if (effectiveDistGluteVol) {
                     tmp6[0] = outPx; tmp6[1] = outPy; tmp6[2] = outPz
-                    applyV66DistributedGlutealPoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, infGluteVolStr, proxCtx, tmp6)
+                    applyV66DistributedGlutealPoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, volumeStrength, proxCtx, tmp6)
                     outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                 } else if (v65W > 1e-4f) {
                     tmp6[0] = outPx; tmp6[1] = outPy; tmp6[2] = outPz
-                    applyV65InferomedialGlutealVolumePoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, infGluteVolStr, proxCtx, tmp6)
+                    applyV65InferomedialGlutealVolumePoseDelta(restX, restY, restZ, v65W, wHipEff, sol.side, volumeStrength, proxCtx, tmp6)
                     outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                 }
             }

@@ -1,5 +1,8 @@
 package com.example
 
+import com.example.ui.components.AstraOptions
+import com.example.ui.components.BlossomPelvicFrame
+import com.example.ui.components.BlossomSpinePose
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomCameraProjector
@@ -167,15 +170,131 @@ class BlossomAllFoursTest {
     }
 
     @Test
+    fun spineKeepsHipAxesAndSupportsFixedWithSmoothLumbarBend() {
+        val base = VulvaDeformationState(allFoursMode = true, astra = AstraOptions(articulateSpine = true))
+        assertEquals(null, BlossomSpinePose.from(base.copy(allFoursMode = false)))
+        assertEquals(null, BlossomSpinePose.from(base.copy(astra = AstraOptions())))
+        val f = FloatArray(4)
+        for (state in listOf(base, base.copy(betaRealismUpperThighPivot = true), base.copy(betaRealismFullFrontThigh = true))) {
+            val pose = BlossomSpinePose.from(state)!!
+            val pair = BlossomLegIkRig.solveLegPairIk(
+                0f, 0f, 0f, 0f, useFullFrontThigh = state.betaRealismFullFrontThigh,
+                useUpperThighPivot = state.betaRealismUpperThighPivot, allFoursMode = true
+            )
+            for (side in listOf(pair.left, pair.right)) {
+                val hip = side.hip
+                assertEquals(hip.y, pose.y(hip.y, hip.z), 1e-6f)
+                assertEquals(hip.z, pose.z(hip.y, hip.z), 1e-6f)
+                assertTrue(pose.z(-0.5f, -0.6f) < -0.78f)
+            }
+            // Project the mid-trunk onto the inclined support plane. Its load
+            // line must lie between the bilateral knee and hand contacts.
+            fun along(y: Float, z: Float) =
+                y * BlossomBodyBuilder.ALL_FOURS_FWD_Y + z * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+            val knee = pair.left.knee
+            val wrist = BlossomArmIkRig.solveAllFoursSupportArm(-1f).wrist
+            pose.writeFrame(f, 0, 2.0f, 1f)
+            val center = along(f[0] * 2f + f[1] * 0.65f + f[2], f[1] * 2f - f[0] * 0.65f + f[3])
+            val rear = along(knee.y, knee.z)
+            val front = along(wrist.y, wrist.z)
+            assertTrue((center - rear) / (front - rear) in 0.15f..0.85f)
+            // Trace posterior and abdominal profiles through the lumbar bend.
+            for (z in listOf(-1.4f, -0.6f, 0.3f)) {
+                var prev = Float.NEGATIVE_INFINITY
+                for (k in 0..340) {
+                    val y = k * 0.01f
+                    pose.writeFrame(f, 0, y, 1f)
+                    val next = f[0] * y - f[1] * z + f[2]
+                    assertTrue("profile folds at y=$y z=$z", next > prev)
+                    assertEquals(1f, f[0] * f[0] + f[1] * f[1], 1e-5f)
+                    prev = next
+                }
+                assertTrue(f.contentEquals(floatArrayOf(1f, 0f, 0f, 0f)))
+            }
+        }
+    }
+
+    @Test
+    fun articulatedBodyFollowsPelvicFrameAndExcludesSupports() {
+        val state = VulvaDeformationState(allFoursMode = true, astra = AstraOptions.ALL.copy(pelvicAlignment = false), betaRealismFullFrontThigh = true)
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(state, includeLithotomyBody = true)
+        val pose = BlossomSpinePose.from(state)!!
+        val frames = pose.bodyFrames(scene)
+        val bind = scene.blossomBodyBindHoleData
+        var moved = 0
+        var abdomen = 0
+        for (i in frames.indices step 4) {
+            val y = bind[i+1] * 1.02f - 0.06f
+            val z = bind[i+2]
+            val dz = frames[i+1] * y + (frames[i] - 1f) * z + frames[i+3]
+            assertTrue(dz.isFinite())
+            if (y < -2.2f || y > 3.2f || abs(bind[i] * 0.64f) > 1.95f) assertEquals(0f, dz, 1e-6f)
+            if (y in -0.9f..0.2f && z < -0.85f && dz < -0.15f) moved++
+            if (y in 1.1f..1.9f && z > 0f && dz > 0.07f) abdomen++
+        }
+        assertTrue("pelvis=$moved abdomen=$abdomen", moved > 50 && abdomen > 30)
+        val cam = BlossomCameraProjector(VulvaCamera3D(allFours = true, pitchDeg = -24f), 0.9f)
+        val center = BlossomTouchHitResolver.buildProjectedVulvaFrame(cam, state)!!.center
+        val label = VulvaAnatomySceneMesh.computeLandmark3D("ext_mons", state)
+        assertEquals(pose.y(0.72f, 0.28f), label[1], 1e-6f)
+        assertEquals(pose.z(0.72f, 0.28f), label[2], 1e-6f)
+        val expected = cam.projectUnclamped(0f, pose.y(0.04f, 0.12f), pose.z(0.04f, 0.12f))!!
+        assertEquals(expected.y, center.y, 1e-6f)
+    }
+
+    @Test
+    fun pelvicAlignmentPreservesLandmarkSpacingAndTracksSurfacePicking() {
+        val base = VulvaDeformationState(astra = AstraOptions.ALL, betaRealismFullFrontThigh = true)
+        assertEquals(null, BlossomPelvicFrame.from(base))
+        val old = base.copy(astra = base.astra.copy(pelvicAlignment = false))
+        for (part in listOf("ext_hood", "ext_introitus", "ext_perineum", "ext_mons")) {
+            assertTrue(VulvaAnatomySceneMesh.computeLandmark3D(part, base)
+                .contentEquals(VulvaAnatomySceneMesh.computeLandmark3D(part, old)))
+        }
+        for (spinal in listOf(true, false)) {
+            val state = base.copy(allFoursMode = true, astra = base.astra.copy(articulateSpine = spinal))
+            val frame = BlossomPelvicFrame.from(state)!!
+            val spine = BlossomSpinePose.from(state)
+            val reference = state.copy(astra = state.astra.copy(pelvicAlignment = false))
+            val points = listOf(-0.714f to -0.419f, -0.21f to -0.10f, 0.055f to -0.04f, 0.254f to 0.11f)
+            for ((y, z) in points) {
+                val pt = frame.surface(0f, y, z)
+                assertEquals(frame.y(y, z), pt[1], 1e-6f)
+                assertEquals(frame.z(y, z), pt[2], 1e-6f)
+                val before = spine?.y(y, z) ?: y
+                assertTrue("caudal shift at $y", pt[1] < before - 0.04f)
+                val dy = pt[1] - frame.y(0.254f, 0.11f)
+                val dz = pt[2] - frame.z(0.254f, 0.11f)
+                assertEquals((y - 0.254f).let { it * it } + (z - 0.11f).let { it * it }, dy*dy + dz*dz, 1e-5f)
+            }
+            val intro = VulvaAnatomySceneMesh.computeLandmark3D("ext_introitus", state)
+            assertEquals(frame.y(-0.21f, -0.10f), intro[1], 1e-6f)
+            assertEquals(frame.z(-0.21f, -0.10f), intro[2], 1e-6f)
+            assertEquals(spinal, BlossomPelvicFrame.from(reference) != null)
+            for (yaw in listOf(0f, -40f, 40f)) {
+                val cam = BlossomCameraProjector(VulvaCamera3D(yawDeg = yaw, allFours = true, pitchDeg = -24f), 0.9f)
+                val hit = BlossomTouchHitResolver.buildProjectedVulvaFrame(cam, state)!!
+                val center = cam.projectUnclamped(frame.surface(0f, 0.04f, 0.12f))!!
+                assertEquals(center.x, hit.center.x, 1e-6f)
+                assertEquals(center.y, hit.center.y, 1e-6f)
+            }
+        }
+        assertEquals(0f, BlossomPelvicFrame.weight(1.5f, 0f, 0f), 0f)
+        assertEquals(0f, BlossomPelvicFrame.weight(0f, 2f, 0f), 0f)
+        assertEquals(0f, BlossomPelvicFrame.weight(0f, -0.5f, -1.4f), 0f)
+    }
+
+    @Test
     fun sceneMeshUpdatesCleanlyInAllFoursAndRestoresSupineBitIdentically() {
         val scene = VulvaAnatomySceneMesh()
-        val supineState = VulvaDeformationState(allFoursMode = false)
+        val supineState = VulvaDeformationState(allFoursMode = false, astra = AstraOptions(unloadAllFours = true))
         scene.update(supineState, includeLithotomyBody = true)
         val supineDrape = scene.blossomDrapeMeshes.first()
         val supineBodySnapshot = scene.blossomBodyMesh.vertexData.copyOf()
 
         // Switch to All Fours with active vulva spread, hood lift, items, and bra
-        val allFoursState = VulvaDeformationState(
+        val allFoursState = supineState.copy(
             leftOuter = 0.55f,
             rightOuter = 0.55f,
             leftInner = 0.60f,
@@ -206,6 +325,105 @@ class BlossomAllFoursTest {
             if (d > maxDiff) maxDiff = d
         }
         assertTrue("Supine body mesh should restore cleanly after All Fours round-trip (maxDiff=$maxDiff)", maxDiff < 1e-4f)
+    }
+
+    @Test
+    fun mattressReleaseRestoresPosteriorDepthOnlyOffTheTable() {
+        val scene = VulvaAnatomySceneMesh()
+        val mesh = scene.blossomBodyMesh
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val supine = VulvaDeformationState()
+        val legacy = supine.copy(allFoursMode = true)
+        val released = legacy.copy(astra = AstraOptions(unloadAllFours = true))
+        fun snapshot(state: VulvaDeformationState): FloatArray {
+            scene.update(state, includeLithotomyBody = true)
+            return mesh.vertexData.copyOf()
+        }
+        val original = snapshot(supine)
+        assertTrue(original.contentEquals(snapshot(supine.copy(astra = released.astra))))
+        val compressed = snapshot(legacy)
+        val free = snapshot(released)
+        assertAllVerticesFinite("unloaded", mesh)
+        var hips = 0
+        var back = 0
+        var peak = 0f
+        for (i in original.indices step stride) {
+            val y = original[i + 1]
+            val dz = compressed[i + 2] - free[i + 2]
+            if (abs(original[i]) < 1.3f && dz > 0.025f) {
+                if (y in -0.95f..0.15f) hips++
+                if (y in 0.3f..4.5f) back++
+            }
+            peak = maxOf(peak, abs(dz))
+        }
+        val stats = "hip vertices=$hips, back vertices=$back, peak depth change=$peak"
+        println(stats)
+        assertTrue(stats, hips > 30 && back > 30 && peak < 0.5f)
+        assertTrue("switch off restores legacy pose", compressed.contentEquals(snapshot(legacy)))
+        assertTrue("switch on is repeatable", free.contentEquals(snapshot(released)))
+        assertTrue("return to On Back", original.contentEquals(snapshot(supine)))
+    }
+
+    @Test
+    fun hipContoursFollowSpreadAndRestoreThePreviousUpload() {
+        val scene = VulvaAnatomySceneMesh()
+        val mesh = scene.blossomBodyMesh
+        val bind = scene.blossomBodyBindHoleData
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val base = VulvaDeformationState(
+            astra = AstraOptions.ALL.copy(flexedHips = false),
+            betaRealismFullFrontThigh = true, betaRealismCoreMaskSmoothAndGluteCurve = true,
+            betaRealismInferomedialGlutealVolume = true, betaRealismDistributedGlutealVolume = true,
+            betaRealismProximalMedialThighVolume = true, betaRealismJointVolumePreservation = true
+        )
+        // Astra geometry is composed into the upload, leaving the IK input reusable.
+        fun upload(state: VulvaDeformationState): FloatArray {
+            scene.update(state, includeLithotomyBody = true)
+            return FloatArray(mesh.vertexData.size).also { mesh.vertexBuffer.duplicate().get(it) }
+        }
+        val original = upload(base)
+        assertTrue(original.contentEquals(upload(base.copy(astra = AstraOptions.ALL))))
+        // Compare identical transition histories. The baseline foot rig has a
+        // first-pose vs return-to-rest difference below the ankles.
+        val spreads = listOf(-0.38f, 0f, 0.55f)
+        for (spread in spreads) upload(base.copy(allFoursMode = true, leftLegSpread = spread, rightLegSpread = spread))
+        val controlReturn = upload(base)
+        for (spread in spreads) {
+            val old = base.copy(allFoursMode = true, leftLegSpread = spread, rightLegSpread = spread)
+            val next = old.copy(astra = AstraOptions.ALL)
+            val before = upload(old)
+            val after = upload(next)
+            val frames = BlossomSpinePose.from(next)!!.bodyFrames(scene)
+            var left = 0
+            var right = 0
+            var thigh = 0
+            for (v in 0 until mesh.vertexCount) {
+                val i = v * stride
+                val k = v * 4
+                val y = bind[k + 1] * 1.02f - 0.06f
+                val z = bind[k + 2]
+                val dy = after[i + 1] - before[i + 1]
+                val dz = after[i + 2] - before[i + 2]
+                val depth = -(frames[k + 1] * dy + frames[k] * dz)
+                assertTrue(depth.isFinite() && abs(depth) < 0.35f)
+                if (y < -2f || y > 1.1f || z > 0.35f) assertEquals(0f, depth, 1e-6f)
+                if (y in -0.85f..0f && depth > 0.10f) {
+                    if (bind[k] < 0f) left++ else right++
+                }
+                if (y in -1.55f..-1.05f && dy < -0.025f) thigh++
+            }
+            assertTrue("spread=$spread left=$left right=$right thigh=$thigh", left > 30 && right > 30 && thigh > 10)
+            assertTrue("off restores previous upload", before.contentEquals(upload(old)))
+            assertTrue("repeatable without drift", after.contentEquals(upload(next)))
+        }
+        val returned = upload(base)
+        assertTrue("On Back matches the full disabled round trip", controlReturn.contentEquals(returned))
+        for (v in 0 until mesh.vertexCount) {
+            val y = bind[v * 4 + 1] * 1.02f - 0.06f
+            if (y in -2.2f..1.5f) {
+                for (j in 0..5) assertEquals(original[v * stride + j], returned[v * stride + j], 0f)
+            }
+        }
     }
 
     @Test
