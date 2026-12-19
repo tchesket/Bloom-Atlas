@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -9,75 +7,45 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import com.example.R
-import com.example.data.model.AnatomyPart
 import com.example.data.model.AnatomyViewType
-import com.example.data.model.AudienceMode
-import com.example.data.model.SensitivityTier
-import com.example.ui.components.AnatomyHapticsEngine
 import com.example.ui.components.BlossomViewportSessionState
 import com.example.ui.components.InteractiveVulva3DCanvas
-import com.example.ui.components.VulvaToneStyles
 import com.example.ui.components.computeResponsiveViewportHeight
 import com.example.ui.viewmodel.AtlasUiState
 import com.example.ui.viewmodel.VulvaDisplayMode
@@ -95,8 +63,6 @@ fun AnatomyScreen(
     onToggleMedicalPlates: () -> Unit,
     onToggleHaptics: () -> Unit,
     onToggleTouchExplore: () -> Unit,
-    onReadArticle: (String) -> Unit,
-    onOpenDiversity: () -> Unit,
     modifier: Modifier = Modifier,
     blossomViewportState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
     onSendTalkMessage: (String) -> Unit = {},
@@ -107,9 +73,6 @@ fun AnatomyScreen(
     onSetTalkSpeaking: (Boolean) -> Unit = {},
     onShowTalkNotice: (String) -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val hapticsEngine = remember(context) { AnatomyHapticsEngine(context) }
-
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val responsiveViewportHeight = computeResponsiveViewportHeight(
             availableWidth = maxWidth,
@@ -281,425 +244,36 @@ fun AnatomyScreen(
 
         // Hero Interactive 3D Studio Surface
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                InteractiveVulva3DCanvas(
-                    parts = uiState.currentViewParts,
-                    selectedPartId = uiState.selectedPart?.id ?: "",
-                    showLabels = uiState.showDiagramLabels,
-                    hapticsEnabled = uiState.hapticsEnabled,
-                    holdOpen = uiState.holdVulvaOpen,
-                    resetTrigger = uiState.vulvaResetTrigger,
-                    toneIndex = uiState.vulvaToneIndex,
-                    onSelectPart = onSelectPart,
-                    maxViewportHeight = responsiveViewportHeight,
-                    showExtraBetaOptions = uiState.showExtraBetaOptions,
-                    sessionState = blossomViewportState,
-                    talkAlphaEnabled = uiState.talkToBlossomAlphaEnabled,
-                    talkVoiceEnabled = uiState.talkToBlossomVoiceEnabled,
-                    talkLlmProvider = uiState.talkLlmProvider,
-                    openAiKeyStatus = uiState.openAiKeyStatus,
-                    talkState = uiState.talkState,
-                    onSendTalkMessage = onSendTalkMessage,
-                    onRetryTalkMessage = onRetryTalkMessage,
-                    onDismissTalkBubble = onDismissTalkBubble,
-                    onToggleTalkVoice = onToggleTalkVoice,
-                    onSetTalkListening = onSetTalkListening,
-                    onSetTalkSpeaking = onSetTalkSpeaking,
-                    onShowTalkNotice = onShowTalkNotice
-                )
-
-                // Natural Skin-Tone Selector Swatches
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Natural tone",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        itemsIndexed(VulvaToneStyles) { index, tone ->
-                            val selected = index == uiState.vulvaToneIndex
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .testTag("vulva_tone_swatch_$index")
-                                    .semantics {
-                                        contentDescription = "Select ${tone.name} skin tone"
-                                    }
-                                    .clickable { onSelectVulvaTone(index) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(tone.skinMid)
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else tone.creaseShadow.copy(alpha = 0.45f),
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(tone.mucosaMid)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Quick Numbered Legend Chips (also triggers region-specific haptic pulse!)
-        item {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(uiState.currentViewParts) { part ->
-                    val isSelected = part.id == uiState.selectedPart?.id
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = {
-                            onSelectPart(part.id)
-                            if (uiState.hapticsEnabled) {
-                                hapticsEngine.triggerTap(part.sensitivityTier)
-                            }
-                        },
-                        modifier = Modifier.testTag("legend_chip_${part.id}"),
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = part.number.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                        },
-                        label = { Text(part.name) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    )
-                }
-            }
-        }
-
-        // Detailed Structure Inspector Card
-        uiState.selectedPart?.let { part ->
-            item {
-                AnimatedContent(targetState = part, label = "part_inspector") { activePart ->
-                    StructureInspectorCard(
-                        part = activePart,
-                        audienceMode = uiState.audienceMode,
-                        onReadArticle = onReadArticle
-                    )
-                }
-            }
-        }
-
-        // Empowering Bridge Card to Real Photo Diversity Feed
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Every Vulva Is Unique",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Diagrams show landmarks—scroll the paywall-free Real Photo Feed in Diversity to see authentic human variation directly in-app.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = onOpenDiversity,
-                            modifier = Modifier.testTag("anatomy_jump_diversity"),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
-                        ) {
-                            Text(
-                                text = "Open Real Photo Feed",
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-        }
-    }
-}
-
-@Composable
-private fun StructureInspectorCard(
-    part: AnatomyPart,
-    audienceMode: AudienceMode,
-    onReadArticle: (String) -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("structure_inspector_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = part.number.toString(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = part.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = part.clinicalName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            // Nerve Sensitivity Haptic Badge
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = when (part.sensitivityTier) {
-                    SensitivityTier.ULTRA -> MaterialTheme.colorScheme.primaryContainer
-                    SensitivityTier.HIGH -> MaterialTheme.colorScheme.tertiaryContainer
-                    SensitivityTier.MODERATE -> MaterialTheme.colorScheme.surfaceVariant
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Vibration,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Column {
-                        Text(
-                            text = "Nerve Sensitivity: ${part.sensitivityTier.label}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = part.sensitivityTier.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = part.summary,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
+            InteractiveVulva3DCanvas(
+                parts = uiState.currentViewParts,
+                selectedPartId = uiState.selectedPart?.id ?: "",
+                showLabels = uiState.showDiagramLabels,
+                hapticsEnabled = uiState.hapticsEnabled,
+                holdOpen = uiState.holdVulvaOpen,
+                resetTrigger = uiState.vulvaResetTrigger,
+                toneIndex = uiState.vulvaToneIndex,
+                onSelectPart = onSelectPart,
+                onSelectTone = onSelectVulvaTone,
+                maxViewportHeight = responsiveViewportHeight,
+                showExtraBetaOptions = uiState.showExtraBetaOptions,
+                showAdvancedRenderingOptions = uiState.showAdvancedRenderingOptions,
+                sessionState = blossomViewportState,
+                talkAlphaEnabled = uiState.talkToBlossomAlphaEnabled,
+                talkVoiceEnabled = uiState.talkToBlossomVoiceEnabled,
+                talkLlmProvider = uiState.talkLlmProvider,
+                openAiKeyStatus = uiState.openAiKeyStatus,
+                talkState = uiState.talkState,
+                onSendTalkMessage = onSendTalkMessage,
+                onRetryTalkMessage = onRetryTalkMessage,
+                onDismissTalkBubble = onDismissTalkBubble,
+                onToggleTalkVoice = onToggleTalkVoice,
+                onSetTalkListening = onSetTalkListening,
+                onSetTalkSpeaking = onSetTalkSpeaking,
+                onShowTalkNotice = onShowTalkNotice
             )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            InspectorInfoBlock(
-                icon = Icons.Filled.Info,
-                title = stringResource(R.string.anatomy_section_function),
-                body = part.functionText,
-                accentColor = MaterialTheme.colorScheme.primary
-            )
-
-            InspectorInfoBlock(
-                icon = Icons.Filled.Favorite,
-                title = stringResource(R.string.anatomy_section_pleasure),
-                body = part.pleasureNotes,
-                accentColor = MaterialTheme.colorScheme.tertiary
-            )
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Lightbulb,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.anatomy_section_myth),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = part.mythBuster,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (audienceMode == AudienceMode.PARTNERS || audienceMode == AudienceMode.EDUCATORS) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Groups,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.anatomy_section_partner),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = part.partnerTip,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
-            }
-
-            Button(
-                onClick = { onReadArticle(part.relatedArticleId) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("anatomy_read_deep_dive_btn"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.anatomy_read_deep_dive))
-            }
         }
-    }
-}
 
-@Composable
-private fun InspectorInfoBlock(
-    icon: ImageVector,
-    title: String,
-    body: String,
-    accentColor: Color
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = accentColor,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(20.dp)
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 }

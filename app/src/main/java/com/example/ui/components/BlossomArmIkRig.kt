@@ -274,11 +274,10 @@ internal object BlossomArmIkRig {
             // Continuous SDF ownership weight (ZERO hard spatial cutoffs -> ZERO arm-to-table skin spikes!)
             // Faded out before the |x| = 0.96 cut, where it was still up to ~0.2 at the shoulder and armpit: the step
             // between a vertex that followed the raised arm and its neighbour that stayed put showed as a sawtooth.
-            // Gently taper armEnable on the medial superior trapezius/acromion ridge (ax < ~1.58, y > 4.52) so it
-            // glides with the clavicle instead of rotating backward into an inverted top-of-shoulder crease, while
-            // keeping full 1.0 ownership across the lateral deltoid cap (ax >= 1.58) so the shoulder stays round.
-            val superiorTrapFade = 1f - smoothStep(SHOULDER_Y + 0.12f, SHOULDER_Y + 0.44f, y) *
-                (1f - smoothStep(SHOULDER_AX - 0.04f, SHOULDER_AX + 0.24f, ax))
+            // Gently taper armEnable on the medial superior trapezius/acromion ridge so it glides smoothly
+            // with the clavicle into the deltoid cap without creating a hard weight cliff across the top of the shoulder.
+            val superiorTrapFade = 1f - 0.72f * smoothStep(SHOULDER_Y + 0.16f, SHOULDER_Y + 0.50f, y) *
+                (1f - smoothStep(SHOULDER_AX - 0.10f, SHOULDER_AX + 0.30f, ax))
             val armEnable = if (ax >= 0.96f) {
                 BlossomSdfBodyBuilder.evaluateArmVsTorsoWeight(x, y, z) *
                     smoothStep(0.96f, ARM_WEIGHT_FADE_END_AX, ax) *
@@ -307,8 +306,10 @@ internal object BlossomArmIkRig {
                 (axY * axLat * axAnt).coerceIn(0f, 1f)
             } else 0f
 
-            // The armpit's relaxed skin is rewritten here every frame, so its chest side joins (as torso only).
-            if (armEnable <= 0.001f && wClav <= 0.004f && wAxilla <= 0.004f && armpitRelaxMask(ax, y, z) <= 0.001f) continue
+            // Relaxed armpit and shoulder-junction skin is rewritten every frame so relaxation never accumulates.
+            if (armEnable <= 0.001f && wClav <= 0.004f && wAxilla <= 0.004f &&
+                armpitRelaxMask(ax, y, z) <= 0.001f && shoulderFairMask(ax, y, z) <= 0.001f
+            ) continue
 
             // Normalized parameter along forearm (E -> W) for progressive anatomical pronation twist
             val (hFa, _) = closestSegmentParamAndDist(
@@ -392,6 +393,7 @@ internal object BlossomArmIkRig {
         val mesh: IntArray,
         val rest: FloatArray,
         val mask: FloatArray,
+        val fairMask: FloatArray,
         val side: FloatArray,
         val nbrStart: IntArray,
         val nbr: IntArray,
@@ -406,7 +408,21 @@ internal object BlossomArmIkRig {
     internal fun armpitRelaxMask(ax: Float, y: Float, z: Float): Float =
         smoothStep(3.38f, 3.72f, y) * (1f - smoothStep(4.24f, 4.46f, y)) *
             smoothStep(0.95f, 1.12f, ax) * (1f - smoothStep(1.44f, 1.62f, ax)) *
-            (1f - smoothStep(-0.82f, -0.60f, z)) * smoothStep(-1.62f, -1.42f, z)
+            (1f - smoothStep(-0.82f, -0.60f, z)) * smoothStep(-1.66f, -1.44f, z)
+
+    /**
+     * Volume-preserving Taubin fairing zone covering the superior acromion/deltoid bridge and proximal
+     * upper-arm exit so raised-arm poses never form a top-of-shoulder V-notch or pinched armpit waist.
+     */
+    internal fun shoulderFairMask(ax: Float, y: Float, z: Float): Float {
+        val supBridge = smoothStep(4.06f, 4.38f, y) * (1f - smoothStep(5.12f, 5.32f, y)) *
+            smoothStep(1.04f, 1.24f, ax) * (1f - smoothStep(1.72f, 1.96f, ax)) *
+            (1f - smoothStep(-0.52f, -0.30f, z)) * smoothStep(-1.68f, -1.42f, z)
+        val proxExit = smoothStep(3.36f, 3.72f, y) * (1f - smoothStep(4.42f, 4.72f, y)) *
+            smoothStep(1.22f, 1.44f, ax) * (1f - smoothStep(1.70f, 1.94f, ax)) *
+            (1f - smoothStep(-0.56f, -0.34f, z)) * smoothStep(-1.72f, -1.48f, z)
+        return max(supBridge, proxExit)
+    }
 
     internal fun buildArmpitRelax(bodyMesh: DynamicGlMesh, skinned: IntArray): ArmpitRelax? {
         val nIdx = bodyMesh.indexCount
@@ -416,14 +432,28 @@ internal object BlossomArmIkRig {
         fun index(i: Int): Int = if (bodyMesh.usesIntIndices) bodyMesh.intIndexBuffer!!.get(i) else (bodyMesh.indexBuffer.get(i).toInt() and 0xffff)
         val nV = bodyMesh.vertexCount
         val maskOf = FloatArray(nV)
+        val fairOf = FloatArray(nV)
         val relaxed = ArrayList<Int>()
         val isSkinned = BooleanArray(nV)
         for (i in skinned) isSkinned[i] = true
         for (i in 0 until nV) {
             // Only skinned vertices: the skinning rewrites them every frame, so the relaxation never accumulates.
             if (!isSkinned[i]) continue
-            val m = armpitRelaxMask(abs(v[i * stride]), v[i * stride + 1], v[i * stride + 2])
-            if (m > 0.001f) { maskOf[i] = m; relaxed += i }
+            val ax = abs(v[i * stride]); val vy = v[i * stride + 1]; val vz = v[i * stride + 2]
+            val pitM = armpitRelaxMask(ax, vy, vz)
+            // Softly continue the anterior axillary crease unfolding up through the deltopectoral groove
+            // and across the acromial top so the shoulder rounds into a gentle curve with no top V-notch.
+            val supCrease = 0.62f * smoothStep(4.14f, 4.44f, vy) * (1f - smoothStep(5.06f, 5.26f, vy)) *
+                smoothStep(1.08f, 1.26f, ax) * (1f - smoothStep(1.58f, 1.82f, ax)) *
+                (1f - smoothStep(-0.58f, -0.36f, vz)) * smoothStep(-1.48f, -1.18f, vz)
+            // Feather the anterior axillary fold edge smoothly into the upper-lateral chest wall so
+            // no sharp pinch forms where the underarm meets the lateral breast contour.
+            val antFold = 0.36f * smoothStep(3.46f, 3.74f, vy) * (1f - smoothStep(4.26f, 4.50f, vy)) *
+                smoothStep(1.06f, 1.24f, ax) * (1f - smoothStep(1.48f, 1.66f, ax)) *
+                smoothStep(-0.92f, -0.72f, vz) * (1f - smoothStep(-0.54f, -0.36f, vz))
+            val m = max(pitM, max(supCrease, antFold))
+            val fm = shoulderFairMask(ax, vy, vz)
+            if (m > 0.001f || fm > 0.001f) { maskOf[i] = m; fairOf[i] = fm; relaxed += i }
         }
         if (relaxed.isEmpty()) return null
         val local = HashMap<Int, Int>()
@@ -434,7 +464,9 @@ internal object BlossomArmIkRig {
         fun localOf(mi: Int): Int = local.getOrPut(mi) { meshList += mi; meshList.size - 1 }
         for (t in 0 until nIdx / 3) {
             val a = index(3 * t); val b = index(3 * t + 1); val c = index(3 * t + 2)
-            if (maskOf[a] <= 0f && maskOf[b] <= 0f && maskOf[c] <= 0f) continue
+            if (maskOf[a] <= 0f && maskOf[b] <= 0f && maskOf[c] <= 0f &&
+                fairOf[a] <= 0f && fairOf[b] <= 0f && fairOf[c] <= 0f
+            ) continue
             val la = localOf(a); val lb = localOf(b); val lc = localOf(c)
             for ((p, q, r) in listOf(Triple(la, lb, lc), Triple(lb, lc, la), Triple(lc, la, lb))) {
                 if (p < relaxed.size) {
@@ -463,14 +495,16 @@ internal object BlossomArmIkRig {
             mesh = mesh,
             rest = rest,
             mask = FloatArray(relaxed.size) { maskOf[relaxed[it]] },
+            fairMask = FloatArray(relaxed.size) { fairOf[relaxed[it]] },
             side = FloatArray(relaxed.size) { if (v[relaxed[it] * stride] >= 0f) 1f else -1f },
             nbrStart = nbrStart, nbr = nbr, triStart = triStart, tri = tri
         )
     }
 
     /**
-     * Relaxes the armpit's skinned displacement on each side by [leftAmount]/[rightAmount] (0 none .. 1 full), then
-     * gives the relaxed vertices normals from their new surface. Writes into [bData] (the body mesh's vertex data).
+     * Relaxes the armpit's skinned displacement on each side by [leftAmount]/[rightAmount] (0 none .. 1 full),
+     * applies volume-preserving Taubin fairing across the superior shoulder bridge and proximal upper-arm exit,
+     * then gives relaxed vertices area-weighted normals from their smooth surface. Writes into [bData].
      */
     internal fun relaxArmpits(r: ArmpitRelax, bData: FloatArray, leftAmount: Float, rightAmount: Float) {
         if (leftAmount <= 0.001f && rightAmount <= 0.001f) return
@@ -488,8 +522,10 @@ internal object BlossomArmIkRig {
         val nbrStart = r.nbrStart
         val nbr = r.nbr
         val mask = r.mask
+        val fairMask = r.fairMask
         val side = r.side
         val rate = ARMPIT_RELAX_RATE
+        // Phase 1: Unfold the concave armpit hollow (exact existing armpit relaxation).
         repeat(ARMPIT_RELAX_STEPS) {
             for (i in 0 until n) {
                 val amt = if (side[i] < 0f) leftAmount else rightAmount
@@ -509,6 +545,52 @@ internal object BlossomArmIkRig {
                 d[i3 + 2] += (sz * inv - d[i3 + 2]) * w
             }
         }
+        // Phase 2: Shrink-free Taubin (+lambda / -mu) fairing across the shoulder-to-arm bridge and proximal exit.
+        val d2 = r.d2
+        if (ARMPIT_RELAX_STEPS > 0) {
+            repeat(SHOULDER_FAIR_STEPS) {
+                // Forward shrink step (+lambda)
+                d.copyInto(d2, 0, 0, r.mesh.size * 3)
+                for (i in 0 until n) {
+                    val amt = if (side[i] < 0f) leftAmount else rightAmount
+                    if (amt <= 0.001f) continue
+                    val fm = max(fairMask[i], mask[i] * 0.45f) * amt
+                    if (fm <= 0.001f) continue
+                    var sx = 0f; var sy = 0f; var sz = 0f
+                    val a = nbrStart[i]; val b = nbrStart[i + 1]
+                    for (j in a until b) {
+                        val q = nbr[j] * 3
+                        sx += d2[q]; sy += d2[q + 1]; sz += d2[q + 2]
+                    }
+                    val inv = 1f / (b - a).coerceAtLeast(1)
+                    val i3 = i * 3
+                    val w = fm * SHOULDER_FAIR_LAMBDA
+                    d[i3] = d2[i3] + (sx * inv - d2[i3]) * w
+                    d[i3 + 1] = d2[i3 + 1] + (sy * inv - d2[i3 + 1]) * w
+                    d[i3 + 2] = d2[i3 + 2] + (sz * inv - d2[i3 + 2]) * w
+                }
+                // Reverse inflate step (-mu) to preserve rounded convex deltoid & bicep volume
+                d.copyInto(d2, 0, 0, r.mesh.size * 3)
+                for (i in 0 until n) {
+                    val amt = if (side[i] < 0f) leftAmount else rightAmount
+                    if (amt <= 0.001f) continue
+                    val fm = max(fairMask[i], mask[i] * 0.45f) * amt
+                    if (fm <= 0.001f) continue
+                    var sx = 0f; var sy = 0f; var sz = 0f
+                    val a = nbrStart[i]; val b = nbrStart[i + 1]
+                    for (j in a until b) {
+                        val q = nbr[j] * 3
+                        sx += d2[q]; sy += d2[q + 1]; sz += d2[q + 2]
+                    }
+                    val inv = 1f / (b - a).coerceAtLeast(1)
+                    val i3 = i * 3
+                    val w = fm * SHOULDER_FAIR_MU
+                    d[i3] = d2[i3] - (sx * inv - d2[i3]) * w
+                    d[i3 + 1] = d2[i3 + 1] - (sy * inv - d2[i3 + 1]) * w
+                    d[i3 + 2] = d2[i3 + 2] - (sz * inv - d2[i3 + 2]) * w
+                }
+            }
+        }
         for (i in 0 until n) {
             val amt = if (side[i] < 0f) leftAmount else rightAmount
             if (amt <= 0.001f) continue
@@ -518,11 +600,10 @@ internal object BlossomArmIkRig {
             bData[o + 1] = r.rest[i3 + 1] * keepRest + d[i3 + 1]
             bData[o + 2] = r.rest[i3 + 2] * keepRest + d[i3 + 2]
         }
-        // Normals from the relaxed surface (area-weighted; the mesh's winding faces out). The skinned normals there had
-        // been turned inward by the armpit's fold, which lit a pale, arrow-shaped patch in the hollow.
+        // Normals from the relaxed surface (area-weighted; the mesh's winding faces out).
         for (i in 0 until n) {
             val amt = if (side[i] < 0f) leftAmount else rightAmount
-            val w = (mask[i] * amt).coerceIn(0f, 1f)
+            val w = (max(mask[i], fairMask[i]) * amt).coerceIn(0f, 1f)
             if (w <= 0f) continue
             var gx = 0f; var gy = 0f; var gz = 0f
             var t = r.triStart[i]
@@ -551,6 +632,9 @@ internal object BlossomArmIkRig {
     /** 1: smooth the displacement skinning gave (keeps the rest shape's detail); 0: smooth the posed surface itself. */
     internal var ARMPIT_RELAX_KEEP_REST = 0f
     private const val ARMPIT_RELAX_RATE = 0.72f
+    private const val SHOULDER_FAIR_STEPS = 18
+    private const val SHOULDER_FAIR_LAMBDA = 0.54f
+    private const val SHOULDER_FAIR_MU = 0.38f
 
     /**
      * Solves exact 2-bone analytical IK + natural 3-phase wrist choreography for one arm (`side = -1` left, `+1` right).
@@ -1024,9 +1108,9 @@ internal object BlossomArmIkRig {
                 val reachT = smoothStep(0.05f, 0.75f, p)
                 // v67.0 Natural shoulder-girdle elevation & gentle anterior protraction while raising hand to mouth
                 shoulder = Vec3(
-                    s0.x + side * (0.022f * reachT + 0.010f * microArm * microFade),
-                    s0.y + 0.105f * reachT + 0.016f * abs(microArm) * microFade,
-                    s0.z + 0.33f * reachT + 0.016f * abs(microArm) * microFade
+                    s0.x + side * (0.020f * reachT + 0.010f * microArm * microFade),
+                    s0.y + 0.072f * reachT + 0.016f * abs(microArm) * microFade,
+                    s0.z + 0.25f * reachT + 0.016f * abs(microArm) * microFade
                 )
                 val uArc = smoothStep(0.0f, 0.82f, p)
                 val arcSin = sin(uArc * PI.toFloat())
@@ -1047,7 +1131,7 @@ internal object BlossomArmIkRig {
                 ).normalized()
                 handAimTarget = mouthOrigin + mouthFwd * (0.14f + 0.26f * arcSin) +
                     mouthUp * 0.20f + Vec3(-side * 0.08f, 0f, 0f) + dualLayerOffset
-                polePose = Vec3(side * 0.84f, -0.22f, 0.50f).normalized()
+                polePose = Vec3(side * 0.88f, -0.46f, 0.12f).normalized()
                 checkBreastClearance = true
             }
 
@@ -2468,15 +2552,15 @@ internal object BlossomArmIkRig {
                     val shDz = if (isLeft) lShDz else rShDz
                     val armRaise = if (isLeft) lArmRaise else rArmRaise
                     val cw = wc * lever
-                    val clavLiftY = shDy * 0.56f + 0.036f * armRaise
-                    val clavProtZ = shDz * 0.48f + 0.024f * armRaise
-                    val clavSlideX = shDx * 0.42f
+                    val clavLiftY = shDy * 0.44f + 0.020f * armRaise
+                    val clavProtZ = shDz * 0.34f + 0.014f * armRaise
+                    val clavSlideX = shDx * 0.38f
                     torsoPx += clavSlideX * cw
                     torsoPy += clavLiftY * cw
                     torsoPz += clavProtZ * cw
                     // Subtle matching normal tilt along the elevating clavicle ridge
-                    torsoNy += (-clavProtZ * 0.32f) * cw
-                    torsoNz += (clavLiftY * 0.28f) * cw
+                    torsoNy += (-clavProtZ * 0.28f) * cw
+                    torsoNz += (clavLiftY * 0.24f) * cw
                 }
             }
 
@@ -2627,22 +2711,29 @@ internal object BlossomArmIkRig {
             }
 
             val wArm = 1f - wt
+            val armRaiseHere = if (isLeft) lArmRaise else rArmRaise
+            // Superior deltoid / acromion crown glide: as the arm raises forward/upward, the top of the
+            // deltoid slides smoothly over the humeral head instead of rotating 90° backward/downward into a V-notch.
+            val supCapSlide = if (upperOnly && armRaiseHere > 0.001f && py > SHOULDER_Y - 0.16f) {
+                val supY = smoothStep(SHOULDER_Y - 0.16f, SHOULDER_Y + 0.32f, py)
+                val supLat = 1f - smoothStep(SHOULDER_AX + 0.24f, SHOULDER_AX + 0.62f, abs(px))
+                0.70f * supY * supLat * armRaiseHere
+            } else 0f
             var outPx: Float; var outPy: Float; var outPz: Float
             val outNx: Float; val outNy: Float; val outNz: Float
-            if (wt > 0.0001f && upperOnly) {
+            if (upperOnly && (wt > 0.0001f || supCapSlide > 0.001f)) {
                 // Shoulder and armpit skin between the torso and the upper arm: turned part of the way about the
-                // shoulder (the torso's share of the arm's turn left out), not averaged between where the torso and
-                // the arm would each put it. Averaging cut across the turn's chord and folded the armpit's skin into
-                // the body once the arm rose past ~60°; turning keeps every point its distance from the shoulder.
+                // shoulder (with superior deltoid cap rotation softened so the crown stays rounded over the humeral head).
                 val ro = sol.restUpper.origin
                 val po = sol.poseUpper.origin
+                val wRot = wArm * (1f - supCapSlide)
                 applySlerpJointTransform(
                     px, py, pz, nx, ny, nz,
                     ro.x, ro.y, ro.z,
                     ro.x + (po.x - ro.x) * wArm, ro.y + (po.y - ro.y) * wArm, ro.z + (po.z - ro.z) * wArm,
                     1f, 0f, 0f, 0f, 1f, 0f,
                     rot9[0], rot9[3], rot9[6], rot9[1], rot9[4], rot9[7],
-                    wArm, tmp6
+                    wRot, tmp6
                 )
                 // The torso's own movement (the clavicle girdle) on its share.
                 outPx = tmp6[0] + (torsoPx - px) * wt
@@ -2946,7 +3037,7 @@ internal object BlossomArmIkRig {
     internal fun elbowTwistAngle(sol: SideArmIkSolution): Float = armSkinFrames(sol).tau
 
     /** Share of [ArmSkinFrames.rho] the upper arm's skin takes at [u] along it (0 shoulder .. 1 elbow). */
-    internal fun upperRollShare(u: Float): Float = smoothStep(0.08f, 0.72f, u)
+    internal fun upperRollShare(u: Float): Float = smoothStep(0.24f, 0.80f, u)
 
     /** The upper arm skin's rotation (row-major, into [out9]) for the rest point ([px], [py], [pz]). */
     internal fun upperSkinRotation(f: ArmSkinFrames, sol: SideArmIkSolution, px: Float, py: Float, pz: Float, out9: FloatArray) {

@@ -118,4 +118,6 @@
     <string name="beta_lab_show_hr_title">Show heart rate (BPM)</string>
     <string name="beta_lab_show_hr_subtitle">Displays Blossom\'s live stimulation-linked heart rate in the top-left corner</string>
     <string name="beta_lab_extra_options_hint">Enable Show Extra Beta Options in Settings to access all experimental tabs and toggles.</string>
+    <string name="settings_show_advanced_rendering_title">Show Advanced Rendering Options</string>
+    <string name="settings_show_advanced_rendering_desc">Reveals the Advanced rendering drop-down and Legacy vulva toggle below Blossom\'s controls.</string>
 </resources>

@@ -1352,17 +1352,24 @@ class BlossomExperimentalVulvaTest {
 
         val validator = File("/usr/bin/glslangValidator")
         if (validator.canExecute()) {
-            val tmp = File.createTempFile("blossom_frag_", ".frag")
-            try {
-                tmp.writeText("#version 100\n$fs")
-                val proc = ProcessBuilder(validator.absolutePath, "-S", "frag", tmp.absolutePath)
-                    .redirectErrorStream(true)
-                    .start()
-                val out = proc.inputStream.bufferedReader().readText()
-                val code = proc.waitFor()
-                assertEquals("glslangValidator GLSL ES 1.00 failed:\n$out", 0, code)
-            } finally {
-                tmp.delete()
+            val variants = listOf(
+                "cutout" to fs,
+                "opaque_skin" to VulvaGlTextureView.FRAGMENT_SHADER_OPAQUE_SKIN,
+                "opaque_non_skin" to VulvaGlTextureView.FRAGMENT_SHADER_OPAQUE_NON_SKIN
+            )
+            for ((label, src) in variants) {
+                val tmp = File.createTempFile("blossom_frag_${label}_", ".frag")
+                try {
+                    tmp.writeText("#version 100\n$src")
+                    val proc = ProcessBuilder(validator.absolutePath, "-S", "frag", tmp.absolutePath)
+                        .redirectErrorStream(true)
+                        .start()
+                    val out = proc.inputStream.bufferedReader().readText()
+                    val code = proc.waitFor()
+                    assertEquals("glslangValidator GLSL ES 1.00 ($label) failed:\n$out", 0, code)
+                } finally {
+                    tmp.delete()
+                }
             }
         }
     }

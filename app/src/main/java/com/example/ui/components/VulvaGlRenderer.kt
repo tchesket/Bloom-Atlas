@@ -219,6 +219,98 @@ class VulvaGlTextureView(
         var diagLineIndexVersion: Int = -1
     )
 
+    private class ShaderProgramHandles(val programId: Int) {
+        val uNoiseTexLoc = GLES20.glGetUniformLocation(programId, "uNoiseTex")
+        val uHeadTexLoc = GLES20.glGetUniformLocation(programId, "uHeadTex")
+        val uTexModeLoc = GLES20.glGetUniformLocation(programId, "uTexMode")
+        val uTexSkinMeanLoc = GLES20.glGetUniformLocation(programId, "uTexSkinMean")
+        val uMvpLoc = GLES20.glGetUniformLocation(programId, "uMvp")
+        val uModelLoc = GLES20.glGetUniformLocation(programId, "uModel")
+        val uCamPosLoc = GLES20.glGetUniformLocation(programId, "uCamPos")
+        val uPixelSlopeLoc = GLES20.glGetUniformLocation(programId, "uPixelSlope")
+        val uLeftElbowPosLoc = GLES20.glGetUniformLocation(programId, "uLeftElbowPos")
+        val uRightElbowPosLoc = GLES20.glGetUniformLocation(programId, "uRightElbowPos")
+        val uSkinBaseLoc = GLES20.glGetUniformLocation(programId, "uSkinBase")
+        val uSkinShadowLoc = GLES20.glGetUniformLocation(programId, "uSkinShadow")
+        val uMucosaBaseLoc = GLES20.glGetUniformLocation(programId, "uMucosaBase")
+        val uMucosaDeepLoc = GLES20.glGetUniformLocation(programId, "uMucosaDeep")
+        val uTouchPosLoc = GLES20.glGetUniformLocation(programId, "uTouchPos")
+        val uTouchColorLoc = GLES20.glGetUniformLocation(programId, "uTouchColor")
+        val uTouchIntensityLoc = GLES20.glGetUniformLocation(programId, "uTouchIntensity")
+        val uStretchLoc = GLES20.glGetUniformLocation(programId, "uStretch")
+        val uLightModeLoc = GLES20.glGetUniformLocation(programId, "uLightMode")
+        val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
+        val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
+        val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
+        val uHairSheenLoc = GLES20.glGetUniformLocation(programId, "uHairSheen")
+        val uEyeBaseLoc = GLES20.glGetUniformLocation(programId, "uEyeBase")
+        val uEyeInnerLoc = GLES20.glGetUniformLocation(programId, "uEyeInner")
+        val uEyeLimbalLoc = GLES20.glGetUniformLocation(programId, "uEyeLimbal")
+        val uPubicHairLoc = GLES20.glGetUniformLocation(programId, "uPubicHair")
+        val uAllowPubicHairLoc = GLES20.glGetUniformLocation(programId, "uAllowPubicHair")
+        val uBreathChestLoc = GLES20.glGetUniformLocation(programId, "uBreathChest")
+        val uBreathAbdomenLoc = GLES20.glGetUniformLocation(programId, "uBreathAbdomen")
+        val uAllowBreathingLoc = GLES20.glGetUniformLocation(programId, "uAllowBreathing")
+        val uHandBreathWeightLoc = GLES20.glGetUniformLocation(programId, "uHandBreathWeight")
+        val uHandBreathOffsetLLoc = GLES20.glGetUniformLocation(programId, "uHandBreathOffsetL")
+        val uHandBreathOffsetRLoc = GLES20.glGetUniformLocation(programId, "uHandBreathOffsetR")
+        val uLeftWristPosLoc = GLES20.glGetUniformLocation(programId, "uLeftWristPos")
+        val uRightWristPosLoc = GLES20.glGetUniformLocation(programId, "uRightWristPos")
+        val uBodyRealismLoc = GLES20.glGetUniformLocation(programId, "uBodyRealism")
+        val uSoftShouldersLoc = GLES20.glGetUniformLocation(programId, "uSoftShoulders")
+        val uBetaSmoothNeckSeamLoc = GLES20.glGetUniformLocation(programId, "uBetaSmoothNeckSeam")
+        val uBetaSoftHairLoc = GLES20.glGetUniformLocation(programId, "uBetaSoftHair")
+        val uBetaSmoothBodyHoleLoc = GLES20.glGetUniformLocation(programId, "uBetaSmoothBodyHole")
+        val uSmoothBodyHoleOvalRLoc = GLES20.glGetUniformLocation(programId, "uSmoothBodyHoleOvalR")
+        val uInferiorGlutealReconcileLoc = GLES20.glGetUniformLocation(programId, "uInferiorGlutealReconcile")
+        val uArchAlphaPassLoc = GLES20.glGetUniformLocation(programId, "uArchAlphaPass")
+        val uBetaWarmTransitionZoneLoc = GLES20.glGetUniformLocation(programId, "uBetaWarmTransitionZone")
+        val uBetaRefineInnerLabiaLoc = GLES20.glGetUniformLocation(programId, "uBetaRefineInnerLabia")
+        val uBetaV2NaturalPelvicFinishLoc = GLES20.glGetUniformLocation(programId, "uBetaV2NaturalPelvicFinish")
+        val uShoulderRelaxLLoc = GLES20.glGetUniformLocation(programId, "uShoulderRelaxL")
+        val uShoulderRelaxRLoc = GLES20.glGetUniformLocation(programId, "uShoulderRelaxR")
+        val uBetaLifeWarmthLoc = GLES20.glGetUniformLocation(programId, "uBetaLifeWarmth")
+        val uBetaV3SoftPigmentationLoc = GLES20.glGetUniformLocation(programId, "uBetaV3SoftPigmentation")
+        val uBetaV3RegionalMaterialLoc = GLES20.glGetUniformLocation(programId, "uBetaV3RegionalMaterial")
+        val uBetaV3LabialVestibuleBlendLoc = GLES20.glGetUniformLocation(programId, "uBetaV3LabialVestibuleBlend")
+        val uBetaV3IntricateLabiaFoldsLoc = GLES20.glGetUniformLocation(programId, "uBetaV3IntricateLabiaFolds")
+        val uBetaV3MedialRootContinuityLoc = GLES20.glGetUniformLocation(programId, "uBetaV3MedialRootContinuity")
+        val uIsLabiaArchMeshLoc = GLES20.glGetUniformLocation(programId, "uIsLabiaArchMesh")
+        val uBetaRealismFlags1Loc = GLES20.glGetUniformLocation(programId, "uBetaRealismFlags1")
+        val uBetaRealismFlags2Loc = GLES20.glGetUniformLocation(programId, "uBetaRealismFlags2")
+        val uBetaRealismPoseLoc = GLES20.glGetUniformLocation(programId, "uBetaRealismPose")
+        val uBetaRealismFlags3Loc = GLES20.glGetUniformLocation(programId, "uBetaRealismFlags3")
+        val uInvHeadMatrixLoc = GLES20.glGetUniformLocation(programId, "uInvHeadMatrix")
+        val uIsGlansMeshLoc = GLES20.glGetUniformLocation(programId, "uIsGlansMesh")
+        val uBetaV3SheenWetnessLoc = GLES20.glGetUniformLocation(programId, "uBetaV3SheenWetness")
+        val uBetaV3MucosalPinknessLoc = GLES20.glGetUniformLocation(programId, "uBetaV3MucosalPinkness")
+        val uBetaV4FaceHairLoc = GLES20.glGetUniformLocation(programId, "uBetaV4FaceHair")
+        val uBetaV5FlagsLoc = GLES20.glGetUniformLocation(programId, "uBetaV5Flags")
+        val uBetaClassicFacePolishLoc = GLES20.glGetUniformLocation(programId, "uBetaClassicFacePolish")
+        val uBetaV81FlagsLoc = GLES20.glGetUniformLocation(programId, "uBetaV81Flags")
+        val uHeadOriginalLoc = GLES20.glGetUniformLocation(programId, "uHeadOriginal")
+        val uVulvaExperimentalLoc = GLES20.glGetUniformLocation(programId, "uVulvaExperimental")
+        val uVulvaRealism2Loc = GLES20.glGetUniformLocation(programId, "uVulvaRealism2")
+        val uVestDetailLoc = GLES20.glGetUniformLocation(programId, "uVestDetail")
+        val uVulvaRefineLoc = GLES20.glGetUniformLocation(programId, "uVulvaRefine")
+        val uHoodApexYLoc = GLES20.glGetUniformLocation(programId, "uHoodApexY")
+        val uVaginalCanalLoc = GLES20.glGetUniformLocation(programId, "uVaginalCanal")
+        val uSpecLightLoc = GLES20.glGetUniformLocation(programId, "uSpecLight")
+        val uSpecLightDirLoc = GLES20.glGetUniformLocation(programId, "uSpecLightDir")
+        val uRefinedHeadLoc = GLES20.glGetUniformLocation(programId, "uRefinedHead")
+        val uPortraitDetailLoc = GLES20.glGetUniformLocation(programId, "uPortraitDetail")
+        val uHeadrestCompressionLoc = GLES20.glGetUniformLocation(programId, "uHeadrestCompression")
+        val uBetaV82FlagsLoc = GLES20.glGetUniformLocation(programId, "uBetaV82Flags")
+        val uMeshSurfaceFlagsLoc = GLES20.glGetUniformLocation(programId, "uMeshSurfaceFlags")
+        val uLeftHeelShadowLoc = GLES20.glGetUniformLocation(programId, "uLeftHeelShadow")
+        val uRightHeelShadowLoc = GLES20.glGetUniformLocation(programId, "uRightHeelShadow")
+        val uLeftCalfShadowLoc = GLES20.glGetUniformLocation(programId, "uLeftCalfShadow")
+        val uRightCalfShadowLoc = GLES20.glGetUniformLocation(programId, "uRightCalfShadow")
+        val uDiagWeightHeatmapLoc = GLES20.glGetUniformLocation(programId, "uDiagWeightHeatmap")
+        val uFaceExprLoc = GLES20.glGetUniformLocation(programId, "uFaceExpr")
+        var frameStamp: Long = -1L
+    }
+
     private class RenderSession(
         val generation: Int,
         val surface: SurfaceTexture,
@@ -229,6 +321,11 @@ class VulvaGlTextureView(
         var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
         var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
         var programId: Int = 0
+        var cutoutHandles: ShaderProgramHandles? = null
+        var opaqueSkinHandles: ShaderProgramHandles? = null
+        var opaqueNonSkinHandles: ShaderProgramHandles? = null
+        var noiseTexId: Int = 0
+        var ownedSceneMesh: VulvaAnatomySceneMesh? = null
         var glReleased: Boolean = false
         @Volatile
         var teardownPosted: Boolean = false
@@ -257,100 +354,14 @@ class VulvaGlTextureView(
     private val sessionLock = Any()
     private var activeSession: RenderSession? = null
 
-    private var aPosLoc = -1
-    private var aNormalLoc = -1
-    private var aMatLoc = -1
-    private var aArchAlphaLoc = -1
-    private var aBodyBindHoleLoc = -1
-    private var aUvLoc = -1
-    private var uHeadTexLoc = -1
-    private var uTexModeLoc = -1
-    private var uTexSkinMeanLoc = -1
-
-    private var uMvpLoc = -1
-    private var uModelLoc = -1
-    private var uCamPosLoc = -1
-    private var uPixelSlopeLoc = -1
-    private var uLeftElbowPosLoc = -1
-    private var uRightElbowPosLoc = -1
-    private var uSkinBaseLoc = -1
-    private var uSkinShadowLoc = -1
-    private var uMucosaBaseLoc = -1
-    private var uMucosaDeepLoc = -1
-    private var uTouchPosLoc = -1
-    private var uTouchColorLoc = -1
-    private var uTouchIntensityLoc = -1
-    private var uStretchLoc = -1
-    private var uLightModeLoc = -1
-    private var uMaterialTypeLoc = -1
-    private var uHairBaseLoc = -1
-    private var uHairHighlightLoc = -1
-    private var uHairSheenLoc = -1
-    private var uEyeBaseLoc = -1
-    private var uEyeInnerLoc = -1
-    private var uEyeLimbalLoc = -1
-    private var uPubicHairLoc = -1
-    private var uAllowPubicHairLoc = -1
-    private var uBreathChestLoc = -1
-    private var uBreathAbdomenLoc = -1
-    private var uAllowBreathingLoc = -1
-    private var uHandBreathWeightLoc = -1
-    private var uHandBreathOffsetLLoc = -1
-    private var uHandBreathOffsetRLoc = -1
-    private var uLeftWristPosLoc = -1
-    private var uRightWristPosLoc = -1
-    private var uBodyRealismLoc = -1
-    private var uSoftShouldersLoc = -1
-    private var uBetaSmoothNeckSeamLoc = -1
-    private var uBetaSoftHairLoc = -1
-    private var uBetaSmoothBodyHoleLoc = -1
-    private var uSmoothBodyHoleOvalRLoc = -1
-    private var uInferiorGlutealReconcileLoc = -1
-    private var uArchAlphaPassLoc = -1
-    private var uBetaWarmTransitionZoneLoc = -1
-    private var uBetaRefineInnerLabiaLoc = -1
-    private var uBetaV2NaturalPelvicFinishLoc = -1
-    private var uShoulderRelaxLLoc = -1
-    private var uShoulderRelaxRLoc = -1
-    private var uBetaLifeWarmthLoc = -1
-    private var uBetaV3SoftPigmentationLoc = -1
-    private var uBetaV3RegionalMaterialLoc = -1
-    private var uBetaV3LabialVestibuleBlendLoc = -1
-    private var uBetaV3IntricateLabiaFoldsLoc = -1
-    private var uBetaV3MedialRootContinuityLoc = -1
-    private var uIsLabiaArchMeshLoc = -1
-    private var uBetaRealismFlags1Loc = -1
-    private var uBetaRealismFlags2Loc = -1
-    private var uBetaRealismPoseLoc = -1
-    private var uBetaRealismFlags3Loc = -1
-    private var uInvHeadMatrixLoc = -1
-    private var uIsGlansMeshLoc = -1
-    private var uBetaV3SheenWetnessLoc = -1
-    private var uBetaV3MucosalPinknessLoc = -1
-    private var uBetaV4FaceHairLoc = -1
-    private var uBetaV5FlagsLoc = -1
-    private var uBetaClassicFacePolishLoc = -1
-    private var uBetaV81FlagsLoc = -1
-    private var uHeadOriginalLoc = -1
-    private var uVulvaExperimentalLoc = -1
-    private var uVulvaRealism2Loc = -1
-    private var uVestDetailLoc = -1
-    private var uVulvaRefineLoc = -1
-    private var uHoodApexYLoc = -1
-    private var uVaginalCanalLoc = -1
-    private var uSpecLightLoc = -1
-    private var uSpecLightDirLoc = -1
-    private var uRefinedHeadLoc = -1
-    private var uPortraitDetailLoc = -1
-    private var uHeadrestCompressionLoc = -1
-    private var uBetaV82FlagsLoc = -1
-    private var uMeshSurfaceFlagsLoc = -1
-    private var uLeftHeelShadowLoc = -1
-    private var uRightHeelShadowLoc = -1
-    private var uLeftCalfShadowLoc = -1
-    private var uRightCalfShadowLoc = -1
-    private var uDiagWeightHeatmapLoc = -1
-    private var uFaceExprLoc = -1
+    private val aPosLoc = ATTR_POS
+    private val aNormalLoc = ATTR_NORMAL
+    private val aMatLoc = ATTR_MAT
+    private val aArchAlphaLoc = ATTR_ARCH_ALPHA
+    private val aBodyBindHoleLoc = ATTR_BODY_BIND_HOLE
+    private val aUvLoc = ATTR_UV
+    private var frameCounter = 0L
+    private var lastFrameDurationMs = 0L
 
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -621,10 +632,10 @@ class VulvaGlTextureView(
                 ) return@postDelayed
                 val initDeform = deformationState
                 val initLegsMode = showExperimentalLegs
-                sceneMesh = VulvaAnatomySceneMesh(
-                    initialState = initDeform,
-                    includeLithotomyBody = initLegsMode
-                )
+                val acquired = checkoutOrBuildSceneMesh(initDeform, initLegsMode)
+                session.ownedSceneMesh = acquired
+                sceneMesh = acquired
+                lastAppliedEffectiveDeformation = initDeform
                 lastAppliedDeformation = initDeform
                 lastAppliedLegsMode = initLegsMode
                 lastBreathTimeNs = System.nanoTime()
@@ -770,104 +781,58 @@ class VulvaGlTextureView(
         GLES20.glFinish()
         if (!EGL14.eglSwapBuffers(display, eglSurf)) return false
 
-        val program = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
-        if (program == 0) return false
-        session.programId = program
+        // Upload deterministic 256x256 2-channel 3D value-noise LUT onto GL_TEXTURE1 once per GL context.
+        // Replaces 8-hash ALU vnoise3() (~95 ops) with 1 hardware-bilinear texture tap (~6 ops).
+        val noiseTexIds = IntArray(1)
+        GLES20.glGenTextures(1, noiseTexIds, 0)
+        session.noiseTexId = noiseTexIds[0]
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, session.noiseTexId)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+        val noiseBuf = java.nio.ByteBuffer.allocateDirect(noiseTexBytes.size).apply {
+            put(noiseTexBytes)
+            position(0)
+        }
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D,
+            0,
+            GLES20.GL_RGBA,
+            256,
+            256,
+            0,
+            GLES20.GL_RGBA,
+            GLES20.GL_UNSIGNED_BYTE,
+            noiseBuf
+        )
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
-        aPosLoc = GLES20.glGetAttribLocation(program, "aPos")
-        aNormalLoc = GLES20.glGetAttribLocation(program, "aNormal")
-        aMatLoc = GLES20.glGetAttribLocation(program, "aMat")
-        aArchAlphaLoc = GLES20.glGetAttribLocation(program, "aArchAlpha")
-        aBodyBindHoleLoc = GLES20.glGetAttribLocation(program, "aBodyBindHole")
-        aUvLoc = GLES20.glGetAttribLocation(program, "aUv")
-        uHeadTexLoc = GLES20.glGetUniformLocation(program, "uHeadTex")
-        uTexModeLoc = GLES20.glGetUniformLocation(program, "uTexMode")
-        uTexSkinMeanLoc = GLES20.glGetUniformLocation(program, "uTexSkinMean")
+        fun initProgramHandles(prog: Int): ShaderProgramHandles {
+            val h = ShaderProgramHandles(prog)
+            if (h.uNoiseTexLoc >= 0) {
+                GLES20.glUseProgram(prog)
+                GLES20.glUniform1i(h.uNoiseTexLoc, 1)
+            }
+            return h
+        }
 
-        uMvpLoc = GLES20.glGetUniformLocation(program, "uMvp")
-        uModelLoc = GLES20.glGetUniformLocation(program, "uModel")
-        uCamPosLoc = GLES20.glGetUniformLocation(program, "uCamPos")
-        uPixelSlopeLoc = GLES20.glGetUniformLocation(program, "uPixelSlope")
-        uLeftElbowPosLoc = GLES20.glGetUniformLocation(program, "uLeftElbowPos")
-        uRightElbowPosLoc = GLES20.glGetUniformLocation(program, "uRightElbowPos")
-        uSkinBaseLoc = GLES20.glGetUniformLocation(program, "uSkinBase")
-        uSkinShadowLoc = GLES20.glGetUniformLocation(program, "uSkinShadow")
-        uMucosaBaseLoc = GLES20.glGetUniformLocation(program, "uMucosaBase")
-        uMucosaDeepLoc = GLES20.glGetUniformLocation(program, "uMucosaDeep")
-        uTouchPosLoc = GLES20.glGetUniformLocation(program, "uTouchPos")
-        uTouchColorLoc = GLES20.glGetUniformLocation(program, "uTouchColor")
-        uTouchIntensityLoc = GLES20.glGetUniformLocation(program, "uTouchIntensity")
-        uStretchLoc = GLES20.glGetUniformLocation(program, "uStretch")
-        uLightModeLoc = GLES20.glGetUniformLocation(program, "uLightMode")
-        uMaterialTypeLoc = GLES20.glGetUniformLocation(program, "uMaterialType")
-        uHairBaseLoc = GLES20.glGetUniformLocation(program, "uHairBase")
-        uHairHighlightLoc = GLES20.glGetUniformLocation(program, "uHairHighlight")
-        uHairSheenLoc = GLES20.glGetUniformLocation(program, "uHairSheen")
-        uEyeBaseLoc = GLES20.glGetUniformLocation(program, "uEyeBase")
-        uEyeInnerLoc = GLES20.glGetUniformLocation(program, "uEyeInner")
-        uEyeLimbalLoc = GLES20.glGetUniformLocation(program, "uEyeLimbal")
-        uPubicHairLoc = GLES20.glGetUniformLocation(program, "uPubicHair")
-        uAllowPubicHairLoc = GLES20.glGetUniformLocation(program, "uAllowPubicHair")
-        uBreathChestLoc = GLES20.glGetUniformLocation(program, "uBreathChest")
-        uBreathAbdomenLoc = GLES20.glGetUniformLocation(program, "uBreathAbdomen")
-        uAllowBreathingLoc = GLES20.glGetUniformLocation(program, "uAllowBreathing")
-        uHandBreathWeightLoc = GLES20.glGetUniformLocation(program, "uHandBreathWeight")
-        uHandBreathOffsetLLoc = GLES20.glGetUniformLocation(program, "uHandBreathOffsetL")
-        uHandBreathOffsetRLoc = GLES20.glGetUniformLocation(program, "uHandBreathOffsetR")
-        uLeftWristPosLoc = GLES20.glGetUniformLocation(program, "uLeftWristPos")
-        uRightWristPosLoc = GLES20.glGetUniformLocation(program, "uRightWristPos")
-        uBodyRealismLoc = GLES20.glGetUniformLocation(program, "uBodyRealism")
-        uSoftShouldersLoc = GLES20.glGetUniformLocation(program, "uSoftShoulders")
-        uBetaSmoothNeckSeamLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothNeckSeam")
-        uBetaSoftHairLoc = GLES20.glGetUniformLocation(program, "uBetaSoftHair")
-        uBetaSmoothBodyHoleLoc = GLES20.glGetUniformLocation(program, "uBetaSmoothBodyHole")
-        uSmoothBodyHoleOvalRLoc = GLES20.glGetUniformLocation(program, "uSmoothBodyHoleOvalR")
-        uInferiorGlutealReconcileLoc = GLES20.glGetUniformLocation(program, "uInferiorGlutealReconcile")
-        uArchAlphaPassLoc = GLES20.glGetUniformLocation(program, "uArchAlphaPass")
-        uBetaWarmTransitionZoneLoc = GLES20.glGetUniformLocation(program, "uBetaWarmTransitionZone")
-        uBetaRefineInnerLabiaLoc = GLES20.glGetUniformLocation(program, "uBetaRefineInnerLabia")
-        uBetaV2NaturalPelvicFinishLoc = GLES20.glGetUniformLocation(program, "uBetaV2NaturalPelvicFinish")
-        uShoulderRelaxLLoc = GLES20.glGetUniformLocation(program, "uShoulderRelaxL")
-        uShoulderRelaxRLoc = GLES20.glGetUniformLocation(program, "uShoulderRelaxR")
-        uBetaLifeWarmthLoc = GLES20.glGetUniformLocation(program, "uBetaLifeWarmth")
-        uBetaV3SoftPigmentationLoc = GLES20.glGetUniformLocation(program, "uBetaV3SoftPigmentation")
-        uBetaV3RegionalMaterialLoc = GLES20.glGetUniformLocation(program, "uBetaV3RegionalMaterial")
-        uBetaV3LabialVestibuleBlendLoc = GLES20.glGetUniformLocation(program, "uBetaV3LabialVestibuleBlend")
-        uBetaV3IntricateLabiaFoldsLoc = GLES20.glGetUniformLocation(program, "uBetaV3IntricateLabiaFolds")
-        uBetaV3MedialRootContinuityLoc = GLES20.glGetUniformLocation(program, "uBetaV3MedialRootContinuity")
-        uIsLabiaArchMeshLoc = GLES20.glGetUniformLocation(program, "uIsLabiaArchMesh")
-        uBetaRealismFlags1Loc = GLES20.glGetUniformLocation(program, "uBetaRealismFlags1")
-        uBetaRealismFlags2Loc = GLES20.glGetUniformLocation(program, "uBetaRealismFlags2")
-        uBetaRealismPoseLoc = GLES20.glGetUniformLocation(program, "uBetaRealismPose")
-        uBetaRealismFlags3Loc = GLES20.glGetUniformLocation(program, "uBetaRealismFlags3")
-        uInvHeadMatrixLoc = GLES20.glGetUniformLocation(program, "uInvHeadMatrix")
-        uIsGlansMeshLoc = GLES20.glGetUniformLocation(program, "uIsGlansMesh")
-        uBetaV3SheenWetnessLoc = GLES20.glGetUniformLocation(program, "uBetaV3SheenWetness")
-        uBetaV3MucosalPinknessLoc = GLES20.glGetUniformLocation(program, "uBetaV3MucosalPinkness")
-        uBetaV4FaceHairLoc = GLES20.glGetUniformLocation(program, "uBetaV4FaceHair")
-        uBetaV5FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV5Flags")
-        uBetaClassicFacePolishLoc = GLES20.glGetUniformLocation(program, "uBetaClassicFacePolish")
-        uBetaV81FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV81Flags")
-        uHeadOriginalLoc = GLES20.glGetUniformLocation(program, "uHeadOriginal")
-        uVulvaExperimentalLoc = GLES20.glGetUniformLocation(program, "uVulvaExperimental")
-        uVulvaRealism2Loc = GLES20.glGetUniformLocation(program, "uVulvaRealism2")
-        uVestDetailLoc = GLES20.glGetUniformLocation(program, "uVestDetail")
-        uVulvaRefineLoc = GLES20.glGetUniformLocation(program, "uVulvaRefine")
-        uHoodApexYLoc = GLES20.glGetUniformLocation(program, "uHoodApexY")
-        uVaginalCanalLoc = GLES20.glGetUniformLocation(program, "uVaginalCanal")
-        uSpecLightLoc = GLES20.glGetUniformLocation(program, "uSpecLight")
-        uSpecLightDirLoc = GLES20.glGetUniformLocation(program, "uSpecLightDir")
-        uRefinedHeadLoc = GLES20.glGetUniformLocation(program, "uRefinedHead")
-        uPortraitDetailLoc = GLES20.glGetUniformLocation(program, "uPortraitDetail")
-        uHeadrestCompressionLoc = GLES20.glGetUniformLocation(program, "uHeadrestCompression")
-        uBetaV82FlagsLoc = GLES20.glGetUniformLocation(program, "uBetaV82Flags")
-        uMeshSurfaceFlagsLoc = GLES20.glGetUniformLocation(program, "uMeshSurfaceFlags")
-        uLeftHeelShadowLoc = GLES20.glGetUniformLocation(program, "uLeftHeelShadow")
-        uRightHeelShadowLoc = GLES20.glGetUniformLocation(program, "uRightHeelShadow")
-        uLeftCalfShadowLoc = GLES20.glGetUniformLocation(program, "uLeftCalfShadow")
-        uRightCalfShadowLoc = GLES20.glGetUniformLocation(program, "uRightCalfShadow")
-        uDiagWeightHeatmapLoc = GLES20.glGetUniformLocation(program, "uDiagWeightHeatmap")
-        uFaceExprLoc = GLES20.glGetUniformLocation(program, "uFaceExpr")
+        val cutoutProg = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        if (cutoutProg == 0) return false
+        session.programId = cutoutProg
+        session.cutoutHandles = initProgramHandles(cutoutProg)
+
+        // Specialized discard-free programs enable hardware Early-Z/LRZ & slash GPU register pressure
+        // on opaque skin meshes and all non-skin meshes (especially the full-screen cushion drape).
+        val opaqueSkinProg = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER_OPAQUE_SKIN)
+        if (opaqueSkinProg != 0) {
+            session.opaqueSkinHandles = initProgramHandles(opaqueSkinProg)
+        }
+        val opaqueNonSkinProg = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER_OPAQUE_NON_SKIN)
+        if (opaqueNonSkinProg != 0) {
+            session.opaqueNonSkinHandles = initProgramHandles(opaqueNonSkinProg)
+        }
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
@@ -964,57 +929,31 @@ class VulvaGlTextureView(
         val aspect = surfaceWidth.toFloat() / surfaceHeight.toFloat().coerceAtLeast(1f)
         computeMatricesInto(cam, aspect, modelMatrix, viewMatrix, projMatrix, vpMatrix, mvpMatrix, camPosOut)
 
-        GLES20.glUseProgram(session.programId)
-        GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
-        GLES20.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
-        GLES20.glUniform3f(uCamPosLoc, camPosOut[0], camPosOut[1], camPosOut[2])
-        // World-space pixel size at unit depth, including lens and render resolution.
-        GLES20.glUniform1f(uPixelSlopeLoc, 2f / (projMatrix[5] * surfaceHeight))
+        val cutoutHandles = session.cutoutHandles ?: return
+        val opaqueSkinHandles = session.opaqueSkinHandles ?: cutoutHandles
+        val opaqueNonSkinHandles = session.opaqueNonSkinHandles ?: cutoutHandles
+        val currentFrameStamp = ++frameCounter
 
-        GLES20.glUniform3f(uSkinBaseLoc, tone.skinMid.red, tone.skinMid.green, tone.skinMid.blue)
-        GLES20.glUniform3f(uSkinShadowLoc, tone.skinShadow.red, tone.skinShadow.green, tone.skinShadow.blue)
-        GLES20.glUniform3f(uMucosaBaseLoc, tone.mucosaMid.red, tone.mucosaMid.green, tone.mucosaMid.blue)
-        GLES20.glUniform3f(uMucosaDeepLoc, tone.vestibuleDeep.red, tone.vestibuleDeep.green, tone.vestibuleDeep.blue)
+        // Precompute per-frame scalar/vector uniform values once, then upload lazily to each shader program used this frame.
+        val pixelSlopeVal = 2f / (projMatrix[5] * surfaceHeight)
         val hair = hairStyle
-        GLES20.glUniform3f(uHairBaseLoc, hair.baseColor.red, hair.baseColor.green, hair.baseColor.blue)
-        GLES20.glUniform3f(uHairHighlightLoc, hair.highlightColor.red, hair.highlightColor.green, hair.highlightColor.blue)
-        GLES20.glUniform3f(uHairSheenLoc, hair.sheenColor.red, hair.sheenColor.green, hair.sheenColor.blue)
         val eye = eyeColor
-        GLES20.glUniform3f(uEyeBaseLoc, eye.irisBase.red, eye.irisBase.green, eye.irisBase.blue)
-        GLES20.glUniform3f(uEyeInnerLoc, eye.irisInner.red, eye.irisInner.green, eye.irisInner.blue)
-        GLES20.glUniform3f(uEyeLimbalLoc, eye.limbalRing.red, eye.limbalRing.green, eye.limbalRing.blue)
-        GLES20.glUniform1f(uPubicHairLoc, pubicHairAmount.coerceIn(0f, 1f))
-
+        val pubicHairClamped = pubicHairAmount.coerceIn(0f, 1f)
         val touchWorldX = (glow.normX - 0.5f) * 1.60f
         val touchWorldY = (0.5f - glow.normY) * 1.90f
-        GLES20.glUniform2f(uTouchPosLoc, touchWorldX, touchWorldY)
-        GLES20.glUniform3f(uTouchColorLoc, glow.color.red, glow.color.green, glow.color.blue)
-        GLES20.glUniform1f(uTouchIntensityLoc, glow.intensity)
-
         val avgStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
-        GLES20.glUniform1f(uStretchLoc, avgStretch)
-        if (uSpecLightLoc >= 0) {
-            val sl = mesh.speculumLight
-            val on = legsMode && mesh.blossomSpeculumMeshes.isNotEmpty()
-            GLES20.glUniform4f(uSpecLightLoc, sl[0], sl[1], sl[2], if (on) sl[6] else 0f)
-            GLES20.glUniform3f(uSpecLightDirLoc, sl[3], sl[4], sl[5])
-        }
-        GLES20.glUniform1f(uLightModeLoc, if (dramaticSideLight) 1.0f else 0.0f)
-        GLES20.glUniform1f(uBodyRealismLoc, if (legsMode && currentDeform.astra.bodyRealism) 1f else 0f)
-        GLES20.glUniform1f(uSoftShouldersLoc, if (legsMode && currentDeform.astra.softShoulders) 1f else 0f)
-        GLES20.glUniform1f(uBetaSmoothNeckSeamLoc, if (currentDeform.betaSmoothNeckSeam) 1.0f else 0.0f)
-        GLES20.glUniform1f(uBetaSoftHairLoc, if (currentDeform.betaSoftHair) 1.0f else 0.0f)
+        val specLightArr = mesh.speculumLight
+        val specLightOn = legsMode && mesh.blossomSpeculumMeshes.isNotEmpty()
+        val lightModeVal = if (dramaticSideLight) 1.0f else 0.0f
+        val bodyRealismVal = if (legsMode && currentDeform.astra.bodyRealism) 1f else 0f
+        val softShouldersVal = if (legsMode && currentDeform.astra.softShoulders) 1f else 0f
+        val smoothNeckSeamVal = if (currentDeform.betaSmoothNeckSeam) 1.0f else 0.0f
+        val betaSoftHairVal = if (currentDeform.betaSoftHair) 1.0f else 0.0f
         val useV63OrV64Seam = currentDeform.betaRealismInferiorGlutealReconcile ||
             currentDeform.betaRealismCoreMaskSmoothAndGluteCurve
-        GLES20.glUniform1f(
-            uSmoothBodyHoleOvalRLoc,
-            if (useV63OrV64Seam) 0.962f else SEAM_D_HOLE_OVAL_R
-        )
-        GLES20.glUniform1f(
-            uInferiorGlutealReconcileLoc,
-            if (useV63OrV64Seam) 1.0f else 0.0f
-        )
+        val smoothBodyHoleOvalRVal = if (useV63OrV64Seam) 0.962f else SEAM_D_HOLE_OVAL_R
+        val inferiorGlutealReconcileVal = if (useV63OrV64Seam) 1.0f else 0.0f
 
         // Advance natural periodic chest & abdominal breathing phase (true physiological speed regardless of idle frame pacing)
         val nowNs = System.nanoTime()
@@ -1034,7 +973,6 @@ class VulvaGlTextureView(
         if (deepBreathsEnabled != lastDeepBreathEnabled) {
             lastDeepBreathEnabled = deepBreathsEnabled
             if (deepBreathsEnabled) {
-                // Start with natural irregular variation and trigger an unhurried sigh within 1-2 breaths
                 breathCycleFreqMul = 0.92f + breathRng.nextFloat() * 0.16f
                 breathCycleDepthMul = 0.94f + breathRng.nextFloat() * 0.18f
                 breathCycleIsSigh = false
@@ -1068,7 +1006,6 @@ class VulvaGlTextureView(
                 inPostPeakSigh = true
                 breathPhase = 0f
                 breathCycleIsSigh = true
-                // First recovery sigh after climax is deepest & slowest, then gently tapers across 3–4 sighs
                 breathCycleFreqMul = 0.44f + breathRng.nextFloat() * 0.08f
                 breathCycleDepthMul = 2.26f + breathRng.nextFloat() * 0.14f
             }
@@ -1076,7 +1013,6 @@ class VulvaGlTextureView(
         if (legsMode) {
             when {
                 peakActiveNow -> {
-                    // Peak 16s exertion episode: dramatic, fast, heavily irregular breath speed & fullness
                     val nextPhase = breathPhase + dtSec * peakCycleFreqHz
                     if (nextPhase >= 1.0f) {
                         breathPhase = nextPhase % 1.0f
@@ -1087,8 +1023,6 @@ class VulvaGlTextureView(
                     }
                 }
                 inPostPeakSigh -> {
-                    // Post-climax recovery: 3 or 4 deep, slow, heavy recovery sighs (~0.135–0.175 Hz each)
-                    // while heart rate drops from 152 BPM back down toward baseline
                     val sighFreqHz = (0.152f * (0.89f + 0.24f * (breathCycleFreqMul - 0.44f) / 0.08f)).coerceIn(0.135f, 0.175f)
                     val nextPhase = breathPhase + dtSec * sighFreqHz
                     if (nextPhase >= 1.0f) {
@@ -1099,7 +1033,6 @@ class VulvaGlTextureView(
                                 (totalPostPeakSighs.coerceAtLeast(1)).toFloat()).coerceIn(0f, 1f)
                             breathCycleIsSigh = true
                             breathCycleFreqMul = 0.44f + breathRng.nextFloat() * 0.08f
-                            // Taper progressively from heavy (~2.28) to deeply settling (~1.88) across the 3–4 sighs
                             breathCycleDepthMul = (2.28f - 0.40f * progress) + breathRng.nextFloat() * 0.12f
                         } else {
                             inPostPeakSigh = false
@@ -1116,7 +1049,6 @@ class VulvaGlTextureView(
                     breathPhase = (breathPhase + dtSec * activeBreathFreq) % 1.0f
                 }
                 else -> {
-                    // During elevated heart rate, taper random slow-sigh intervals toward steadier rapid exertion breaths
                     val effCycleFreqMul = 1.0f + (breathCycleFreqMul - 1.0f) * (1.0f - 0.65f * liveHrNorm)
                     val nextPhase = breathPhase + dtSec * activeBreathFreq * effCycleFreqMul
                     if (nextPhase >= 1.0f) {
@@ -1179,8 +1111,6 @@ class VulvaGlTextureView(
                 outDisp = breathDispOut
             )
         }
-        GLES20.glUniform1f(uBreathChestLoc, breathDispOut[0])
-        GLES20.glUniform1f(uBreathAbdomenLoc, breathDispOut[1])
         val handBreathL = evaluateHandBreathWeight(
             legsMode,
             currentDeform.leftArmPose,
@@ -1195,14 +1125,9 @@ class VulvaGlTextureView(
             currentDeform.rightArmFromPose,
             currentDeform.rightArmTransition
         )
-        if (uHandBreathWeightLoc >= 0) {
-            GLES20.glUniform2f(uHandBreathWeightLoc, handBreathL, handBreathR)
-        }
         val armCache = mesh.blossomArmSkinCache
         val leftElbow = armCache.lastLeftElbowPos
         val rightElbow = armCache.lastRightElbowPos
-        GLES20.glUniform3f(uLeftElbowPosLoc, leftElbow.x, leftElbow.y, leftElbow.z)
-        GLES20.glUniform3f(uRightElbowPosLoc, rightElbow.x, rightElbow.y, rightElbow.z)
         val leftWrist = armCache.lastLeftWristPos
         val rightWrist = armCache.lastRightWristPos
         val leftPalm = armCache.lastLeftPalmPos
@@ -1213,42 +1138,6 @@ class VulvaGlTextureView(
         evaluateRigidHandBreathingOffsetInto(
             rightPalm.x, rightPalm.y, rightPalm.z, breathDispOut[0], breathDispOut[1], handBreathR, handOffROut
         )
-        if (uHandBreathOffsetLLoc >= 0) {
-            GLES20.glUniform3f(uHandBreathOffsetLLoc, handOffLOut[0], handOffLOut[1], handOffLOut[2])
-        }
-        if (uHandBreathOffsetRLoc >= 0) {
-            GLES20.glUniform3f(uHandBreathOffsetRLoc, handOffROut[0], handOffROut[1], handOffROut[2])
-        }
-        if (uLeftWristPosLoc >= 0) {
-            GLES20.glUniform3f(uLeftWristPosLoc, leftWrist.x, leftWrist.y, leftWrist.z)
-        }
-        if (uRightWristPosLoc >= 0) {
-            GLES20.glUniform3f(uRightWristPosLoc, rightWrist.x, rightWrist.y, rightWrist.z)
-        }
-        GLES20.glUniform1f(uShoulderRelaxLLoc, if (legsMode) currentDeform.shoulderRelaxL else 0f)
-        GLES20.glUniform1f(uShoulderRelaxRLoc, if (legsMode) currentDeform.shoulderRelaxR else 0f)
-        GLES20.glUniform1f(uBetaLifeWarmthLoc, if (legsMode) currentDeform.livingWarmth.coerceIn(0f, 1f) else 0f)
-        GLES20.glUniform1f(
-            uBetaV3SoftPigmentationLoc,
-            if (currentDeform.betaV3SoftPigmentation) currentDeform.betaV3PigmentStrength.coerceIn(0f, 1f) * 3.0f else 0f
-        )
-        GLES20.glUniform1f(
-            uBetaV3RegionalMaterialLoc,
-            if (currentDeform.betaV3RegionalSurfaceDetail) currentDeform.betaV3SurfaceStrength.coerceIn(0f, 1f) * 3.0f else 0f
-        )
-        GLES20.glUniform1f(
-            uBetaV3LabialVestibuleBlendLoc,
-            if (currentDeform.betaV3LabialVestibuleBlend) currentDeform.betaV3LabialBlendStrength.coerceIn(0f, 1f) else 0f
-        )
-        GLES20.glUniform1f(
-            uBetaV3IntricateLabiaFoldsLoc,
-            if (currentDeform.betaV3IntricateLabiaFolds) currentDeform.betaV3LabiaFoldsStrength.coerceIn(0f, 1f) else 0f
-        )
-        GLES20.glUniform1f(
-            uBetaV3MedialRootContinuityLoc,
-            if (currentDeform.betaV3MedialRootContinuity) currentDeform.betaV3MedialRootStrength.coerceIn(0f, 1f) else 0f
-        )
-        // v29.0 Exact inverse rigid head transform so facial & hair procedural textures stay 100% locked when head moves
         val useV84InvPivot = legsMode && !currentDeform.betaV5PortraitFace && currentDeform.betaV84CraniofacialSdf
         if (cachedInvHeadTurn != currentDeform.headTurn ||
             cachedInvHeadPitch != currentDeform.headPitch ||
@@ -1267,45 +1156,6 @@ class VulvaGlTextureView(
             cachedInvHeadRoll = currentDeform.headRollOffset
             cachedInvHeadV84 = useV84InvPivot
         }
-        // v27.0–v29.0 Visual Realism & Option #9 packed uniforms (all strictly 0.0 when toggled OFF)
-        // x=layeredHair, y=Option #9 upper hood-mons blend (0..1), z=eyesAndLashes, w=contactShadows
-        GLES20.glUniform4f(
-            uBetaRealismFlags1Loc,
-            if (legsMode && currentDeform.betaRealismLayeredHair) 1.0f else 0.0f,
-            if (currentDeform.betaV3HoodMonsUpperBlend) currentDeform.betaV3HoodMonsUpperStrength.coerceIn(0f, 1f) else 0.0f,
-            if (legsMode && currentDeform.betaRealismEyesAndLashes) 1.0f else 0.0f,
-            if (legsMode && currentDeform.betaRealismContactShadows) 1.0f else 0.0f
-        )
-        GLES20.glUniform4f(
-            uBetaRealismFlags2Loc,
-            if (legsMode && currentDeform.betaRealismDynamicCreases) {
-                currentDeform.betaRealismDynamicCreasesStrength.coerceIn(0f, 1f)
-            } else {
-                0.0f
-            },
-            currentDeform.headTurn.coerceIn(-1f, 1f),
-            currentDeform.leftLegSpread.coerceIn(-1.2f, 1.2f),
-            currentDeform.rightLegSpread.coerceIn(-1.2f, 1.2f)
-        )
-        GLES20.glUniform4f(
-            uBetaRealismPoseLoc,
-            currentDeform.selfSpreadPose.coerceIn(0f, 1f),
-            currentDeform.leftKneeShift.coerceIn(-1.5f, 1.5f),
-            currentDeform.rightKneeShift.coerceIn(-1.5f, 1.5f),
-            currentDeform.eyeBlink.coerceIn(0f, 1f)
-        )
-        // v28.0–v29.0 packed uniform: x=Option #8 hood-mons blend (0..1), y=facial micro-detail, z=hoodRetract (0..1), w=surface micro-detail
-        GLES20.glUniform4f(
-            uBetaRealismFlags3Loc,
-            if (currentDeform.betaV3HoodMonsBlend) currentDeform.betaV3HoodMonsStrength.coerceIn(0f, 1f) else 0.0f,
-            if (legsMode && currentDeform.betaRealismFacialMicro) 1.0f else 0.0f,
-            currentDeform.hoodRetract.coerceIn(0f, 1f),
-            if (legsMode && currentDeform.betaRealismSurfaceMicro) 1.0f else 0.0f
-        )
-        // v33.0–v35.0 packed uniform:
-        // x=Inner tissue sheen (0..1), y=effective peak arousal wetness (arousalWetness * peakWetnessIntensity, 0..1),
-        // z=continuous viscous trickle clock (seconds, wraps cleanly on 1000s LCM of trickle periods),
-        // w=peakWetnessIntensity slider (0..1)
         val peakWetIntensity = currentDeform.betaV3PeakWetnessIntensity.coerceIn(0f, 1f)
         val effectiveArousalWet = (currentDeform.arousalWetness.coerceIn(0f, 1f) * peakWetIntensity).coerceIn(0f, 1f)
         if (effectiveArousalWet > 0.008f) {
@@ -1313,139 +1163,203 @@ class VulvaGlTextureView(
         } else {
             arousalTricklePhase = 0f
         }
-        GLES20.glUniform4f(
-            uBetaV3SheenWetnessLoc,
-            currentDeform.betaV3InnerTissueSheenStrength.coerceIn(0f, 1f),
-            effectiveArousalWet,
-            arousalTricklePhase,
-            peakWetIntensity
-        )
-        if (uBetaV3MucosalPinknessLoc >= 0) {
-            GLES20.glUniform1f(
-                uBetaV3MucosalPinknessLoc,
-                currentDeform.betaV3MucosalPinkness.coerceIn(0f, 1f)
-            )
-        }
-        if (uBetaV4FaceHairLoc >= 0) {
-            GLES20.glUniform4f(
-                uBetaV4FaceHairLoc,
-                if (legsMode && currentDeform.betaV4SculptedHair) 1.0f else 0.0f,
-                if (legsMode && currentDeform.betaV4FacialStructure) 1.0f else 0.0f,
-                if (legsMode && currentDeform.betaV4EyesAndEyelids) 1.0f else 0.0f,
-                if (legsMode && currentDeform.betaV4ProceduralSkin) 1.0f else 0.0f
-            )
-        }
-        if (uBetaV5FlagsLoc >= 0) {
-            val useV84Frame = legsMode && !currentDeform.betaV5PortraitFace && currentDeform.betaV84CraniofacialSdf
-            GLES20.glUniform4f(
-                uBetaV5FlagsLoc,
-                if (legsMode && currentDeform.betaV5NaturalHair) 1.0f else 0.0f,
-                if (legsMode && currentDeform.betaV5PortraitFace) 1.0f else 0.0f,
-                if (useV84Frame) BlossomUpperBodyBuilder.V84_HEAD_CENTER_Z else BlossomUpperBodyBuilder.HEAD_CENTER_Z,
-                currentDeform.mouthOpen.coerceIn(0f, 1f)
-            )
-        }
-        if (uFaceExprLoc >= 0) {
-            GLES20.glUniform4f(
-                uFaceExprLoc,
-                if (legsMode) currentDeform.faceBrow.coerceIn(-1f, 1f) else 0f,
-                if (legsMode) currentDeform.faceWarmth.coerceIn(0f, 1f) else 0f,
-                if (legsMode) currentDeform.faceLipSoft.coerceIn(0f, 1f) else 0f,
-                if (legsMode) currentDeform.nostrilBreath.coerceIn(0f, 1f) else 0f
-            )
-        }
-        if (uBetaClassicFacePolishLoc >= 0) {
-            GLES20.glUniform1f(
-                uBetaClassicFacePolishLoc,
-                if (legsMode && currentDeform.betaClassicFacePolish && !currentDeform.betaV5PortraitFace) 1.0f else 0.0f
-            )
-        }
-        if (uRefinedHeadLoc >= 0) {
-            // MakeHuman shares v84's eye mesh but has different sockets and lash cards.
-            val refined = legsMode && currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
-                !currentDeform.betaV84Original && mesh.blossomHeadMesh.uvData == null
-            GLES20.glUniform1f(uRefinedHeadLoc, if (refined) 1f else 0f)
-            // Keep the comparison preset on its original material response.
-            GLES20.glUniform1f(uPortraitDetailLoc, if (refined && !currentDeform.betaV84RefinedBaseline) 1f else 0f)
-            val compression = if (refined && !currentDeform.betaV5NaturalHair && !currentDeform.betaV4SculptedHair) {
-                BlossomBodyBuilder.headrestCompression(currentDeform.headPitch)
-            } else 0f
-            GLES20.glUniform1f(uHeadrestCompressionLoc, compression)
-        }
-        if (uVulvaExperimentalLoc >= 0) {
-            GLES20.glUniform1f(uVulvaExperimentalLoc, if (currentDeform.vulvaRealism.lifelikeTissue) 1.0f else 0.0f)
-        }
-        if (uVulvaRealism2Loc >= 0) {
-            val vr = currentDeform.vulvaRealism
-            GLES20.glUniform4f(
-                uVulvaRealism2Loc,
-                if (vr.analDetail && !currentDeform.showButtPlug) 1f else 0f,
-                anusCenterYFor(currentDeform),
-                if (vr.tissueTexture) 1f else 0f,
-                if (vr.naturalHood) 1f else 0f
-            )
-        }
-        if (uVestDetailLoc >= 0) {
-            GLES20.glUniform1f(uVestDetailLoc, if (currentDeform.vulvaRealism.vestibuleDetail) 1f else 0f)
-        }
-        if (uVulvaRefineLoc >= 0) {
-            val vr = currentDeform.vulvaRealism
-            GLES20.glUniform4f(
-                uVulvaRefineLoc,
-                if (vr.seamlessTransitions) 1f else 0f,
-                if (vr.naturalPubicHair) 1f else 0f,
-                if (vr.refinedVulvaShading) 1f else 0f,
-                if (vr.organicVestibule) 1f else 0f
-            )
-        }
-        if (uHoodApexYLoc >= 0) {
-            GLES20.glUniform1f(uHoodApexYLoc, hoodApexYFor(currentDeform))
-        }
-        if (uHeadOriginalLoc >= 0) {
-            GLES20.glUniform1f(uHeadOriginalLoc, headOriginalUniform(currentDeform, legsMode))
-        }
-        if (uBetaV81FlagsLoc >= 0) {
-            val allowV81 = legsMode && !currentDeform.betaV5PortraitFace
-            GLES20.glUniform4f(
-                uBetaV81FlagsLoc,
-                if (allowV81 && currentDeform.betaV81EyelidAndEyeRealism) 1.0f else 0.0f,
-                if (allowV81 && currentDeform.betaV81NoseAndLipMouth) 1.0f else 0.0f,
-                if (allowV81 && currentDeform.betaV81FacialContourAndSkin) 1.0f else 0.0f,
-                if (allowV81 && currentDeform.betaV84CraniofacialSdf) 1.0f else 0.0f
-            )
-        }
-        if (uBetaV82FlagsLoc >= 0) {
-            val allowV82 = legsMode && !currentDeform.betaV5PortraitFace
-            GLES20.glUniform4f(
-                uBetaV82FlagsLoc,
-                if (allowV82 && currentDeform.betaV82FacialSculptAndNose) 1.0f else 0.0f,
-                if (allowV82 && currentDeform.betaV82EyelidEyeIntegration) 1.0f else 0.0f,
-                if (allowV82 && currentDeform.betaV82OpenMouthAndSkin) 1.0f else 0.0f,
-                if (allowV82 && (currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf)) 1.0f else 0.0f
-            )
-        }
-        if (uMeshSurfaceFlagsLoc >= 0) {
-            GLES20.glUniform4f(uMeshSurfaceFlagsLoc, 0.0f, 0.0f, 0.0f, 0.0f)
-        }
-        // v50.0 Solved-joint foot/heel & lower-leg/calf contact shadows driven directly by BlossomLegIkRig
+        val refinedHeadBool = legsMode && currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
+            !currentDeform.betaV84Original && mesh.blossomHeadMesh.uvData == null
+        val headrestCompressionVal = if (refinedHeadBool && !currentDeform.betaV5NaturalHair && !currentDeform.betaV4SculptedHair) {
+            BlossomBodyBuilder.headrestCompression(currentDeform.headPitch)
+        } else 0f
+        val vr = currentDeform.vulvaRealism
+        val anusCenterYVal = anusCenterYFor(currentDeform)
+        val hoodApexYVal = hoodApexYFor(currentDeform)
+        val headOriginalVal = headOriginalUniform(currentDeform, legsMode)
+        val allowV81 = legsMode && !currentDeform.betaV5PortraitFace
         val legSh = mesh.legShadowContact
-        if (uLeftHeelShadowLoc >= 0) {
-            GLES20.glUniform4f(uLeftHeelShadowLoc, legSh.leftHeelX, legSh.leftHeelY, legSh.leftHeelClearance, legSh.leftCalfDirX)
-        }
-        if (uRightHeelShadowLoc >= 0) {
-            GLES20.glUniform4f(uRightHeelShadowLoc, legSh.rightHeelX, legSh.rightHeelY, legSh.rightHeelClearance, legSh.rightCalfDirX)
-        }
-        if (uLeftCalfShadowLoc >= 0) {
-            GLES20.glUniform4f(uLeftCalfShadowLoc, legSh.leftCalfX, legSh.leftCalfY, legSh.leftCalfClearance, legSh.leftCalfDirY)
-        }
-        if (uRightCalfShadowLoc >= 0) {
-            GLES20.glUniform4f(uRightCalfShadowLoc, legSh.rightCalfX, legSh.rightCalfY, legSh.rightCalfClearance, legSh.rightCalfDirY)
-        }
-        if (uDiagWeightHeatmapLoc >= 0) {
-            // Default OFF globally; enabled per-mesh inside drawMeshList strictly for blossomBodyMesh
-            // and blossomVulvaPatchMesh so nipples/breasts/labiaHoodArch/head/hands never read their
-            // natural pigmentation channel (aMat.w) as diagnostic hip weights.
-            GLES20.glUniform1f(uDiagWeightHeatmapLoc, 0.0f)
+
+        fun uploadFrameUniforms(h: ShaderProgramHandles) {
+            if (h.uMvpLoc >= 0) GLES20.glUniformMatrix4fv(h.uMvpLoc, 1, false, mvpMatrix, 0)
+            if (h.uModelLoc >= 0) GLES20.glUniformMatrix4fv(h.uModelLoc, 1, false, modelMatrix, 0)
+            if (h.uCamPosLoc >= 0) GLES20.glUniform3f(h.uCamPosLoc, camPosOut[0], camPosOut[1], camPosOut[2])
+            if (h.uPixelSlopeLoc >= 0) GLES20.glUniform1f(h.uPixelSlopeLoc, pixelSlopeVal)
+            if (h.uSkinBaseLoc >= 0) GLES20.glUniform3f(h.uSkinBaseLoc, tone.skinMid.red, tone.skinMid.green, tone.skinMid.blue)
+            if (h.uSkinShadowLoc >= 0) GLES20.glUniform3f(h.uSkinShadowLoc, tone.skinShadow.red, tone.skinShadow.green, tone.skinShadow.blue)
+            if (h.uMucosaBaseLoc >= 0) GLES20.glUniform3f(h.uMucosaBaseLoc, tone.mucosaMid.red, tone.mucosaMid.green, tone.mucosaMid.blue)
+            if (h.uMucosaDeepLoc >= 0) GLES20.glUniform3f(h.uMucosaDeepLoc, tone.vestibuleDeep.red, tone.vestibuleDeep.green, tone.vestibuleDeep.blue)
+            if (h.uHairBaseLoc >= 0) GLES20.glUniform3f(h.uHairBaseLoc, hair.baseColor.red, hair.baseColor.green, hair.baseColor.blue)
+            if (h.uHairHighlightLoc >= 0) GLES20.glUniform3f(h.uHairHighlightLoc, hair.highlightColor.red, hair.highlightColor.green, hair.highlightColor.blue)
+            if (h.uHairSheenLoc >= 0) GLES20.glUniform3f(h.uHairSheenLoc, hair.sheenColor.red, hair.sheenColor.green, hair.sheenColor.blue)
+            if (h.uEyeBaseLoc >= 0) GLES20.glUniform3f(h.uEyeBaseLoc, eye.irisBase.red, eye.irisBase.green, eye.irisBase.blue)
+            if (h.uEyeInnerLoc >= 0) GLES20.glUniform3f(h.uEyeInnerLoc, eye.irisInner.red, eye.irisInner.green, eye.irisInner.blue)
+            if (h.uEyeLimbalLoc >= 0) GLES20.glUniform3f(h.uEyeLimbalLoc, eye.limbalRing.red, eye.limbalRing.green, eye.limbalRing.blue)
+            if (h.uPubicHairLoc >= 0) GLES20.glUniform1f(h.uPubicHairLoc, pubicHairClamped)
+            if (h.uTouchPosLoc >= 0) GLES20.glUniform2f(h.uTouchPosLoc, touchWorldX, touchWorldY)
+            if (h.uTouchColorLoc >= 0) GLES20.glUniform3f(h.uTouchColorLoc, glow.color.red, glow.color.green, glow.color.blue)
+            if (h.uTouchIntensityLoc >= 0) GLES20.glUniform1f(h.uTouchIntensityLoc, glow.intensity)
+            if (h.uStretchLoc >= 0) GLES20.glUniform1f(h.uStretchLoc, avgStretch)
+            if (h.uSpecLightLoc >= 0) {
+                GLES20.glUniform4f(h.uSpecLightLoc, specLightArr[0], specLightArr[1], specLightArr[2], if (specLightOn) specLightArr[6] else 0f)
+                if (h.uSpecLightDirLoc >= 0) GLES20.glUniform3f(h.uSpecLightDirLoc, specLightArr[3], specLightArr[4], specLightArr[5])
+            }
+            if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
+            if (h.uBodyRealismLoc >= 0) GLES20.glUniform1f(h.uBodyRealismLoc, bodyRealismVal)
+            if (h.uSoftShouldersLoc >= 0) GLES20.glUniform1f(h.uSoftShouldersLoc, softShouldersVal)
+            if (h.uBetaSmoothNeckSeamLoc >= 0) GLES20.glUniform1f(h.uBetaSmoothNeckSeamLoc, smoothNeckSeamVal)
+            if (h.uBetaSoftHairLoc >= 0) GLES20.glUniform1f(h.uBetaSoftHairLoc, betaSoftHairVal)
+            if (h.uSmoothBodyHoleOvalRLoc >= 0) GLES20.glUniform1f(h.uSmoothBodyHoleOvalRLoc, smoothBodyHoleOvalRVal)
+            if (h.uInferiorGlutealReconcileLoc >= 0) GLES20.glUniform1f(h.uInferiorGlutealReconcileLoc, inferiorGlutealReconcileVal)
+            if (h.uBreathChestLoc >= 0) GLES20.glUniform1f(h.uBreathChestLoc, breathDispOut[0])
+            if (h.uBreathAbdomenLoc >= 0) GLES20.glUniform1f(h.uBreathAbdomenLoc, breathDispOut[1])
+            if (h.uHandBreathWeightLoc >= 0) GLES20.glUniform2f(h.uHandBreathWeightLoc, handBreathL, handBreathR)
+            if (h.uLeftElbowPosLoc >= 0) GLES20.glUniform3f(h.uLeftElbowPosLoc, leftElbow.x, leftElbow.y, leftElbow.z)
+            if (h.uRightElbowPosLoc >= 0) GLES20.glUniform3f(h.uRightElbowPosLoc, rightElbow.x, rightElbow.y, rightElbow.z)
+            if (h.uHandBreathOffsetLLoc >= 0) GLES20.glUniform3f(h.uHandBreathOffsetLLoc, handOffLOut[0], handOffLOut[1], handOffLOut[2])
+            if (h.uHandBreathOffsetRLoc >= 0) GLES20.glUniform3f(h.uHandBreathOffsetRLoc, handOffROut[0], handOffROut[1], handOffROut[2])
+            if (h.uLeftWristPosLoc >= 0) GLES20.glUniform3f(h.uLeftWristPosLoc, leftWrist.x, leftWrist.y, leftWrist.z)
+            if (h.uRightWristPosLoc >= 0) GLES20.glUniform3f(h.uRightWristPosLoc, rightWrist.x, rightWrist.y, rightWrist.z)
+            if (h.uShoulderRelaxLLoc >= 0) GLES20.glUniform1f(h.uShoulderRelaxLLoc, if (legsMode) currentDeform.shoulderRelaxL else 0f)
+            if (h.uShoulderRelaxRLoc >= 0) GLES20.glUniform1f(h.uShoulderRelaxRLoc, if (legsMode) currentDeform.shoulderRelaxR else 0f)
+            if (h.uBetaLifeWarmthLoc >= 0) GLES20.glUniform1f(h.uBetaLifeWarmthLoc, if (legsMode) currentDeform.livingWarmth.coerceIn(0f, 1f) else 0f)
+            if (h.uBetaV3SoftPigmentationLoc >= 0) {
+                GLES20.glUniform1f(h.uBetaV3SoftPigmentationLoc, if (currentDeform.betaV3SoftPigmentation) currentDeform.betaV3PigmentStrength.coerceIn(0f, 1f) * 3.0f else 0f)
+            }
+            if (h.uBetaV3RegionalMaterialLoc >= 0) {
+                GLES20.glUniform1f(h.uBetaV3RegionalMaterialLoc, if (currentDeform.betaV3RegionalSurfaceDetail) currentDeform.betaV3SurfaceStrength.coerceIn(0f, 1f) * 3.0f else 0f)
+            }
+            if (h.uBetaV3LabialVestibuleBlendLoc >= 0) {
+                GLES20.glUniform1f(h.uBetaV3LabialVestibuleBlendLoc, if (currentDeform.betaV3LabialVestibuleBlend) currentDeform.betaV3LabialBlendStrength.coerceIn(0f, 1f) else 0f)
+            }
+            if (h.uBetaV3IntricateLabiaFoldsLoc >= 0) {
+                GLES20.glUniform1f(h.uBetaV3IntricateLabiaFoldsLoc, if (currentDeform.betaV3IntricateLabiaFolds) currentDeform.betaV3LabiaFoldsStrength.coerceIn(0f, 1f) else 0f)
+            }
+            if (h.uBetaV3MedialRootContinuityLoc >= 0) {
+                GLES20.glUniform1f(h.uBetaV3MedialRootContinuityLoc, if (currentDeform.betaV3MedialRootContinuity) currentDeform.betaV3MedialRootStrength.coerceIn(0f, 1f) else 0f)
+            }
+            if (h.uBetaRealismFlags1Loc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaRealismFlags1Loc,
+                    if (legsMode && currentDeform.betaRealismLayeredHair) 1.0f else 0.0f,
+                    if (currentDeform.betaV3HoodMonsUpperBlend) currentDeform.betaV3HoodMonsUpperStrength.coerceIn(0f, 1f) else 0.0f,
+                    if (legsMode && currentDeform.betaRealismEyesAndLashes) 1.0f else 0.0f,
+                    if (legsMode && currentDeform.betaRealismContactShadows) 1.0f else 0.0f
+                )
+            }
+            if (h.uBetaRealismFlags2Loc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaRealismFlags2Loc,
+                    if (legsMode && currentDeform.betaRealismDynamicCreases) currentDeform.betaRealismDynamicCreasesStrength.coerceIn(0f, 1f) else 0.0f,
+                    currentDeform.headTurn.coerceIn(-1f, 1f),
+                    currentDeform.leftLegSpread.coerceIn(-1.2f, 1.2f),
+                    currentDeform.rightLegSpread.coerceIn(-1.2f, 1.2f)
+                )
+            }
+            if (h.uBetaRealismPoseLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaRealismPoseLoc,
+                    currentDeform.selfSpreadPose.coerceIn(0f, 1f),
+                    currentDeform.leftKneeShift.coerceIn(-1.5f, 1.5f),
+                    currentDeform.rightKneeShift.coerceIn(-1.5f, 1.5f),
+                    currentDeform.eyeBlink.coerceIn(0f, 1f)
+                )
+            }
+            if (h.uBetaRealismFlags3Loc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaRealismFlags3Loc,
+                    if (currentDeform.betaV3HoodMonsBlend) currentDeform.betaV3HoodMonsStrength.coerceIn(0f, 1f) else 0.0f,
+                    if (legsMode && currentDeform.betaRealismFacialMicro) 1.0f else 0.0f,
+                    currentDeform.hoodRetract.coerceIn(0f, 1f),
+                    if (legsMode && currentDeform.betaRealismSurfaceMicro) 1.0f else 0.0f
+                )
+            }
+            if (h.uBetaV3SheenWetnessLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaV3SheenWetnessLoc,
+                    currentDeform.betaV3InnerTissueSheenStrength.coerceIn(0f, 1f),
+                    effectiveArousalWet,
+                    arousalTricklePhase,
+                    peakWetIntensity
+                )
+            }
+            if (h.uBetaV3MucosalPinknessLoc >= 0) {
+                GLES20.glUniform1f(h.uBetaV3MucosalPinknessLoc, currentDeform.betaV3MucosalPinkness.coerceIn(0f, 1f))
+            }
+            if (h.uBetaV4FaceHairLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaV4FaceHairLoc,
+                    if (legsMode && currentDeform.betaV4SculptedHair) 1.0f else 0.0f,
+                    if (legsMode && currentDeform.betaV4FacialStructure) 1.0f else 0.0f,
+                    if (legsMode && currentDeform.betaV4EyesAndEyelids) 1.0f else 0.0f,
+                    if (legsMode && currentDeform.betaV4ProceduralSkin) 1.0f else 0.0f
+                )
+            }
+            if (h.uBetaV5FlagsLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaV5FlagsLoc,
+                    if (legsMode && currentDeform.betaV5NaturalHair) 1.0f else 0.0f,
+                    if (legsMode && currentDeform.betaV5PortraitFace) 1.0f else 0.0f,
+                    if (useV84InvPivot) BlossomUpperBodyBuilder.V84_HEAD_CENTER_Z else BlossomUpperBodyBuilder.HEAD_CENTER_Z,
+                    currentDeform.mouthOpen.coerceIn(0f, 1f)
+                )
+            }
+            if (h.uFaceExprLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uFaceExprLoc,
+                    if (legsMode) currentDeform.faceBrow.coerceIn(-1f, 1f) else 0f,
+                    if (legsMode) currentDeform.faceWarmth.coerceIn(0f, 1f) else 0f,
+                    if (legsMode) currentDeform.faceLipSoft.coerceIn(0f, 1f) else 0f,
+                    if (legsMode) currentDeform.nostrilBreath.coerceIn(0f, 1f) else 0f
+                )
+            }
+            if (h.uBetaClassicFacePolishLoc >= 0) {
+                GLES20.glUniform1f(h.uBetaClassicFacePolishLoc, if (legsMode && currentDeform.betaClassicFacePolish && !currentDeform.betaV5PortraitFace) 1.0f else 0.0f)
+            }
+            if (h.uRefinedHeadLoc >= 0) GLES20.glUniform1f(h.uRefinedHeadLoc, if (refinedHeadBool) 1f else 0f)
+            if (h.uPortraitDetailLoc >= 0) GLES20.glUniform1f(h.uPortraitDetailLoc, if (refinedHeadBool && !currentDeform.betaV84RefinedBaseline) 1f else 0f)
+            if (h.uHeadrestCompressionLoc >= 0) GLES20.glUniform1f(h.uHeadrestCompressionLoc, headrestCompressionVal)
+            if (h.uVulvaExperimentalLoc >= 0) GLES20.glUniform1f(h.uVulvaExperimentalLoc, if (vr.lifelikeTissue) 1.0f else 0.0f)
+            if (h.uVulvaRealism2Loc >= 0) {
+                GLES20.glUniform4f(
+                    h.uVulvaRealism2Loc,
+                    if (vr.analDetail && !currentDeform.showButtPlug) 1f else 0f,
+                    anusCenterYVal,
+                    if (vr.tissueTexture) 1f else 0f,
+                    if (vr.naturalHood) 1f else 0f
+                )
+            }
+            if (h.uVestDetailLoc >= 0) GLES20.glUniform1f(h.uVestDetailLoc, if (vr.vestibuleDetail) 1f else 0f)
+            if (h.uVulvaRefineLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uVulvaRefineLoc,
+                    if (vr.seamlessTransitions) 1f else 0f,
+                    if (vr.naturalPubicHair) 1f else 0f,
+                    if (vr.refinedVulvaShading) 1f else 0f,
+                    if (vr.organicVestibule) 1f else 0f
+                )
+            }
+            if (h.uHoodApexYLoc >= 0) GLES20.glUniform1f(h.uHoodApexYLoc, hoodApexYVal)
+            if (h.uHeadOriginalLoc >= 0) GLES20.glUniform1f(h.uHeadOriginalLoc, headOriginalVal)
+            if (h.uBetaV81FlagsLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaV81FlagsLoc,
+                    if (allowV81 && currentDeform.betaV81EyelidAndEyeRealism) 1.0f else 0.0f,
+                    if (allowV81 && currentDeform.betaV81NoseAndLipMouth) 1.0f else 0.0f,
+                    if (allowV81 && currentDeform.betaV81FacialContourAndSkin) 1.0f else 0.0f,
+                    if (allowV81 && currentDeform.betaV84CraniofacialSdf) 1.0f else 0.0f
+                )
+            }
+            if (h.uBetaV82FlagsLoc >= 0) {
+                GLES20.glUniform4f(
+                    h.uBetaV82FlagsLoc,
+                    if (allowV81 && currentDeform.betaV82FacialSculptAndNose) 1.0f else 0.0f,
+                    if (allowV81 && currentDeform.betaV82EyelidEyeIntegration) 1.0f else 0.0f,
+                    if (allowV81 && currentDeform.betaV82OpenMouthAndSkin) 1.0f else 0.0f,
+                    if (allowV81 && (currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf)) 1.0f else 0.0f
+                )
+            }
+            if (h.uMeshSurfaceFlagsLoc >= 0) GLES20.glUniform4f(h.uMeshSurfaceFlagsLoc, 0.0f, 0.0f, 0.0f, 0.0f)
+            if (h.uLeftHeelShadowLoc >= 0) GLES20.glUniform4f(h.uLeftHeelShadowLoc, legSh.leftHeelX, legSh.leftHeelY, legSh.leftHeelClearance, legSh.leftCalfDirX)
+            if (h.uRightHeelShadowLoc >= 0) GLES20.glUniform4f(h.uRightHeelShadowLoc, legSh.rightHeelX, legSh.rightHeelY, legSh.rightHeelClearance, legSh.rightCalfDirX)
+            if (h.uLeftCalfShadowLoc >= 0) GLES20.glUniform4f(h.uLeftCalfShadowLoc, legSh.leftCalfX, legSh.leftCalfY, legSh.leftCalfClearance, legSh.leftCalfDirY)
+            if (h.uRightCalfShadowLoc >= 0) GLES20.glUniform4f(h.uRightCalfShadowLoc, legSh.rightCalfX, legSh.rightCalfY, legSh.rightCalfClearance, legSh.rightCalfDirY)
+            if (h.uDiagWeightHeatmapLoc >= 0) GLES20.glUniform1f(h.uDiagWeightHeatmapLoc, 0.0f)
         }
 
         GLES20.glEnableVertexAttribArray(aPosLoc)
@@ -1708,7 +1622,9 @@ class VulvaGlTextureView(
             return ids[0]
         }
 
-        // Per-frame GL uniform/attrib shadow state to skip redundant driver calls across the ~15 draw calls/frame
+        // Per-frame GL program & uniform/attrib shadow state across the ~15 draw calls/frame
+        var activeHandles: ShaderProgramHandles? = null
+        var lastMaterialType = Float.NaN
         var lastAllowPubic = -1
         var lastAllowBreath = Float.NaN
         var lastUseSmoothHole = -1
@@ -1730,15 +1646,45 @@ class VulvaGlTextureView(
         var lastTexMode = Float.NaN
         var lastArchAlphaPass = Float.NaN
 
-        fun setArchAlphaPass(v: Float) {
-            if (lastArchAlphaPass != v) {
-                GLES20.glUniform1f(uArchAlphaPassLoc, v)
+        fun useProgramHandles(target: ShaderProgramHandles): ShaderProgramHandles {
+            if (activeHandles === target) return target
+            GLES20.glUseProgram(target.programId)
+            activeHandles = target
+            if (target.frameStamp != currentFrameStamp) {
+                uploadFrameUniforms(target)
+                target.frameStamp = currentFrameStamp
+            }
+            // Uniform state is per-program in OpenGL ES 2.0, so reset per-draw uniform shadows on program switch.
+            lastMaterialType = Float.NaN
+            lastAllowPubic = -1
+            lastAllowBreath = Float.NaN
+            lastUseSmoothHole = -1
+            lastUseNaturalPelvic = -1
+            lastDiagUniform = Float.NaN
+            lastInvHeadIsHead = -1
+            lastIsGlans = -1
+            lastCanalCut = -1
+            lastSurf0 = Float.NaN
+            lastSurf1 = Float.NaN
+            lastSurf2 = Float.NaN
+            lastSurf3 = Float.NaN
+            lastIsArch = -1
+            lastUseArchWarmFix = -1
+            lastUseInnerLabiaRefine = -1
+            lastTexMode = Float.NaN
+            lastArchAlphaPass = Float.NaN
+            return target
+        }
+
+        fun setArchAlphaPass(h: ShaderProgramHandles, v: Float) {
+            if (h.uArchAlphaPassLoc >= 0 && lastArchAlphaPass != v) {
+                GLES20.glUniform1f(h.uArchAlphaPassLoc, v)
                 lastArchAlphaPass = v
             }
         }
 
         /** Binds the MakeHuman UVs and texture for [glMesh]; returns the shader texture mode (0 when off). */
-        fun bindMakeHumanTexture(glMesh: DynamicGlMesh): Float {
+        fun bindMakeHumanTexture(h: ShaderProgramHandles, glMesh: DynamicGlMesh): Float {
             val uv = glMesh.uvData
             var mode = if (uv == null) 0f else makeHumanTexMode(
                 isHeadMesh = glMesh === mesh.blossomHeadMesh,
@@ -1761,9 +1707,8 @@ class VulvaGlTextureView(
                 GLES20.glVertexAttribPointer(aUvLoc, 2, GLES20.GL_FLOAT, false, 8, 0)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (mode < 1.5f) session.makeHumanSkinTexId else session.makeHumanLashTexId)
-                GLES20.glUniform1i(uHeadTexLoc, 0)
+                if (h.uHeadTexLoc >= 0) GLES20.glUniform1i(h.uHeadTexLoc, 0)
                 MakeHumanHeadAssets.meta()?.let { m ->
-                    // The shader's albedo is display-referred (no output gamma), so compare against the sRGB mean.
                     if (cachedMhSkinMeanMeta !== m) {
                         val g = 1.0 / 2.2
                         cachedMhSkinMeanSrgb[0] = Math.pow(m.skinMeanRgb[0].toDouble(), g).toFloat()
@@ -1771,20 +1716,22 @@ class VulvaGlTextureView(
                         cachedMhSkinMeanSrgb[2] = Math.pow(m.skinMeanRgb[2].toDouble(), g).toFloat()
                         cachedMhSkinMeanMeta = m
                     }
-                    GLES20.glUniform3f(
-                        uTexSkinMeanLoc,
-                        cachedMhSkinMeanSrgb[0],
-                        cachedMhSkinMeanSrgb[1],
-                        cachedMhSkinMeanSrgb[2]
-                    )
+                    if (h.uTexSkinMeanLoc >= 0) {
+                        GLES20.glUniform3f(
+                            h.uTexSkinMeanLoc,
+                            cachedMhSkinMeanSrgb[0],
+                            cachedMhSkinMeanSrgb[1],
+                            cachedMhSkinMeanSrgb[2]
+                        )
+                    }
                 }
             } else if (uvAttribState != 0) {
                 GLES20.glDisableVertexAttribArray(aUvLoc)
                 GLES20.glVertexAttrib2f(aUvLoc, 0f, 0f)
                 uvAttribState = 0
             }
-            if (lastTexMode != mode) {
-                GLES20.glUniform1f(uTexModeLoc, mode)
+            if (h.uTexModeLoc >= 0 && lastTexMode != mode) {
+                GLES20.glUniform1f(h.uTexModeLoc, mode)
                 lastTexMode = mode
             }
             return mode
@@ -1803,7 +1750,6 @@ class VulvaGlTextureView(
             !currentDeform.betaV4SculptedHair && !currentDeform.betaV5NaturalHair
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
-            var materialUniformBound = false
             for (i in meshes.indices) {
                 val glMesh = meshes[i]
                 if (glMesh.indexCount == 0) continue
@@ -1811,16 +1757,42 @@ class VulvaGlTextureView(
                 if (!isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
                     continue
                 }
-                if (!materialUniformBound) {
-                    GLES20.glUniform1f(uMaterialTypeLoc, materialType)
-                    materialUniformBound = true
+
+                val useSmoothBodyHole = legsMode && materialType < 0.5f &&
+                    currentDeform.betaSmoothBodyHoleCutoff && glMesh === mesh.blossomBodyMesh
+                val canalCutInt = when {
+                    !mesh.vaginalCanalVisible -> 0
+                    glMesh === mesh.blossomVulvaPatchMesh -> 1
+                    glMesh === mesh.vaginalCanalMesh -> 2
+                    else -> 0
+                }
+                val isArchMesh = materialType < 0.5f && glMesh === mesh.labiaHoodArchMesh
+                val useArchSoftEdge = isArchMesh && currentDeform.betaSoftArchEdge
+
+                // Route opaque meshes to discard-free programs so hardware Early-Z / LRZ skips occluded fragments.
+                val needsCutout = when {
+                    materialType > 4.5f && materialType < 6.5f -> true
+                    materialType < 0.5f -> useSmoothBodyHole || canalCutInt == 1 || useArchSoftEdge
+                    else -> false
+                }
+                val h = useProgramHandles(
+                    when {
+                        needsCutout -> cutoutHandles
+                        materialType < 0.5f -> opaqueSkinHandles
+                        else -> opaqueNonSkinHandles
+                    }
+                )
+
+                if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
+                    GLES20.glUniform1f(h.uMaterialTypeLoc, materialType)
+                    lastMaterialType = materialType
                 }
 
                 val allowPubic = (materialType < 0.5f) &&
                     (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.pelvisMesh)
                 val allowPubicInt = if (allowPubic) 1 else 0
-                if (lastAllowPubic != allowPubicInt) {
-                    GLES20.glUniform1f(uAllowPubicHairLoc, if (allowPubic) 1.0f else 0.0f)
+                if (h.uAllowPubicHairLoc >= 0 && lastAllowPubic != allowPubicInt) {
+                    GLES20.glUniform1f(h.uAllowPubicHairLoc, if (allowPubic) 1.0f else 0.0f)
                     lastAllowPubic = allowPubicInt
                 }
                 val isHandBreathMesh = legsMode && (
@@ -1834,15 +1806,13 @@ class VulvaGlTextureView(
                     isHandBreathMesh && (handBreathL > 0.0001f || handBreathR > 0.0001f) -> 2.0f
                     else -> 0.0f
                 }
-                if (lastAllowBreath != allowBreathMode) {
-                    GLES20.glUniform1f(uAllowBreathingLoc, allowBreathMode)
+                if (h.uAllowBreathingLoc >= 0 && lastAllowBreath != allowBreathMode) {
+                    GLES20.glUniform1f(h.uAllowBreathingLoc, allowBreathMode)
                     lastAllowBreath = allowBreathMode
                 }
-                val useSmoothBodyHole = legsMode && materialType < 0.5f &&
-                    currentDeform.betaSmoothBodyHoleCutoff && glMesh === mesh.blossomBodyMesh
                 val useSmoothHoleInt = if (useSmoothBodyHole) 1 else 0
-                if (lastUseSmoothHole != useSmoothHoleInt) {
-                    GLES20.glUniform1f(uBetaSmoothBodyHoleLoc, if (useSmoothBodyHole) 1.0f else 0.0f)
+                if (h.uBetaSmoothBodyHoleLoc >= 0 && lastUseSmoothHole != useSmoothHoleInt) {
+                    GLES20.glUniform1f(h.uBetaSmoothBodyHoleLoc, if (useSmoothBodyHole) 1.0f else 0.0f)
                     lastUseSmoothHole = useSmoothHoleInt
                 }
                 val useNaturalPelvicFinish = currentDeform.betaV2NaturalPelvicFinish && materialType < 0.5f &&
@@ -1853,8 +1823,8 @@ class VulvaGlTextureView(
                         glMesh === mesh.labiaHoodArchMesh ||
                         glMesh === mesh.glansMesh)
                 val useNatPelvicInt = if (useNaturalPelvicFinish) 1 else 0
-                if (lastUseNaturalPelvic != useNatPelvicInt) {
-                    GLES20.glUniform1f(uBetaV2NaturalPelvicFinishLoc, if (useNaturalPelvicFinish) 1.0f else 0.0f)
+                if (h.uBetaV2NaturalPelvicFinishLoc >= 0 && lastUseNaturalPelvic != useNatPelvicInt) {
+                    GLES20.glUniform1f(h.uBetaV2NaturalPelvicFinishLoc, if (useNaturalPelvicFinish) 1.0f else 0.0f)
                     lastUseNaturalPelvic = useNatPelvicInt
                 }
                 val useDiagHeatmapMesh = legsMode &&
@@ -1867,8 +1837,8 @@ class VulvaGlTextureView(
                     isNoContourDiag -> 2.0f
                     else -> 1.0f
                 }
-                if (uDiagWeightHeatmapLoc >= 0 && lastDiagUniform != diagUniformVal) {
-                    GLES20.glUniform1f(uDiagWeightHeatmapLoc, diagUniformVal)
+                if (h.uDiagWeightHeatmapLoc >= 0 && lastDiagUniform != diagUniformVal) {
+                    GLES20.glUniform1f(h.uDiagWeightHeatmapLoc, diagUniformVal)
                     lastDiagUniform = diagUniformVal
                 }
 
@@ -1888,9 +1858,9 @@ class VulvaGlTextureView(
                         glMesh === mesh.blossomMouthInteriorMesh
                     )
                 val invHeadInt = if (isHeadAnchoredMesh) 1 else 0
-                if (uInvHeadMatrixLoc >= 0 && lastInvHeadIsHead != invHeadInt) {
+                if (h.uInvHeadMatrixLoc >= 0 && lastInvHeadIsHead != invHeadInt) {
                     GLES20.glUniformMatrix4fv(
-                        uInvHeadMatrixLoc,
+                        h.uInvHeadMatrixLoc,
                         1,
                         false,
                         if (isHeadAnchoredMesh) invHeadMatrix else identityMatrix,
@@ -1898,32 +1868,23 @@ class VulvaGlTextureView(
                     )
                     lastInvHeadIsHead = invHeadInt
                 }
-                // Beta "Vaginal canal": cut the vestibule surface away inside the opening, where the canal takes over (1),
-                // and shade the canal itself darker and redder with depth below the opening (2).
-                val canalCutInt = when {
-                    !mesh.vaginalCanalVisible -> 0
-                    glMesh === mesh.blossomVulvaPatchMesh -> 1
-                    glMesh === mesh.vaginalCanalMesh -> 2
-                    else -> 0
-                }
-                if (uVaginalCanalLoc >= 0 && (canalCutInt != 0 || lastCanalCut != 0)) {
+                if (h.uVaginalCanalLoc >= 0 && (canalCutInt != 0 || lastCanalCut != 0)) {
                     val cut = mesh.vaginalCanalCut
                     when (canalCutInt) {
-                        1 -> GLES20.glUniform4f(uVaginalCanalLoc, cut[0], cut[1], cut[2], cut[3])
-                        2 -> GLES20.glUniform4f(uVaginalCanalLoc, -1f, 0f, 0f, cut[3])
-                        else -> GLES20.glUniform4f(uVaginalCanalLoc, 0f, 0f, 0f, 0f)
+                        1 -> GLES20.glUniform4f(h.uVaginalCanalLoc, cut[0], cut[1], cut[2], cut[3])
+                        2 -> GLES20.glUniform4f(h.uVaginalCanalLoc, -1f, 0f, 0f, cut[3])
+                        else -> GLES20.glUniform4f(h.uVaginalCanalLoc, 0f, 0f, 0f, 0f)
                     }
                     lastCanalCut = canalCutInt
                 }
                 val isGlansInt = if (glMesh === mesh.glansMesh) 1 else 0
-                if (uIsGlansMeshLoc >= 0 && lastIsGlans != isGlansInt) {
-                    GLES20.glUniform1f(uIsGlansMeshLoc, if (isGlansInt == 1) 1.0f else 0.0f)
+                if (h.uIsGlansMeshLoc >= 0 && lastIsGlans != isGlansInt) {
+                    GLES20.glUniform1f(h.uIsGlansMeshLoc, if (isGlansInt == 1) 1.0f else 0.0f)
                     lastIsGlans = isGlansInt
                 }
-                if (uMeshSurfaceFlagsLoc >= 0) {
+                if (h.uMeshSurfaceFlagsLoc >= 0) {
                     resolveMeshSurfaceFlagsInto(
                         isSkinPass = materialType < 0.5f,
-                        // The textured MakeHuman head gets no procedural face paint.
                         isHeadMesh = legsMode && glMesh === mesh.blossomHeadMesh && glMesh.uvData == null,
                         isEyelidRimMesh = legsMode && glMesh === mesh.blossomEyelidRimsMesh,
                         isBodyMesh = legsMode && glMesh === mesh.blossomBodyMesh,
@@ -1940,7 +1901,7 @@ class VulvaGlTextureView(
                         lastSurf2 != meshSurfFlagsOut[2] || lastSurf3 != meshSurfFlagsOut[3]
                     ) {
                         GLES20.glUniform4f(
-                            uMeshSurfaceFlagsLoc,
+                            h.uMeshSurfaceFlagsLoc,
                             meshSurfFlagsOut[0],
                             meshSurfFlagsOut[1],
                             meshSurfFlagsOut[2],
@@ -1953,78 +1914,69 @@ class VulvaGlTextureView(
                     }
                 }
 
-                val isArchMesh = materialType < 0.5f && glMesh === mesh.labiaHoodArchMesh
                 val isArchInt = if (isArchMesh) 1 else 0
-                if (lastIsArch != isArchInt) {
-                    GLES20.glUniform1f(uIsLabiaArchMeshLoc, if (isArchMesh) 1.0f else 0.0f)
+                if (h.uIsLabiaArchMeshLoc >= 0 && lastIsArch != isArchInt) {
+                    GLES20.glUniform1f(h.uIsLabiaArchMeshLoc, if (isArchMesh) 1.0f else 0.0f)
                     lastIsArch = isArchInt
                 }
                 val useArchWarmFix = isArchMesh && currentDeform.betaWarmTransitionZone
                 val useArchWarmInt = if (useArchWarmFix) 1 else 0
-                if (lastUseArchWarmFix != useArchWarmInt) {
-                    GLES20.glUniform1f(uBetaWarmTransitionZoneLoc, if (useArchWarmFix) 1.0f else 0.0f)
+                if (h.uBetaWarmTransitionZoneLoc >= 0 && lastUseArchWarmFix != useArchWarmInt) {
+                    GLES20.glUniform1f(h.uBetaWarmTransitionZoneLoc, if (useArchWarmFix) 1.0f else 0.0f)
                     lastUseArchWarmFix = useArchWarmInt
                 }
 
                 val useInnerLabiaRefine = isArchMesh && currentDeform.betaRefineInnerLabia
                 val useInnerLabiaInt = if (useInnerLabiaRefine) 1 else 0
-                if (lastUseInnerLabiaRefine != useInnerLabiaInt) {
-                    GLES20.glUniform1f(uBetaRefineInnerLabiaLoc, if (useInnerLabiaRefine) 1.0f else 0.0f)
+                if (h.uBetaRefineInnerLabiaLoc >= 0 && lastUseInnerLabiaRefine != useInnerLabiaInt) {
+                    GLES20.glUniform1f(h.uBetaRefineInnerLabiaLoc, if (useInnerLabiaRefine) 1.0f else 0.0f)
                     lastUseInnerLabiaRefine = useInnerLabiaInt
                 }
 
-                val useArchSoftEdge = isArchMesh && currentDeform.betaSoftArchEdge
                 if (isArchMesh && (useArchWarmFix || useArchSoftEdge)) {
                     ensureArchExtraBuffers()
                 }
-                if (aArchAlphaLoc >= 0) {
-                    if (useArchSoftEdge) {
-                        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.archAlphaVboId)
-                        if (archAlphaAttribState != 1) {
-                            GLES20.glEnableVertexAttribArray(aArchAlphaLoc)
-                            archAlphaAttribState = 1
-                        }
-                        GLES20.glVertexAttribPointer(aArchAlphaLoc, 1, GLES20.GL_FLOAT, false, 4, 0)
-                    } else if (archAlphaAttribState != 0) {
-                        GLES20.glDisableVertexAttribArray(aArchAlphaLoc)
-                        GLES20.glVertexAttrib1f(aArchAlphaLoc, 1.0f)
-                        archAlphaAttribState = 0
+                if (useArchSoftEdge) {
+                    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.archAlphaVboId)
+                    if (archAlphaAttribState != 1) {
+                        GLES20.glEnableVertexAttribArray(aArchAlphaLoc)
+                        archAlphaAttribState = 1
                     }
+                    GLES20.glVertexAttribPointer(aArchAlphaLoc, 1, GLES20.GL_FLOAT, false, 4, 0)
+                } else if (archAlphaAttribState != 0) {
+                    GLES20.glDisableVertexAttribArray(aArchAlphaLoc)
+                    GLES20.glVertexAttrib1f(aArchAlphaLoc, 1.0f)
+                    archAlphaAttribState = 0
                 }
                 val useBodyBindCoords = legsMode && glMesh === mesh.blossomBodyMesh
-                if (aBodyBindHoleLoc >= 0) {
-                    val useNeckBind = legsMode && glMesh === mesh.blossomHeadMesh &&
-                        currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
-                        !currentDeform.betaV84Original && !currentDeform.betaV84RefinedBaseline &&
-                        glMesh.uvData == null && mesh.blossomHeadRigCache.headCervicalRotWeights.size == glMesh.vertexCount
-                    if (useSmoothBodyHole || useBodyBindCoords || useNeckBind) {
-                        val bindId = if (useNeckBind) ensureStaticAttributes(glMesh) else {
-                            ensureBodyBindHoleBuffer()
-                            session.bodyBindHoleVboId
-                        }
-                        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, bindId)
-                        if (bodyBindAttribState != 1) {
-                            GLES20.glEnableVertexAttribArray(aBodyBindHoleLoc)
-                            bodyBindAttribState = 1
-                        }
-                        GLES20.glVertexAttribPointer(aBodyBindHoleLoc, 4, GLES20.GL_FLOAT, false, 16, 0)
-                    } else if (bodyBindAttribState != 0) {
-                        GLES20.glDisableVertexAttribArray(aBodyBindHoleLoc)
-                        GLES20.glVertexAttrib4f(aBodyBindHoleLoc, 2.0f, 2.0f, -2.0f, 0.0f)
-                        bodyBindAttribState = 0
+                val useNeckBind = legsMode && glMesh === mesh.blossomHeadMesh &&
+                    currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
+                    !currentDeform.betaV84Original && !currentDeform.betaV84RefinedBaseline &&
+                    glMesh.uvData == null && mesh.blossomHeadRigCache.headCervicalRotWeights.size == glMesh.vertexCount
+                if (useSmoothBodyHole || useBodyBindCoords || useNeckBind) {
+                    val bindId = if (useNeckBind) ensureStaticAttributes(glMesh) else {
+                        ensureBodyBindHoleBuffer()
+                        session.bodyBindHoleVboId
                     }
+                    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, bindId)
+                    if (bodyBindAttribState != 1) {
+                        GLES20.glEnableVertexAttribArray(aBodyBindHoleLoc)
+                        bodyBindAttribState = 1
+                    }
+                    GLES20.glVertexAttribPointer(aBodyBindHoleLoc, 4, GLES20.GL_FLOAT, false, 16, 0)
+                } else if (bodyBindAttribState != 0) {
+                    GLES20.glDisableVertexAttribArray(aBodyBindHoleLoc)
+                    GLES20.glVertexAttrib4f(aBodyBindHoleLoc, 2.0f, 2.0f, -2.0f, 0.0f)
+                    bodyBindAttribState = 0
                 }
-                if (aUvLoc >= 0 && uTexModeLoc >= 0) bindMakeHumanTexture(glMesh)
+                if (h.uTexModeLoc >= 0) bindMakeHumanTexture(h, glMesh)
 
                 val useSeamAPolyOffset = legsMode && currentDeform.betaSmoothVulvaSeam &&
                     glMesh === mesh.blossomVulvaPatchMesh
                 val useSeamOnlyPolyOffset = useSeamAPolyOffset && currentDeform.betaV2SeamOnlyPolyOffset
                 if (useSeamOnlyPolyOffset) {
-                    // Vulva Beta v2 Toggle 1: draw interior patch triangles (edgeR < 0.88) WITHOUT polygon
-                    // offset so oblique views never pull the recessed patch forward through labiaHoodArchMesh
-                    // or glansMesh; apply Seam A polygon offset strictly to the outer seam ring (edgeR >= 0.88).
                     ensureVulvaPatchSplitBuffers()
-                    setArchAlphaPass(0.0f)
+                    setArchAlphaPass(h, 0.0f)
                     if (mesh.vulvaPatchInteriorIndexCount > 0) {
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.vulvaPatchInteriorIboId)
                         GLES20.glDrawElements(GLES20.GL_TRIANGLES, mesh.vulvaPatchInteriorIndexCount, GLES20.GL_UNSIGNED_SHORT, 0)
@@ -2045,8 +1997,7 @@ class VulvaGlTextureView(
                         (currentDeform.betaV4SculptedHair || currentDeform.betaV5NaturalHair || useV84RefHair)
                     val idxType = if (glMesh.usesIntIndices) GLES20.GL_UNSIGNED_INT else GLES20.GL_UNSIGNED_SHORT
                     if (useArchSoftEdge) {
-                        // Pass 1: Opaque interior core (writes depth for clean self-occlusion)
-                        setArchAlphaPass(1.0f)
+                        setArchAlphaPass(h, 1.0f)
                         if (useArchWarmFix) {
                             if (mesh.labiaHoodArchCoreIndexCount > 0) {
                                 GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, session.archCoreIboId)
@@ -2057,8 +2008,7 @@ class VulvaGlTextureView(
                             GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, idxType, 0)
                         }
 
-                        // Pass 2: Feathered outer ~20% skirt alpha-blended cleanly onto underlying vulva patch
-                        setArchAlphaPass(2.0f)
+                        setArchAlphaPass(h, 2.0f)
                         GLES20.glEnable(GLES20.GL_BLEND)
                         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                         GLES20.glDepthMask(false)
@@ -2073,28 +2023,25 @@ class VulvaGlTextureView(
                         }
                         GLES20.glDepthMask(true)
                         GLES20.glDisable(GLES20.GL_BLEND)
-                        setArchAlphaPass(0.0f)
+                        setArchAlphaPass(h, 0.0f)
                     } else if (useV4HairTwoPass) {
-                        // v75.0 2-Pass AAA Sculpted Volumetric Hair Clumps:
-                        // Pass 1 writes opaque depth on clump cores so outer layers genuinely occlude deeper layers!
                         GLES20.glDisable(GLES20.GL_BLEND)
                         GLES20.glDepthMask(true)
-                        setArchAlphaPass(1.0f)
+                        setArchAlphaPass(h, 1.0f)
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.iboId)
                         GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, idxType, 0)
 
-                        // Pass 2 alpha-blends soft feathered edges & finely tapered wispy tips cleanly over skin & hair
                         GLES20.glEnable(GLES20.GL_BLEND)
                         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                         GLES20.glDepthMask(false)
-                        setArchAlphaPass(2.0f)
+                        setArchAlphaPass(h, 2.0f)
                         GLES20.glDrawElements(GLES20.GL_TRIANGLES, glMesh.indexCount, idxType, 0)
 
                         GLES20.glDepthMask(true)
                         GLES20.glDisable(GLES20.GL_BLEND)
-                        setArchAlphaPass(0.0f)
+                        setArchAlphaPass(h, 0.0f)
                     } else {
-                        setArchAlphaPass(0.0f)
+                        setArchAlphaPass(h, 0.0f)
                         val iboId = if (useArchWarmFix) session.archCcwIboId else vboEntry.iboId
                         val drawIdxType = if (useArchWarmFix) GLES20.GL_UNSIGNED_SHORT else idxType
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, iboId)
@@ -2112,7 +2059,7 @@ class VulvaGlTextureView(
                 val wantBoundaryOverlay = legsMode && materialType < 0.5f && currentDeform.betaDiagThighWeightHeatmap &&
                     diagModeNow == BlossomLegIkRig.DIAG_MODE_BOUNDARY_EDGES &&
                     (glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh)
-                if ((wantWireOverlay || wantBoundaryOverlay) && uDiagWeightHeatmapLoc >= 0) {
+                if ((wantWireOverlay || wantBoundaryOverlay) && h.uDiagWeightHeatmapLoc >= 0) {
                     if (vboEntry.diagLineIndexVersion != glMesh.indexVersion) {
                         val (wireIdx, boundIdx) = BlossomLegIkRig.buildWireframeAndBoundaryLineIndices(glMesh)
                         if (vboEntry.wireframeIboId == 0) {
@@ -2137,17 +2084,17 @@ class VulvaGlTextureView(
                         }
                         vboEntry.diagLineIndexVersion = glMesh.indexVersion
                     }
-                    setArchAlphaPass(0.0f)
+                    setArchAlphaPass(h, 0.0f)
                     GLES20.glDepthFunc(GLES20.GL_LEQUAL)
                     if (wantWireOverlay && vboEntry.wireframeIndexCount > 0) {
-                        GLES20.glUniform1f(uDiagWeightHeatmapLoc, 3.0f)
+                        GLES20.glUniform1f(h.uDiagWeightHeatmapLoc, 3.0f)
                         lastDiagUniform = 3.0f
                         GLES20.glLineWidth(1.5f)
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.wireframeIboId)
                         GLES20.glDrawElements(GLES20.GL_LINES, vboEntry.wireframeIndexCount, GLES20.GL_UNSIGNED_SHORT, 0)
                     }
                     if (wantBoundaryOverlay && vboEntry.boundaryIndexCount > 0) {
-                        GLES20.glUniform1f(uDiagWeightHeatmapLoc, 4.0f)
+                        GLES20.glUniform1f(h.uDiagWeightHeatmapLoc, 4.0f)
                         lastDiagUniform = 4.0f
                         GLES20.glLineWidth(3.5f)
                         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, vboEntry.boundaryIboId)
@@ -2285,9 +2232,11 @@ class VulvaGlTextureView(
         }
 
         if (session.generation != renderGeneration || session.teardownPosted || !isGlReady) return
-        // Complete GPU rasterization on this background GL thread before handing the buffer to SurfaceTexture
-        // so HWUI's EglManager::fenceWait never stalls on queued GPU work, and frameMs reflects real GPU time.
-        GLES20.glFinish()
+        // Drain GPU rasterization before eglSwapBuffers on software/slow GPUs so HWUI fenceWait
+        // never times out, while letting fast hardware GPUs stay pipelined at 60–120 FPS.
+        if (isSoftwareRenderer || lastFrameDurationMs > 38L) {
+            GLES20.glFinish()
+        }
         val swapped = EGL14.eglSwapBuffers(session.eglDisplay, session.eglSurface)
         if (!swapped) {
             val eglErr = EGL14.eglGetError()
@@ -2297,6 +2246,9 @@ class VulvaGlTextureView(
             return
         }
 
+        val frameMs = ((System.nanoTime() - frameStartNs) / 1_000_000L).coerceAtLeast(0L)
+        lastFrameDurationMs = frameMs
+
         // Schedule smooth display-refresh-paced ticks on fast hardware GPUs while gracefully backing
         // off on slower/software GPUs so HWUI compositor fences never starve or time out.
         val headRegionVisible = hairSpringSettling && legsMode &&
@@ -2305,7 +2257,6 @@ class VulvaGlTextureView(
         if ((breathingRegionVisible || headRegionVisible) && isGlReady && isHostVisible && !isHostPaused &&
             session.generation == renderGeneration && !session.teardownPosted && !session.breathTickerScheduled
         ) {
-            val frameMs = ((System.nanoTime() - frameStartNs) / 1_000_000L).coerceAtLeast(0L)
             val targetPeriodMs = displayRefreshPeriodMs()
             val nextDelayMs = when {
                 frameMs <= targetPeriodMs -> (targetPeriodMs - frameMs).coerceAtLeast(1L)
@@ -2368,10 +2319,24 @@ class VulvaGlTextureView(
                 GLES20.glDeleteBuffers(uvIds.size, uvIds, 0)
                 session.staticAttributeVbos.clear()
             }
-            val mhTexIds = intArrayOf(session.makeHumanSkinTexId, session.makeHumanLashTexId).filter { it != 0 }.toIntArray()
-            if (mhTexIds.isNotEmpty()) GLES20.glDeleteTextures(mhTexIds.size, mhTexIds, 0)
+            val texIds = intArrayOf(
+                session.makeHumanSkinTexId,
+                session.makeHumanLashTexId,
+                session.noiseTexId
+            ).filter { it != 0 }.toIntArray()
+            if (texIds.isNotEmpty()) GLES20.glDeleteTextures(texIds.size, texIds, 0)
             session.makeHumanSkinTexId = 0
             session.makeHumanLashTexId = 0
+            session.noiseTexId = 0
+            session.opaqueSkinHandles?.let { h ->
+                if (h.programId != 0 && h.programId != session.programId) GLES20.glDeleteProgram(h.programId)
+            }
+            session.opaqueNonSkinHandles?.let { h ->
+                if (h.programId != 0 && h.programId != session.programId) GLES20.glDeleteProgram(h.programId)
+            }
+            session.opaqueSkinHandles = null
+            session.opaqueNonSkinHandles = null
+            session.cutoutHandles = null
             if (session.programId != 0) {
                 GLES20.glDeleteProgram(session.programId)
                 session.programId = 0
@@ -2395,6 +2360,15 @@ class VulvaGlTextureView(
         } else {
             session.meshVbos.clear()
             session.programId = 0
+            session.cutoutHandles = null
+            session.opaqueSkinHandles = null
+            session.opaqueNonSkinHandles = null
+            session.noiseTexId = 0
+        }
+        session.ownedSceneMesh?.let { owned ->
+            releaseSceneMeshToCache(owned)
+            if (sceneMesh === owned) sceneMesh = null
+            session.ownedSceneMesh = null
         }
     }
 
@@ -2409,6 +2383,12 @@ class VulvaGlTextureView(
         val program = GLES20.glCreateProgram()
         GLES20.glAttachShader(program, vs)
         GLES20.glAttachShader(program, fs)
+        GLES20.glBindAttribLocation(program, ATTR_POS, "aPos")
+        GLES20.glBindAttribLocation(program, ATTR_NORMAL, "aNormal")
+        GLES20.glBindAttribLocation(program, ATTR_MAT, "aMat")
+        GLES20.glBindAttribLocation(program, ATTR_ARCH_ALPHA, "aArchAlpha")
+        GLES20.glBindAttribLocation(program, ATTR_BODY_BIND_HOLE, "aBodyBindHole")
+        GLES20.glBindAttribLocation(program, ATTR_UV, "aUv")
         GLES20.glLinkProgram(program)
         val linkStatus = IntArray(1)
         GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
@@ -2435,6 +2415,96 @@ class VulvaGlTextureView(
     }
 
     companion object {
+        private const val ATTR_POS = 0
+        private const val ATTR_NORMAL = 1
+        private const val ATTR_MAT = 2
+        private const val ATTR_ARCH_ALPHA = 3
+        private const val ATTR_BODY_BIND_HOLE = 4
+        private const val ATTR_UV = 5
+
+        // Thread-safe retained procedural mesh cache across TextureView surface recreations
+        // (tab switches, orientation changes, and foldable display transitions).
+        private val sceneMeshCacheLock = Object()
+        private var cachedSceneMesh: VulvaAnatomySceneMesh? = null
+        private var cachedSceneMeshLegsMode: Boolean = true
+        private var cachedSceneMeshInUse: Boolean = false
+
+        private fun checkoutOrBuildSceneMesh(
+            initialState: VulvaDeformationState,
+            includeLithotomyBody: Boolean
+        ): VulvaAnatomySceneMesh {
+            var reused: VulvaAnatomySceneMesh? = null
+            synchronized(sceneMeshCacheLock) {
+                if (cachedSceneMesh != null && cachedSceneMeshLegsMode == includeLithotomyBody && cachedSceneMeshInUse) {
+                    try {
+                        sceneMeshCacheLock.wait(80L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                }
+                if (cachedSceneMesh != null && cachedSceneMeshLegsMode == includeLithotomyBody && !cachedSceneMeshInUse) {
+                    cachedSceneMeshInUse = true
+                    reused = cachedSceneMesh
+                }
+            }
+            if (reused != null) {
+                reused!!.update(initialState, includeLithotomyBody = includeLithotomyBody)
+                return reused!!
+            }
+            val built = VulvaAnatomySceneMesh(
+                initialState = initialState,
+                includeLithotomyBody = includeLithotomyBody
+            )
+            synchronized(sceneMeshCacheLock) {
+                if (!cachedSceneMeshInUse) {
+                    cachedSceneMesh = built
+                    cachedSceneMeshLegsMode = includeLithotomyBody
+                    cachedSceneMeshInUse = true
+                }
+            }
+            return built
+        }
+
+        private fun releaseSceneMeshToCache(mesh: VulvaAnatomySceneMesh) {
+            synchronized(sceneMeshCacheLock) {
+                if (cachedSceneMesh === mesh) {
+                    cachedSceneMeshInUse = false
+                    sceneMeshCacheLock.notifyAll()
+                }
+            }
+        }
+
+        /**
+         * Deterministic 256x256 2-channel RGBA lookup table for IQ's 1-tap hardware-bilinear 3D value noise.
+         * R stores lattice value at (x, y); G stores lattice value at ((x + 37) & 255, (y + 17) & 255),
+         * allowing exact trilinear 3D value noise from a single texture2D() fetch + 1 mix().
+         */
+        private val noiseTexBytes: ByteArray by lazy {
+            val size = 256
+            val grid = IntArray(size * size)
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    var h = (x * 374761393) xor (y * 668265263) xor 0x5bf03635
+                    h = (h xor (h ushr 13)) * 1274126177
+                    h = h xor (h ushr 16)
+                    grid[y * size + x] = h and 0xFF
+                }
+            }
+            val rgba = ByteArray(size * size * 4)
+            for (y in 0 until size) {
+                val gy = (y + 17) and 255
+                for (x in 0 until size) {
+                    val gx = (x + 37) and 255
+                    val dst = (y * size + x) * 4
+                    rgba[dst] = grid[y * size + x].toByte()
+                    rgba[dst + 1] = grid[gy * size + gx].toByte()
+                    rgba[dst + 2] = 0
+                    rgba[dst + 3] = (-1).toByte()
+                }
+            }
+            rgba
+        }
+
         /**
          * Cap TextureView GL backbuffer pixel count (~1162x1162 on a passport foldable, native 1.0x on 1080p)
          * so ultra-high-DPI / QHD displays maintain 60+ FPS with crisp hardware-filtered upscaling.
@@ -3463,6 +3533,14 @@ class VulvaGlTextureView(
             }
         }
 
+        internal val FRAGMENT_SHADER_OPAQUE_SKIN: String by lazy {
+            "#define SHADER_OPAQUE_SKIN\n#define SHADER_NO_DISCARD\n$FRAGMENT_SHADER"
+        }
+
+        internal val FRAGMENT_SHADER_OPAQUE_NON_SKIN: String by lazy {
+            "#define SHADER_OPAQUE_NON_SKIN\n#define SHADER_NO_DISCARD\n$FRAGMENT_SHADER"
+        }
+
         private const val FRAGMENT_SHADER_PART_1A = """
             precision highp float;
 
@@ -3474,6 +3552,7 @@ class VulvaGlTextureView(
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
             uniform sampler2D uHeadTex;
+            uniform sampler2D uNoiseTex;
             uniform float uTexMode;
             uniform vec3 uTexSkinMean;
 
@@ -3582,23 +3661,12 @@ class VulvaGlTextureView(
                 vec3 i = floor(p);
                 vec3 f = fract(p);
                 f = f * f * (3.0 - 2.0 * f);
-                float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
-                float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
-                float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
-                float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
-                float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
-                float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
-                float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
-                float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
-                float nx00 = mix(n000, n100, f.x);
-                float nx10 = mix(n010, n110, f.x);
-                float nx01 = mix(n001, n101, f.x);
-                float nx11 = mix(n011, n111, f.x);
-                float nxy0 = mix(nx00, nx10, f.y);
-                float nxy1 = mix(nx01, nx11, f.y);
-                return mix(nxy0, nxy1, f.z);
+                vec2 uv = (i.xy + vec2(37.0, 17.0) * i.z) + f.xy;
+                vec2 rg = texture2D(uNoiseTex, (uv + 0.5) * 0.00390625).rg;
+                return mix(rg.x, rg.y, f.z);
             }
 
+            #ifndef SHADER_OPAQUE_NON_SKIN
             // Body micro-grain: two octaves of value noise on rotated, offset lattices. On the plain lattice the sides
             // of the hips lie along its planes and the grain showed there as rows of dots.
             float bodyGrain(vec3 p) {
@@ -3720,6 +3788,7 @@ class VulvaGlTextureView(
                 float primary = pow(clamp(ridgeA * 0.54 + ridgeB * 0.46, 0.0, 1.0), 1.35);
                 return primary * 0.54 + plicae * 0.24 + lobules * 0.14 + microCrepe * 0.08;
             }
+            #endif
 
             void main() {
                 vec3 N = normalize(vNormal);
@@ -3735,6 +3804,7 @@ class VulvaGlTextureView(
                 vec3 Lfill = vec3(0.626167, -0.222188, 0.747360);
                 vec3 Lrim = vec3(0.428571, 0.285714, -0.857143);
 
+                #ifndef SHADER_OPAQUE_SKIN
                         if (uMaterialType > 10.5 && uMaterialType < 11.5) {
                     // Vibrator, dildo, penis or tampon. vMat: x round, y along (0 tip), z the tampon's blood or, on the
                     // others, her wetness (0..1); w zone: 0 silicone, 1 trim, 2 cotton, 3 string, 4 the dildo's glans,
@@ -4137,6 +4207,7 @@ class VulvaGlTextureView(
                     }
                 }
 
+                #ifndef SHADER_NO_DISCARD
                 // -----------------------------------------------------------------
                 // PASS G (v73.0): COHERENT ZERO-FRAGMENT 3D UPPER & LOWER EYELASHES
                 //                 Strictly monotonic root-to-tip fibers (zero detached specks!)
@@ -4575,6 +4646,7 @@ class VulvaGlTextureView(
                     gl_FragColor = vec4(wispMapped, wispAlpha);
                     return;
                 }
+                #endif
 
         """
 
@@ -5321,10 +5393,12 @@ class VulvaGlTextureView(
                     gl_FragColor = vec4(drapeMapped, 1.0);
                     return;
                 }
+                #endif
         """
 
         private val FRAGMENT_SHADER_PART_2 = """
 
+                #ifndef SHADER_OPAQUE_NON_SKIN
                 // -----------------------------------------------------------------
                 // PASS A: LIVING SKIN & MUCOSA WITH RGB SUBSURFACE SCATTERING (SSS)
                 // -----------------------------------------------------------------
@@ -5332,6 +5406,7 @@ class VulvaGlTextureView(
                 // instead of coarse Marching Cubes voxel stair-steps (disabled in Legacy Vulva mode).
                 // Evaluated strictly in unposed bind-pose anterior pelvic coordinates (vBodyBindHole) so
                 // posed limbs (e.g., strongly squeezed inner thighs passing in front of the pelvis) stay 100% opaque.
+                #ifndef SHADER_NO_DISCARD
                 if (uBetaSmoothBodyHole > 0.5 &&
                     vBodyBindHole.z > -0.92 &&
                     vBodyBindHole.w > -0.35 &&
@@ -5360,6 +5435,7 @@ class VulvaGlTextureView(
                     vec2 cq = (vRestPos.xy - vec2(uVaginalCanal.z, -0.21)) / uVaginalCanal.xy;
                     if (dot(cq, cq) < 1.0 && vRestPos.z < uVaginalCanal.w) discard;
                 }
+                #endif
                 if (uDiagWeightHeatmap > 2.5) {
                     vec3 lineCol = (uDiagWeightHeatmap > 3.5) ? vec3(1.0, 0.14, 0.88) : vec3(0.92, 0.97, 1.0);
                     gl_FragColor = vec4(lineCol, 1.0);
@@ -5373,12 +5449,14 @@ class VulvaGlTextureView(
                 // Standard Beta v1 Seam E: two-pass alpha split for labiaHoodArchMesh outer ~20% skirt
                 // (Pass 1 = opaque core writing depth; Pass 2 = depth-tested alpha-blended feathered perimeter).
                 float archAlpha = clamp(vArchAlpha, 0.0, 1.0);
+                #ifndef SHADER_NO_DISCARD
                 if (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5 && archAlpha < 0.995) {
                     discard;
                 }
                 if (uArchAlphaPass > 1.5 && (archAlpha >= 0.995 || archAlpha < 0.004)) {
                     discard;
                 }
+                #endif
 
                 // v29.0: Reconstruct unposed bind-pose body coordinates upfront so pelvic shading masks AND
                 // thigh/knee landmarks evaluate in bind-pose space (preventing forward squeezed thighs from
@@ -8065,6 +8143,9 @@ ${analCreaseGlsl()}
 
                 float outAlpha = (uArchAlphaPass > 1.5) ? archAlpha : 1.0;
                 gl_FragColor = vec4(mapped, outAlpha);
+                #else
+                gl_FragColor = vec4(0.0);
+                #endif
             }
         """
     }

@@ -23,6 +23,7 @@ data class UserPreferencesState(
     val masteredMythIds: Set<String> = emptySet(),
     val audienceMode: AudienceMode = AudienceMode.EVERYONE,
     val showExtraBetaOptions: Boolean = false,
+    val showAdvancedRenderingOptions: Boolean = false,
     val talkToBlossomAlphaEnabled: Boolean = false,
     val talkToBlossomVoiceEnabled: Boolean = true,
     val talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI
@@ -36,6 +37,7 @@ class PreferencesRepository(private val context: Context) {
         val MASTERED_MYTHS = stringSetPreferencesKey("mastered_myths")
         val AUDIENCE_MODE = stringPreferencesKey("audience_mode")
         val SHOW_EXTRA_BETA_OPTIONS = booleanPreferencesKey("show_extra_beta_options")
+        val SHOW_ADVANCED_RENDERING_OPTIONS = booleanPreferencesKey("show_advanced_rendering_options")
         val TALK_TO_BLOSSOM_ALPHA_ENABLED = booleanPreferencesKey("talk_to_blossom_alpha_enabled")
         val TALK_TO_BLOSSOM_VOICE_ENABLED = booleanPreferencesKey("talk_to_blossom_voice_enabled")
         val TALK_LLM_PROVIDER = stringPreferencesKey("talk_to_blossom_llm_provider")
@@ -51,6 +53,7 @@ class PreferencesRepository(private val context: Context) {
         val audienceMode = AudienceMode.entries.firstOrNull { it.name == modeName }
             ?: AudienceMode.EVERYONE
         val showExtraBetaOptions = prefs[Keys.SHOW_EXTRA_BETA_OPTIONS] ?: false
+        val showAdvancedRenderingOptions = prefs[Keys.SHOW_ADVANCED_RENDERING_OPTIONS] ?: false
         val talkToBlossomAlphaEnabled = prefs[Keys.TALK_TO_BLOSSOM_ALPHA_ENABLED] ?: false
         val talkToBlossomVoiceEnabled = prefs[Keys.TALK_TO_BLOSSOM_VOICE_ENABLED] ?: true
         val talkLlmProvider = BlossomLlmProvider.fromWireName(prefs[Keys.TALK_LLM_PROVIDER])
@@ -60,6 +63,7 @@ class PreferencesRepository(private val context: Context) {
             masteredMythIds = mythIds,
             audienceMode = audienceMode,
             showExtraBetaOptions = showExtraBetaOptions,
+            showAdvancedRenderingOptions = showAdvancedRenderingOptions,
             talkToBlossomAlphaEnabled = talkToBlossomAlphaEnabled,
             talkToBlossomVoiceEnabled = talkToBlossomVoiceEnabled,
             talkLlmProvider = talkLlmProvider
@@ -99,6 +103,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setShowExtraBetaOptions(show: Boolean) {
         context.bloomDataStore.edit { prefs ->
             prefs[Keys.SHOW_EXTRA_BETA_OPTIONS] = show
+        }
+    }
+
+    suspend fun setShowAdvancedRenderingOptions(show: Boolean) {
+        context.bloomDataStore.edit { prefs ->
+            prefs[Keys.SHOW_ADVANCED_RENDERING_OPTIONS] = show
         }
     }
 

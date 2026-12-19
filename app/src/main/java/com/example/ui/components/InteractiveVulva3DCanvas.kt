@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
@@ -67,6 +68,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -1112,8 +1114,10 @@ fun InteractiveVulva3DCanvas(
     toneIndex: Int,
     onSelectPart: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectTone: (Int) -> Unit = {},
     maxViewportHeight: Dp = Dp.Unspecified,
     showExtraBetaOptions: Boolean = false,
+    showAdvancedRenderingOptions: Boolean = false,
     sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
     talkAlphaEnabled: Boolean = false,
     talkVoiceEnabled: Boolean = true,
@@ -9262,7 +9266,488 @@ fun InteractiveVulva3DCanvas(
             }
         }
 
-        // Row 3: voice toggles (the bra is in the Items menu, under Clothing)
+        // Single-line compact Eye / Hair / Skin color selectors (swatch strip stays hidden until tapped)
+        var expandedColorPicker by remember { mutableStateOf<String?>(null) }
+        val activeColorPicker = if (!showExperimentalLegs && expandedColorPicker != "skin") {
+            null
+        } else {
+            expandedColorPicker
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("blossom_color_pickers_row"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (showExperimentalLegs) {
+                BlossomCompactColorButton(
+                    label = "Eye",
+                    selectedColorName = eyeColor.name,
+                    isExpanded = activeColorPicker == "eye",
+                    testTag = "blossom_eye_color_picker_toggle",
+                    onClick = {
+                        expandedColorPicker = if (expandedColorPicker == "eye") null else "eye"
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(eyeColor.limbalRing)
+                            .border(
+                                width = if (activeColorPicker == "eye") 2.dp else 1.dp,
+                                color = if (activeColorPicker == "eye") {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(19.dp)
+                                .clip(CircleShape)
+                                .background(eyeColor.irisBase),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(eyeColor.irisInner),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF0A0A0D))
+                                )
+                            }
+                        }
+                    }
+                }
+
+                BlossomCompactColorButton(
+                    label = "Hair",
+                    selectedColorName = hairStyle.name,
+                    isExpanded = activeColorPicker == "hair",
+                    testTag = "blossom_hair_color_picker_toggle",
+                    onClick = {
+                        expandedColorPicker = if (expandedColorPicker == "hair") null else "hair"
+                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(hairStyle.baseColor)
+                            .border(
+                                width = if (activeColorPicker == "hair") 2.dp else 1.dp,
+                                color = if (activeColorPicker == "hair") {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(hairStyle.highlightColor)
+                        )
+                    }
+                }
+            }
+
+            BlossomCompactColorButton(
+                label = "Skin",
+                selectedColorName = tone.name,
+                isExpanded = activeColorPicker == "skin",
+                testTag = "blossom_skin_color_picker_toggle",
+                onClick = {
+                    expandedColorPicker = if (expandedColorPicker == "skin") null else "skin"
+                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(tone.skinMid)
+                        .border(
+                            width = if (activeColorPicker == "skin") 2.dp else 1.dp,
+                            color = if (activeColorPicker == "skin") {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                tone.creaseShadow.copy(alpha = 0.45f)
+                            },
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(tone.mucosaMid)
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = activeColorPicker != null) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("blossom_color_picker_tray"),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = when (activeColorPicker) {
+                                "eye" -> "Eye color · ${eyeColor.name}"
+                                "hair" -> "Hair color · ${hairStyle.name}"
+                                else -> "Skin color · ${tone.name}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        IconButton(
+                            onClick = { expandedColorPicker = null },
+                            modifier = Modifier.testTag("blossom_color_picker_close")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close color selector",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    when (activeColorPicker) {
+                        "eye" -> LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            itemsIndexed(BlossomEyeColors) { index, style ->
+                                val selected = index == eyeColorIndex
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .testTag("blossom_eye_swatch_$index")
+                                        .semantics {
+                                            contentDescription = "Select ${style.name} eye color"
+                                        }
+                                        .clickable {
+                                            eyeColorIndex = index
+                                            if (hapticsEnabled) {
+                                                hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(style.limbalRing)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(style.irisBase),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(12.dp)
+                                                    .clip(CircleShape)
+                                                    .background(style.irisInner),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF0A0A0D))
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        "hair" -> LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            itemsIndexed(BlossomHairStyles) { index, style ->
+                                val selected = index == hairStyleIndex
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .testTag("blossom_hair_swatch_$index")
+                                        .semantics {
+                                            contentDescription = "Select ${style.name} hair color"
+                                        }
+                                        .clickable {
+                                            hairStyleIndex = index
+                                            if (hapticsEnabled) {
+                                                hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(style.baseColor)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(style.highlightColor)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        "skin" -> LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            itemsIndexed(VulvaToneStyles) { index, style ->
+                                val selected = index == toneIndex
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .testTag("vulva_tone_swatch_$index")
+                                        .semantics {
+                                            contentDescription = "Select ${style.name} skin tone"
+                                        }
+                                        .clickable {
+                                            onSelectTone(index)
+                                            if (hapticsEnabled) {
+                                                hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(style.skinMid)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else style.creaseShadow.copy(alpha = 0.45f),
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(style.mucosaMid)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showExperimentalLegs) {
+            // Live Breast Size Slider (Petite -> Medium -> Full)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val sizeLabel = when {
+                    breastSize < 0.30f -> "Petite"
+                    breastSize > 0.72f -> "Full"
+                    else -> "Medium"
+                }
+                Text(
+                    text = "Breast size · $sizeLabel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Slider(
+                    value = breastSize,
+                    onValueChange = { breastSize = it },
+                    valueRange = 0f..1f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("blossom_breast_size_slider")
+                        .semantics {
+                            contentDescription = "Adjust breast size, currently $sizeLabel"
+                        }
+                )
+            }
+        }
+
+        // Live Pubic Hair Slider (Shaven -> Trimmed -> Natural [default] -> Full -> Very Bushy)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val hairDensityLabel = when {
+                pubicHairAmount < 0.06f -> "Shaven"
+                pubicHairAmount < 0.28f -> "Trimmed"
+                pubicHairAmount < 0.62f -> "Natural"
+                pubicHairAmount < 0.84f -> "Full"
+                else -> "Very Bushy"
+            }
+            Text(
+                text = "Pubic hair · $hairDensityLabel",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = pubicHairAmount,
+                onValueChange = { pubicHairAmount = it },
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("blossom_pubic_hair_slider")
+                    .semantics {
+                        contentDescription = "Adjust pubic hair amount, currently $hairDensityLabel"
+                    }
+            )
+        }
+
+        // Gated behind Settings -> Show Advanced Rendering Options
+        if (showAdvancedRenderingOptions) {
+            HorizontalDivider(
+                modifier = Modifier.padding(top = 2.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showAdvancedRendering = !showAdvancedRendering }
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                        .testTag("advanced_rendering_toggle")
+                        .semantics {
+                            contentDescription = if (showAdvancedRendering) {
+                                "Collapse advanced rendering options"
+                            } else {
+                                "Expand advanced rendering options"
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (legacyVulvaMode) "Advanced rendering · Legacy active" else "Advanced rendering",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        imageVector = if (showAdvancedRendering) Icons.Filled.KeyboardArrowUp else Icons.Filled.ArrowDropDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                AnimatedVisibility(visible = showAdvancedRendering) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable {
+                                    legacyVulvaMode = !legacyVulvaMode
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .testTag("toggle_legacy_vulva")
+                                .semantics {
+                                    contentDescription = "Legacy vulva, ${if (legacyVulvaMode) "enabled" else "disabled"}. Use the original pre-Beta v1 appearance."
+                                },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Legacy vulva",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Use original pre-Beta v1 vulva, seam, neck, and hair appearance",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = legacyVulvaMode,
+                                onCheckedChange = null
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom row: voice toggle and voice actress credit / clip set selector
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -9333,289 +9818,63 @@ fun InteractiveVulva3DCanvas(
                 )
             }
         }
+    }
+}
 
-        Text(
-            text = if (isOrbitMode) {
-                "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Orbit 3D: drag to rotate, or pinch & slide two fingers to zoom/pan head-to-toe."
+@Composable
+private fun BlossomCompactColorButton(
+    label: String,
+    selectedColorName: String,
+    isExpanded: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    swatchContent: @Composable () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (isExpanded) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            width = if (isExpanded) 1.5.dp else 1.dp,
+            color = if (isExpanded) {
+                MaterialTheme.colorScheme.primary
             } else {
-                "${BlossomBodyBuilder.BLOSSOM_MILESTONE_TAG} · Touch labia, hood, or breasts; drag legs or face to turn/nod (they stay put), or open Movements to pose her."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-
-        if (showExperimentalLegs) {
-            // Hair Color Swatch Selector (defaults to warm Chestnut Brown)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Hair color",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(BlossomHairStyles) { index, style ->
-                        val selected = index == hairStyleIndex
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("blossom_hair_swatch_$index")
-                                .semantics {
-                                    contentDescription = "Select ${style.name} hair color"
-                                }
-                                .clickable {
-                                    hairStyleIndex = index
-                                    if (hapticsEnabled) {
-                                        hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(style.baseColor)
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(style.highlightColor)
-                                )
-                            }
-                        }
-                    }
-                }
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
             }
-
-            // Eye Color Swatch Selector (defaults to Blossom's signature Ocean Blue)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Eye color",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(BlossomEyeColors) { index, style ->
-                        val selected = index == eyeColorIndex
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .testTag("blossom_eye_swatch_$index")
-                                .semantics {
-                                    contentDescription = "Select ${style.name} eye color"
-                                }
-                                .clickable {
-                                    eyeColorIndex = index
-                                    if (hapticsEnabled) {
-                                        hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(style.limbalRing)
-                                    .border(
-                                        width = if (selected) 2.5.dp else 1.dp,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(style.irisBase),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(style.irisInner),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF0A0A0D))
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        ),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
+            .semantics {
+                contentDescription = "$label color: $selectedColorName. Tap to ${if (isExpanded) "hide" else "choose"} $label colors"
             }
-
-            // Live Breast Size Slider (Petite -> Medium -> Full)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val sizeLabel = when {
-                    breastSize < 0.30f -> "Petite"
-                    breastSize > 0.72f -> "Full"
-                    else -> "Medium"
-                }
-                Text(
-                    text = "Breast size · $sizeLabel",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Slider(
-                    value = breastSize,
-                    onValueChange = { breastSize = it },
-                    valueRange = 0f..1f,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("blossom_breast_size_slider")
-                        .semantics {
-                            contentDescription = "Adjust breast size, currently $sizeLabel"
-                        }
-                )
-            }
-        }
-
-        // Live Pubic Hair Slider (Shaven -> Trimmed -> Natural [default] -> Full -> Very Bushy)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 2.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
-            val hairDensityLabel = when {
-                pubicHairAmount < 0.06f -> "Shaven"
-                pubicHairAmount < 0.28f -> "Trimmed"
-                pubicHairAmount < 0.62f -> "Natural"
-                pubicHairAmount < 0.84f -> "Full"
-                else -> "Very Bushy"
-            }
             Text(
-                text = "Pubic hair · $hairDensityLabel",
+                text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = if (isExpanded) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isExpanded) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Slider(
-                value = pubicHairAmount,
-                onValueChange = { pubicHairAmount = it },
-                valueRange = 0f..1f,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("blossom_pubic_hair_slider")
-                    .semantics {
-                        contentDescription = "Adjust pubic hair amount, currently $hairDensityLabel"
-                    }
-            )
-        }
-
-        // Discreet, collapsed-by-default Advanced rendering disclosure holding the Legacy Vulva fallback option
-        HorizontalDivider(
-            modifier = Modifier.padding(top = 2.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        )
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { showAdvancedRendering = !showAdvancedRendering }
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
-                    .testTag("advanced_rendering_toggle")
-                    .semantics {
-                        contentDescription = if (showAdvancedRendering) {
-                            "Collapse advanced rendering options"
-                        } else {
-                            "Expand advanced rendering options"
-                        }
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = if (legacyVulvaMode) "Advanced rendering · Legacy active" else "Advanced rendering",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Icon(
-                    imageVector = if (showAdvancedRendering) Icons.Filled.KeyboardArrowUp else Icons.Filled.ArrowDropDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            AnimatedVisibility(visible = showAdvancedRendering) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .clickable {
-                                legacyVulvaMode = !legacyVulvaMode
-                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                            .testTag("toggle_legacy_vulva")
-                            .semantics {
-                                contentDescription = "Legacy vulva, ${if (legacyVulvaMode) "enabled" else "disabled"}. Use the original pre-Beta v1 appearance."
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Legacy vulva",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Use original pre-Beta v1 vulva, seam, neck, and hair appearance",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = legacyVulvaMode,
-                            onCheckedChange = null
-                        )
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.size(6.dp))
+            swatchContent()
         }
     }
 }
