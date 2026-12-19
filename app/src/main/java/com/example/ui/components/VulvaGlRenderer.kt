@@ -344,6 +344,10 @@ class VulvaGlTextureView(
         var archSplitVersion: Int = -1
         var vulvaPatchInteriorIboId: Int = 0
         var vulvaPatchSeamIboId: Int = 0
+        var spineVbo = 0
+        var spinePose: BlossomSpinePose? = null
+        var spineWeights: FloatArray? = null
+        var spineBindVersion = -1
         var bodyBindHoleVboId: Int = 0
         var bodyBindHoleVersion: Int = -1
         val staticAttributeVbos: IdentityHashMap<DynamicGlMesh, Int> = IdentityHashMap()
@@ -945,6 +949,7 @@ class VulvaGlTextureView(
         val touchWorldY = (0.5f - glow.normY) * 1.90f
         val avgStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
+        val spine = if (legsMode) BlossomSpinePose.from(currentDeform) else null
         val specLightArr = mesh.speculumLight
         val specLightOn = legsMode && mesh.blossomSpeculumMeshes.isNotEmpty()
         val lightModeVal = if (dramaticSideLight) 1.0f else 0.0f
@@ -1198,8 +1203,12 @@ class VulvaGlTextureView(
             if (h.uTouchIntensityLoc >= 0) GLES20.glUniform1f(h.uTouchIntensityLoc, glow.intensity)
             if (h.uStretchLoc >= 0) GLES20.glUniform1f(h.uStretchLoc, avgStretch)
             if (h.uSpecLightLoc >= 0) {
-                GLES20.glUniform4f(h.uSpecLightLoc, specLightArr[0], specLightArr[1], specLightArr[2], if (specLightOn) specLightArr[6] else 0f)
-                if (h.uSpecLightDirLoc >= 0) GLES20.glUniform3f(h.uSpecLightDirLoc, specLightArr[3], specLightArr[4], specLightArr[5])
+                GLES20.glUniform4f(h.uSpecLightLoc, specLightArr[0],
+                    spine?.y(specLightArr[1], specLightArr[2]) ?: specLightArr[1],
+                    spine?.z(specLightArr[1], specLightArr[2]) ?: specLightArr[2], if (specLightOn) specLightArr[6] else 0f)
+                if (h.uSpecLightDirLoc >= 0) GLES20.glUniform3f(h.uSpecLightDirLoc, specLightArr[3],
+                    if (spine == null) specLightArr[4] else spine.c * specLightArr[4] - spine.s * specLightArr[5],
+                    if (spine == null) specLightArr[5] else spine.s * specLightArr[4] + spine.c * specLightArr[5])
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
@@ -1752,12 +1761,61 @@ class VulvaGlTextureView(
         val useV84RefHair = currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
             !currentDeform.betaV4SculptedHair && !currentDeform.betaV5NaturalHair
 
+        // Cache the section frames independently of the dynamic mesh. Breathing,
+        // spreading the legs and dragging handles need no new spine upload.
+        var lastSpineMode = -1
+        fun bindSpine(mode: Int) {
+            if (lastSpineMode == mode) return
+            lastSpineMode = mode
+            if (mode == 2 && spine != null) {
+                if (session.spineVbo == 0) {
+                    val ids = IntArray(1)
+                    GLES20.glGenBuffers(1, ids, 0)
+                    session.spineVbo = ids[0]
+                }
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.spineVbo)
+                val weights = mesh.blossomLegSkinCache.activeFemurWeights
+                if (session.spinePose !== spine || session.spineWeights !== weights ||
+                    session.spineBindVersion != mesh.blossomBodyBindHoleVersion
+                ) {
+                    val frames = spine.bodyFrames(mesh)
+                    val buf = java.nio.ByteBuffer.allocateDirect(frames.size * 4)
+                        .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
+                    buf.put(frames)
+                    buf.position(0)
+                    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, frames.size * 4, buf, GLES20.GL_STATIC_DRAW)
+                    session.spinePose = spine
+                    session.spineWeights = weights
+                    session.spineBindVersion = mesh.blossomBodyBindHoleVersion
+                }
+                GLES20.glEnableVertexAttribArray(ATTR_SPINE)
+                GLES20.glVertexAttribPointer(ATTR_SPINE, 4, GLES20.GL_FLOAT, false, 16, 0)
+            } else {
+                GLES20.glDisableVertexAttribArray(ATTR_SPINE)
+                if (mode == 1 && spine != null) {
+                    GLES20.glVertexAttrib4f(ATTR_SPINE, spine.c, spine.s, spine.dy, spine.dz)
+                } else {
+                    GLES20.glVertexAttrib4f(ATTR_SPINE, 1f, 0f, 0f, 0f)
+                }
+            }
+        }
+
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
                 val glMesh = meshes[i]
                 if (glMesh.indexCount == 0) continue
+                val spineMode = when {
+                    spine == null -> 0
+                    glMesh === mesh.blossomBodyMesh -> 2
+                    glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.glansMesh ||
+                        glMesh === mesh.labiaHoodArchMesh || glMesh === mesh.vaginalCanalMesh ||
+                        meshes === mesh.blossomButtPlugMeshes || meshes === mesh.blossomSpeculumMeshes ||
+                        meshes === mesh.blossomCanalToyMeshes -> 1
+                    else -> 0
+                }
+                // Articulated meshes can extend outside their unrotated bounds.
                 // Exact conservative clip-space AABB frustum culling (skips off-screen head/hair/breasts/toes in close-ups)
-                if (!isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
+                if (spineMode == 0 && !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
                     continue
                 }
 
@@ -1972,6 +2030,7 @@ class VulvaGlTextureView(
                     GLES20.glVertexAttrib4f(aBodyBindHoleLoc, 2.0f, 2.0f, -2.0f, 0.0f)
                     bodyBindAttribState = 0
                 }
+                bindSpine(spineMode)
                 if (h.uTexModeLoc >= 0) bindMakeHumanTexture(h, glMesh)
 
                 val useSeamAPolyOffset = legsMode && currentDeform.betaSmoothVulvaSeam &&
@@ -2311,6 +2370,12 @@ class VulvaGlTextureView(
                 session.vulvaPatchInteriorIboId = 0
                 session.vulvaPatchSeamIboId = 0
             }
+            if (session.spineVbo != 0) {
+                GLES20.glDeleteBuffers(1, intArrayOf(session.spineVbo), 0)
+                session.spineVbo = 0
+                session.spinePose = null
+                session.spineWeights = null
+            }
             if (session.bodyBindHoleVboId != 0) {
                 val bindHoleIds = intArrayOf(session.bodyBindHoleVboId)
                 GLES20.glDeleteBuffers(1, bindHoleIds, 0)
@@ -2392,6 +2457,7 @@ class VulvaGlTextureView(
         GLES20.glBindAttribLocation(program, ATTR_ARCH_ALPHA, "aArchAlpha")
         GLES20.glBindAttribLocation(program, ATTR_BODY_BIND_HOLE, "aBodyBindHole")
         GLES20.glBindAttribLocation(program, ATTR_UV, "aUv")
+        GLES20.glBindAttribLocation(program, ATTR_SPINE, "aSpine")
         GLES20.glLinkProgram(program)
         val linkStatus = IntArray(1)
         GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0)
@@ -2424,6 +2490,7 @@ class VulvaGlTextureView(
         private const val ATTR_ARCH_ALPHA = 3
         private const val ATTR_BODY_BIND_HOLE = 4
         private const val ATTR_UV = 5
+        private const val ATTR_SPINE = 6
 
         // Thread-safe retained procedural mesh cache across TextureView surface recreations
         // (tab switches, orientation changes, and foldable display transitions).
@@ -3369,6 +3436,7 @@ class VulvaGlTextureView(
             attribute float aArchAlpha;
             attribute vec4 aBodyBindHole;
             attribute vec2 aUv;
+            attribute vec4 aSpine;
 
             uniform mat4 uMvp;
             uniform float uMaterialType;
@@ -3500,6 +3568,11 @@ class VulvaGlTextureView(
                     }
                 }
 
+                // Apply the final sagittal frame after IK and breathing. Leave
+                // aPos and bind coordinates intact for skin and seam sampling.
+                mat2 sagittal = mat2(aSpine.x, aSpine.y, -aSpine.y, aSpine.x);
+                pos.yz = sagittal * pos.yz + aSpine.zw;
+                nrm.yz = sagittal * nrm.yz;
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;

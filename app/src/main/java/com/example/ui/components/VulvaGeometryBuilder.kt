@@ -347,18 +347,19 @@ data class AstraOptions(
     val softShoulders: Boolean = false,
     val chestBlend: Boolean = false,
     val bodyRealism: Boolean = false,
-    val unloadAllFours: Boolean = false
+    val unloadAllFours: Boolean = false,
+    val articulateSpine: Boolean = false
 ) {
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
         (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
         (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0) +
-        (if (unloadAllFours) 1 else 0)
+        (if (unloadAllFours) 1 else 0) + (if (articulateSpine) 1 else 0)
 
     companion object {
         /** Every Astra switch on: what the app starts with (All off turns them off). */
         val ALL = AstraOptions(
             hands = true, feet = true, asymmetry = true, face = true,
-            softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true
+            softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true, articulateSpine = true
         )
     }
 }
@@ -7168,7 +7169,7 @@ class VulvaAnatomySceneMesh(
         private val CONTACT_RIGHT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 4.3f - 1.15f)
 
         fun computeLandmark3D(partId: String, s: VulvaDeformationState): FloatArray {
-            return when (partId) {
+            val point = when (partId) {
                 "ext_mons" -> floatArrayOf(0f, 0.72f, 0.28f)
                 "ext_hood" -> floatArrayOf(0f, 0.34f + s.hoodRetract * 0.08f, 0.17f)
                 "ext_glans" -> floatArrayOf(0f, 0.254f, 0.11f)
@@ -7179,6 +7180,12 @@ class VulvaAnatomySceneMesh(
                 "ext_perineum" -> floatArrayOf(0f, -0.64f, 0.04f)
                 else -> floatArrayOf(0f, 0f, 0.12f)
             }
+            val pose = BlossomSpinePose.from(s) ?: return point
+            val y = point[1]
+            val z = point[2]
+            point[1] = pose.y(y, z)
+            point[2] = pose.z(y, z)
+            return point
         }
     }
 }

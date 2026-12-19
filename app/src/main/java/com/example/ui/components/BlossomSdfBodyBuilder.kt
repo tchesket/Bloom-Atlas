@@ -5060,6 +5060,8 @@ internal object BlossomSdfBodyBuilder {
         val bodyV66DistGluteVolW: FloatArray = FloatArray(0),
         val v66DistGluteVolNormalBlendW: FloatArray = FloatArray(0)
     ) {
+        internal var activeFemurWeights = bodyIkHipW
+
         // Reusable zero-allocation scratch buffers for geometric normal accumulation passes
         internal var normalAccNx: FloatArray = FloatArray(0)
         internal var normalAccNy: FloatArray = FloatArray(0)

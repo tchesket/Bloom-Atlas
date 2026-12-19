@@ -2701,6 +2701,7 @@ internal object BlossomLegIkRig {
             effectiveUpper -> cache.bodyIkUpperThighHipW
             else -> cache.bodyIkHipW
         }
+        cache.activeFemurWeights = bHipW
         val bShinW = if (effectiveKneeCorrection) cache.bodyIkShinWV64 else cache.bodyIkShinW
         val bKneeFront = cache.bodyIkKneeFrontness
         val bFootW = cache.bodyIkFootW

@@ -7524,6 +7524,7 @@ fun InteractiveVulva3DCanvas(
                                                 creampiePhase = creampiePhase.floatValue,
                                                 penisSpurtT = penisSpurtT.floatValue,
                                                 showBra = showBra,
+                                                astra = sessionState.astra,
                                                 allFoursMode = latestAllFoursMode && latestShowFullBody
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -7549,7 +7550,7 @@ fun InteractiveVulva3DCanvas(
                                                 )
                                                 val plugTravel = if (showButtPlug) {
                                                     BlossomButtPlugBuilder.publishedAnchor?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor, BlossomSpinePose.from(liveDeform))
                                                     }
                                                 } else {
                                                     null
@@ -7559,7 +7560,7 @@ fun InteractiveVulva3DCanvas(
                                                 ) {
                                                     // The speculum's handle end, or the vibrator's end or the tampon's string
                                                     (if (showSpeculum) BlossomSpeculumBuilder.publishedAnchor else BlossomCanalToyBuilder.publishedAnchor)?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor, BlossomSpinePose.from(liveDeform))
                                                     }
                                                 } else {
                                                     null
@@ -8146,6 +8147,7 @@ fun InteractiveVulva3DCanvas(
                         surfaceColor = surfaceColor,
                         tone = tone,
                         allFours = allFoursMode && showExperimentalLegs,
+                        session = sessionState,
                         onPinClick = { part, normX, normY ->
                             trigger3DSensory(part, normX, normY, isDrag = false)
                         }
@@ -10154,6 +10156,10 @@ private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit
         options.unloadAllFours, "beta_astra_unload_all_fours", compact = true
     ) { update(options.copy(unloadAllFours = !options.unloadAllFours)) }
     VulvaBetaToggleRow(
+        "All Fours · pelvis and spine", "Tilt the pelvis and curve the lower back over the planted limbs",
+        options.articulateSpine, "beta_astra_spine", compact = true
+    ) { update(options.copy(articulateSpine = !options.articulateSpine)) }
+    VulvaBetaToggleRow(
         "Hands", "Blend the finger bases and thumb into the palm",
         options.hands, "beta_astra_hands", compact = true
     ) { update(options.copy(hands = !options.hands)) }
@@ -11360,9 +11366,14 @@ private fun Blossom3DLabelsOverlay(
     surfaceColor: Color,
     tone: VulvaToneStyle,
     allFours: Boolean = false,
+    session: BlossomViewportSessionState,
     onPinClick: (AnatomyPart, Float, Float) -> Unit
 ) {
     val labelDeform = VulvaDeformationState(
+        allFoursMode = allFours,
+        astra = session.astra,
+        betaRealismFullFrontThigh = session.betaRealismFullFrontThigh,
+        betaRealismUpperThighPivot = session.betaRealismUpperThighPivot,
         leftOuter = animatables.leftOuterSpread.value,
         rightOuter = animatables.rightOuterSpread.value,
         leftInner = animatables.leftInnerOpen.value,

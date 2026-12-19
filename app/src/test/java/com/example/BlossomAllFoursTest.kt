@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.ui.components.AstraOptions
+import com.example.ui.components.BlossomSpinePose
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomCameraProjector
@@ -165,6 +166,80 @@ class BlossomAllFoursTest {
             "Dragging screen-right in rear view should map to negative local dxNorm, got ${rightwardDragLocal.x}",
             rightwardDragLocal.x < -0.05f
         )
+    }
+
+    @Test
+    fun spineKeepsHipAxesAndSupportsFixedWithSmoothLumbarBend() {
+        val base = VulvaDeformationState(allFoursMode = true, astra = AstraOptions(articulateSpine = true))
+        assertEquals(null, BlossomSpinePose.from(base.copy(allFoursMode = false)))
+        assertEquals(null, BlossomSpinePose.from(base.copy(astra = AstraOptions())))
+        val f = FloatArray(4)
+        for (state in listOf(base, base.copy(betaRealismUpperThighPivot = true), base.copy(betaRealismFullFrontThigh = true))) {
+            val pose = BlossomSpinePose.from(state)!!
+            val pair = BlossomLegIkRig.solveLegPairIk(
+                0f, 0f, 0f, 0f, useFullFrontThigh = state.betaRealismFullFrontThigh,
+                useUpperThighPivot = state.betaRealismUpperThighPivot, allFoursMode = true
+            )
+            for (side in listOf(pair.left, pair.right)) {
+                val hip = side.hip
+                assertEquals(hip.y, pose.y(hip.y, hip.z), 1e-6f)
+                assertEquals(hip.z, pose.z(hip.y, hip.z), 1e-6f)
+                assertTrue(pose.z(-0.5f, -0.6f) < -0.78f)
+            }
+            // Project the mid-trunk onto the inclined support plane. Its load
+            // line must lie between the bilateral knee and hand contacts.
+            fun along(y: Float, z: Float) =
+                y * BlossomBodyBuilder.ALL_FOURS_FWD_Y + z * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+            val knee = pair.left.knee
+            val wrist = BlossomArmIkRig.solveAllFoursSupportArm(-1f).wrist
+            pose.writeFrame(f, 0, 2.0f, 1f)
+            val center = along(f[0] * 2f + f[1] * 0.65f + f[2], f[1] * 2f - f[0] * 0.65f + f[3])
+            val rear = along(knee.y, knee.z)
+            val front = along(wrist.y, wrist.z)
+            assertTrue((center - rear) / (front - rear) in 0.15f..0.85f)
+            // Trace posterior and abdominal profiles through the lumbar bend.
+            for (z in listOf(-1.4f, -0.6f, 0.3f)) {
+                var prev = Float.NEGATIVE_INFINITY
+                for (k in 0..340) {
+                    val y = k * 0.01f
+                    pose.writeFrame(f, 0, y, 1f)
+                    val next = f[0] * y - f[1] * z + f[2]
+                    assertTrue("profile folds at y=$y z=$z", next > prev)
+                    assertEquals(1f, f[0] * f[0] + f[1] * f[1], 1e-5f)
+                    prev = next
+                }
+                assertTrue(f.contentEquals(floatArrayOf(1f, 0f, 0f, 0f)))
+            }
+        }
+    }
+
+    @Test
+    fun articulatedBodyFollowsPelvicFrameAndExcludesSupports() {
+        val state = VulvaDeformationState(allFoursMode = true, astra = AstraOptions.ALL, betaRealismFullFrontThigh = true)
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(state, includeLithotomyBody = true)
+        val pose = BlossomSpinePose.from(state)!!
+        val frames = pose.bodyFrames(scene)
+        val bind = scene.blossomBodyBindHoleData
+        var moved = 0
+        var abdomen = 0
+        for (i in frames.indices step 4) {
+            val y = bind[i+1] * 1.02f - 0.06f
+            val z = bind[i+2]
+            val dz = frames[i+1] * y + (frames[i] - 1f) * z + frames[i+3]
+            assertTrue(dz.isFinite())
+            if (y < -2.2f || y > 3.2f || abs(bind[i] * 0.64f) > 1.95f) assertEquals(0f, dz, 1e-6f)
+            if (y in -0.9f..0.2f && z < -0.85f && dz < -0.15f) moved++
+            if (y in 1.1f..1.9f && z > 0f && dz > 0.07f) abdomen++
+        }
+        assertTrue("pelvis=$moved abdomen=$abdomen", moved > 50 && abdomen > 30)
+        val cam = BlossomCameraProjector(VulvaCamera3D(allFours = true, pitchDeg = -24f), 0.9f)
+        val center = BlossomTouchHitResolver.buildProjectedVulvaFrame(cam, state)!!.center
+        val label = VulvaAnatomySceneMesh.computeLandmark3D("ext_mons", state)
+        assertEquals(pose.y(0.72f, 0.28f), label[1], 1e-6f)
+        assertEquals(pose.z(0.72f, 0.28f), label[2], 1e-6f)
+        val expected = cam.projectUnclamped(0f, pose.y(0.04f, 0.12f), pose.z(0.04f, 0.12f))!!
+        assertEquals(expected.y, center.y, 1e-6f)
     }
 
     @Test
