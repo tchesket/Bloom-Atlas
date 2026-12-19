@@ -194,7 +194,7 @@ internal class BlossomCameraProjector(
         )
     }
 
-    fun projectPelvic(pose: BlossomSpinePose?, x: Float, y: Float, z: Float): ProjectedScreenPoint? =
+    fun projectPelvic(pose: BlossomPelvicFrame?, x: Float, y: Float, z: Float): ProjectedScreenPoint? =
         if (pose == null) projectUnclamped(x, y, z)
         else projectUnclamped(x, pose.y(y, z), pose.z(y, z))
 
@@ -223,7 +223,7 @@ internal object BlossomTouchHitResolver {
         cam: VulvaCamera3D,
         aspect: Float,
         anchor: BlossomButtPlugBuilder.ButtPlugAnchor,
-        pose: BlossomSpinePose? = null
+        pose: BlossomPelvicFrame? = null
     ): Offset? {
         val projector = BlossomCameraProjector(cam, aspect)
         val faceS = BlossomButtPlugBuilder.BASE_FACE_S
@@ -249,7 +249,7 @@ internal object BlossomTouchHitResolver {
         cam: VulvaCamera3D,
         aspect: Float,
         anchor: BlossomSpeculumBuilder.SpeculumAnchor,
-        pose: BlossomSpinePose? = null
+        pose: BlossomPelvicFrame? = null
     ): Offset? {
         val projector = BlossomCameraProjector(cam, aspect)
         val grip = projector.projectPelvic(pose, anchor.gripX, anchor.gripY, anchor.gripZ) ?: return null
@@ -502,12 +502,15 @@ internal object BlossomTouchHitResolver {
     ): ProjectedVulvaFrame? {
         val leftHalfW = 0.44f + deform.leftOuter.coerceIn(0f, 1f) * 0.16f
         val rightHalfW = 0.44f + deform.rightOuter.coerceIn(0f, 1f) * 0.16f
-        val pose = BlossomSpinePose.from(deform)
-        val centerP = projector.projectPelvic(pose, 0f, 0.04f, 0.12f) ?: return null
-        val leftP = projector.projectPelvic(pose, -leftHalfW, 0.02f, 0.14f) ?: return null
-        val rightP = projector.projectPelvic(pose, rightHalfW, 0.02f, 0.14f) ?: return null
-        val topP = projector.projectPelvic(pose, 0f, 0.74f, 0.24f) ?: return null
-        val botP = projector.projectPelvic(pose, 0f, -0.68f, 0.04f) ?: return null
+        val pose = BlossomPelvicFrame.from(deform)
+        fun surface(x: Float, y: Float, z: Float) = if (pose?.aligned == true) {
+            projector.projectUnclamped(pose.surface(x, y, z))
+        } else projector.projectPelvic(pose, x, y, z)
+        val centerP = surface(0f, 0.04f, 0.12f) ?: return null
+        val leftP = surface(-leftHalfW, 0.02f, 0.14f) ?: return null
+        val rightP = surface(rightHalfW, 0.02f, 0.14f) ?: return null
+        val topP = surface(0f, 0.74f, if (pose?.aligned == true) 0.15f else 0.24f) ?: return null
+        val botP = surface(0f, -0.68f, if (pose?.aligned == true) -0.27f else 0.04f) ?: return null
 
         val axX = (rightP.x - leftP.x) * 0.5f
         val axY = (rightP.y - leftP.y) * 0.5f

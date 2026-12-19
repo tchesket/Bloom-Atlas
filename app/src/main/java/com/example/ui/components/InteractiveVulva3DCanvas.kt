@@ -7550,7 +7550,7 @@ fun InteractiveVulva3DCanvas(
                                                 )
                                                 val plugTravel = if (showButtPlug) {
                                                     BlossomButtPlugBuilder.publishedAnchor?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor, BlossomSpinePose.from(liveDeform))
+                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor, BlossomPelvicFrame.from(liveDeform))
                                                     }
                                                 } else {
                                                     null
@@ -7560,7 +7560,7 @@ fun InteractiveVulva3DCanvas(
                                                 ) {
                                                     // The speculum's handle end, or the vibrator's end or the tampon's string
                                                     (if (showSpeculum) BlossomSpeculumBuilder.publishedAnchor else BlossomCanalToyBuilder.publishedAnchor)?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor, BlossomSpinePose.from(liveDeform))
+                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor, BlossomPelvicFrame.from(liveDeform))
                                                     }
                                                 } else {
                                                     null
@@ -10164,6 +10164,10 @@ private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit
         options.flexedHips, "beta_astra_flexed_hips", compact = true
     ) { update(options.copy(flexedHips = !options.flexedHips)) }
     VulvaBetaToggleRow(
+        "All Fours · pelvic alignment", "Align the pelvic floor and its landmarks with the tilted pelvis",
+        options.pelvicAlignment, "beta_astra_pelvic_alignment", compact = true
+    ) { update(options.copy(pelvicAlignment = !options.pelvicAlignment)) }
+    VulvaBetaToggleRow(
         "Hands", "Blend the finger bases and thumb into the palm",
         options.hands, "beta_astra_hands", compact = true
     ) { update(options.copy(hands = !options.hands)) }
@@ -11376,6 +11380,10 @@ private fun Blossom3DLabelsOverlay(
     val labelDeform = VulvaDeformationState(
         allFoursMode = allFours,
         astra = session.astra,
+        legacyVulvaMode = session.legacyVulvaMode,
+        vulvaRealism = session.vulvaRealism,
+        betaRealismInferiorGlutealReconcile = session.betaRealismInferiorGlutealReconcile,
+        betaRealismPerinealProportion = session.betaRealismPerinealProportion,
         betaRealismFullFrontThigh = session.betaRealismFullFrontThigh,
         betaRealismUpperThighPivot = session.betaRealismUpperThighPivot,
         leftOuter = animatables.leftOuterSpread.value,

@@ -17,6 +17,9 @@ internal class BlossomSpinePose(private val hipY: Float, private val hipZ: Float
     val dy = hipY - c * hipY + s * hipZ
     val dz = hipZ - s * hipY - c * hipZ
 
+    val alignedFrame = BlossomPelvicFrame(this, true)
+    val originalFrame = BlossomPelvicFrame(this, false)
+
     fun y(y: Float, z: Float) = c * y - s * z + dy
     fun z(y: Float, z: Float) = s * y + c * z + dz
 

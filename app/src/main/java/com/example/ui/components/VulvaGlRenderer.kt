@@ -297,6 +297,8 @@ class VulvaGlTextureView(
         val uVulvaRefineLoc = GLES20.glGetUniformLocation(programId, "uVulvaRefine")
         val uHoodApexYLoc = GLES20.glGetUniformLocation(programId, "uHoodApexY")
         val uVaginalCanalLoc = GLES20.glGetUniformLocation(programId, "uVaginalCanal")
+        val uPelvicBasisLoc = GLES20.glGetUniformLocation(programId, "uPelvicBasis")
+        val uOutletMotionLoc = GLES20.glGetUniformLocation(programId, "uOutletMotion")
         val uSpecLightLoc = GLES20.glGetUniformLocation(programId, "uSpecLight")
         val uSpecLightDirLoc = GLES20.glGetUniformLocation(programId, "uSpecLightDir")
         val uRefinedHeadLoc = GLES20.glGetUniformLocation(programId, "uRefinedHead")
@@ -950,6 +952,7 @@ class VulvaGlTextureView(
         val avgStretch = ((currentDeform.leftOuter + currentDeform.rightOuter +
             currentDeform.leftInner + currentDeform.rightInner) * 0.25f).coerceIn(0f, 1f)
         val spine = if (legsMode) BlossomSpinePose.from(currentDeform) else null
+        val pelvic = if (legsMode) BlossomPelvicFrame.from(currentDeform) else null
         val specLightArr = mesh.speculumLight
         val specLightOn = legsMode && mesh.blossomSpeculumMeshes.isNotEmpty()
         val lightModeVal = if (dramaticSideLight) 1.0f else 0.0f
@@ -1202,13 +1205,17 @@ class VulvaGlTextureView(
             if (h.uTouchColorLoc >= 0) GLES20.glUniform3f(h.uTouchColorLoc, glow.color.red, glow.color.green, glow.color.blue)
             if (h.uTouchIntensityLoc >= 0) GLES20.glUniform1f(h.uTouchIntensityLoc, glow.intensity)
             if (h.uStretchLoc >= 0) GLES20.glUniform1f(h.uStretchLoc, avgStretch)
+            if (h.uOutletMotionLoc >= 0) {
+                GLES20.glUniform4f(h.uOutletMotionLoc, BlossomPelvicFrame.COS, BlossomPelvicFrame.SIN,
+                    BlossomPelvicFrame.SHIFT_Y, BlossomPelvicFrame.SHIFT_Z)
+            }
             if (h.uSpecLightLoc >= 0) {
                 GLES20.glUniform4f(h.uSpecLightLoc, specLightArr[0],
-                    spine?.y(specLightArr[1], specLightArr[2]) ?: specLightArr[1],
-                    spine?.z(specLightArr[1], specLightArr[2]) ?: specLightArr[2], if (specLightOn) specLightArr[6] else 0f)
+                    pelvic?.y(specLightArr[1], specLightArr[2]) ?: specLightArr[1],
+                    pelvic?.z(specLightArr[1], specLightArr[2]) ?: specLightArr[2], if (specLightOn) specLightArr[6] else 0f)
                 if (h.uSpecLightDirLoc >= 0) GLES20.glUniform3f(h.uSpecLightDirLoc, specLightArr[3],
-                    if (spine == null) specLightArr[4] else spine.c * specLightArr[4] - spine.s * specLightArr[5],
-                    if (spine == null) specLightArr[5] else spine.s * specLightArr[4] + spine.c * specLightArr[5])
+                    if (pelvic == null) specLightArr[4] else pelvic.c * specLightArr[4] - pelvic.s * specLightArr[5],
+                    if (pelvic == null) specLightArr[5] else pelvic.s * specLightArr[4] + pelvic.c * specLightArr[5])
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
@@ -1638,6 +1645,7 @@ class VulvaGlTextureView(
         var activeHandles: ShaderProgramHandles? = null
         var lastMaterialType = Float.NaN
         var lastAllowPubic = -1
+        var lastPelvicBasis = -1
         var lastAllowBreath = Float.NaN
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
@@ -1669,6 +1677,7 @@ class VulvaGlTextureView(
             // Uniform state is per-program in OpenGL ES 2.0, so reset per-draw uniform shadows on program switch.
             lastMaterialType = Float.NaN
             lastAllowPubic = -1
+            lastPelvicBasis = -1
             lastAllowBreath = Float.NaN
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
@@ -1792,7 +1801,9 @@ class VulvaGlTextureView(
                 GLES20.glVertexAttribPointer(ATTR_SPINE, 4, GLES20.GL_FLOAT, false, 16, 0)
             } else {
                 GLES20.glDisableVertexAttribArray(ATTR_SPINE)
-                if (mode == 1 && spine != null) {
+                if (mode == 3 && pelvic != null) {
+                    GLES20.glVertexAttrib4f(ATTR_SPINE, pelvic.c, pelvic.s, pelvic.dy, pelvic.dz)
+                } else if (mode == 1 && spine != null) {
                     GLES20.glVertexAttrib4f(ATTR_SPINE, spine.c, spine.s, spine.dy, spine.dz)
                 } else {
                     GLES20.glVertexAttrib4f(ATTR_SPINE, 1f, 0f, 0f, 0f)
@@ -1805,12 +1816,13 @@ class VulvaGlTextureView(
                 val glMesh = meshes[i]
                 if (glMesh.indexCount == 0) continue
                 val spineMode = when {
-                    spine == null -> 0
+                    pelvic == null -> 0
                     glMesh === mesh.blossomBodyMesh -> 2
-                    glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.glansMesh ||
+                    glMesh === mesh.blossomVulvaPatchMesh -> 1
+                    glMesh === mesh.glansMesh ||
                         glMesh === mesh.labiaHoodArchMesh || glMesh === mesh.vaginalCanalMesh ||
                         meshes === mesh.blossomButtPlugMeshes || meshes === mesh.blossomSpeculumMeshes ||
-                        meshes === mesh.blossomCanalToyMeshes -> 1
+                        meshes === mesh.blossomCanalToyMeshes -> 3
                     else -> 0
                 }
                 // Articulated meshes can extend outside their unrotated bounds.
@@ -1844,6 +1856,16 @@ class VulvaGlTextureView(
                     }
                 )
 
+                // Body and patch use one spatial field after IK. Rigid attachments
+                // already receive the composed transform through ATTR_SPINE.
+                val useBasis = if (pelvic?.aligned == true && spineMode in 1..2) 1 else 0
+                if (h.uPelvicBasisLoc >= 0 && lastPelvicBasis != useBasis) {
+                    if (useBasis == 1) {
+                        GLES20.glUniform4f(h.uPelvicBasisLoc, spine?.c ?: 1f, spine?.s ?: 0f,
+                            spine?.dy ?: 0f, spine?.dz ?: 0f)
+                    } else GLES20.glUniform4f(h.uPelvicBasisLoc, 0f, 0f, 0f, 0f)
+                    lastPelvicBasis = useBasis
+                }
                 if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
                     GLES20.glUniform1f(h.uMaterialTypeLoc, materialType)
                     lastMaterialType = materialType
@@ -3437,6 +3459,8 @@ class VulvaGlTextureView(
             attribute vec4 aBodyBindHole;
             attribute vec2 aUv;
             attribute vec4 aSpine;
+            uniform vec4 uPelvicBasis;
+            uniform vec4 uOutletMotion;
 
             uniform mat4 uMvp;
             uniform float uMaterialType;
@@ -3470,6 +3494,40 @@ class VulvaGlTextureView(
                 }
                 float dy = y - 3.00;
                 return -1.577574 - 0.06 * dy - 0.390095 * (1.0 - exp(-0.42 * dy));
+            }
+
+            // Smooth window and its derivative. Both meshes evaluate it at the
+            // same posed point in pelvis space, independent of bind weights.
+            vec2 pelvicRamp(float x, float a, float b) {
+                float t = clamp((x-a)/(b-a), 0.0, 1.0);
+                return vec2(t*t*(3.0-2.0*t), 6.0*t*(1.0-t)/(b-a));
+            }
+
+            void alignOutlet(inout vec3 p, inout vec3 n) {
+                if (uPelvicBasis.x == 0.0 || abs(p.x) >= 1.36) return;
+                vec2 basis = uPelvicBasis.xy;
+                mat2 local = mat2(basis.x, -basis.y, basis.y, basis.x);
+                vec2 q = local * (p.yz - uPelvicBasis.zw);
+                if (q.x <= -2.05 || q.x >= 1.85 || q.y <= -1.32 || q.y >= 1.55) return;
+                vec2 wx = pelvicRamp(abs(p.x), 1.36, 0.46);
+                vec2 wy = q.x < 0.0 ? pelvicRamp(q.x,-2.05,-0.82) : pelvicRamp(q.x,1.85,0.45);
+                vec2 wz = q.y < 0.0 ? pelvicRamp(q.y,-1.32,-0.50) : pelvicRamp(q.y,1.55,0.32);
+                float w = wx.x * wy.x * wz.x;
+                vec3 g = vec3(sign(p.x)*wx.y*wy.x*wz.x, wx.x*wy.y*wz.x, wx.x*wy.x*wz.y);
+                vec2 a = vec2(uOutletMotion.x - 1.0, uOutletMotion.y);
+                vec2 b = vec2(-a.y, a.x);
+                vec2 delta = a*q.x + b*q.y + uOutletMotion.zw;
+                mat2 world = mat2(basis.x, basis.y, -basis.y, basis.x);
+                p.yz += world * (delta * w);
+
+                // Cofactors of the weighted transform's Jacobian account for
+                // the changing rotation and translation through the falloff.
+                vec3 dx = vec3(1.0, delta*g.x);
+                vec3 dy = vec3(0.0, vec2(1.0,0.0) + a*w + delta*g.y);
+                vec3 dz = vec3(0.0, vec2(0.0,1.0) + b*w + delta*g.z);
+                vec2 ln = local * n.yz;
+                n = normalize(n.x*cross(dy,dz) + ln.x*cross(dz,dx) + ln.y*cross(dx,dy));
+                n.yz = world * n.yz;
             }
 
             void main() {
@@ -3573,6 +3631,7 @@ class VulvaGlTextureView(
                 mat2 sagittal = mat2(aSpine.x, aSpine.y, -aSpine.y, aSpine.x);
                 pos.yz = sagittal * pos.yz + aSpine.zw;
                 nrm.yz = sagittal * nrm.yz;
+                alignOutlet(pos, nrm);
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;
@@ -3643,6 +3702,7 @@ class VulvaGlTextureView(
             varying float vArchAlpha;
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
+            uniform vec4 uPelvicBasis;
             uniform sampler2D uHeadTex;
             uniform sampler2D uNoiseTex;
             uniform float uTexMode;
@@ -6170,7 +6230,8 @@ class VulvaGlTextureView(
                 // Beta Lab "Anus detail": uneven radial creases drawn per pixel (the patch mesh is far too coarse here).
                 float anusShade = 0.0;
                 if (uVulvaRealism2.x > 0.5 && uIsLabiaArchMesh < 0.5 && uIsGlansMesh < 0.5) {
-                    vec2 a0 = vec2(vWorldPos.x / 0.072, (vWorldPos.y - uVulvaRealism2.y) / 0.084);
+                    vec2 detailXY = uPelvicBasis.x > 0.0 ? vRestPos.xy : vWorldPos.xy;
+                    vec2 a0 = vec2(detailXY.x / 0.072, (detailXY.y - uVulvaRealism2.y) / 0.084);
                     if (dot(a0, a0) < 2.56) {
                         float h0 = 0.0, hx = 0.0, hy = 0.0;
                         for (int sp = 0; sp < 3; sp++) {
@@ -8200,7 +8261,7 @@ ${analCreaseGlsl()}
 
                 // Soft warm subsurface glow right under active fingertip touch
                 if (uTouchIntensity > 0.005) {
-                    float dTouch = length(vWorldPos.xy - uTouchPos);
+                    float dTouch = length((uPelvicBasis.x > 0.0 ? vRestPos.xy : vWorldPos.xy) - uTouchPos);
                     float glowMask = exp(-dTouch * dTouch * 14.0) * uTouchIntensity;
                     lit += uTouchColor * glowMask * 0.28;
                 }

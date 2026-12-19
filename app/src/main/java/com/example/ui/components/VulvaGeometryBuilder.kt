@@ -349,19 +349,21 @@ data class AstraOptions(
     val bodyRealism: Boolean = false,
     val unloadAllFours: Boolean = false,
     val articulateSpine: Boolean = false,
-    val flexedHips: Boolean = false
+    val flexedHips: Boolean = false,
+    val pelvicAlignment: Boolean = false
 ) {
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
         (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
         (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0) +
-        (if (unloadAllFours) 1 else 0) + (if (articulateSpine) 1 else 0) + (if (flexedHips) 1 else 0)
+        (if (unloadAllFours) 1 else 0) + (if (articulateSpine) 1 else 0) + (if (flexedHips) 1 else 0) +
+        (if (pelvicAlignment) 1 else 0)
 
     companion object {
         /** Every Astra switch on: what the app starts with (All off turns them off). */
         val ALL = AstraOptions(
             hands = true, feet = true, asymmetry = true, face = true,
             softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true, articulateSpine = true,
-            flexedHips = true
+            flexedHips = true, pelvicAlignment = true
         )
     }
 }
@@ -7185,23 +7187,26 @@ class VulvaAnatomySceneMesh(
         private val CONTACT_RIGHT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 4.3f - 1.15f)
 
         fun computeLandmark3D(partId: String, s: VulvaDeformationState): FloatArray {
+            val pose = BlossomPelvicFrame.from(s)
+            val aligned = pose?.aligned == true
             val point = when (partId) {
-                "ext_mons" -> floatArrayOf(0f, 0.72f, 0.28f)
-                "ext_hood" -> floatArrayOf(0f, 0.34f + s.hoodRetract * 0.08f, 0.17f)
-                "ext_glans" -> floatArrayOf(0f, 0.254f, 0.11f)
+                "ext_mons" -> floatArrayOf(0f, 0.72f, if (aligned) 0.15f else 0.28f)
+                "ext_hood" -> floatArrayOf(0f, if (aligned) hoodApexYFor(s) else 0.34f + s.hoodRetract * 0.08f, 0.17f)
+                "ext_glans" -> floatArrayOf(0f, if (aligned && s.vulvaRealism.hoodedClitoris) 0.265f else 0.254f, 0.11f)
                 "ext_labia_majora" -> floatArrayOf(-(0.21f + s.leftOuter * 0.20f), 0.02f, 0.22f)
                 "ext_labia_minora" -> floatArrayOf(0.08f + s.rightInner * 0.17f + s.rightOuter * 0.05f, -0.05f, 0.13f)
                 "ext_urethra" -> floatArrayOf(0f, 0.055f, -0.04f)
                 "ext_introitus" -> floatArrayOf(0f, -0.21f, -0.10f)
-                "ext_perineum" -> floatArrayOf(0f, -0.64f, 0.04f)
+                "ext_perineum" -> if (aligned) {
+                    val y = (FOURCHETTE_Y + anusCenterYFor(s)) * 0.5f
+                    floatArrayOf(0f, y, BlossomSdfBodyBuilder.sampleBodySurfacePoint(
+                        0f, y, s.betaShortPerineum, s.betaSoftButtockTable,
+                        s.betaRealismInferiorGlutealReconcile, s.betaRealismPerinealProportion
+                    ).z)
+                } else floatArrayOf(0f, -0.64f, 0.04f)
                 else -> floatArrayOf(0f, 0f, 0.12f)
             }
-            val pose = BlossomSpinePose.from(s) ?: return point
-            val y = point[1]
-            val z = point[2]
-            point[1] = pose.y(y, z)
-            point[2] = pose.z(y, z)
-            return point
+            return pose?.surface(point[0], point[1], point[2]) ?: point
         }
     }
 }

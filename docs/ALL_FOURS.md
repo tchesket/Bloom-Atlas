@@ -22,11 +22,16 @@ Beta Lab → Astra → All Fours · hip contours defaults on. In the posterior b
 
 Debug APK built and verified. All 14 focused tests passed. Numerical comparisons at narrow, neutral and wide spread found no triangle reversals relative to the disabled pose. Device review pending. Stage 8 should investigate a pre-existing change in foot vertices on returning to On Back with the full thigh rig. It also occurs with Stage 3 disabled. The known back object remains untouched.
 
+## Stage 4 — Pelvic anatomical alignment (complete)
+
+The central patch retained its anterior bind orientation through leg IK. The Stage 2 tilt moved it with the pelvis but left that local orientation intact. Beta Lab → Astra → All Fours · pelvic alignment defaults on. It adds a 15° local pitch and a caudal shift of 0.26 model units (Z offset −0.035). These are calibrated pose parameters, not clinical measurements. The central region and attached items move rigidly. The body and patch use the same smooth falloff after skinning. Labels, picking, detail coordinates and attachment lighting follow the correction. On Back bypasses it.
+
+Debug APK built and verified. All 47 focused tests passed. Four stance checks (narrow, neutral, wide and asymmetric) found no new triangle reversals. Mesa GLES 2 compiled and linked all three shader variants. Transform feedback agreed with the CPU calculation within 0.000001 model units. Android device review pending.
+
 ## Remaining stages
 
 Resume only on request, one stage per session.
 
-4. Pelvic anatomical alignment
 5. Mesh continuity and deformation
 6. Pose-specific rendering
 7. General posture

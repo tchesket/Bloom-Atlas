@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.ui.components.AstraOptions
+import com.example.ui.components.BlossomPelvicFrame
 import com.example.ui.components.BlossomSpinePose
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomBodyBuilder
@@ -215,7 +216,7 @@ class BlossomAllFoursTest {
 
     @Test
     fun articulatedBodyFollowsPelvicFrameAndExcludesSupports() {
-        val state = VulvaDeformationState(allFoursMode = true, astra = AstraOptions.ALL, betaRealismFullFrontThigh = true)
+        val state = VulvaDeformationState(allFoursMode = true, astra = AstraOptions.ALL.copy(pelvicAlignment = false), betaRealismFullFrontThigh = true)
         val scene = VulvaAnatomySceneMesh()
         scene.update(state, includeLithotomyBody = true)
         val pose = BlossomSpinePose.from(state)!!
@@ -240,6 +241,48 @@ class BlossomAllFoursTest {
         assertEquals(pose.z(0.72f, 0.28f), label[2], 1e-6f)
         val expected = cam.projectUnclamped(0f, pose.y(0.04f, 0.12f), pose.z(0.04f, 0.12f))!!
         assertEquals(expected.y, center.y, 1e-6f)
+    }
+
+    @Test
+    fun pelvicAlignmentPreservesLandmarkSpacingAndTracksSurfacePicking() {
+        val base = VulvaDeformationState(astra = AstraOptions.ALL, betaRealismFullFrontThigh = true)
+        assertEquals(null, BlossomPelvicFrame.from(base))
+        val old = base.copy(astra = base.astra.copy(pelvicAlignment = false))
+        for (part in listOf("ext_hood", "ext_introitus", "ext_perineum", "ext_mons")) {
+            assertTrue(VulvaAnatomySceneMesh.computeLandmark3D(part, base)
+                .contentEquals(VulvaAnatomySceneMesh.computeLandmark3D(part, old)))
+        }
+        for (spinal in listOf(true, false)) {
+            val state = base.copy(allFoursMode = true, astra = base.astra.copy(articulateSpine = spinal))
+            val frame = BlossomPelvicFrame.from(state)!!
+            val spine = BlossomSpinePose.from(state)
+            val reference = state.copy(astra = state.astra.copy(pelvicAlignment = false))
+            val points = listOf(-0.714f to -0.419f, -0.21f to -0.10f, 0.055f to -0.04f, 0.254f to 0.11f)
+            for ((y, z) in points) {
+                val pt = frame.surface(0f, y, z)
+                assertEquals(frame.y(y, z), pt[1], 1e-6f)
+                assertEquals(frame.z(y, z), pt[2], 1e-6f)
+                val before = spine?.y(y, z) ?: y
+                assertTrue("caudal shift at $y", pt[1] < before - 0.04f)
+                val dy = pt[1] - frame.y(0.254f, 0.11f)
+                val dz = pt[2] - frame.z(0.254f, 0.11f)
+                assertEquals((y - 0.254f).let { it * it } + (z - 0.11f).let { it * it }, dy*dy + dz*dz, 1e-5f)
+            }
+            val intro = VulvaAnatomySceneMesh.computeLandmark3D("ext_introitus", state)
+            assertEquals(frame.y(-0.21f, -0.10f), intro[1], 1e-6f)
+            assertEquals(frame.z(-0.21f, -0.10f), intro[2], 1e-6f)
+            assertEquals(spinal, BlossomPelvicFrame.from(reference) != null)
+            for (yaw in listOf(0f, -40f, 40f)) {
+                val cam = BlossomCameraProjector(VulvaCamera3D(yawDeg = yaw, allFours = true, pitchDeg = -24f), 0.9f)
+                val hit = BlossomTouchHitResolver.buildProjectedVulvaFrame(cam, state)!!
+                val center = cam.projectUnclamped(frame.surface(0f, 0.04f, 0.12f))!!
+                assertEquals(center.x, hit.center.x, 1e-6f)
+                assertEquals(center.y, hit.center.y, 1e-6f)
+            }
+        }
+        assertEquals(0f, BlossomPelvicFrame.weight(1.5f, 0f, 0f), 0f)
+        assertEquals(0f, BlossomPelvicFrame.weight(0f, 2f, 0f), 0f)
+        assertEquals(0f, BlossomPelvicFrame.weight(0f, -0.5f, -1.4f), 0f)
     }
 
     @Test

@@ -14,7 +14,7 @@ import kotlin.math.abs
 class BlossomAstraTest {
     private val all = AstraOptions(
         hands = true, feet = true, asymmetry = true, face = true,
-        softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true, articulateSpine = true, flexedHips = true
+        softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true, articulateSpine = true, flexedHips = true, pelvicAlignment = true
     )
 
     @Test fun astraStartsOnAndParticipatesInReset() {
@@ -22,7 +22,7 @@ class BlossomAstraTest {
         val session = BlossomViewportSessionState()
         assertEquals("the app starts with every Astra switch on", all, session.astra)
         session.astra = all
-        assertEquals(10, session.astra.activeCount)
+        assertEquals(11, session.astra.activeCount)
         session.disableAllBetaToggles()
         assertEquals(AstraOptions(), session.astra)
     }
