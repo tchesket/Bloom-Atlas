@@ -10160,6 +10160,10 @@ private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit
         options.articulateSpine, "beta_astra_spine", compact = true
     ) { update(options.copy(articulateSpine = !options.articulateSpine)) }
     VulvaBetaToggleRow(
+        "All Fours · hip contours", "Blend the glutes into the upper thighs as the hips bend and spread",
+        options.flexedHips, "beta_astra_flexed_hips", compact = true
+    ) { update(options.copy(flexedHips = !options.flexedHips)) }
+    VulvaBetaToggleRow(
         "Hands", "Blend the finger bases and thumb into the palm",
         options.hands, "beta_astra_hands", compact = true
     ) { update(options.copy(hands = !options.hands)) }

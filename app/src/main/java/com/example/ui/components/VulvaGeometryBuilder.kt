@@ -348,18 +348,20 @@ data class AstraOptions(
     val chestBlend: Boolean = false,
     val bodyRealism: Boolean = false,
     val unloadAllFours: Boolean = false,
-    val articulateSpine: Boolean = false
+    val articulateSpine: Boolean = false,
+    val flexedHips: Boolean = false
 ) {
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
         (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
         (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0) +
-        (if (unloadAllFours) 1 else 0) + (if (articulateSpine) 1 else 0)
+        (if (unloadAllFours) 1 else 0) + (if (articulateSpine) 1 else 0) + (if (flexedHips) 1 else 0)
 
     companion object {
         /** Every Astra switch on: what the app starts with (All off turns them off). */
         val ALL = AstraOptions(
             hands = true, feet = true, asymmetry = true, face = true,
-            softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true, articulateSpine = true
+            softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true, articulateSpine = true,
+            flexedHips = true
         )
     }
 }
@@ -731,6 +733,8 @@ class VulvaAnatomySceneMesh(
     private var lastAstraHands = false
     private var lastAstraAsymmetry = false
     private var lastChestBlend = false
+    private val hipFlexion by lazy { BlossomHipFlexion(blossomBodyMesh, blossomBodyBindHoleData) }
+    private var lastFlexedHips = false
     private var lastBodyRealism = false
     private val contours by lazy { AstraBodyContours(blossomBodyMesh, blossomBodyBindHoleData) }
     private var lastSoftShoulders = false
@@ -2529,7 +2533,10 @@ class VulvaAnatomySceneMesh(
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend
-            val legsChanged = contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
+            val flexedHips = state.allFoursMode && state.astra.flexedHips &&
+                effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL
+            val hipPass = if (flexedHips) hipFlexion else null
+            val legsChanged = flexedHips != lastFlexedHips || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
                 gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged ||
@@ -2608,6 +2615,7 @@ class VulvaAnatomySceneMesh(
                     inferomedialGlutealVolumeStrength = effInfGluteVolStrength,
                     useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
                     diagDeformStage = effDiagDeformStage,
+                    hipFlexion = hipPass,
                     allFoursMode = state.allFoursMode
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
@@ -3236,14 +3244,22 @@ class VulvaAnatomySceneMesh(
             // A head swap can also commit the torso directly when restoring the seam.
             if (bodyMeshDirty || state.astra.softShoulders != lastSoftShoulders ||
                 state.astra.bodyRealism != lastBodyRealism ||
-                ((state.astra.softShoulders || state.astra.bodyRealism) && initialBodyVersion != blossomBodyMesh.vertexVersion)
+                ((flexedHips || state.astra.softShoulders || state.astra.bodyRealism) && initialBodyVersion != blossomBodyMesh.vertexVersion)
             ) {
                 val shoulderPass = if (state.astra.softShoulders) shoulders else null
-                when {
-                    state.astra.bodyRealism -> contours.commit(blossomBodyMesh, shoulderPass)
-                    shoulderPass != null -> shoulderPass.commit(blossomBodyMesh)
-                    else -> blossomBodyMesh.commitVertices()
+                // Like the other Astra geometry layers, upload the posed surface
+                // once and keep the IK source free of cumulative corrections.
+                hipPass?.apply(blossomBodyMesh)
+                try {
+                    when {
+                        state.astra.bodyRealism -> contours.commit(blossomBodyMesh, shoulderPass)
+                        shoulderPass != null -> shoulderPass.commit(blossomBodyMesh)
+                        else -> blossomBodyMesh.commitVertices()
+                    }
+                } finally {
+                    hipPass?.restore(blossomBodyMesh)
                 }
+                lastFlexedHips = flexedHips
                 lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }

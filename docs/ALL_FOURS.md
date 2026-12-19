@@ -16,11 +16,16 @@ Debug APK built and verified. All 13 All Fours and Astra tests passed. The verte
 
 The support check uses the projected mid-trunk relative to wrists and knees. It is a geometric approximation of balance. Device review remains pending. Hip-flexion contours and landmark placement remain for Stages 3 and 4. The known back object is unchanged.
 
+## Stage 3 — Gluteal and upper-thigh geometry (complete)
+
+Beta Lab → Astra → All Fours · hip contours defaults on. In the posterior band, the leg solver fades out the v65/v66 mattress-limited offsets. A bilateral correction driven by femur flexion and spread restores projection and blends into the upper thighs. Like the other Astra contours, it updates the uploaded geometry and local normals while preserving the source for subsequent poses. Stage 1 and Stage 2 remain independent.
+
+Debug APK built and verified. All 14 focused tests passed. Numerical comparisons at narrow, neutral and wide spread found no triangle reversals relative to the disabled pose. Device review pending. Stage 8 should investigate a pre-existing change in foot vertices on returning to On Back with the full thigh rig. It also occurs with Stage 3 disabled. The known back object remains untouched.
+
 ## Remaining stages
 
 Resume only on request, one stage per session.
 
-3. Gluteal and upper-thigh geometry, including reclining assumptions in corrective weights
 4. Pelvic anatomical alignment
 5. Mesh continuity and deformation
 6. Pose-specific rendering

@@ -322,6 +322,68 @@ class BlossomAllFoursTest {
     }
 
     @Test
+    fun hipContoursFollowSpreadAndRestoreThePreviousUpload() {
+        val scene = VulvaAnatomySceneMesh()
+        val mesh = scene.blossomBodyMesh
+        val bind = scene.blossomBodyBindHoleData
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val base = VulvaDeformationState(
+            astra = AstraOptions.ALL.copy(flexedHips = false),
+            betaRealismFullFrontThigh = true, betaRealismCoreMaskSmoothAndGluteCurve = true,
+            betaRealismInferomedialGlutealVolume = true, betaRealismDistributedGlutealVolume = true,
+            betaRealismProximalMedialThighVolume = true, betaRealismJointVolumePreservation = true
+        )
+        // Astra geometry is composed into the upload, leaving the IK input reusable.
+        fun upload(state: VulvaDeformationState): FloatArray {
+            scene.update(state, includeLithotomyBody = true)
+            return FloatArray(mesh.vertexData.size).also { mesh.vertexBuffer.duplicate().get(it) }
+        }
+        val original = upload(base)
+        assertTrue(original.contentEquals(upload(base.copy(astra = AstraOptions.ALL))))
+        // Compare identical transition histories. The baseline foot rig has a
+        // first-pose vs return-to-rest difference below the ankles.
+        val spreads = listOf(-0.38f, 0f, 0.55f)
+        for (spread in spreads) upload(base.copy(allFoursMode = true, leftLegSpread = spread, rightLegSpread = spread))
+        val controlReturn = upload(base)
+        for (spread in spreads) {
+            val old = base.copy(allFoursMode = true, leftLegSpread = spread, rightLegSpread = spread)
+            val next = old.copy(astra = AstraOptions.ALL)
+            val before = upload(old)
+            val after = upload(next)
+            val frames = BlossomSpinePose.from(next)!!.bodyFrames(scene)
+            var left = 0
+            var right = 0
+            var thigh = 0
+            for (v in 0 until mesh.vertexCount) {
+                val i = v * stride
+                val k = v * 4
+                val y = bind[k + 1] * 1.02f - 0.06f
+                val z = bind[k + 2]
+                val dy = after[i + 1] - before[i + 1]
+                val dz = after[i + 2] - before[i + 2]
+                val depth = -(frames[k + 1] * dy + frames[k] * dz)
+                assertTrue(depth.isFinite() && abs(depth) < 0.35f)
+                if (y < -2f || y > 1.1f || z > 0.35f) assertEquals(0f, depth, 1e-6f)
+                if (y in -0.85f..0f && depth > 0.10f) {
+                    if (bind[k] < 0f) left++ else right++
+                }
+                if (y in -1.55f..-1.05f && dy < -0.025f) thigh++
+            }
+            assertTrue("spread=$spread left=$left right=$right thigh=$thigh", left > 30 && right > 30 && thigh > 10)
+            assertTrue("off restores previous upload", before.contentEquals(upload(old)))
+            assertTrue("repeatable without drift", after.contentEquals(upload(next)))
+        }
+        val returned = upload(base)
+        assertTrue("On Back matches the full disabled round trip", controlReturn.contentEquals(returned))
+        for (v in 0 until mesh.vertexCount) {
+            val y = bind[v * 4 + 1] * 1.02f - 0.06f
+            if (y in -2.2f..1.5f) {
+                for (j in 0..5) assertEquals(original[v * stride + j], returned[v * stride + j], 0f)
+            }
+        }
+    }
+
+    @Test
     fun allFoursSingleBreastDragDoesNotAccumulateOrGrowGeometry() {
         val scene = VulvaAnatomySceneMesh()
         val baseAllFours = VulvaDeformationState(allFoursMode = true)

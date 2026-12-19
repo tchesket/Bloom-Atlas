@@ -5906,7 +5906,8 @@ internal object BlossomSdfBodyBuilder {
         inferomedialGlutealVolumeStrength: Float = 0f,
         useDistributedGlutealVolume: Boolean = false,
         diagDeformStage: Int = BlossomLegIkRig.DEFORM_STAGE_FINAL,
-        allFoursMode: Boolean = false
+        allFoursMode: Boolean = false,
+        hipFlexion: BlossomHipFlexion? = null
     ): BlossomLegIkRig.LegShadowContact {
         if (allFoursMode || useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f || inferomedialGlutealVolumeStrength > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
@@ -5926,6 +5927,7 @@ internal object BlossomSdfBodyBuilder {
                 allFoursMode = allFoursMode
             )
             BlossomLegIkRig.applyTwoBoneIkLegPose(
+                hipFlexion = hipFlexion,
                 bodyMesh = bodyMesh,
                 toesMesh = toesMesh,
                 nailsMesh = nailsMesh,
