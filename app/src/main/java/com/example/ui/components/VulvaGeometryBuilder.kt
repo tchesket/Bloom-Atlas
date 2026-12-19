@@ -327,6 +327,8 @@ data class VulvaDeformationState(
     val creampieFront: Float = 0f,
     val creampiePulse: Float = 0f,
     val creampiePhase: Float = 0f,
+    /** Seconds since the penis started to come (its spurts and the drop at its tip), or -1 when it is not. */
+    val penisSpurtT: Float = -1f,
     // Fitted 3D bra toggle (default false so baseline scene & tests stay bit-identical)
     val showBra: Boolean = false,
     // Gentle small-circle self-touch kinematics for BlossomArmPose.RUB_CLITORIS
@@ -845,6 +847,12 @@ class VulvaAnatomySceneMesh(
     var vaginalCanalVisible = false
         private set
 
+    /** Her rectum, behind the anus: shown with the internal anatomy (the canal switch) or with the butt plug. */
+    val rectumMesh = BlossomRectumBuilder.createEmptyMesh()
+    var rectumVisible = false
+        private set
+    private val lastRectum = FloatArray(5) { Float.NaN }
+
     // 3. ULTRA-HIGH-RES CONTINUOUS LABIA MINORA + CLITORAL HOOD ARCH MANIFOLD (48x216 = 10,368 vertices!)
     //    labiaHoodArchCcwIndexBuffer supplies true outward CCW triangle winding (used in Beta v1 mode)
     //    so gl_FrontFacing == true across the entire arch; labiaHoodArchMesh.indexBuffer preserves legacy CW winding.
@@ -1243,7 +1251,7 @@ class VulvaAnatomySceneMesh(
     var blossomCreampieMeshes: List<DynamicGlMesh> = emptyList()
         private set
     private var creampieMesh: DynamicGlMesh? = null
-    private var lastCreampie = FloatArray(4)
+    private var lastCreampie = FloatArray(6)
     var blossomBraMesh: DynamicGlMesh? = null
         private set
     var blossomBraMeshes: List<DynamicGlMesh> = emptyList()
@@ -2387,6 +2395,7 @@ class VulvaAnatomySceneMesh(
                         ))
                 updateBlossomVulvaPatch(state, commitPatch = !deferPatchCommit)
                 updateVaginalCanal(state)
+                updateRectum(state)
                 updateSpeculum(state)
                 updateCanalToy(state)
                 updateClitoralGlans(state, includeLithotomy = true)
@@ -3220,6 +3229,7 @@ class VulvaAnatomySceneMesh(
                 BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
                 BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
+            if (state.showButtPlug || rectumVisible) updateRectum(state)
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
@@ -3335,6 +3345,7 @@ class VulvaAnatomySceneMesh(
                 BlossomButtPlugBuilder.updateButtPlugMesh(plugMesh = plugMesh, anchor = plugAnchor)
                 BlossomButtPlugBuilder.publishedAnchor = plugAnchor
             }
+            if (state.showButtPlug || rectumVisible) updateRectum(state, includeLithotomy = false)
             if (state.showButtPlug != lastAppliedButtPlugShow) {
                 blossomButtPlugMeshes = if (state.showButtPlug) {
                     listOfNotNull(blossomButtPlugMesh)
@@ -4990,16 +5001,31 @@ class VulvaAnatomySceneMesh(
     // -------------------------------------------------------------------------
     // BETA: VAGINAL CANAL
     // -------------------------------------------------------------------------
-    private fun skinMeshList(): List<DynamicGlMesh> = if (vaginalCanalVisible) {
-        listOf(
-            glansMesh, blossomVulvaPatchMesh, vaginalCanalMesh, blossomBreastsMesh, blossomPalmsMesh,
-            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
-        )
-    } else {
-        listOf(
-            glansMesh, blossomVulvaPatchMesh, blossomBreastsMesh, blossomPalmsMesh,
-            blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
-        )
+    private fun skinMeshList(): List<DynamicGlMesh> = listOfNotNull(
+        glansMesh, blossomVulvaPatchMesh, if (vaginalCanalVisible) vaginalCanalMesh else null,
+        if (rectumVisible) rectumMesh else null, blossomBreastsMesh, blossomPalmsMesh,
+        blossomHandsMesh, blossomToesMesh, blossomHeadMesh, blossomBodyMesh, labiaHoodArchMesh
+    )
+
+    /**
+     * Her rectum behind the anus (see [BlossomRectumBuilder]), from the anus point and outward normal the butt plug
+     * uses, held open round the plug when it is in. Rebuilt only when the anus moves or the plug does.
+     */
+    private fun updateRectum(s: VulvaDeformationState, includeLithotomy: Boolean = true) {
+        val on = s.vulvaRealism.vaginalCanal || s.showButtPlug
+        if (on != rectumVisible) {
+            rectumVisible = on
+            blossomSkinMeshes = skinMeshList()
+        }
+        if (!on) return
+        val anchor = computeButtPlugAnchor(s.copy(buttPlugWithdraw = 0f), includeLithotomy)
+        val plugR = if (s.showButtPlug) BlossomButtPlugBuilder.radiusAtSphincter(s.buttPlugWithdraw) else 0f
+        val lith = if (includeLithotomy) 1f else 0f
+        val l = lastRectum
+        if (l[0] == anchor.cy && l[1] == anchor.cz && l[2] == anchor.ny && l[3] == plugR && l[4] == lith) return
+        l[0] = anchor.cy; l[1] = anchor.cz; l[2] = anchor.ny; l[3] = plugR; l[4] = lith
+        // The plug's anchor sits 0.012 proud of the skin; the anus itself is on it.
+        BlossomRectumBuilder.update(rectumMesh, anchor.cx, anchor.cy, anchor.cz - 0.012f, anchor.ny, anchor.nz, plugR)
     }
 
     /** Builds the clear speculum in the canal's frame (set by [updateVaginalCanal]) and publishes its grip and light. */
@@ -5092,25 +5118,48 @@ class VulvaAnatomySceneMesh(
      */
     private fun creampieNeedsUpdate(s: VulvaDeformationState, skinMoved: Boolean): Boolean {
         val l = lastCreampie
-        if (s.creampieAmount <= 0f) return blossomCreampieMeshes.isNotEmpty()
+        val spurting = s.penisSpurtT >= 0f && s.canalToy == BlossomCanalToyBuilder.PENIS
+        if (s.creampieAmount <= 0f && !spurting) return blossomCreampieMeshes.isNotEmpty()
         return skinMoved || blossomCreampieMeshes.isEmpty() ||
             abs(s.creampieAmount - l[0]) > 0.002f || abs(s.creampieFront - l[1]) > 0.002f ||
-            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - l[3]) > 0.05f
+            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - l[3]) > 0.05f ||
+            (spurting && (s.penisSpurtT != l[4] || s.canalToyInsert != l[5])) || (!spurting && l[4] >= 0f)
     }
 
     /** Builds the "Creampie" pool at the opening and the run down the perineum on the live skin, or clears them. */
     private fun updateCreampie(s: VulvaDeformationState) {
         val l = lastCreampie
         l[0] = s.creampieAmount; l[1] = s.creampieFront; l[2] = s.creampiePulse; l[3] = s.creampiePhase
-        if (s.creampieAmount <= 0f) {
+        val spurt = penisSpurt(s)
+        l[4] = if (spurt != null) s.penisSpurtT else -1f
+        l[5] = s.canalToyInsert
+        if (s.creampieAmount <= 0f && spurt == null) {
             if (blossomCreampieMeshes.isNotEmpty()) blossomCreampieMeshes = emptyList()
             return
         }
         val mesh = creampieMesh ?: BlossomCreampieBuilder.createEmptyMesh().also { creampieMesh = it }
-        BlossomCreampieBuilder.updateMesh(mesh, s.creampieAmount, s.creampieFront, s.creampiePulse, s.creampiePhase) { x, y ->
+        BlossomCreampieBuilder.updateMesh(mesh, s.creampieAmount, s.creampieFront, s.creampiePulse, s.creampiePhase, spurt) { x, y ->
             sampleBodySurfaceZ(x, y, s, true)
         }
         if (blossomCreampieMeshes.isEmpty()) blossomCreampieMeshes = listOf(mesh)
+    }
+
+    /**
+     * The penis coming, for the creampie mesh: its tip and the way it points from the canal's frame, and where a
+     * rope from a tip out in front of her lands (the opening); null when no penis is coming.
+     */
+    private fun penisSpurt(s: VulvaDeformationState): BlossomCreampieBuilder.Spurt? {
+        val frame = speculumFrame ?: return null
+        if (s.penisSpurtT < 0f || s.canalToy != BlossomCanalToyBuilder.PENIS || s.showSpeculum) return null
+        val tip = BlossomCanalToyBuilder.tipDepth(BlossomCanalToyBuilder.PENIS, s.canalToyInsert)
+        val landY = frame.cy - 0.012f
+        return BlossomCreampieBuilder.Spurt(
+            tipX = frame.cx, tipY = frame.cy + frame.dy * tip, tipZ = frame.cz + frame.dz * tip,
+            dirX = 0f, dirY = frame.dy, dirZ = frame.dz,
+            landX = frame.cx, landY = landY, landZ = sampleBodySurfaceZ(frame.cx, landY, s, true) + 0.003f,
+            inside = tip > 0.004f, t = s.penisSpurtT,
+            spurtTimes = BlossomCanalToyBuilder.THROB_TIMES, spurtSizes = BlossomCanalToyBuilder.SPURT_SHARES
+        )
     }
 
     /** Builds the vibrator or tampon in the canal's frame (set by [updateVaginalCanal]) and publishes its grip. */
@@ -5152,7 +5201,13 @@ class VulvaAnatomySceneMesh(
         val toy = if (spec) BlossomCanalToyBuilder.NONE else s.canalToy
         val on = s.vulvaRealism.vaginalCanal || spec || toy != BlossomCanalToyBuilder.NONE
         // Aroused and stretched round a vibrator or dildo, the canal lengthens (tents) so it can take more of it.
-        val canalLen = if (BlossomCanalToyBuilder.isToy(toy)) CANAL_LENGTH_TOY else CANAL_LENGTH
+        // A penis pushed on past the cervix tents the vault further still, so the canal always runs on past its tip.
+        val canalLen = when {
+            toy == BlossomCanalToyBuilder.PENIS ->
+                max(CANAL_LENGTH_TOY, BlossomCanalToyBuilder.tipDepth(toy, s.canalToyInsert) + CANAL_PAST_PENIS)
+            BlossomCanalToyBuilder.isToy(toy) -> CANAL_LENGTH_TOY
+            else -> CANAL_LENGTH
+        }
         if (on != vaginalCanalVisible) {
             vaginalCanalVisible = on
             blossomSkinMeshes = skinMeshList()
@@ -6725,6 +6780,8 @@ class VulvaAnatomySceneMesh(
         internal const val CANAL_LENGTH = 0.62f
         /** Its length while a vibrator or dildo is in (about 8.8 cm): tented, as when aroused. */
         internal const val CANAL_LENGTH_TOY = 0.80f
+        /** How far the tented vault runs on past a penis pushed against the cervix (units). */
+        internal const val CANAL_PAST_PENIS = 0.035f
         internal const val CANAL_UP_TILT = 0.14f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f

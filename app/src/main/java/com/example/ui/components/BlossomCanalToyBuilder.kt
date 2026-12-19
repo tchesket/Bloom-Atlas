@@ -131,8 +131,50 @@ internal object BlossomCanalToyBuilder {
      * tampon is wholly inside.
      */
     fun tipDepth(kind: Int, insert: Float): Float {
+        if (kind == PENIS) return 0.10f + 0.62f * insert.coerceIn(PENIS_HOVER, PENIS_MAX_INSERT)
         val i = insert.coerceIn(0f, 1f)
         return if (kind == TAMPON) 0.08f + 0.46f * i else 0.10f + 0.62f * i
+    }
+
+    /**
+     * The penis travels further than the other items. It starts out in front of her ([PENIS_HOVER]: its tip a couple
+     * of centimetres off the opening, the gap between them plain to see), and it can be pushed on past 1 until its
+     * tip presses on the cervix ([PENIS_CERVIX_INSERT]) and pushes the vault back a little ([PENIS_MAX_INSERT]).
+     */
+    const val PENIS_HOVER = -0.55f
+    const val PENIS_CERVIX_INSERT = 1.07f
+    const val PENIS_MAX_INSERT = 1.22f
+
+    /** Where the penis's tip meets the opening (its tip depth is 0 there). */
+    const val PENIS_AT_OPENING = -0.10f / 0.62f
+
+    fun minInsert(kind: Int): Float = if (kind == PENIS) PENIS_HOVER else 0f
+    fun maxInsert(kind: Int): Float = if (kind == PENIS) PENIS_MAX_INSERT else 1f
+
+    /** Where an item starts when it is picked: barely in, except the penis, which hovers in front of her. */
+    fun startInsert(kind: Int): Float = if (kind == PENIS) PENIS_HOVER else 0f
+
+    /** Whether any of the item is inside her. */
+    fun isInside(kind: Int, insert: Float): Boolean = tipDepth(kind, insert) > 0f
+
+    /**
+     * How much of a push gets through as the penis goes in (0..1, 1 = all of it): a little resistance from the moment
+     * its tip meets the opening until the rim of the glans is past it, when she gives; then none, until its tip
+     * presses on the cervix and the vault has to be pushed back.
+     */
+    fun penisPushGive(insert: Float): Float {
+        val tip = tipDepth(PENIS, insert)
+        val entry = smoothStep(-0.012f, 0.03f, tip) * (1f - smoothStep(0.17f, 0.27f, tip))
+        val cervix = smoothStep(PENIS_CERVIX_INSERT - 0.02f, PENIS_CERVIX_INSERT + 0.04f, insert)
+        return (1f - 0.58f * entry) * (1f - 0.55f * cervix)
+    }
+
+    /** Insertion of [kind] after a drag change of [delta]: within the item's own travel, pushes in met by [penisPushGive]. */
+    fun applyDrag(kind: Int, insert: Float, delta: Float): Float {
+        val lo = minInsert(kind)
+        val hi = maxInsert(kind)
+        val d = if (kind == PENIS && delta > 0f) delta * penisPushGive(insert) else delta
+        return (insert.coerceIn(lo, hi) + d).coerceIn(lo, hi)
     }
 
     /** The item's radius [s] back from its tip (0 past either end), the same all round. */
@@ -277,6 +319,11 @@ internal object BlossomCanalToyBuilder {
         // The dildo's veins and ridges stand proud of its profile.
         val relief = if (isPenisShaped(kind)) 1f + DILDO_MAX_GAIN else 1f
         when {
+            tip <= 0f -> {
+                // Not yet in her (the penis hovering in front of her): nothing holds the canal or the opening.
+                out[0] = 0.55f * r + WALL_CLEAR
+                out[1] = 0f
+            }
             a > tip -> {
                 // The wall drapes on past the rounded tip.
                 val k = (a - tip) / 0.05f
@@ -525,8 +572,11 @@ internal object BlossomCanalToyBuilder {
     }
 
     /** Times (s from the start) of the penis's throbs as it comes, and how strong each is. */
-    private val THROB_TIMES = floatArrayOf(0f, 0.75f, 1.5f, 2.3f, 3.2f, 4.2f)
+    val THROB_TIMES = floatArrayOf(0f, 0.75f, 1.5f, 2.3f, 3.2f, 4.2f)
     private val THROB_SIZES = floatArrayOf(1f, 0.95f, 0.85f, 0.7f, 0.5f, 0.32f)
+
+    /** Each throb's spurt as its share of the load (they add up to one load). */
+    val SPURT_SHARES: FloatArray = THROB_SIZES.sum().let { total -> FloatArray(THROB_SIZES.size) { THROB_SIZES[it] / total } }
 
     /** How swollen the penis is [t] seconds after it starts to come (0..1): a quick swell at each throb, weakening. */
     fun penisThrobAt(t: Float): Float {
@@ -554,9 +604,19 @@ internal object BlossomCanalToyBuilder {
      * full motion even when held still. The tampon gives none.
      */
     fun stimulusLevel(kind: Int, insert: Float, speedPerSec: Float, vibrating: Boolean): Float {
-        if (!isToy(kind)) return 0f
+        if (!isToy(kind) || !isInside(kind, insert)) return 0f
         val motion = if (vibrating) 1f else min(1f, abs(speedPerSec) * 0.6f)
         return (0.36f + 0.44f * insert.coerceIn(0f, 1f) + 0.30f * motion).coerceIn(0f, 1f)
+    }
+
+    /**
+     * How deep the penis is, as a share of how far it can go (0 at the opening or outside, 1 pressed on the cervix):
+     * what her legs and the semen inside her respond to.
+     */
+    fun penetration(kind: Int, insert: Float): Float {
+        if (!isToy(kind)) return 0f
+        val tip = tipDepth(kind, insert)
+        return (tip / tipDepth(PENIS, PENIS_MAX_INSERT)).coerceIn(0f, 1f)
     }
 
     private fun put(d: FloatArray, i: Int, f: BlossomSpeculumBuilder.SpeculumFrame, a: Float, u: Float, v: Float, mu: Float, mv: Float, zone: Float) {
@@ -640,4 +700,111 @@ internal class PenisStrokeCounter(
 
     /** Strokes counted in the current run. */
     val strokes: Int get() = times.size
+}
+
+/**
+ * How close the penis is to coming, and what the phone does about it.
+ *
+ * Quick, full thrusts in her build him up ([PenisStrokeCounter] counts them); the stroke that finishes the count
+ * makes him ready, and he comes as he next pushes in deep, or a moment later wherever he is. While he is moved the
+ * phone buzzes, lightly at first and hard just before he comes ([buzz]); held still or let go, the buzz dies away
+ * within a fraction of a second. As he comes the phone gives two or three short, hard pulses, in time with his first
+ * throbs ([COME_PULSE_TIMINGS]).
+ */
+internal class PenisArousal(val counter: PenisStrokeCounter = PenisStrokeCounter()) {
+    /** How close he is (0..1). */
+    var level = 0f
+        private set
+    /** How much he is being moved just now (0..1). */
+    var motion = 0f
+        private set
+    private var readySinceMs = -1L
+
+    /** Whether he will come at the next deep push. */
+    val ready: Boolean get() = readySinceMs >= 0L
+
+    /**
+     * Feeds a frame: the insertion, its speed (insertion per second), the frame time, the clock, and whether he may
+     * come now (not too soon after the last time, and room in her for more). True on the frame he comes.
+     */
+    fun step(insert: Float, speedPerSec: Float, dtSec: Float, nowMs: Long, mayCome: Boolean): Boolean {
+        val dt = dtSec.coerceIn(0f, 0.1f)
+        val inside = BlossomCanalToyBuilder.isInside(BlossomCanalToyBuilder.PENIS, insert)
+        if (counter.onInsert(insert, nowMs) && mayCome && readySinceMs < 0L) readySinceMs = nowMs
+        var came = false
+        if (readySinceMs >= 0L) {
+            if (!mayCome) {
+                readySinceMs = -1L
+            } else if (insert > counter.deep || nowMs - readySinceMs > READY_MAX_MS) {
+                came = true
+                readySinceMs = -1L
+            }
+        }
+        // Each counted stroke brings him closer, and so does being deep in her; ready, he is at the edge.
+        val target = if (readySinceMs >= 0L) {
+            1f
+        } else {
+            ((counter.strokes + (if (inside) 0.7f * insert.coerceIn(0f, 1f) else 0f)) / counter.strokesToFinish).coerceIn(0f, 0.97f)
+        }
+        level += (target - level) * min(1f, dt * (if (target > level) 3.5f else 0.7f))
+        if (came) level = 0f
+        // Only movement in her counts, and it fades fast once he is still.
+        val m = if (inside) min(1f, abs(speedPerSec) / MOTION_FULL_SPEED) else 0f
+        motion = if (m > motion) motion + (m - motion) * min(1f, dt * 30f) else motion * exp(-dt / MOTION_FADE_SEC)
+        if (motion < 0.004f) motion = 0f
+        return came
+    }
+
+    /** How hard the phone should buzz now (0..1): light while he is far off, strong at the edge, nothing when still. */
+    val buzz: Float
+        get() = if (motion <= 0f) 0f else (motion * (BUZZ_FLOOR + (1f - BUZZ_FLOOR) * level * level * level)).coerceIn(0f, 1f)
+
+    companion object {
+        /** Insertion speed (per second) that counts as full movement. */
+        const val MOTION_FULL_SPEED = 0.9f
+        /** How quickly the buzz dies away once he is still (time constant, s). */
+        const val MOTION_FADE_SEC = 0.08f
+        /** The buzz while he is far from coming, at full movement. */
+        const val BUZZ_FLOOR = 0.12f
+        /** Ready, he comes at the next deep push or after this long. */
+        const val READY_MAX_MS = 900L
+
+        /** The pulses as he comes (vibration waveform, ms on and off): in time with his first throbs. */
+        val COME_PULSE_TIMINGS_3 = longArrayOf(0L, 120L, 630L, 110L, 640L, 95L)
+        val COME_PULSE_AMPS_3 = intArrayOf(0, 255, 0, 250, 0, 225)
+        val COME_PULSE_TIMINGS_2 = longArrayOf(0L, 130L, 620L, 115L)
+        val COME_PULSE_AMPS_2 = intArrayOf(0, 255, 0, 240)
+    }
+}
+
+/**
+ * When the penis pushing on her cervix makes her moan: the moment its tip reaches the cervix on the way in, or a firm
+ * push on into it while it is there, at most once every [COOLDOWN_MS]. [step] gives the moan's strength (0.55..1).
+ */
+internal class PenisCervixPress {
+    private var last = Float.NaN
+    private var push = 0f
+    private var lastMs = Long.MIN_VALUE / 2
+
+    fun step(insert: Float, dtSec: Float, nowMs: Long): Float? {
+        val prev = last
+        last = insert
+        if (prev.isNaN()) return null
+        val at = BlossomCanalToyBuilder.PENIS_CERVIX_INSERT
+        push = push * exp(-dtSec.coerceAtLeast(0f) / 0.4f) + if (insert > at) max(0f, insert - prev) else 0f
+        if (nowMs - lastMs < COOLDOWN_MS) return null
+        val strength = when {
+            prev < at && insert >= at -> 0.70f + min(0.30f, (insert - prev) * 6f)
+            push > FIRM_PUSH -> min(1f, 0.55f + 4f * push)
+            else -> return null
+        }
+        push = 0f
+        lastMs = nowMs
+        return strength
+    }
+
+    companion object {
+        const val COOLDOWN_MS = 1_300L
+        const val FIRM_PUSH = 0.05f
+    }
 }
