@@ -711,6 +711,29 @@ internal class PenisStrokeCounter(
  * within a fraction of a second. As he comes the phone gives two or three short, hard pulses, in time with his first
  * throbs ([COME_PULSE_TIMINGS]).
  */
+/** Ten quick taps in a row on the penis make him come, wherever he is (each tap within [GAP_MS] of the last). */
+internal class PenisTapTrigger {
+    var taps = 0
+        private set
+    private var lastMs = Long.MIN_VALUE / 2
+
+    /** Counts a tap; true on the tenth in a row, which starts the count again. */
+    fun onTap(nowMs: Long): Boolean {
+        taps = if (nowMs - lastMs <= GAP_MS) taps + 1 else 1
+        lastMs = nowMs
+        if (taps >= TAPS_TO_COME) {
+            taps = 0
+            return true
+        }
+        return false
+    }
+
+    companion object {
+        const val TAPS_TO_COME = 10
+        const val GAP_MS = 700L
+    }
+}
+
 internal class PenisArousal(val counter: PenisStrokeCounter = PenisStrokeCounter()) {
     /** How close he is (0..1). */
     var level = 0f
@@ -727,6 +750,12 @@ internal class PenisArousal(val counter: PenisStrokeCounter = PenisStrokeCounter
      * Feeds a frame: the insertion, its speed (insertion per second), the frame time, the clock, and whether he may
      * come now (not too soon after the last time, and room in her for more). True on the frame he comes.
      */
+    /** He comes now (ten taps): back to calm, as after any other time. */
+    fun forceCome() {
+        level = 0f
+        readySinceMs = -1L
+    }
+
     fun step(insert: Float, speedPerSec: Float, dtSec: Float, nowMs: Long, mayCome: Boolean): Boolean {
         val dt = dtSec.coerceIn(0f, 0.1f)
         val inside = BlossomCanalToyBuilder.isInside(BlossomCanalToyBuilder.PENIS, insert)

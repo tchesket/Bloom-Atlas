@@ -1229,6 +1229,8 @@ fun InteractiveVulva3DCanvas(
     var toyMoanActive by remember(sessionState) { mutableStateOf(false) }
     var toyMoanIntensity by remember(sessionState) { mutableFloatStateOf(0f) }
     val toyTapClock = remember { LongArray(1) }
+    val penisTaps = remember { PenisTapTrigger() }
+    var penisTapComeRequests by remember { mutableIntStateOf(0) }
     // Moans: when she was last touched somewhere sensitive (wall clock) and how strongly (decaying); whether a moan
     // may come now (heart rate up and that touch recent) and how intense; her mouth opening with a moan; and how far
     // she has looked down to watch herself.
@@ -2730,6 +2732,7 @@ fun InteractiveVulva3DCanvas(
         var spurtsDone = 0
         var refractoryUntilMs = 0L
         var hapticQuietUntilMs = 0L
+        var tapComesSeen = penisTapComeRequests
         try {
         while (true) {
             delay(16L)
@@ -2753,7 +2756,10 @@ fun InteractiveVulva3DCanvas(
                 // goes quiet within a moment of him stopping); enough quick, deep thrusts and he comes, at the next
                 // push in, up to five times. He throbs as he does and the phone gives two or three hard pulses.
                 val mayCome = nowMs >= refractoryUntilMs && creampieFlow.loads < BlossomCreampieBuilder.MAX_LOADS
-                if (arousal.step(ins, speed, dtSec, nowMs, mayCome)) {
+                val tapCome = penisTapComeRequests != tapComesSeen
+                tapComesSeen = penisTapComeRequests
+                if (tapCome && mayCome) arousal.forceCome()
+                if (arousal.step(ins, speed, dtSec, nowMs, mayCome) || (tapCome && mayCome)) {
                     refractoryUntilMs = nowMs + PENIS_REFRACTORY_MS
                     throbStartNs = nowNs
                     spurtsDone = 0
@@ -7162,6 +7168,15 @@ fun InteractiveVulva3DCanvas(
                                                         } else {
                                                             toyTapClock[0] = tapMs
                                                         }
+                                                    }
+                                                    // Ten quick taps on the penis and he comes, even out of her.
+                                                    if (gone.specTravel != null && !gone.specHoldActive &&
+                                                        canalToy == BlossomCanalToyBuilder.PENIS && !showSpeculum &&
+                                                        System.currentTimeMillis() - gone.downMs < BlossomButtPlugDrag.HOLD_ACTIVATION_MS &&
+                                                        hypot(gone.lastPos.x - gone.startPos.x, gone.lastPos.y - gone.startPos.y) < 14.dp.toPx()
+                                                    ) {
+                                                        if (penisTaps.onTap(System.currentTimeMillis())) penisTapComeRequests++
+                                                        if (latestHapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.HIGH)
                                                     }
                                                     if (gone.plugHoldActive) {
                                                         buttPlugHeld = tracks.values.any { it.plugHoldActive }

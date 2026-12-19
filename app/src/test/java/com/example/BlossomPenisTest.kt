@@ -158,4 +158,17 @@ class BlossomPenisTest {
         repeat(3000) { i -> val o = legs.step(1f / 60f, 1f, if (i % 90 == 0) 1f else 0f); assertTrue(abs(o[0]) < 0.15f && abs(o[1]) < 0.15f) }
         sin(0f)
     }
+
+    @Test
+    fun tenQuickTapsMakeHimComeButSlowOnesDoNot() {
+        val t = com.example.ui.components.PenisTapTrigger()
+        var now = 1_000L
+        val quick = (1..10).map { now += 300; t.onTap(now) }
+        org.junit.Assert.assertEquals(listOf(false, false, false, false, false, false, false, false, false, true), quick)
+        // A pause longer than the gap starts the count again.
+        repeat(9) { now += 300; t.onTap(now) }
+        now += 2_000
+        org.junit.Assert.assertFalse(t.onTap(now))
+        org.junit.Assert.assertEquals(1, t.taps)
+    }
 }

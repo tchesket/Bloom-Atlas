@@ -203,7 +203,7 @@ internal object BlossomUpperBodyBuilder {
     }
 
     /** How far the palm's little-finger edge narrows toward the knuckles, to meet the pinky's outer side. */
-    private const val PINKY_EDGE_TAPER = 0.052f
+    private const val PINKY_EDGE_TAPER = 0.066f
 
     const val PALM_COLS = 37
     const val PALM_ROWS = 22
@@ -610,7 +610,7 @@ internal object BlossomUpperBodyBuilder {
                     localLat -= 0.022f * smoothBell(s, 0.39f, 0.70f, 0.20f) * smoothStep(0.18f, 0.96f, cosPhi)
                     // Then run it on into the pinky's outer side: it stood ~5 mm proud of the pinky where the finger
                     // starts and dropped inside it a little further on, a ledge at the pinky's root.
-                    localLat -= PINKY_EDGE_TAPER * smoothStep(0.62f, 0.84f, s) * smoothStep(0.40f, 0.95f, cosPhi)
+                    localLat -= PINKY_EDGE_TAPER * smoothStep(0.60f, 0.86f, s) * smoothStep(0.40f, 0.95f, cosPhi)
 
                     // 3. Sculpted Hypothenar heel pad (ulnar-palmar border) & distal metacarpal ball
                     val hypoS = exp(-((s - 0.40f) / 0.22f).let { it * it })
