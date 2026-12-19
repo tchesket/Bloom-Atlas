@@ -346,17 +346,19 @@ data class AstraOptions(
     val face: Boolean = false,
     val softShoulders: Boolean = false,
     val chestBlend: Boolean = false,
-    val bodyRealism: Boolean = false
+    val bodyRealism: Boolean = false,
+    val unloadAllFours: Boolean = false
 ) {
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
         (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
-        (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0)
+        (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0) +
+        (if (unloadAllFours) 1 else 0)
 
     companion object {
         /** Every Astra switch on: what the app starts with (All off turns them off). */
         val ALL = AstraOptions(
             hands = true, feet = true, asymmetry = true, face = true,
-            softShoulders = true, chestBlend = true, bodyRealism = true
+            softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true
         )
     }
 }
@@ -558,6 +560,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBetaRealismInferomedialGlutealVolumeStrength = Float.NaN
     private var lastAppliedBetaRealismDistributedGlutealVolume: Boolean? = null
     private var lastAppliedArmJointVolumePreservation: Boolean? = null
+    private val mattressContact: BlossomMattressContact
     private var lastAppliedAllFoursMode: Boolean = false
     private var lastAppliedDiagWeightHeatmap: Boolean = false
     private var lastAppliedDiagWeightMode: Int = -1
@@ -1434,6 +1437,7 @@ class VulvaAnatomySceneMesh(
         val (pelvisBuilt, armBuilt, stitchBuilt) = pelvisArmStitchFuture.get()
         blossomPelvisBetaCache = pelvisBuilt
         blossomArmSkinCache = armBuilt
+        mattressContact = BlossomMattressContact(blossomBodyMesh)
         seamTargetFuture.get()
         blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
 
@@ -1699,6 +1703,10 @@ class VulvaAnatomySceneMesh(
                 // Force leg+glute re-composition if legs or glutes are currently posed
                 lastAppliedLeftGluteX = Float.NaN
             }
+            val contactChanged = mattressContact.update(
+                state, betaChanged, blossomBodyMesh, blossomPelvisBetaCache,
+                blossomLegSkinCache, blossomGluteSkinCache, blossomArmSkinCache
+            )
 
             val useMakeHuman = state.betaV84CraniofacialSdf && !state.betaV5PortraitFace && !state.betaV84Original &&
                 state.betaMakeHumanHead && MakeHumanHeadAssets.available()
@@ -2520,7 +2528,7 @@ class VulvaAnatomySceneMesh(
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend
-            val legsChanged = allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
+            val legsChanged = contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
                 gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged ||
@@ -2627,7 +2635,8 @@ class VulvaAnatomySceneMesh(
                         leftGluteY = state.leftGluteY,
                         rightGluteX = state.rightGluteX,
                         rightGluteY = state.rightGluteY,
-                        commitBody = false
+                        commitBody = false,
+                        supineContact = !mattressContact.unloaded
                     )
                 }
                 // v51.0–v65.0 Geometric normal continuity across the deformed pelvic-thigh, gluteal-femoral & knee bands
@@ -2828,7 +2837,7 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
-            val armPoseNeedsUpdate = allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+            val armPoseNeedsUpdate = contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||

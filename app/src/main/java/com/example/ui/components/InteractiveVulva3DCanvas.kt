@@ -10150,6 +10150,10 @@ private fun BlossomCompactColorButton(
 @Composable
 private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit) {
     VulvaBetaToggleRow(
+        "All Fours · release mattress pressure", "Restore back and hip volume off the mattress",
+        options.unloadAllFours, "beta_astra_unload_all_fours", compact = true
+    ) { update(options.copy(unloadAllFours = !options.unloadAllFours)) }
+    VulvaBetaToggleRow(
         "Hands", "Blend the finger bases and thumb into the palm",
         options.hands, "beta_astra_hands", compact = true
     ) { update(options.copy(hands = !options.hands)) }
