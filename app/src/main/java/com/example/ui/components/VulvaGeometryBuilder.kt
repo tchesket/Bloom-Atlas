@@ -2315,6 +2315,7 @@ class VulvaAnatomySceneMesh(
 
             val vulvaNeedsUpdate = betaChanged ||
                 lastVulvaLithotomy != true ||
+                state.allFoursMode != lastAppliedAllFoursMode ||
                 state.leftOuter != lastVulvaLeftOuter ||
                 state.rightOuter != lastVulvaRightOuter ||
                 state.leftInner != lastVulvaLeftInner ||
@@ -5464,8 +5465,11 @@ class VulvaAnatomySceneMesh(
 
         // She is upright, so the axis runs into the body (-z) and up into the pelvis (+y); e2 is across the lumen,
         // toward the front wall.
-        val inv = 1f / sqrt(1f + CANAL_UP_TILT * CANAL_UP_TILT)
-        val dy = CANAL_UP_TILT * inv
+        // On all fours (her hips tipped back) the canal runs much more along her body, so an item comes in from
+        // behind her rather than up from the table.
+        val tilt = if (s.allFoursMode) CANAL_UP_TILT_ALL_FOURS else CANAL_UP_TILT
+        val inv = 1f / sqrt(1f + tilt * tilt)
+        val dy = tilt * inv
         val dz = -inv
         val e2y = -dz
         val e2z = dy
@@ -5473,7 +5477,11 @@ class VulvaAnatomySceneMesh(
         val deepX = 0.050f + 0.10f * open
         val deepY = 0.011f + 0.060f * open
         val aoDeep = 0.42f
-        speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz) else null
+        speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
+            BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz, flip = s.allFoursMode && !spec)
+        } else {
+            null
+        }
         val insert = s.speculumInsert
         val sec = specSection
         val wall = canalWallPoint
@@ -6978,6 +6986,8 @@ class VulvaAnatomySceneMesh(
         /** How far the tented vault runs on past a penis pushed against the cervix (units). */
         internal const val CANAL_PAST_PENIS = 0.035f
         internal const val CANAL_UP_TILT = 0.14f
+        /** All fours: the canal climbs at about 37° to her body (vs about 82° lying back), so he enters from behind. */
+        internal const val CANAL_UP_TILT_ALL_FOURS = 1.33f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f

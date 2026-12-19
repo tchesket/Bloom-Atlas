@@ -620,7 +620,7 @@ internal object BlossomCanalToyBuilder {
     }
 
     private fun put(d: FloatArray, i: Int, f: BlossomSpeculumBuilder.SpeculumFrame, a: Float, u: Float, v: Float, mu: Float, mv: Float, zone: Float) {
-        d[i] = f.cx + u
+        d[i] = f.cx + (if (f.flip) -u else u)
         d[i + 1] = f.cy + f.dy * a + f.e2y * v
         d[i + 2] = f.cz + f.dz * a + f.e2z * v
         d[i + 6] = mu

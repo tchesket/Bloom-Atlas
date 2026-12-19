@@ -86,10 +86,15 @@ internal object BlossomSpeculumBuilder {
         val cy: Float,
         val cz: Float,
         val dy: Float,
-        val dz: Float
+        val dz: Float,
+        /**
+         * Turned half round the axis (x and e2 both reversed): on all fours an item's underside (a scrotum) then
+         * hangs toward the table rather than up into her.
+         */
+        val flip: Boolean = false
     ) {
-        val e2y: Float get() = -dz
-        val e2z: Float get() = dy
+        val e2y: Float get() = if (flip) dz else -dz
+        val e2z: Float get() = if (flip) -dy else dy
     }
 
     /** Where touch can take hold of the speculum (its outer end, by the handle) and the screen-travel axis. */

@@ -372,4 +372,50 @@ class BlossomCanalToyTest {
         val d = scene.blossomCanalToyMeshes.single()
         for (k in 0 until d.vertexCount) assertEquals(0f, d.vertexData[k * st + 8], 0f)
     }
+
+    @Test
+    fun onAllFoursThePenisComesFromBehindWithHisBallsHangingTowardTheTable() {
+        fun centroids(allFours: Boolean): Triple<FloatArray, FloatArray, FloatArray> {
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(
+                base.copy(canalToy = BlossomCanalToyBuilder.PENIS, canalToyInsert = BlossomCanalToyBuilder.PENIS_HOVER, allFoursMode = allFours),
+                includeLithotomyBody = true
+            )
+            val mesh = scene.blossomCanalToyMeshes.single()
+            val d = mesh.vertexData
+            val st = DynamicGlMesh.FLOATS_PER_VERTEX
+            val sums = Array(3) { FloatArray(4) }
+            for (v in 0 until d.size / st) {
+                val z = d[v * st + 9]
+                val k = when (z) {
+                    BlossomCanalToyBuilder.ZONE_PENIS_GLANS -> 0
+                    BlossomCanalToyBuilder.ZONE_SKIN -> 1
+                    BlossomCanalToyBuilder.ZONE_PENIS_SCROTUM -> 2
+                    else -> -1
+                }
+                if (k < 0) continue
+                for (a in 0..2) sums[k][a] += d[v * st + a]
+                sums[k][3] += 1f
+            }
+            val c = sums.map { s -> FloatArray(3) { s[it] / s[3].coerceAtLeast(1f) } }
+            return Triple(c[0], c[1], c[2])
+        }
+        val (glans, shaft, balls) = centroids(allFours = true)
+        // Out of her along the shaft, against the all-fours view (which looks from behind her toward her head).
+        var oy = shaft[1] - glans[1]
+        var oz = shaft[2] - glans[2]
+        val n = sqrt(oy * oy + oz * oz)
+        oy /= n; oz /= n
+        val towardViewer = -(oy * 0.9723873f + oz * -0.23337296f)
+        assertTrue("from behind: $towardViewer", towardViewer > 0.87f)
+        // The balls sit on the table side of the shaft (gravity on all fours is toward +z, the table).
+        val by = balls[1] - shaft[1]
+        val bz = balls[2] - shaft[2]
+        val along = by * oy + bz * oz
+        val perpZ = bz - along * oz
+        assertTrue("balls hang toward the table: $perpZ", perpZ > 0.02f)
+        // Lying back nothing changes: the shaft still comes in almost straight into her.
+        val (g0, s0, _) = centroids(allFours = false)
+        assertTrue("lying back unchanged", (s0[2] - g0[2]) > 0.9f * sqrt((s0[1] - g0[1]) * (s0[1] - g0[1]) + (s0[2] - g0[2]) * (s0[2] - g0[2])))
+    }
 }
