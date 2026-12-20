@@ -5459,12 +5459,18 @@ class VulvaAnatomySceneMesh(
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
             if (s.allFoursMode && !spec) {
                 // Items are not warped by the shader, so carry the frame through the same tilt as her vulva.
-                val pz = evaluateCentralBaseCurveZ(0f, AF_PIVOT_Y, true, resolveAnteriorLut(s))
+                // Matches the shader: in her pose frame (d back toward the viewer, h up) the vulva swings
+                // AF_TILT_RAD about (AF_PIVOT_D, AF_PIVOT_H), then lifts by (AF_SHIFT_D, AF_SHIFT_H).
                 val ca = cos(AF_TILT_RAD); val sa = sin(AF_TILT_RAD)
-                val ry = cy - AF_PIVOT_Y; val rz = z0 - pz
+                val d0 = -0.9724f * cy + 0.2334f * z0 - AF_PIVOT_D
+                val h0 = -0.2334f * cy - 0.9724f * z0 - AF_PIVOT_H
+                val d1 = AF_PIVOT_D + d0 * ca - h0 * sa + AF_SHIFT_D
+                val h1 = AF_PIVOT_H + d0 * sa + h0 * ca + AF_SHIFT_H
+                val dd0 = -0.9724f * dy + 0.2334f * dz; val dh0 = -0.2334f * dy - 0.9724f * dz
+                val dd1 = dd0 * ca - dh0 * sa; val dh1 = dd0 * sa + dh0 * ca
                 BlossomSpeculumBuilder.SpeculumFrame(
-                    cx, AF_PIVOT_Y + ry * ca - rz * sa - AF_BACK_SHIFT, pz + ry * sa + rz * ca,
-                    dy * ca - dz * sa, dy * sa + dz * ca, flip = true
+                    cx, -0.9724f * d1 - 0.2334f * h1, 0.2334f * d1 - 0.9724f * h1,
+                    -0.9724f * dd1 - 0.2334f * dh1, 0.2334f * dd1 - 0.9724f * dh1, flip = true
                 )
             } else {
                 BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz)
@@ -6981,8 +6987,11 @@ class VulvaAnatomySceneMesh(
 
         /** All fours (rough shader warp): her vulva tips back this far about her mons, pivot height published here. */
         const val AF_PIVOT_Y = 0.15f
-        const val AF_TILT_RAD = 0.44f
-        const val AF_BACK_SHIFT = 0.15f
+        const val AF_TILT_RAD = 0.75f
+        const val AF_PIVOT_D = 0.53f
+        const val AF_PIVOT_H = 0.18f
+        const val AF_SHIFT_D = 0.20f
+        const val AF_SHIFT_H = 0.25f
         @Volatile
         var allFoursPivotZ = 0f
         private const val CANAL_PIGMENT = 0.08f

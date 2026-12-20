@@ -3512,24 +3512,29 @@ class VulvaGlTextureView(
                 // All fours (rough): tip her vulva back and up toward her buttocks, fill out her cheeks and thighs.
                 if (uAfWarp.w > 0.5 && uMaterialType != 11.0) {
                     float ax = abs(pos.x);
-                    float eG = max(0.0, -0.55 - pos.y) * (1.0 - smoothstep(0.05, 0.35, pos.z));
-                    pos.y += eG * 0.55;
-                    pos.z -= 0.30 * eG * eG * smoothstep(-0.55, 0.05, pos.z);
-                    float wP = smoothstep(-0.84, -0.50, pos.y) * (1.0 - smoothstep(0.05, 0.45, pos.y)) *
-                        (1.0 - smoothstep(0.22, 0.55, ax));
-                    float ang = uAfWarp.z * wP;
-                    float ca = cos(ang); float sa = sin(ang);
-                    float ry = pos.y - uAfWarp.x; float rz = pos.z - uAfWarp.y;
-                    pos.y = uAfWarp.x + ry * ca - rz * sa - 0.15 * wP;
-                    pos.z = uAfWarp.y + ry * sa + rz * ca;
-                    nrm = vec3(nrm.x, nrm.y * ca - nrm.z * sa, nrm.y * sa + nrm.z * ca);
-                    float gx = (ax - 0.40) / 0.24;
-                    float gy = (pos.y + 0.80) / 0.32;
-                    float glute = exp(-gx * gx - gy * gy) * smoothstep(-0.05, 0.55, -nrm.y - 0.3 * nrm.z);
+                    // Work in her all-fours frame: d = depth toward a viewer behind her, h = height above the table.
+                    vec2 AFF = vec2(-0.9724, 0.2334); vec2 AFH = vec2(-0.2334, -0.9724);
+                    float d = dot(pos.yz, AFF); float h = dot(pos.yz, AFH);
+                    vec2 n2 = vec2(dot(nrm.yz, AFF), dot(nrm.yz, AFH));
                     float tx = (ax - 0.42) / 0.26;
                     float thigh = exp(-tx * tx) * smoothstep(-0.70, -0.35, pos.y) * (1.0 - smoothstep(0.10, 0.55, pos.y)) *
-                        smoothstep(uAfWarp.y - 0.10, uAfWarp.y + 0.25, pos.z) * (1.0 - wP);
-                    pos += nrm * (0.035 * glute + 0.045 * thigh);
+                        smoothstep(uAfWarp.y - 0.10, uAfWarp.y + 0.25, pos.z) * smoothstep(0.30, 0.45, ax);
+                    float zMask = smoothstep(-0.75, -0.50, pos.z) * (1.0 - smoothstep(0.30, 0.70, pos.z));
+                    float wR = smoothstep(-0.78, -0.55, pos.y) * (1.0 - smoothstep(0.15, 0.60, pos.y)) * (1.0 - smoothstep(0.20, 0.80, ax)) * zMask;
+                    float wS = smoothstep(-0.80, -0.30, pos.y) * (1.0 - smoothstep(0.20, 0.65, pos.y)) * (1.0 - smoothstep(0.20, 0.80, ax)) * zMask;
+                    // Cleft and cheeks: nothing above the perineum may stand out past her anus (cleft) or a little past it (cheeks).
+                    float cap = 0.62 + 0.25 * smoothstep(0.04, 0.32, ax);
+                    float capW = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.75, 0.95, ax)) * (1.0 - wR);
+                    if (d > cap) d = mix(d, cap + (d - cap) * 0.3, capW);
+                    // Vulva and perineum: swing up about the back of the vulva so it faces backward, just under the anus.
+                    float ang = 0.75 * wR; float ca = cos(ang); float sa = sin(ang);
+                    vec2 r = vec2(d, h) - vec2(0.53, 0.18);
+                    d = 0.53 + r.x * ca - r.y * sa + 0.20 * wS;
+                    h = 0.18 + r.x * sa + r.y * ca + 0.25 * wS;
+                    n2 = vec2(n2.x * ca - n2.y * sa, n2.x * sa + n2.y * ca);
+                    pos.yz = d * AFF + h * AFH;
+                    nrm = vec3(nrm.x, n2.x * AFF + n2.y * AFH);
+                    pos += nrm * (0.045 * thigh);
                 }
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
