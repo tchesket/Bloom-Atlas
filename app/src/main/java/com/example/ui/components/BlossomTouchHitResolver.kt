@@ -86,7 +86,8 @@ internal data class ProjectedScreenPoint(
  */
 internal class BlossomCameraProjector(
     cam: VulvaCamera3D,
-    aspect: Float
+    aspect: Float,
+    private val supportLevel: Float = 0f
 ) {
     private val safeAspect = aspect.coerceAtLeast(0.1f)
     private val fov = cam.fovDeg.coerceIn(VulvaGlTextureView.MIN_FOV_DEG, VulvaGlTextureView.MAX_FOV_DEG)
@@ -176,8 +177,9 @@ internal class BlossomCameraProjector(
      */
     fun projectUnclamped(wx: Float, wy: Float, wz: Float): ProjectedScreenPoint? {
         val dx = wx - eyeX
-        val dy = wy - eyeY
-        val dz = wz - eyeZ
+        val support = if (supportLevel != 0f) AllFoursSupport.posed(BlossomArmIkRig.Vec3(wx, wy, wz), supportLevel) else null
+        val dy = (support?.y ?: wy) - eyeY
+        val dz = (support?.z ?: wz) - eyeZ
 
         val depth = dx * fwdX + dy * fwdY + dz * fwdZ
         if (depth <= 0.12f) return null
@@ -264,7 +266,7 @@ internal object BlossomTouchHitResolver {
         deform: VulvaDeformationState,
         showFullBody: Boolean
     ): TouchHitResult {
-        val projector = BlossomCameraProjector(cam, aspect)
+        val projector = BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f)
 
         // 1. PRIORITY 1 — Snug 3D-Projected Vulva Ellipse (+ modest finger-friendly margin)
         val vulvaFrame = buildProjectedVulvaFrame(projector, deform)

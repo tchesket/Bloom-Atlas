@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.components.AllFoursSupport
 import com.example.ui.components.AllFoursPelvis
 import com.example.ui.components.AstraOptions
 import com.example.ui.components.BlossomArmIkRig
@@ -210,6 +211,20 @@ class BlossomAllFoursTest {
         assertTrue("Right knee must stay strictly on right side (x > 0.5)", narrow.right.knee.x > 0.5f)
         assertTrue("Wide stance widens knees beyond rest", abs(wide.left.knee.x) > abs(restPair.left.knee.x) + 0.25f)
         assertTrue("Narrow stance narrows knees inside rest", abs(narrow.left.knee.x) < abs(restPair.left.knee.x) - 0.15f)
+    }
+
+    @Test
+    fun supportTracksTableAndKeepsBothArmsInReach() {
+        for (side in listOf(-1f, 1f)) for (level in listOf(0.25f, 0.5f, 0.75f, 1f)) {
+            val sol = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = level)
+            val shoulder = AllFoursSupport.posed(sol.shoulder, level)
+            val elbow = AllFoursSupport.posed(sol.elbow, level)
+            val wrist = AllFoursSupport.posed(sol.wrist, level)
+            assertEquals(BlossomArmIkRig.UPPER_ARM_LEN, (shoulder - elbow).len(), 0.002f)
+            assertEquals(BlossomArmIkRig.FOREARM_LEN, (elbow - wrist).len(), 0.002f)
+            assertEquals(BlossomBodyBuilder.allFoursTableSurfaceZ(wrist.y) - 0.125f, wrist.z, 0.005f)
+            if (level == 1f) assertTrue(shoulder.z < sol.shoulder.z - 0.3f)
+        }
     }
 
     @Test

@@ -336,6 +336,7 @@ data class VulvaDeformationState(
     val clitoralRubRadiusScale: Float = 0f,
     val astra: AstraOptions = AstraOptions(),
     /** Examination position: false = On Back (supine lithotomy default), true = All Fours (hands & knees). */
+    val supportLevel: Float = 0f,
     val allFoursMode: Boolean = false
 )
 
@@ -561,6 +562,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBetaRealismDistributedGlutealVolume: Boolean? = null
     private var lastAppliedArmJointVolumePreservation: Boolean? = null
     private val mattressContact: BlossomMattressContact
+    private var lastSupportLevel = 0f
     private var lastAppliedAllFoursMode: Boolean = false
     private var lastAppliedDiagWeightHeatmap: Boolean = false
     private var lastAppliedDiagWeightMode: Int = -1
@@ -2840,7 +2842,7 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
-            val armPoseNeedsUpdate = contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+            val armPoseNeedsUpdate = state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -2914,6 +2916,7 @@ class VulvaAnatomySceneMesh(
                         leftContactTarget = leftContact,
                         rightContactTarget = rightContact,
                         useJointVolumePreservation = state.betaRealismJointVolumePreservation,
+                        supportLevel = state.supportLevel,
                         allFoursMode = state.allFoursMode
                     )
                 } else {
@@ -2978,6 +2981,7 @@ class VulvaAnatomySceneMesh(
                         leftTransition = state.leftArmTransition,
                         rightFromPose = state.rightArmFromPose,
                         rightTransition = state.rightArmTransition,
+                        supportLevel = state.supportLevel,
                         allFoursMode = state.allFoursMode
                     )
                 }
@@ -3296,6 +3300,7 @@ class VulvaAnatomySceneMesh(
                 }
                 lastAppliedBraShow = state.showBra
             }
+            lastSupportLevel = state.supportLevel
             lastAppliedAllFoursMode = state.allFoursMode
         } else {
             if (blossomBraMeshes.isNotEmpty()) {

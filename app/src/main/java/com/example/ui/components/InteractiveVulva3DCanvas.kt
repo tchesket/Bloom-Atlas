@@ -2149,6 +2149,7 @@ fun InteractiveVulva3DCanvas(
                 leftLegSpread.snapTo(clampedL)
                 rightLegSpread.snapTo(clampedR)
             }
+            sessionState.supportLevel = 0f
             allFoursMode = true
             hasManualCameraAdjustment = false
             activePresetOrdinal = CameraAnglePreset.EXAM_FRONT.ordinal
@@ -7527,6 +7528,7 @@ fun InteractiveVulva3DCanvas(
                                                 creampiePhase = creampiePhase.floatValue,
                                                 penisSpurtT = penisSpurtT.floatValue,
                                                 showBra = showBra,
+                                                supportLevel = if (latestAllFoursMode) sessionState.supportLevel else 0f,
                                                 allFoursMode = latestAllFoursMode && latestShowFullBody
                                             ).also { cachedLiveDeform = it }
                                         }
@@ -8628,6 +8630,13 @@ fun InteractiveVulva3DCanvas(
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color(0xFFE7BDC6)
+                                    )
+                                    MovementChoicePill(
+                                        label = "Extended arms",
+                                        selected = sessionState.supportLevel == 1f,
+                                        tag = "movements_extended_arms",
+                                        onClick = { sessionState.supportLevel = if (sessionState.supportLevel == 1f) 0f else 1f },
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                     val kneesNarrow = leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
                                     val kneesWide = leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
@@ -11262,6 +11271,7 @@ private fun BlossomGlViewportSync(
         creampiePhase = animatables.creampiePhase.floatValue,
         penisSpurtT = animatables.penisSpurtT.floatValue,
         showBra = sessionState.showBra,
+        supportLevel = if (activeAllFours) sessionState.supportLevel else 0f,
         allFoursMode = activeAllFours
     )
     val currentCam = VulvaCamera3D(

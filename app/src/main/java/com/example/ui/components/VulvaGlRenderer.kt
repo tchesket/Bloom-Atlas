@@ -242,6 +242,7 @@ class VulvaGlTextureView(
         val uLightModeLoc = GLES20.glGetUniformLocation(programId, "uLightMode")
         val uAllFoursModeLoc = GLES20.glGetUniformLocation(programId, "uAllFoursMode")
         val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
+        val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
@@ -1207,6 +1208,8 @@ class VulvaGlTextureView(
                 if (h.uSpecLightDirLoc >= 0) GLES20.glUniform3f(h.uSpecLightDirLoc, specLightArr[3], specLightArr[4], specLightArr[5])
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
+            val support = if (legsMode && currentDeform.allFoursMode) currentDeform.supportLevel else 0f
+            GLES20.glUniform2f(h.uSupportLoc, AllFoursSupport.spine(support), AllFoursSupport.neck(support))
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1770,6 +1773,7 @@ class VulvaGlTextureView(
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
                         glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
+                    materialType != 1f && currentDeform.supportLevel != 0f -> 3
                     else -> 0
                 }
                 // A deformed mesh can extend beyond its unposed bounding box.
@@ -3441,6 +3445,7 @@ class VulvaGlTextureView(
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
+            uniform vec2 uSupport;
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3594,6 +3599,19 @@ class VulvaGlTextureView(
                 }
             }
 
+            // Angle varies along the table. Apply the inverse transpose of the
+            // bend Jacobian to normals so the blend regions shade continuously.
+            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width) {
+                t = clamp(t, 0.0, 1.0);
+                float a = angle*t*t*(3.0-2.0*t);
+                float slope = angle*6.0*t*(1.0-t)/width;
+                vec2 v = p - pivot;
+                mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a));
+                n.x = (n.x - slope*v.x*n.y) / max(0.1, 1.0 - slope*v.y);
+                p = pivot + r*v;
+                n = r*n;
+            }
+
             void main() {
                 vec3 pos = aPos;
                 // The headrest previously hid the rear hair behind the linen.
@@ -3690,7 +3708,17 @@ class VulvaGlTextureView(
                     }
                 }
 
-                if (uAfWarp.w > 0.5) alignPelvis(pos, nrm);
+                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) alignPelvis(pos, nrm);
+                if (uAfWarp.w > 0.5 && uSupport.x != 0.0) {
+                    mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
+                    vec2 p = basis*pos.yz;
+                    vec2 n = basis*nrm.yz;
+                    float f = p.x;
+                    if (p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
+                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0);
+                    pos.yz = basis*p;
+                    nrm = normalize(vec3(nrm.x, basis*n));
+                }
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;

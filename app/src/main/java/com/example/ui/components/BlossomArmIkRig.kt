@@ -1522,7 +1522,8 @@ internal object BlossomArmIkRig {
     internal fun solveAllFoursSupportArm(
         side: Float,
         armMicroShift: Float = 0f,
-        fingerMicroCurl: Float = 0f
+        fingerMicroCurl: Float = 0f,
+        supportLevel: Float = 0f
     ): SideArmIkSolution {
         val s0 = Vec3(side * SHOULDER_AX, SHOULDER_Y, SHOULDER_Z)
         val e0 = Vec3(side * ELBOW_AX, ELBOW_Y, ELBOW_Z)
@@ -1543,12 +1544,12 @@ internal object BlossomArmIkRig {
 
         val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
         val minReach = abs(UPPER_ARM_LEN - FOREARM_LEN) + 0.30f
-        val wristY = 4.52f + microArm * 0.015f
-        val rawWrist = Vec3(
+        val wristY = 4.52f + microArm * 0.015f + 0.58f * supportLevel
+        val rawWrist = AllFoursSupport.local(Vec3(
             side * 1.46f,
             wristY,
             BlossomBodyBuilder.allFoursTableSurfaceZ(wristY) - 0.125f
-        )
+        ), supportLevel)
         val swRaw = rawWrist - shoulder
         val swRawLen = swRaw.len().coerceAtLeast(1e-5f)
         val swClamped = swRawLen.coerceIn(minReach, maxReach)
@@ -1582,7 +1583,8 @@ internal object BlossomArmIkRig {
             BlossomBodyBuilder.ALL_FOURS_FWD_Y,
             BlossomBodyBuilder.ALL_FOURS_FWD_Z
         ).normalized()
-        val poseHand = buildFrameFromYAndZHint(wrist, handFwd, upHint)
+        val poseHand = buildFrameFromYAndZHint(wrist, AllFoursSupport.localDirection(handFwd, supportLevel),
+            AllFoursSupport.localDirection(upHint, supportLevel))
 
         val targetZOnForearm = (poseHand.axisZ - poseForearm.axisY * poseHand.axisZ.dot(poseForearm.axisY)).normalized()
         val cosTwist = poseForearm.axisZ.dot(targetZOnForearm).coerceIn(-1f, 1f)
@@ -2465,15 +2467,16 @@ internal object BlossomArmIkRig {
         rightContactTarget: Vec3? = null,
         useJointVolumePreservation: Boolean = false,
         astraHands: Boolean = false,
+        supportLevel: Float = 0f,
         allFoursMode: Boolean = false
     ) {
         val leftSol = if (allFoursMode) {
-            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl)
+            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel)
         } else {
             solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
         }
         val rightSol = if (allFoursMode) {
-            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl)
+            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel)
         } else {
             solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
         }
@@ -2522,11 +2525,12 @@ internal object BlossomArmIkRig {
         rightFromPose: BlossomArmPose = BlossomArmPose.REST,
         rightTransition: Float = 1f,
         astraHands: Boolean = false,
+        supportLevel: Float = 0f,
         allFoursMode: Boolean = false
     ) {
         if (allFoursMode) {
-            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl)
-            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl)
+            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel)
+            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel)
             applySolvedArmAndHandPose(
                 bodyMesh = bodyMesh,
                 palmsMesh = palmsMesh,

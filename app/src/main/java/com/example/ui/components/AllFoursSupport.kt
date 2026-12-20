@@ -1,0 +1,39 @@
+package com.example.ui.components
+
+import com.example.ui.components.BlossomArmIkRig.Vec3
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Table coordinates, shared with supportBend in the vertex shader. */
+internal object AllFoursSupport {
+    private const val C = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+    private const val S = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+    fun spine(level: Float) = 0.13f * level.coerceIn(0f, 1f)
+    fun neck(level: Float) = 0.48f * level.coerceIn(0f, 1f)
+
+    private fun ramp(x: Float): Float {
+        val t = x.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    private fun turn(p: Vec3, radians: Float, f0: Float, h0: Float): Vec3 {
+        val y = p.y - (C*f0 - S*h0)
+        val z = p.z - (-S*f0 - C*h0)
+        val c = cos(radians) - 1f
+        val s = sin(radians)
+        return Vec3(p.x, p.y + c*y + s*z, p.z + c*z - s*y)
+    }
+
+    fun posed(p: Vec3, level: Float): Vec3 {
+        if (level == 0f) return p
+        val f = C*p.y - S*p.z
+        val head = if (-S*p.y - C*p.z > -2f)
+            turn(p, neck(level) * ramp((f - 4.85f) / 0.90f), 5.3f, -0.12f) else p
+        return turn(head, spine(level) * ramp((f - 0.65f) / 2f), 1.5f, 0.2f)
+    }
+
+    // Skin the arms in the upper torso's local frame. The shader then carries
+    // the entire shoulder seam and both arms through the same rigid rotation.
+    fun local(p: Vec3, level: Float) = turn(p, -spine(level), 1.5f, 0.2f)
+    fun localDirection(v: Vec3, level: Float) = turn(v, -spine(level), 0f, 0f)
+}
