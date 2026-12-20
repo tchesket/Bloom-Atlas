@@ -616,44 +616,11 @@ internal object BlossomSdfBodyBuilder {
         var dBody = if (y > 0.68f && (y - 0.671f) >= dPelvis + 0.4201f) {
             dPelvis
         } else {
-            val hx = HIP_PIVOT_AX; val hy = HIP_PIVOT_Y; val hz = HIP_PIVOT_Z
             val kx = KNEE_BIND_AX; val ky = KNEE_BIND_Y; val kz = KNEE_BIND_Z
-
-            // 3A. Femur (Hip -> Knee) sculpted in its exact precomputed orthonormal local frame (uLat, uF, uBack)
-            val hFem = (((ax - hx) * FEM_DX + (y - hy) * FEM_DY + (z - hz) * FEM_DZ) / FEM_LEN2).coerceIn(0f, 1f)
-            val fpx = ax - (hx + FEM_DX * hFem)
-            val fpy = y - (hy + FEM_DY * hFem)
-            val fpz = z - (hz + FEM_DZ * hFem)
-            val fDist = sqrt(fpx * fpx + fpy * fpy + fpz * fpz)
-            val femDrop = smoothStep(0.14f, 1.0f, hFem)
-            var rFem = 0.72f - 0.26f * femDrop * femDrop
-            val midThighW = smoothBell(hFem, 0.14f, 0.78f, 0.16f)
-            val upperThirdBackW = exp(-((hFem - 0.28f) / 0.24f).let { it * it }) *
-                smoothStep(0.02f, 0.14f, hFem) * (1f - smoothStep(0.56f, 0.78f, hFem))
-            val upperThirdLatW = exp(-((hFem - 0.22f) / 0.19f).let { it * it }) *
-                smoothStep(0.02f, 0.12f, hFem) * (1f - smoothStep(0.46f, 0.66f, hFem))
-            if (fDist > 1e-4f && (midThighW > 0.001f || upperThirdBackW > 0.001f || upperThirdLatW > 0.001f)) {
-                val invFDist = 1f / fDist
-                val backDot = ((fpx * FEM_UBACK_X + fpy * FEM_UBACK_Y + fpz * FEM_UBACK_Z) * invFDist).coerceIn(-1f, 1f)
-                val latDot = ((fpx * FEM_ULAT_X + fpy * FEM_ULAT_Y + fpz * FEM_ULAT_Z) * invFDist).coerceIn(-1f, 1f)
-                val antMask = smoothStep(0.10f, 0.90f, -backDot)
-                val backMask = smoothStep(-0.08f, 0.85f, backDot)
-                val midHamstringMask = smoothStep(0.12f, 0.90f, backDot)
-                val latMask = smoothStep(0.06f, 0.88f, latDot)
-                rFem += antMask * 0.036f * midThighW +
-                    midHamstringMask * 0.042f * midThighW +
-                    backMask * 0.175f * upperThirdBackW +
-                    latMask * 0.078f * upperThirdLatW
-            }
-            val dFemur = fDist - rFem
+            val dFemur = thighDistance(ax, y, z)
 
             // 3B. Smooth buttock-to-upper-hamstring saddle rounding each cheek organically into the upper posterior thigh
-            val dGluteBridge = sdCapsule(
-                ax, y, z,
-                0.96f, -0.52f, -0.46f,
-                1.40f, -1.14f, 0.04f,
-                0.50f, 0.43f
-            )
+            val dGluteBridge = glutealBridgeDistance(ax, y, z)
 
             // 3B-ii. v51.0 Medial upper-thigh adductor/gracilis root
             val dAdductorRoot = sdCapsule(
@@ -975,41 +942,8 @@ internal object BlossomSdfBodyBuilder {
             dPelvis += 0.028f * foldBand * foldLat * foldPost * foldAboveMat
         }
 
-        val hx = HIP_PIVOT_AX; val hy = HIP_PIVOT_Y; val hz = HIP_PIVOT_Z
-        val kx = KNEE_BIND_AX; val ky = KNEE_BIND_Y; val kz = KNEE_BIND_Z
-        val fdx = kx - hx; val fdy = ky - hy; val fdz = kz - hz
-        val fLen2 = fdx * fdx + fdy * fdy + fdz * fdz
-        val fLen = sqrt(fLen2).coerceAtLeast(1e-5f)
-        val uFx = fdx / fLen; val uFy = fdy / fLen; val uFz = fdz / fLen
-        val rawBackX = uFx * uFz; val rawBackY = uFy * uFz; val rawBackZ = uFz * uFz - 1f
-        val rawBackLen = sqrt(rawBackX * rawBackX + rawBackY * rawBackY + rawBackZ * rawBackZ).coerceAtLeast(1e-5f)
-        val uBackX = rawBackX / rawBackLen; val uBackY = rawBackY / rawBackLen; val uBackZ = rawBackZ / rawBackLen
-        val rawLatX = uFy * uBackZ - uFz * uBackY
-        val rawLatY = uFz * uBackX - uFx * uBackZ
-        val rawLatZ = uFx * uBackY - uFy * uBackX
-        val rawLatLen = sqrt(rawLatX * rawLatX + rawLatY * rawLatY + rawLatZ * rawLatZ).coerceAtLeast(1e-5f)
-        val uLatX = rawLatX / rawLatLen; val uLatY = rawLatY / rawLatLen; val uLatZ = rawLatZ / rawLatLen
-        val hFem = (((ax - hx) * fdx + (y - hy) * fdy + (z - hz) * fdz) / fLen2).coerceIn(0f, 1f)
-        val fpx = ax - (hx + fdx * hFem); val fpy = y - (hy + fdy * hFem); val fpz = z - (hz + fdz * hFem)
-        val fDist = sqrt(fpx * fpx + fpy * fpy + fpz * fpz)
-        val femDrop = smoothStep(0.14f, 1.0f, hFem)
-        var rFem = 0.72f - 0.26f * femDrop * femDrop
-        val midThighW = smoothBell(hFem, 0.14f, 0.78f, 0.16f)
-        val upperThirdBackW = exp(-((hFem - 0.28f) / 0.24f).let { it * it }) *
-            smoothStep(0.02f, 0.14f, hFem) * (1f - smoothStep(0.56f, 0.78f, hFem))
-        val upperThirdLatW = exp(-((hFem - 0.22f) / 0.19f).let { it * it }) *
-            smoothStep(0.02f, 0.12f, hFem) * (1f - smoothStep(0.46f, 0.66f, hFem))
-        if (fDist > 1e-4f && (midThighW > 0.001f || upperThirdBackW > 0.001f || upperThirdLatW > 0.001f)) {
-            val invFDist = 1f / fDist
-            val backDot = ((fpx * uBackX + fpy * uBackY + fpz * uBackZ) * invFDist).coerceIn(-1f, 1f)
-            val latDot = ((fpx * uLatX + fpy * uLatY + fpz * uLatZ) * invFDist).coerceIn(-1f, 1f)
-            rFem += smoothStep(0.10f, 0.90f, -backDot) * 0.036f * midThighW +
-                smoothStep(0.12f, 0.90f, backDot) * 0.042f * midThighW +
-                smoothStep(-0.08f, 0.85f, backDot) * 0.175f * upperThirdBackW +
-                smoothStep(0.06f, 0.88f, latDot) * 0.078f * upperThirdLatW
-        }
-        val dFemur = fDist - rFem
-        val dGluteBridge = sdCapsule(ax, y, z, 0.96f, -0.52f, -0.46f, 1.40f, -1.14f, 0.04f, 0.50f, 0.43f)
+        val dFemur = thighDistance(ax, y, z)
+        val dGluteBridge = glutealBridgeDistance(ax, y, z)
         val dAdductorRoot = sdCapsule(ax, y, z, 0.64f, -1.00f, -0.44f, 1.18f, -1.32f, 0.08f, 0.27f, 0.25f)
         val dBodyPreMat = smin(dPelvis, smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.28f), 0.42f)
         val matPlane = (mattressSurfaceZ(y) + 0.005f) - z
@@ -3910,41 +3844,8 @@ internal object BlossomSdfBodyBuilder {
         val cleftIndent = 0.095f * exp(-((ax / 0.105f).let { it * it })) * cleftMask
         val dPelvis = smin(dTorso, dGlute, 0.36f) + cleftIndent
 
-        val hx = HIP_PIVOT_AX; val hy = HIP_PIVOT_Y; val hz = HIP_PIVOT_Z
-        val kx = KNEE_BIND_AX; val ky = KNEE_BIND_Y; val kz = KNEE_BIND_Z
-        val fdx = kx - hx; val fdy = ky - hy; val fdz = kz - hz
-        val fLen2 = fdx * fdx + fdy * fdy + fdz * fdz
-        val fLen = sqrt(fLen2).coerceAtLeast(1e-5f)
-        val uFx = fdx / fLen; val uFy = fdy / fLen; val uFz = fdz / fLen
-        val rawBackX = uFx * uFz; val rawBackY = uFy * uFz; val rawBackZ = uFz * uFz - 1f
-        val rawBackLen = sqrt(rawBackX * rawBackX + rawBackY * rawBackY + rawBackZ * rawBackZ).coerceAtLeast(1e-5f)
-        val uBackX = rawBackX / rawBackLen; val uBackY = rawBackY / rawBackLen; val uBackZ = rawBackZ / rawBackLen
-        val rawLatX = uFy * uBackZ - uFz * uBackY
-        val rawLatY = uFz * uBackX - uFx * uBackZ
-        val rawLatZ = uFx * uBackY - uFy * uBackX
-        val rawLatLen = sqrt(rawLatX * rawLatX + rawLatY * rawLatY + rawLatZ * rawLatZ).coerceAtLeast(1e-5f)
-        val uLatX = rawLatX / rawLatLen; val uLatY = rawLatY / rawLatLen; val uLatZ = rawLatZ / rawLatLen
-        val hFem = (((ax - hx) * fdx + (y - hy) * fdy + (z - hz) * fdz) / fLen2).coerceIn(0f, 1f)
-        val fpx = ax - (hx + fdx * hFem); val fpy = y - (hy + fdy * hFem); val fpz = z - (hz + fdz * hFem)
-        val fDist = sqrt(fpx * fpx + fpy * fpy + fpz * fpz)
-        val femDrop = smoothStep(0.14f, 1.0f, hFem)
-        var rFem = 0.72f - 0.26f * femDrop * femDrop
-        val midThighW = smoothBell(hFem, 0.14f, 0.78f, 0.16f)
-        val upperThirdBackW = exp(-((hFem - 0.28f) / 0.24f).let { it * it }) *
-            smoothStep(0.02f, 0.14f, hFem) * (1f - smoothStep(0.56f, 0.78f, hFem))
-        val upperThirdLatW = exp(-((hFem - 0.22f) / 0.19f).let { it * it }) *
-            smoothStep(0.02f, 0.12f, hFem) * (1f - smoothStep(0.46f, 0.66f, hFem))
-        if (fDist > 1e-4f && (midThighW > 0.001f || upperThirdBackW > 0.001f || upperThirdLatW > 0.001f)) {
-            val invFDist = 1f / fDist
-            val backDot = ((fpx * uBackX + fpy * uBackY + fpz * uBackZ) * invFDist).coerceIn(-1f, 1f)
-            val latDot = ((fpx * uLatX + fpy * uLatY + fpz * uLatZ) * invFDist).coerceIn(-1f, 1f)
-            rFem += smoothStep(0.10f, 0.90f, -backDot) * 0.036f * midThighW +
-                smoothStep(0.12f, 0.90f, backDot) * 0.042f * midThighW +
-                smoothStep(-0.08f, 0.85f, backDot) * 0.175f * upperThirdBackW +
-                smoothStep(0.06f, 0.88f, latDot) * 0.078f * upperThirdLatW
-        }
-        val dFemur = fDist - rFem
-        val dGluteBridge = sdCapsule(ax, y, z, 0.96f, -0.52f, -0.46f, 1.40f, -1.14f, 0.04f, 0.50f, 0.43f)
+        val dFemur = thighDistance(ax, y, z)
+        val dGluteBridge = glutealBridgeDistance(ax, y, z)
         val dAdductorRoot = sdCapsule(ax, y, z, 0.64f, -1.00f, -0.44f, 1.18f, -1.32f, 0.08f, 0.27f, 0.25f)
         val dUpperLeg = smin(smin(dFemur, dGluteBridge, 0.36f), dAdductorRoot, 0.28f)
         return dUpperLeg - dPelvis
@@ -6422,6 +6323,58 @@ internal object BlossomSdfBodyBuilder {
     private fun quinticStep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
         return t * t * t * (t * (t * 6f - 15f) + 10f)
+    }
+
+    private fun glutealBridgeDistance(ax: Float, y: Float, z: Float): Float {
+        // Retain the medial root and taper the lateral attachment earlier.
+        val outer = smoothStep(PATCH_RX, 1.20f, ax)
+        return sdCapsule(
+            ax, y, z,
+            0.96f, -0.52f, -0.46f,
+            1.40f - 0.10f * outer, -1.14f + 0.05f * outer, 0.04f + 0.13f * outer,
+            0.50f, 0.43f - 0.07f * outer
+        )
+    }
+
+    // The surface, diagnostic distance and skinning weights must use the same
+    // thigh. Spread the posterior volume along the femur and toward the inner
+    // thigh so it does not stack on top of the gluteal bridge at the hip.
+    private fun thighDistance(ax: Float, y: Float, z: Float): Float {
+        val hx = HIP_PIVOT_AX; val hy = HIP_PIVOT_Y; val hz = HIP_PIVOT_Z
+        val hFem = (((ax - hx) * FEM_DX + (y - hy) * FEM_DY + (z - hz) * FEM_DZ) / FEM_LEN2).coerceIn(0f, 1f)
+        val fpx = ax - (hx + FEM_DX * hFem)
+        val fpy = y - (hy + FEM_DY * hFem)
+        val fpz = z - (hz + FEM_DZ * hFem)
+        val fDist = sqrt(fpx * fpx + fpy * fpy + fpz * fpz)
+        val femDrop = smoothStep(0.14f, 1.0f, hFem)
+        var rFem = 0.72f - 0.26f * femDrop * femDrop
+        val midThighW = smoothBell(hFem, 0.14f, 0.78f, 0.16f)
+        val upperThirdBackW = exp(-((hFem - 0.37f) / 0.27f).let { it * it }) *
+            smoothStep(0.02f, 0.14f, hFem) * (1f - smoothStep(0.56f, 0.78f, hFem))
+        val upperThirdLatW = exp(-((hFem - 0.22f) / 0.19f).let { it * it }) *
+            smoothStep(0.02f, 0.12f, hFem) * (1f - smoothStep(0.46f, 0.66f, hFem))
+        if (fDist > 1e-4f && (midThighW > 0.001f || upperThirdBackW > 0.001f || upperThirdLatW > 0.001f)) {
+            val invFDist = 1f / fDist
+            val backDot = ((fpx * FEM_UBACK_X + fpy * FEM_UBACK_Y + fpz * FEM_UBACK_Z) * invFDist).coerceIn(-1f, 1f)
+            val latDot = ((fpx * FEM_ULAT_X + fpy * FEM_ULAT_Y + fpz * FEM_ULAT_Z) * invFDist).coerceIn(-1f, 1f)
+            val antMask = smoothStep(0.10f, 0.90f, -backDot)
+            val backMask = smoothStep(-0.08f, 0.85f, backDot)
+            val midHamstringMask = smoothStep(0.12f, 0.90f, backDot)
+            val latMask = smoothStep(0.06f, 0.88f, latDot)
+            // Preserve the inner contact surface where the thigh and pelvic
+            // patch share the load in adduction. Taper only the free surface.
+            val free = 1f - smoothStep(1.15f, PATCH_RX, ax) * smoothStep(0.35f, 0.24f, hFem)
+            val contactW = exp(-((hFem - 0.28f) / 0.24f).let { it * it }) *
+                smoothStep(0.02f, 0.14f, hFem) * (1f - smoothStep(0.56f, 0.78f, hFem))
+            val contact = midHamstringMask * 0.042f * midThighW + backMask * 0.175f * contactW
+            val posterior = midHamstringMask * 0.085f * smoothBell(hFem, 0.43f, 0.78f, 0.20f) +
+                backMask * 0.065f * upperThirdBackW
+            rFem += antMask * 0.036f * midThighW +
+                contact + free * (posterior - contact) +
+                smoothStep(0.12f, 0.92f, -latDot) * 0.055f * upperThirdBackW * smoothStep(0.28f, 0.48f, hFem) +
+                latMask * 0.035f * upperThirdLatW
+        }
+        return fDist - rFem
     }
 
     private fun smoothBell(x: Float, start: Float, end: Float, feather: Float): Float {

@@ -33,21 +33,53 @@ class BlossomAllFoursTest {
         return -p[1]*BlossomBodyBuilder.ALL_FOURS_FWD_Y - p[2]*BlossomBodyBuilder.ALL_FOURS_FWD_Z
     }
 
+    private fun astraPose() = VulvaDeformationState(
+        allFoursMode = true, astra = AstraOptions.ALL,
+        betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true,
+        betaRealismProximalMedialThighVolume = true, betaRealismProximalMedialThighVolumeStrength = 0.75f,
+        betaRealismProximalMedialSuperiorReach = 0.10f, betaRealismProximalMedialFemoralInfluence = 0.20f,
+        betaRealismSdfThighOwnership = true, betaRealismCleanSdfThighRing = true,
+        betaRealismGlutealFemoralContinuity = true, betaRealismInferomedialGlutealCoupling = true,
+        betaRealismPelvicSeamContinuity = true, betaRealismInferiorGlutealReconcile = true,
+        betaRealismCoreMaskSmoothAndGluteCurve = true, betaRealismPerinealProportion = true,
+        betaRealismKneeDeformationCorrection = true, betaRealismJointVolumePreservation = true,
+        betaRealismInferomedialGlutealVolume = true, betaRealismDistributedGlutealVolume = true
+    )
+
+    @Test
+    fun upperThighTapersGraduallyAcrossStances() {
+        val scene = VulvaAnatomySceneMesh()
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        for (tucked in listOf(false, true)) for (spread in listOf(-0.38f, 0f, 0.55f)) {
+            scene.update(astraPose().copy(toesTucked = tucked, leftLegSpread = spread,
+                rightLegSpread = spread), includeLithotomyBody = true)
+            val mesh = scene.blossomBodyMesh
+            val v = mesh.vertexBuffer
+            val upper = mutableListOf<Float>()
+            val middle = mutableListOf<Float>()
+            for (i in 0 until mesh.vertexCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                if (v[k] <= 0f) continue
+                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                val depth = -c*p[1] + s*p[2]
+                // The same plane also cuts through the arms.
+                if (depth !in -1.2f..2.3f) continue
+                val height = -s*p[1] - c*p[2]
+                if (abs(height + 0.85f) < 0.06f) upper.add(depth)
+                if (abs(height + 1.75f) < 0.06f) middle.add(depth)
+            }
+            val thickness = upper.max() - upper.min()
+            val taper = thickness - (middle.max() - middle.min())
+            assertTrue("Upper thigh $thickness at $spread, tucked=$tucked", thickness in 1.7f..2.2f)
+            assertTrue("Abrupt taper $taper at $spread, tucked=$tucked", taper in 0.10f..0.40f)
+        }
+    }
+
     @Test
     fun allFoursHasBroadHipCrestsAndContinuousBackAndThighProfiles() {
         val scene = VulvaAnatomySceneMesh()
-        scene.update(VulvaDeformationState(
-            allFoursMode = true, astra = AstraOptions.ALL,
-            betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true,
-            betaRealismProximalMedialThighVolume = true, betaRealismProximalMedialThighVolumeStrength = 0.75f,
-            betaRealismProximalMedialSuperiorReach = 0.10f, betaRealismProximalMedialFemoralInfluence = 0.20f,
-            betaRealismSdfThighOwnership = true, betaRealismCleanSdfThighRing = true,
-            betaRealismGlutealFemoralContinuity = true, betaRealismInferomedialGlutealCoupling = true,
-            betaRealismPelvicSeamContinuity = true, betaRealismInferiorGlutealReconcile = true,
-            betaRealismCoreMaskSmoothAndGluteCurve = true, betaRealismPerinealProportion = true,
-            betaRealismKneeDeformationCorrection = true, betaRealismJointVolumePreservation = true,
-            betaRealismInferomedialGlutealVolume = true, betaRealismDistributedGlutealVolume = true
-        ), includeLithotomyBody = true)
+        scene.update(astraPose(), includeLithotomyBody = true)
 
         // Compare at matched heights AFTER deformation. A fixed pair of input
         // vertices can end up on the outer crest instead of at the join.
@@ -137,6 +169,14 @@ class BlossomAllFoursTest {
             val w = p.surface(x, y, z + 0.001f)
             val area = (u[1]-v[1])*(w[2]-v[2]) - (u[2]-v[2])*(w[1]-v[1])
             assertTrue("Fold at $x $y $z", area > 1e-7f)
+
+            // A lateral displacement can still reverse the mapping even if
+            // every individual YZ section keeps its orientation.
+            val r = p.surface(x + 0.001f, y, z)
+            val crossY = (u[2]-v[2])*(w[0]-v[0]) - (u[0]-v[0])*(w[2]-v[2])
+            val crossZ = (u[0]-v[0])*(w[1]-v[1]) - (u[1]-v[1])*(w[0]-v[0])
+            val volume = (r[0]-v[0])*area + (r[1]-v[1])*crossY + (r[2]-v[2])*crossZ
+            assertTrue("Lateral fold at $x $y $z", volume > 0f)
         }
     }
 
