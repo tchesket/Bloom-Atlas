@@ -1544,7 +1544,8 @@ internal object BlossomArmIkRig {
 
         val maxReach = (UPPER_ARM_LEN + FOREARM_LEN) * 0.985f
         val minReach = abs(UPPER_ARM_LEN - FOREARM_LEN) + 0.30f
-        val wristY = 4.52f + microArm * 0.015f + 0.58f * supportLevel
+        val low = (-supportLevel).coerceIn(0f, 1f)
+        val wristY = 4.52f + microArm * 0.015f + 0.58f * supportLevel.coerceIn(0f, 1f) + 1.74f * low
         val rawWrist = AllFoursSupport.local(Vec3(
             side * 1.46f,
             wristY,
@@ -1563,7 +1564,7 @@ internal object BlossomArmIkRig {
         val swVec = wrist - shoulder
         val swDist = swVec.len().coerceAtLeast(1e-5f)
         val swDir = swVec * (1f / swDist)
-        val polePose = Vec3(side * 0.26f, -0.94f, -0.18f).normalized()
+        val polePose = Vec3(side * (0.26f - 0.228f * low), -0.94f, -0.18f).normalized()
         var polePerp = polePose - swDir * polePose.dot(swDir)
         if (polePerp.len() < 1e-4f) {
             val fb = Vec3(side * 0.45f, -0.88f, 0f)

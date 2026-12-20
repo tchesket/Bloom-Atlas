@@ -8,8 +8,8 @@ import kotlin.math.sin
 internal object AllFoursSupport {
     private const val C = BlossomBodyBuilder.ALL_FOURS_FWD_Y
     private const val S = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
-    fun spine(level: Float) = 0.13f * level.coerceIn(0f, 1f)
-    fun neck(level: Float) = 0.48f * level.coerceIn(0f, 1f)
+    fun spine(level: Float) = if (level < 0f) 0.455f * level.coerceAtLeast(-1f) else 0.13f * level.coerceAtMost(1f)
+    fun neck(level: Float) = if (level < 0f) -0.17f * level.coerceAtLeast(-1f) else 0.48f * level.coerceAtMost(1f)
 
     private fun ramp(x: Float): Float {
         val t = x.coerceIn(0f, 1f)
@@ -27,7 +27,7 @@ internal object AllFoursSupport {
     fun posed(p: Vec3, level: Float): Vec3 {
         if (level == 0f) return p
         val f = C*p.y - S*p.z
-        val head = if (-S*p.y - C*p.z > -2f)
+        val head = if (kotlin.math.abs(p.x) < 1.08f && -S*p.y - C*p.z > -2f)
             turn(p, neck(level) * ramp((f - 4.85f) / 0.90f), 5.3f, -0.12f) else p
         return turn(head, spine(level) * ramp((f - 0.65f) / 2f), 1.5f, 0.2f)
     }

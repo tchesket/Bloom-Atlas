@@ -215,7 +215,7 @@ class BlossomAllFoursTest {
 
     @Test
     fun supportTracksTableAndKeepsBothArmsInReach() {
-        for (side in listOf(-1f, 1f)) for (level in listOf(0.25f, 0.5f, 0.75f, 1f)) {
+        for (side in listOf(-1f, 1f)) for (level in (-10..10).map { it * 0.1f }) {
             val sol = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = level)
             val shoulder = AllFoursSupport.posed(sol.shoulder, level)
             val elbow = AllFoursSupport.posed(sol.elbow, level)
@@ -223,6 +223,10 @@ class BlossomAllFoursTest {
             assertEquals(BlossomArmIkRig.UPPER_ARM_LEN, (shoulder - elbow).len(), 0.002f)
             assertEquals(BlossomArmIkRig.FOREARM_LEN, (elbow - wrist).len(), 0.002f)
             assertEquals(BlossomBodyBuilder.allFoursTableSurfaceZ(wrist.y) - 0.125f, wrist.z, 0.005f)
+            if (level == -1f) {
+                val clearance = BlossomBodyBuilder.allFoursTableSurfaceZ(elbow.y) - elbow.z
+                assertTrue("Forearm clearance $clearance", clearance in 0.20f..0.30f)
+            }
             if (level == 1f) assertTrue(shoulder.z < sol.shoulder.z - 0.3f)
         }
     }

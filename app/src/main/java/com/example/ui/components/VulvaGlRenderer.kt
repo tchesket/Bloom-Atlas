@@ -1773,6 +1773,8 @@ class VulvaGlTextureView(
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
                         glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
+                    currentDeform.supportLevel != 0f && (glMesh === mesh.blossomPalmsMesh ||
+                        glMesh === mesh.blossomHandsMesh || materialType == 4f) -> 4
                     materialType != 1f && currentDeform.supportLevel != 0f -> 3
                     else -> 0
                 }
@@ -3714,7 +3716,7 @@ class VulvaGlTextureView(
                     vec2 p = basis*pos.yz;
                     vec2 n = basis*nrm.yz;
                     float f = p.x;
-                    if (p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
+                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
                     supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0);
                     pos.yz = basis*p;
                     nrm = normalize(vec3(nrm.x, basis*n));

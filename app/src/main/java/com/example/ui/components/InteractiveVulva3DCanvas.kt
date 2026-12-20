@@ -1041,6 +1041,7 @@ private data class Pointer3DTrack(
     val vulvaFrame: ProjectedVulvaFrame? = null,
     val isLowerMouthChin: Boolean = false,
     val isLowerLegFoot: Boolean = false,
+    var armDragging: Boolean = false,
     val legExtendScreenDir: Offset = Offset(0f, 1f),
     var lastSnappedArmPose: BlossomArmPose? = null,
     var headModeLocked: Boolean = false,
@@ -2004,6 +2005,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { rightGluteY.animateTo(0f, gluteSpring) }
         // Only reset legs & head pose when explicitly requested (e.g., Reset button) — they are positional, not elastic
         if (resetLegs) {
+            sessionState.supportLevel = 0f
             clitoralRubRadiusScaleState.floatValue = 0f
             val positionalSpring = spring<Float>(
                 dampingRatio = 0.78f,
@@ -7835,7 +7837,12 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_HAND,
                                                     TouchTargetZone.RIGHT_HAND -> {
-                                                        if (!latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                                        if (latestAllFoursMode) {
+                                                            if (existing.armDragging || abs(pos.y - existing.startPos.y) >= handDragSlopPx) {
+                                                                existing.armDragging = true
+                                                                sessionState.supportLevel = (sessionState.supportLevel - rawDy * 4f).coerceIn(-1f, 1f)
+                                                            }
+                                                        } else if (!latestPeakPreEventActive && !latestPeakEpisodeActive) {
                                                             val movedPx = hypot(pos.x - existing.startPos.x, pos.y - existing.startPos.y)
                                                             if (movedPx >= handDragSlopPx) {
                                                                 val isLeftHand = existing.zone == TouchTargetZone.LEFT_HAND
@@ -8638,6 +8645,13 @@ fun InteractiveVulva3DCanvas(
                                         onClick = { sessionState.supportLevel = if (sessionState.supportLevel == 1f) 0f else 1f },
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    MovementChoicePill(
+                                        label = "Rest on forearms",
+                                        selected = sessionState.supportLevel == -1f,
+                                        tag = "movements_forearms",
+                                        onClick = { sessionState.supportLevel = if (sessionState.supportLevel == -1f) 0f else -1f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                     val kneesNarrow = leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
                                     val kneesWide = leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
                                     Row(
@@ -8672,7 +8686,7 @@ fun InteractiveVulva3DCanvas(
                                         )
                                     }
                                     Text(
-                                        text = "Hands support her weight on the table in All Fours. Vulva touch, items, and dragging knees remain active.",
+                                        text = "Drag either arm up or down to change height. Release to hold. Drag knees sideways to adjust stance.",
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
                                         color = Color(0xFFE7BDC6).copy(alpha = 0.82f),
                                         modifier = Modifier.padding(top = 2.dp)

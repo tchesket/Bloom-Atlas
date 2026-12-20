@@ -294,6 +294,24 @@ internal object BlossomTouchHitResolver {
             return vulvaHitCandidate ?: TouchHitResult(zone = TouchTargetZone.NONE)
         }
 
+        if (deform.allFoursMode && vulvaHitCandidate == null) {
+            fun armDistance(side: Float): Float {
+                val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel)
+                fun segment(a: BlossomArmIkRig.Vec3, b: BlossomArmIkRig.Vec3, radius: Float) =
+                    evaluateProjectedSegmentDist(rawScreenNorm, projector, a.x, a.y, a.z, b.x, b.y, b.z, radius, radius)
+                return minOf(
+                    segment(arm.shoulder, arm.elbow, 0.32f),
+                    segment(arm.elbow, arm.wrist, 0.24f),
+                    segment(arm.wrist, arm.wrist + arm.poseHand.axisY * 1.1f, 0.25f)
+                )
+            }
+            val left = armDistance(-1f)
+            val right = armDistance(1f)
+            if (minOf(left, right) <= 1f) {
+                return TouchHitResult(if (left <= right) TouchTargetZone.LEFT_HAND else TouchTargetZone.RIGHT_HAND)
+            }
+        }
+
         // Evaluate posed hands early so an actively raised hand resting on the breast, mouth, or outer vulva
         // rim can still be grabbed and dragged back to rest or to another predefined pose without breaking
         // inner-vulva touch priority. Disabled in All Fours because hands bear weight on the table.
