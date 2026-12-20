@@ -66,7 +66,7 @@ internal object AllFoursPelvis {
 
         // Roll the medial thigh inward before advancing the surface. Using the
         // original depth here separates the inner wall from the high point of the hip.
-        val roll = (0.534f + 0.19f*ramp(height, 0.50f, -0.85f)) * excess(ax, 0.04f, 0.055f) *
+        val roll = (0.534f + 0.155f*ramp(height, 0.50f, -0.85f)) * excess(ax, 0.04f, 0.055f) *
             ramp(ax, 1.89f, 0.77f) * ramp(height, -2.31f, -0.76f) * ramp(height, 1.85f, 0.68f)
         val u = ax - roll * ramp(rear, 1.55f, -0.16f) * ramp(rear, -0.55f, 0.15f)
 
@@ -90,9 +90,11 @@ internal object AllFoursPelvis {
         height += 0.22f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/0.76f)
         rear += 0.31f * ramp(u, 0.14f, 1.12f) * bell((height-0.57f)/0.94f) *
             bell((u-1.09f)/0.99f) * ramp(rear, -1f, 1.18f)
-        rear -= 0.18f * ramp(height, -0.20f, -1.30f) * ramp(height, -1.94f, -1.29f) *
+        rear -= 0.115f * ramp(height, -0.20f, -1.30f) * ramp(height, -2.35f, -1.29f) *
             ramp(rear, -1f, 1.01f) * ramp(u, 2.23f, 1.34f)
 
+        // Blend the lumbar slope across the full width of the back.
+        height += 0.058f * bell((rear+2.62f)/0.94f) * ramp(height, 0.12f, 0.75f) * ramp(u, 1.65f, 0.55f)
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
         val lateral = ax + edge*(u - ax)
         rear = d + edge*(rear - d)

@@ -3544,7 +3544,7 @@ class VulvaGlTextureView(
                 D -= afProduct(afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
                     afBand(D,-2.7,-1.4,3.15,1.91)), releaseR);
 
-                vec4 roll = afProduct(afValue(0.534)+0.19*afWindow(H,0.50,-0.85), afExcess(X,0.04,0.055),
+                vec4 roll = afProduct(afValue(0.534)+0.155*afWindow(H,0.50,-0.85), afExcess(X,0.04,0.055),
                     afWindow(X,1.89,0.77), afBand(H,-2.31,-0.76,1.85,0.68));
                 vec4 U = X - afProduct(roll, afBand(D,1.55,-0.16,-0.55,0.15));
 
@@ -3565,9 +3565,10 @@ class VulvaGlTextureView(
                 H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
                 D += 0.31*afProduct(afWindow(U,0.14,1.12), afBell(H,0.57,0.94),
                     afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
-                D -= 0.18*afProduct(afWindow(H,-0.20,-1.30), afWindow(H,-1.94,-1.29),
+                D -= 0.115*afProduct(afWindow(H,-0.20,-1.30), afWindow(H,-2.35,-1.29),
                     afWindow(D,-1.0,1.01), afWindow(U,2.23,1.34));
 
+                H += 0.058*afProduct(afBell(D,-2.62,0.94), afWindow(H,0.12,0.75), afWindow(U,1.65,0.55),afValue(1.0));
                 U = X + afProduct(edge,U-X);
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);

@@ -731,6 +731,7 @@ class VulvaAnatomySceneMesh(
     private var lastAstraAsymmetry = false
     private var lastChestBlend = false
     private var lastBodyRealism = false
+    private val supportContours by lazy { AllFoursContours(blossomBodyMesh) }
     private val contours by lazy { AstraBodyContours(blossomBodyMesh, blossomBodyBindHoleData) }
     private var lastSoftShoulders = false
     private val shoulders by lazy { AstraShoulders(blossomBodyMesh, blossomBodyBindHoleData) }
@@ -3245,6 +3246,7 @@ class VulvaAnatomySceneMesh(
                     shoulderPass != null -> shoulderPass.commit(blossomBodyMesh)
                     else -> blossomBodyMesh.commitVertices()
                 }
+                if (state.allFoursMode) supportContours.smoothUpload()
                 lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }

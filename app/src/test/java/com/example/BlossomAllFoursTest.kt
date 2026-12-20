@@ -51,6 +51,20 @@ class BlossomAllFoursTest {
         val points = mutableListOf<Point>()
         val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
         val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        // An isolated normal pointing along the torso makes a dark spot on the front hip.
+        val skin = scene.blossomBodyMesh
+        var hipSamples = 0
+        for (v in 0 until skin.vertexCount) {
+            val k = v * DynamicGlMesh.FLOATS_PER_VERTEX
+            val data = skin.vertexBuffer
+            val d = -c * data[k+1] + s * data[k+2]
+            val h = -s * data[k+1] - c * data[k+2]
+            if (abs(data[k]) in 0.85f..1.40f && d in -1.25f..-1.02f && h in -0.42f..-0.10f) {
+                hipSamples++
+                assertTrue("Sideways normal at hip vertex $v", data[k+5] > 0.32f)
+            }
+        }
+        assertTrue(hipSamples > 20)
         for (mesh in listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh)) {
             val v = mesh.vertexBuffer
             for (i in 0 until mesh.vertexCount) {
