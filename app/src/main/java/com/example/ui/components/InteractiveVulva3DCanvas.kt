@@ -2006,7 +2006,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { rightGluteY.animateTo(0f, gluteSpring) }
         // Only reset legs & head pose when explicitly requested (e.g., Reset button) — they are positional, not elastic
         if (resetLegs) {
-            sessionState.toesTucked = false
+            sessionState.toesTucked = allFoursMode
             sessionState.supportLevel = 0f
             clitoralRubRadiusScaleState.floatValue = 0f
             val positionalSpring = spring<Float>(
@@ -2153,7 +2153,7 @@ fun InteractiveVulva3DCanvas(
                 leftLegSpread.snapTo(clampedL)
                 rightLegSpread.snapTo(clampedR)
             }
-            sessionState.toesTucked = false
+            sessionState.toesTucked = true
             sessionState.supportLevel = 0f
             allFoursMode = true
             hasManualCameraAdjustment = false
