@@ -892,7 +892,7 @@ internal object BlossomUpperBodyBuilder {
                 val outPy = tmp6[1]
                 var outPz = tmp6[2]
                 if (sol.isAllFours) {
-                    val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.004f
+                    val maxZ = sol.tableLimitZ(outPy, 0.004f)
                     if (outPz > maxZ) outPz = maxZ
                 }
                 dst[base] = tmp6[0]; dst[base + 1] = outPy; dst[base + 2] = outPz
@@ -904,7 +904,7 @@ internal object BlossomUpperBodyBuilder {
                 val outPy = tmp6[1]
                 var outPz = tmp6[2]
                 if (sol.isAllFours) {
-                    val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.004f
+                    val maxZ = sol.tableLimitZ(outPy, 0.004f)
                     if (outPz > maxZ) outPz = maxZ
                 }
                 dst[base] = tmp6[0]; dst[base + 1] = outPy; dst[base + 2] = outPz
@@ -1264,7 +1264,7 @@ internal object BlossomUpperBodyBuilder {
                         val outPy = tmp6[1]
                         var outPz = tmp6[2]
                         if (sol.isAllFours) {
-                            val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.004f
+                            val maxZ = sol.tableLimitZ(outPy, 0.004f)
                             if (outPz > maxZ) outPz = maxZ
                         }
                         data[vOff] = tmp6[0]; data[vOff + 1] = outPy; data[vOff + 2] = outPz
@@ -1381,7 +1381,7 @@ internal object BlossomUpperBodyBuilder {
                         val outPy = tmp6[1]
                         var outPz = tmp6[2]
                         if (sol.isAllFours) {
-                            val maxZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.006f
+                            val maxZ = sol.tableLimitZ(outPy, 0.006f)
                             if (outPz > maxZ) outPz = maxZ
                         }
                         data[vOff] = tmp6[0]; data[vOff + 1] = outPy; data[vOff + 2] = outPz
