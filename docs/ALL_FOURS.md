@@ -7,3 +7,9 @@
 ## Hip silhouette follow-up
 
 The previous depth adjustment flattened the hip into the back of the thigh. The revised field redistributes width and depth separately and brings the inner thigh toward the midline. The knee solver starts wider while retaining table contact. Checked rear, oblique and side depth views, four stances, shader linkage and a new profile regression. Recheck the upper inner crease under both lights on Android. Device performance remains unverified.
+
+## Pelvis and inner thigh join
+
+Raised and advanced the All Fours center and its mount together. Reduced travel on the projecting hip surface in two steps to preserve shading normals. The inward pull now ends higher on the thigh than the depth adjustment. On Back is unchanged.
+
+Added regression samples at three heights and below the hip. At seven horizontal sections in the default stance, mean depth from the skin 0.12 units off center to the neighboring crest fell from 0.47 to 0.13 model units. Checked CPU/shader agreement and triangle orientation in default, wide, narrow and asymmetric poses. Narrow legs still create a deeper lower crease. Check low rear and oblique views under both lights on Android before further pose or lighting work.

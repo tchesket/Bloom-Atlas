@@ -3446,6 +3446,13 @@ class VulvaGlTextureView(
                 return afProduct(afProduct(a,b), afProduct(c,d));
             }
 
+            // Smoothed positive part k²/(k+width) and its spatial gradient.
+            vec4 afExcess(vec4 d, float start, float width) {
+                float k = max(0.0, d.x - start);
+                float j = k / (k + width);
+                return vec4(k*j, j*(2.0-j)*d.yzw);
+            }
+
             void alignPelvis(inout vec3 p, inout vec3 n) {
                 // Mode 2 is the rigid canal. The skin and patch share mode 1,
                 // including at duplicated seam vertices with different normals.
@@ -3467,12 +3474,12 @@ class VulvaGlTextureView(
                 vec3 gx = vec3(sign(p.x), 0.0, 0.0);
                 vec2 wx = pelvicRamp(abs(p.x), 1.8, 0.21);
                 vec2 wr = pelvicRamp(r, 2.7, 1.56);
-                float t = max(0.0, r - 0.60) / 1.04;
+                float t = max(0.0, r - 0.60) / 1.07;
                 float gain = uAfWarp.x / (1.0 + t*t);
                 float turn = gain * wx.x * wr.x;
                 float a = 0.23554498 + turn;
                 vec3 ga = gain * wx.y * wr.x * gx + vec3(0.0, q/max(r, 0.00001)) *
-                    (gain*wx.x*wr.y - turn*2.0*t/(1.04*(1.0+t*t)));
+                    (gain*wx.x*wr.y - turn*2.0*t/(1.07*(1.0+t*t)));
                 vec2 axis = vec2(-cos(a), sin(a));
                 float rear = dot(axis, q);
                 float h = dot(vec2(-axis.y, axis.x), q);
@@ -3482,34 +3489,33 @@ class VulvaGlTextureView(
                 vec4 X = vec4(abs(p.x), gx);
                 vec4 H = vec4(h, gh);
                 vec4 D = vec4(rear, gr);
-                H += uAfWarp.z * afProduct(afWindow(H,-1.57,-0.48), afWindow(H,1.94,0.93),
-                    afWindow(X,2.40,0.92), afWindow(D,-1.55,-0.28));
-                float k = max(0.0, rear - 0.14);
-                float j = k / (k + 0.045);
-                vec4 advance = vec4(uAfWarp.y - 0.73*k*j, -0.73*j*(2.0-j)*gr)
-                    - 0.22*afProduct(afWindow(H,0.35,-1.1), afWindow(X,0.20,1.07))
-                    - 0.06*(vec4(1.0,0.0,0.0,0.0) - afProduct(afWindow(X,0.62,0.12), afWindow(H,1.06,0.41)));
-                D += afProduct(advance, afWindow(X,2.27,0.42),
-                    afProduct(afWindow(H,-3.14,-1.17), afWindow(H,2.25,1.0)),
-                    afProduct(afWindow(D,-1.98,-0.44), afWindow(D,2.6,1.92)));
+                vec4 absD = vec4(abs(rear), sign(rear)*gr);
+                H += uAfWarp.z * afProduct(afWindow(H,-1.52,-0.43), afWindow(H,1.36,0.33),
+                    afWindow(X,1.44,0.23), afWindow(absD,1.92,0.76));
+                vec4 thigh = vec4(0.23,0.0,0.0,0.0) + 0.25*afWindow(H,0.68,-0.49);
+                vec4 advance = vec4(uAfWarp.y,0.0,0.0,0.0)
+                    - 0.56*afExcess(D,0.03,0.05) - 0.25*afExcess(D,0.72,0.075)
+                    - afProduct(thigh, afWindow(X,0.13,1.01))
+                    + 0.13*afProduct(afWindow(H,0.52,0.93), afWindow(X,0.43,0.07));
+                D += afProduct(advance, afWindow(X,2.12,0.31),
+                    afProduct(afWindow(H,-1.78,-0.34), afWindow(H,2.04,0.88)),
+                    afProduct(afWindow(D,-1.79,-0.4), afWindow(D,2.7,1.98)));
 
-                // Bring the medial thigh inward and distribute volume on each
-                // side of the sacrum, with separate transitions into the thighs.
-                vec4 U = X - 0.28*afProduct(afWindow(X,0.11,0.76), afWindow(X,2.04,0.66),
-                    afWindow(H,-1.9,0.24), afWindow(D,-0.68,0.89));
+                // Release lateral compression before posterior displacement.
+                vec4 U = X - 0.24*afProduct(afWindow(X,0.10,0.88), afWindow(X,2.13,0.66),
+                    afWindow(H,-1.23,0.40), afWindow(D,-1.02,0.88));
                 vec4 radial = vec4(r, 0.0, q/max(r,0.00001));
                 vec4 edge = afProduct(afWindow(X,2.7,2.22), afWindow(radial,4.1,3.04));
-                H += 0.19*afProduct(edge, afProduct(afBell(H,1.06,0.91), afBell(U,0.97,0.80),
-                    afWindow(D,-1.26,0.40), afWindow(U,0.11,0.55)));
-                D += 0.235*afProduct(edge, afProduct(afWindow(U,0.11,0.76), afBell(U,0.76,0.93),
-                    afBell(H,0.55,0.77), afWindow(D,-0.8,0.81)));
-                D -= 0.10*afProduct(edge, afProduct(afWindow(U,0.14,1.16), afWindow(H,0.16,-1.3),
-                    afWindow(H,-2.7,-1.5), afWindow(D,-0.6,0.8)));
-                H += 0.19*afProduct(edge, afProduct(afWindow(H,-0.35,-1.46), afWindow(H,-2.5,-1.4),
-                    afWindow(U,0.86,0.0), afWindow(D,-1.36,-0.28)));
-                D -= 0.115*afProduct(edge, afBell(U,0.0,0.19), afWindow(H,0.43,1.04), afWindow(D,-0.8,0.91));
-                vec4 width = 0.078*afBell(H,0.63,0.83) - 0.035*afBell(H,-1.1,1.0);
-                U += afProduct(U, afProduct(edge, width, afWindow(U,0.12,1.35), afWindow(D,-1.5,0.11)));
+                H += 0.23*afProduct(edge, afProduct(afBell(H,1.02,0.82), afBell(U,0.89,0.86),
+                    afWindow(D,-1.35,0.29), afWindow(U,0.12,0.65)));
+                D += 0.05*afProduct(edge, afProduct(afWindow(U,0.11,0.62), afBell(U,0.82,0.82),
+                    afBell(H,0.46,0.86), afWindow(D,-0.75,1.0)));
+                D -= 0.18*afProduct(edge, afProduct(afWindow(H,-0.16,-1.22), afWindow(H,-2.4,-1.26),
+                    afWindow(D,-0.92,0.48), afWindow(U,2.38,1.55)));
+                D -= 0.09*afProduct(edge, afProduct(afWindow(H,0.53,1.26), afWindow(H,2.1,1.4),
+                    afWindow(U,0.94,0.17), afWindow(D,-0.3,1.24)));
+                vec4 width = 0.065*afBell(H,0.53,0.82) - 0.03*afBell(H,-1.0,0.97);
+                U += afProduct(U, afProduct(edge, width, afWindow(U,0.13,1.3), afWindow(D,-1.5,0.11)));
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);

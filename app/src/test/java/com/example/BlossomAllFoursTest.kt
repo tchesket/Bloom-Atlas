@@ -23,13 +23,33 @@ import kotlin.math.sqrt
 
 class BlossomAllFoursTest {
 
+    // Samples from the posterior skin in posed coordinates before the vertex shader.
+    private fun depth(x: Float, y: Float, z: Float): Float {
+        val p = AllFoursPelvis.surface(x, y, z)
+        return -p[1]*BlossomBodyBuilder.ALL_FOURS_FWD_Y - p[2]*BlossomBodyBuilder.ALL_FOURS_FWD_Z
+    }
+
+    @Test
+    fun posteriorJoinIsShallowAndInnerThighRoundsAwayFromTheCrest() {
+        for (side in listOf(-1f, 1f)) {
+            // Compare the skin beside the midline to the adjacent hip at three
+            // matched heights. Keep the natural recess without a deep arch.
+            val upper = depth(side*0.621f, -1.250f, 0.312f) - depth(side*0.120f, -0.706f, -0.220f)
+            val middle = depth(side*0.782f, -1.099f, 0.779f) - depth(side*0.118f, -0.072f, 0.105f)
+            val lower = depth(side*0.786f, -0.919f, 0.990f) - depth(side*0.121f, 0.288f, 0.143f)
+            for (inset in listOf(upper, middle, lower)) {
+                assertTrue("Excessive inset or protrusion: $inset", inset in 0f..0.20f)
+            }
+
+            // A shelf projects the medial edge as far back as the thigh itself.
+            val medial = depth(side*0.603f, 0.116f, 1.557f)
+            val posterior = depth(side*0.966f, -0.704f, 1.701f)
+            assertTrue("Thigh lost its rounded section", posterior - medial in 0.15f..0.45f)
+        }
+    }
+
     @Test
     fun raisedHipHasARoundedProfileInsteadOfAFlatThighWall() {
-        // Samples from the posterior skin, in posed coordinates before the vertex shader.
-        fun depth(x: Float, y: Float, z: Float): Float {
-            val p = AllFoursPelvis.surface(x, y, z)
-            return -p[1]*BlossomBodyBuilder.ALL_FOURS_FWD_Y - p[2]*BlossomBodyBuilder.ALL_FOURS_FWD_Z
-        }
         for (side in listOf(-1f, 1f)) {
             val crest = depth(0.85f*side, -1.20f, 0.20f)
             val thigh = depth(0.85f*side, -0.75f, 1.70f)
