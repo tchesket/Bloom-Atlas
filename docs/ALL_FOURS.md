@@ -24,7 +24,7 @@ Replaced fixed join probes with posed profiles across five heights, the thigh an
 
 - Drag either arm vertically to adjust both shoulders. Release to hold the height. In Quick Poses, tap Extended arms or Rest on forearms again to return to the middle position.
 - Drag each knee sideways to adjust its position independently. Kneeling travel is 20% wider than before.
-- Drag either foot toward its knee to tuck both feet, or away to release them. Use a side view if the knee and ankle overlap. The Tuck toes button also switches stance.
+- All Fours starts and resets with toes tucked. Drag either foot toward its knee to tuck both feet, or away to release them. Use a side view if the knee and ankle overlap. The Tuck toes button also switches stance.
 - Tucking keeps the knees down, raises the heels and adds a small hip lift. Lateral knee travel is 50% wider than the original range.
 
 Check the hip contours under both lighting presets and test arm and foot drags from both sides on a device. The focused JVM tests cover geometry and gesture calculations.
