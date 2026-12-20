@@ -3532,7 +3532,7 @@ class VulvaGlTextureView(
                     float lat = smoothstep(0.04, 0.30, ax); float t = h - 0.65;
                     float Dc = t > 0.0 ? 0.90 - 0.9 * t * t : 0.66 + 0.24 * exp(-t * t * 2.0);
                     float D0 = mix(0.60, Dc, lat);
-                    float wP = max(smoothstep(0.52, 0.64, h) * (1.0 - lat), smoothstep(0.20, 0.35, ax)) * (1.0 - smoothstep(1.3, 1.6, ax)) *
+                    float wP = max(smoothstep(0.30, 0.45, h) * (1.0 - (1.0 - smoothstep(0.04, 0.12, ax)) * (1.0 - smoothstep(0.52, 0.64, h))), smoothstep(0.20, 0.35, ax)) * (1.0 - smoothstep(1.3, 1.6, ax)) *
                         smoothstep(-2.6, -1.4, h) * (1.0 - smoothstep(1.1, 1.4, h)) * (1.0 - step(1.2, pos.y));
                     float eP = clamp((d - D0) / 0.15, -30.0, 30.0);
                     d -= 0.85 * wP * 0.15 * log(1.0 + exp(eP));
