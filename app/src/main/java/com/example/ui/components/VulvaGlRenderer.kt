@@ -3453,6 +3453,13 @@ class VulvaGlTextureView(
                 return vec4(k*j, j*(2.0-j)*d.yzw);
             }
 
+            vec4 afValue(float v) {
+                return vec4(v, 0.0, 0.0, 0.0);
+            }
+            vec4 afBand(vec4 v, float a, float b, float c, float d) {
+                return afProduct(afWindow(v,a,b), afWindow(v,c,d));
+            }
+
             void alignPelvis(inout vec3 p, inout vec3 n) {
                 // Mode 2 is the rigid canal. The skin and patch share mode 1,
                 // including at duplicated seam vertices with different normals.
@@ -3470,52 +3477,53 @@ class VulvaGlTextureView(
                 if (r >= 4.1 || abs(p.x) >= 2.7) return;
 
                 // AllFoursPelvis.surface with derivatives for the normal transform.
-                // Radius-dependent twist avoids swinging the legs with the patch.
-                vec3 gx = vec3(sign(p.x), 0.0, 0.0);
-                vec2 wx = pelvicRamp(abs(p.x), 1.8, 0.21);
-                vec2 wr = pelvicRamp(r, 2.7, 1.56);
-                float t = max(0.0, r - 0.60) / 1.07;
-                float gain = uAfWarp.x / (1.0 + t*t);
-                float turn = gain * wx.x * wr.x;
-                float a = 0.23554498 + turn;
-                vec3 ga = gain * wx.y * wr.x * gx + vec3(0.0, q/max(r, 0.00001)) *
-                    (gain*wx.x*wr.y - turn*2.0*t/(1.07*(1.0+t*t)));
-                vec2 axis = vec2(-cos(a), sin(a));
-                float rear = dot(axis, q);
-                float h = dot(vec2(-axis.y, axis.x), q);
-                vec3 gr = vec3(0.0, axis) - h*ga;
-                vec3 gh = vec3(0.0, -axis.y, axis.x) + rear*ga;
+                vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
+                vec4 depth = vec4(dot(vec2(-C,S),q), 0.0,-C,S);
+                vec4 height = vec4(dot(vec2(-S,-C),q), 0.0,-S,-C);
+                vec4 radius = vec4(r, 0.0, q/max(r,0.00001));
+                vec4 edge = afProduct(afWindow(X,2.7,2.28), afWindow(radius,4.1,3.04));
 
-                vec4 X = vec4(abs(p.x), gx);
-                vec4 H = vec4(h, gh);
-                vec4 D = vec4(rear, gr);
-                vec4 absD = vec4(abs(rear), sign(rear)*gr);
-                H += uAfWarp.z * afProduct(afWindow(H,-1.52,-0.43), afWindow(H,1.36,0.33),
-                    afWindow(X,1.44,0.23), afWindow(absD,1.92,0.76));
-                vec4 thigh = vec4(0.23,0.0,0.0,0.0) + 0.25*afWindow(H,0.68,-0.49);
-                vec4 advance = vec4(uAfWarp.y,0.0,0.0,0.0)
-                    - 0.56*afExcess(D,0.03,0.05) - 0.25*afExcess(D,0.72,0.075)
-                    - afProduct(thigh, afWindow(X,0.13,1.01))
-                    + 0.13*afProduct(afWindow(H,0.52,0.93), afWindow(X,0.43,0.07));
-                D += afProduct(advance, afWindow(X,2.12,0.31),
-                    afProduct(afWindow(H,-1.78,-0.34), afWindow(H,2.04,0.88)),
-                    afProduct(afWindow(D,-1.79,-0.4), afWindow(D,2.7,1.98)));
+                // Factor the central pitch into shears so the dorsal surface
+                // can release the vertical component independently.
+                vec4 influence = sin(uAfWarp.x)*afWindow(X,1.92,0.22);
+                vec4 shear = influence/(1.0+cos(uAfWarp.x));
+                vec4 D = depth - afProduct(shear, height, afBand(height,-2.12,-0.53,2.5,1.45),
+                    afBand(depth,-2.9,-1.0,3.3,2.08));
+                vec4 bend = afProduct(D, afBand(D,-1.92,-0.51,3.1,0.36));
+                vec4 spine = afProduct(afWindow(height,0.29,1.12), afWindow(D,0.70,-0.42));
+                vec4 H = height + afProduct(influence, bend, afBand(height,-1.94,-0.48,2.1,0.46),
+                    afValue(1.0)-spine);
+                H += uAfWarp.z*afProduct(afWindow(H,-1.7,-0.47), afWindow(H,1.86,0.32),
+                    afWindow(X,1.77,0.23), afWindow(sign(D.x)*D,2.0,0.5));
+                D -= afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
+                    afBand(D,-2.7,-1.4,3.15,1.91));
 
-                // Release lateral compression before posterior displacement.
-                vec4 U = X - 0.24*afProduct(afWindow(X,0.10,0.88), afWindow(X,2.13,0.66),
-                    afWindow(H,-1.23,0.40), afWindow(D,-1.02,0.88));
-                vec4 radial = vec4(r, 0.0, q/max(r,0.00001));
-                vec4 edge = afProduct(afWindow(X,2.7,2.22), afWindow(radial,4.1,3.04));
-                H += 0.23*afProduct(edge, afProduct(afBell(H,1.02,0.82), afBell(U,0.89,0.86),
-                    afWindow(D,-1.35,0.29), afWindow(U,0.12,0.65)));
-                D += 0.05*afProduct(edge, afProduct(afWindow(U,0.11,0.62), afBell(U,0.82,0.82),
-                    afBell(H,0.46,0.86), afWindow(D,-0.75,1.0)));
-                D -= 0.18*afProduct(edge, afProduct(afWindow(H,-0.16,-1.22), afWindow(H,-2.4,-1.26),
-                    afWindow(D,-0.92,0.48), afWindow(U,2.38,1.55)));
-                D -= 0.09*afProduct(edge, afProduct(afWindow(H,0.53,1.26), afWindow(H,2.1,1.4),
-                    afWindow(U,0.94,0.17), afWindow(D,-0.3,1.24)));
-                vec4 width = 0.065*afBell(H,0.53,0.82) - 0.03*afBell(H,-1.0,0.97);
-                U += afProduct(U, afProduct(edge, width, afWindow(U,0.13,1.3), afWindow(D,-1.5,0.11)));
+                vec4 roll = afProduct(afValue(0.534)+0.19*afWindow(H,0.50,-0.85), afExcess(X,0.04,0.055),
+                    afWindow(X,1.89,0.77), afBand(H,-2.31,-0.76,1.85,0.68));
+                vec4 U = X - afProduct(roll, afBand(D,1.55,-0.16,-2.65,-0.31));
+
+                // The two meshes share a single arc through the join. Its
+                // weight uses the original lateral coordinate on both sides.
+                vec4 advance = afValue(uAfWarp.y) - 0.535*afExcess(D,0.04,0.05) - 0.292*afExcess(D,0.32,0.098);
+                vec4 dh = H-afValue(0.45);
+                vec4 arc = afValue(1.56) - 0.797*D - 0.125*afProduct(dh,dh);
+                vec4 medial = afProduct(afBand(X,0.08,0.56,1.23,0.70), afWindow(H,-0.80,-0.12),
+                    afWindow(H,1.51,0.83), afWindow(D,-0.76,0.105));
+                vec4 leg = afProduct(afValue(0.16)+0.215*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
+                D += afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
+                    afBand(D,-3.0,-0.58,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30));
+
+                H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
+                    afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
+                H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
+                D += 0.31*afProduct(afWindow(U,0.14,1.12), afBell(H,0.57,0.94),
+                    afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
+                D -= 0.18*afProduct(afWindow(H,-0.20,-1.30), afWindow(H,-1.94,-1.29),
+                    afWindow(D,-1.0,1.01), afWindow(U,2.23,1.34));
+
+                U = X + afProduct(edge,U-X);
+                D = depth + afProduct(edge,D-depth);
+                H = height + afProduct(edge,H-height);
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);
@@ -3524,6 +3532,18 @@ class VulvaGlTextureView(
                 vec3 dy = vec3(lateral.z, restore * vec2(D.z, H.z));
                 vec3 dz = vec3(lateral.w, restore * vec2(D.w, H.w));
                 n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
+
+                // The fine patch and the coarser thigh carry different source
+                // normals along the same curve. Give both a common broad tangent,
+                // retaining local detail and excluding the center and inward faces.
+                if (U.x < 1.20 && D.x > 0.93) {
+                    float weight = smoothstep(0.06,0.215,U.x)*(1.0-smoothstep(0.78,1.20,U.x)) *
+                        smoothstep(-0.85,-0.25,H.x)*(1.0-smoothstep(1.02,1.37,H.x)) *
+                        smoothstep(0.93,1.45,D.x);
+                    float slope = 1.16*(U.x-0.91)*smoothstep(0.055,0.46,U.x);
+                    vec3 guide = normalize(vec3(sign(p.x)*slope, restore*vec2(1.0,0.70*(H.x-0.32))));
+                    n = normalize(mix(n,guide,0.84*weight*smoothstep(0.0,0.56,dot(n,guide))));
+                }
             }
 
             void main() {

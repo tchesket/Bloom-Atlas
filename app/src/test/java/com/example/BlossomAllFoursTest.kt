@@ -30,22 +30,59 @@ class BlossomAllFoursTest {
     }
 
     @Test
-    fun posteriorJoinIsShallowAndInnerThighRoundsAwayFromTheCrest() {
-        for (side in listOf(-1f, 1f)) {
-            // Compare the skin beside the midline to the adjacent hip at three
-            // matched heights. Keep the natural recess without a deep arch.
-            val upper = depth(side*0.621f, -1.250f, 0.312f) - depth(side*0.120f, -0.706f, -0.220f)
-            val middle = depth(side*0.782f, -1.099f, 0.779f) - depth(side*0.118f, -0.072f, 0.105f)
-            val lower = depth(side*0.786f, -0.919f, 0.990f) - depth(side*0.121f, 0.288f, 0.143f)
-            for (inset in listOf(upper, middle, lower)) {
-                assertTrue("Excessive inset or protrusion: $inset", inset in 0f..0.20f)
-            }
+    fun allFoursHasBroadHipCrestsAndContinuousBackAndThighProfiles() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(VulvaDeformationState(
+            allFoursMode = true, astra = AstraOptions.ALL,
+            betaRealismHipThighSwing = true, betaRealismFullFrontThigh = true,
+            betaRealismProximalMedialThighVolume = true, betaRealismProximalMedialThighVolumeStrength = 0.75f,
+            betaRealismProximalMedialSuperiorReach = 0.10f, betaRealismProximalMedialFemoralInfluence = 0.20f,
+            betaRealismSdfThighOwnership = true, betaRealismCleanSdfThighRing = true,
+            betaRealismGlutealFemoralContinuity = true, betaRealismInferomedialGlutealCoupling = true,
+            betaRealismPelvicSeamContinuity = true, betaRealismInferiorGlutealReconcile = true,
+            betaRealismCoreMaskSmoothAndGluteCurve = true, betaRealismPerinealProportion = true,
+            betaRealismKneeDeformationCorrection = true, betaRealismJointVolumePreservation = true,
+            betaRealismInferomedialGlutealVolume = true, betaRealismDistributedGlutealVolume = true
+        ), includeLithotomyBody = true)
 
-            // A shelf projects the medial edge as far back as the thigh itself.
-            val medial = depth(side*0.603f, 0.116f, 1.557f)
-            val posterior = depth(side*0.966f, -0.704f, 1.701f)
+        // Compare at matched heights AFTER deformation. A fixed pair of input
+        // vertices can end up on the outer crest instead of at the join.
+        data class Point(val x: Float, val depth: Float, val height: Float)
+        val points = mutableListOf<Point>()
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        for (mesh in listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh)) {
+            val v = mesh.vertexBuffer
+            for (i in 0 until mesh.vertexCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                points.add(Point(p[0], -c*p[1]+s*p[2], -s*p[1]-c*p[2]))
+            }
+        }
+        fun profile(x: Float, height: Float) = points.asSequence()
+            .filter { abs(it.x-x) < 0.06f && abs(it.height-height) < 0.068f }
+            .maxOf { it.depth }
+
+        for (side in listOf(-1f, 1f)) {
+            for (height in listOf(0f, 0.25f, 0.5f, 0.72f, 0.92f)) {
+                val row = (3..24).map { profile(side*0.05f*it, height) }
+                val join = row.take(10)
+                assertTrue("Raised rim at $height", join.indices.all { i ->
+                    join[i] >= join.take(i+1).max() - 0.03f
+                })
+                assertTrue("Step at $height", join.zipWithNext().all { (a,b) -> b-a < 0.11f })
+                assertTrue("Recess at $height", row[6]-row.first() in -0.03f..0.20f)
+                assertTrue("Crest too close to center at $height", row.drop(10).max() > join.max())
+            }
+            val medial = profile(side*0.47f, -1.34f)
+            val posterior = profile(side*0.99f, -1.34f)
             assertTrue("Thigh lost its rounded section", posterior - medial in 0.15f..0.45f)
         }
+        fun back(depth: Float) = points.asSequence()
+            .filter { abs(it.x) < 0.25f && abs(it.depth-depth) < 0.08f }
+            .maxOf { it.height }
+        val spine = listOf(-2.2f, -1.6f, -1.25f, -0.8f, -0.4f, 0f).map(::back)
+        assertTrue("Dip above pelvis", spine.zipWithNext().all { (a,b) -> b >= a-0.05f })
     }
 
     @Test
