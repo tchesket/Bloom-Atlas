@@ -412,6 +412,152 @@ class BlossomAllFoursTest {
         }
     }
 
+    @Test
+    fun allFoursHasSmoothBellyRoundedFrontUpperThighAndNoBackShelf() {
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(
+            VulvaDeformationState(
+                allFoursMode = true,
+                astra = AstraOptions.ALL,
+                betaRealismHipThighSwing = true,
+                betaRealismFullFrontThigh = true,
+                betaRealismProximalMedialThighVolume = true,
+                betaRealismProximalMedialThighVolumeStrength = 0.75f,
+                betaRealismProximalMedialSuperiorReach = 0.10f,
+                betaRealismProximalMedialFemoralInfluence = 0.20f,
+                betaRealismSdfThighOwnership = true,
+                betaRealismCleanSdfThighRing = true,
+                betaRealismGlutealFemoralContinuity = true,
+                betaRealismInferomedialGlutealCoupling = true,
+                betaRealismPelvicSeamContinuity = true,
+                betaRealismInferiorGlutealReconcile = true,
+                betaRealismCoreMaskSmoothAndGluteCurve = true,
+                betaRealismPerinealProportion = true,
+                betaRealismKneeDeformationCorrection = true,
+                betaRealismJointVolumePreservation = true,
+                betaRealismInferomedialGlutealVolume = true,
+                betaRealismDistributedGlutealVolume = true
+            ),
+            includeLithotomyBody = true
+        )
+
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val body = scene.blossomBodyMesh.vertexData
+        val bodyVc = scene.blossomBodyMesh.vertexCount
+
+        // 1. No hanging pouch beneath the belly button: midline ventral belly height stays >= -0.60
+        //    across d in -2.0..+1.5 without drooping below the upper abdomen.
+        var minMidlineBellyH = 99f
+        for (mesh in listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh)) {
+            val vd = mesh.vertexData
+            for (v in 0 until mesh.vertexCount) {
+                val k = v * stride
+                val p = AllFoursPelvis.surface(vd[k], vd[k + 1], vd[k + 2])
+                val d = -c * p[1] + s * p[2]
+                val h = -s * p[1] - c * p[2]
+                if (abs(p[0]) < 0.18f && d in -2.0f..1.5f && h < minMidlineBellyH) {
+                    minMidlineBellyH = h
+                }
+            }
+        }
+        assertTrue(
+            "Midline belly below navel should not form a drooping pouch (minH=$minMidlineBellyH)",
+            minMidlineBellyH > -0.60f
+        )
+
+        // 2. Front-upper-thigh stays rounded and is not crushed flat posteriorly by AllFoursPelvis
+        for (hTarget in listOf(-0.60f, -1.00f, -1.40f)) {
+            var minFrontD = 99f
+            var minRawD = 99f
+            for (v in 0 until bodyVc) {
+                val k = v * stride
+                val x = body[k]; val y = body[k + 1]; val z = body[k + 2]
+                if (y >= 2.0f || x !in 0.85f..1.25f) continue
+                val p = AllFoursPelvis.surface(x, y, z)
+                val h = -s * p[1] - c * p[2]
+                if (abs(h - hTarget) < 0.08f) {
+                    val d = -c * p[1] + s * p[2]
+                    if (d < minFrontD) minFrontD = d
+                }
+                val h0 = -s * y - c * z
+                if (abs(h0 - hTarget) < 0.08f) {
+                    val d0 = -c * y + s * z
+                    if (d0 < minRawD) minRawD = d0
+                }
+            }
+            assertTrue(
+                "Front-upper-thigh at h=$hTarget should stay within 0.08 of raw rounded thigh (af=$minFrontD, raw=$minRawD)",
+                abs(minFrontD - minRawD) < 0.08f
+            )
+        }
+
+        // 3. Smooth dorsal back contour with no raised thoracic/lumbar shelf
+        fun midlineBackH(yTarget: Float): Float {
+            var maxH = -99f
+            for (v in 0 until bodyVc) {
+                val k = v * stride
+                val x = body[k]; val y = body[k + 1]; val z = body[k + 2]
+                if (abs(x) < 0.22f && abs(y - yTarget) < 0.10f) {
+                    val p = AllFoursPelvis.surface(x, y, z)
+                    val h = -s * p[1] - c * p[2]
+                    if (h > maxH) maxH = h
+                }
+            }
+            return maxH
+        }
+        val waistH = midlineBackH(2.60f)
+        val upperBackH = midlineBackH(3.60f)
+        val lumbarH = midlineBackH(1.20f)
+        assertTrue(
+            "Upper back should not protrude as a shelf above the waist (upper=$upperBackH, waist=$waistH)",
+            upperBackH - waistH < 0.08f
+        )
+        assertTrue(
+            "Lumbar back should rise smoothly without an unloaded hump (lumbar=$lumbarH, waist=$waistH)",
+            lumbarH - waistH in 0.05f..0.22f
+        )
+    }
+
+    @Test
+    fun examSheetIsOpaqueFromAboveAndNearlyTransparentFromBelow() {
+        val afTableY = 1.5f
+        val afSurfaceZ = BlossomBodyBuilder.allFoursTableSurfaceZ(afTableY)
+        // Above All Fours table (toward -Z): fully opaque
+        assertEquals(1.0f, com.example.ui.components.VulvaGlTextureView.computeDrapeOpacity(0f, afTableY, afSurfaceZ - 1.5f, allFoursMode = true), 1e-4f)
+        // Beneath All Fours table (toward +Z): almost completely transparent
+        val afBelow = com.example.ui.components.VulvaGlTextureView.computeDrapeOpacity(0f, afTableY, afSurfaceZ + 1.5f, allFoursMode = true)
+        assertTrue("All Fours sheet from below should be nearly transparent (got $afBelow)", afBelow <= 0.10f)
+
+        val supTableY = 0.5f
+        val supSurfaceZ = BlossomBodyBuilder.mattressSurfaceZ(supTableY)
+        // Above Supine table (+Z): fully opaque
+        assertEquals(1.0f, com.example.ui.components.VulvaGlTextureView.computeDrapeOpacity(0f, supTableY, supSurfaceZ + 1.5f, allFoursMode = false), 1e-4f)
+        // Beneath Supine table (-Z): almost completely transparent
+        val supBelow = com.example.ui.components.VulvaGlTextureView.computeDrapeOpacity(0f, supTableY, supSurfaceZ - 1.5f, allFoursMode = false)
+        assertTrue("Supine sheet from below should be nearly transparent (got $supBelow)", supBelow <= 0.10f)
+
+        // Confirm fragment shader consumes uDrapeAlpha cleanly
+        val fs = com.example.ui.components.VulvaGlTextureView.FRAGMENT_SHADER
+        assertTrue("Fragment shader must declare uDrapeAlpha", fs.contains("uniform float uDrapeAlpha;"))
+        assertTrue("Fragment shader must blend drape alpha", fs.contains("gl_FragColor = vec4(drapeMapped, drapeAlpha);"))
+    }
+
+    @Test
+    fun cameraYawSupportsUnrestricted360And720DegreeRotations() {
+        for (allFours in listOf(false, true)) {
+            val baseCam = VulvaCamera3D(yawDeg = 35f, pitchDeg = -18f, zoom = 0.45f, targetY = 1.2f, targetZ = 0.3f, allFours = allFours)
+            val pBase = BlossomCameraProjector(baseCam, aspect = 0.75f).projectUnclamped(0.25f, 0.8f, 0.4f)!!
+            for (extraTurns in listOf(360f, 720f, -360f, -720f)) {
+                val spunCam = baseCam.copy(yawDeg = baseCam.yawDeg + extraTurns)
+                val pSpun = BlossomCameraProjector(spunCam, aspect = 0.75f).projectUnclamped(0.25f, 0.8f, 0.4f)!!
+                assertEquals("Screen X drifted after ${extraTurns}deg yaw (allFours=$allFours)", pBase.x, pSpun.x, 1e-3f)
+                assertEquals("Screen Y drifted after ${extraTurns}deg yaw (allFours=$allFours)", pBase.y, pSpun.y, 1e-3f)
+            }
+        }
+    }
+
     private fun assertAllVerticesFinite(label: String, mesh: DynamicGlMesh) {
         val data = mesh.vertexData
         for (i in 0 until mesh.vertexCount * DynamicGlMesh.FLOATS_PER_VERTEX) {

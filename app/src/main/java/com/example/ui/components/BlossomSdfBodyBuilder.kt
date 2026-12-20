@@ -447,14 +447,18 @@ internal object BlossomSdfBodyBuilder {
         val perinealRollZ = -0.34f * smoothStep(-0.34f, -1.04f, yc)
         // Gentle upper-thoracic settling onto exam table while preserving true bony ribcage elevation
         val thoraxSettle = -0.14f * smoothStep(3.35f, 4.92f, yc)
-        val zSpine = (matY + 0.56f) + 0.14f * upperFill + perinealRollZ + thoraxSettle
+        val zSpineSupine = (matY + 0.56f) + 0.14f * upperFill + perinealRollZ + thoraxSettle
+        // When mattress compression is released (All Fours), anterior-only fullness (lower belly and
+        // ribcage arch) and supine thoracic table-settling must not mirror symmetrically out the back.
+        val postBackUnload = if (!supineContact) smoothStep(0.08f, -0.32f, z - zSpineSupine) else 0f
+        val zSpine = zSpineSupine - thoraxSettle * 0.65f * postBackUnload
 
         val rxTorso = torsoRxAt(yc)
 
         // Realistic supine AP depth: soft lower abdomen settling into slender waist, rising cleanly into bony ribcage!
-        val lowerBellyFull = 0.18f * exp(-((yc - 1.38f) / 0.86f).let { it * it })
+        val lowerBellyFull = 0.18f * exp(-((yc - 1.38f) / 0.86f).let { it * it }) * (1f - 0.88f * postBackUnload)
         val waistDepthDip = -0.045f * exp(-((yc - 2.48f) / 0.56f).let { it * it })
-        val thoraxArchDepth = 0.175f * exp(-((yc - 3.68f) / 0.88f).let { it * it })
+        val thoraxArchDepth = 0.175f * exp(-((yc - 3.68f) / 0.88f).let { it * it }) * (1f - 0.58f * postBackUnload)
         val upperChestTaper = -0.22f * smoothStep(4.08f, 4.98f, yc)
         val pelvicDepthTaper = 1f - 0.30f * smoothStep(-0.30f, -1.04f, yc)
         val rzTorso = ((0.62f + lowerBellyFull + waistDepthDip + thoraxArchDepth + upperChestTaper) * pelvicDepthTaper).coerceAtLeast(0.32f)

@@ -2077,7 +2077,13 @@ fun InteractiveVulva3DCanvas(
 
     fun animateCameraTo(target: VulvaCamera3D) {
         val camSpring = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-        coroutineScope.launch { camYaw.animateTo(target.yawDeg, camSpring) }
+        coroutineScope.launch {
+            var delta = (target.yawDeg - camYaw.value) % 360f
+            if (delta > 180f) delta -= 360f
+            if (delta < -180f) delta += 360f
+            camYaw.snapTo(target.yawDeg - delta)
+            camYaw.animateTo(target.yawDeg, camSpring)
+        }
         coroutineScope.launch { camPitch.animateTo(target.pitchDeg, camSpring) }
         coroutineScope.launch { camZoom.animateTo(target.zoom, camSpring) }
         coroutineScope.launch { camTargetX.animateTo(target.targetX, camSpring) }
@@ -7307,13 +7313,8 @@ fun InteractiveVulva3DCanvas(
                                         activePresetOrdinal = null
                                         hasManualCameraAdjustment = true
                                         val minZoom = if (latestShowFullBody) 0.10f else 0.42f
-                                        val maxYaw = when {
-                                            latestShowFullBody && latestAllFoursMode -> 180f
-                                            latestShowFullBody -> 82f
-                                            else -> 54f
-                                        }
-                                        val minPitch = if (latestShowFullBody && latestAllFoursMode) -44f else -36f
-                                        val maxPitch = if (latestShowFullBody) 58f else 42f
+                                        val minPitch = if (latestShowFullBody) -80f else -60f
+                                        val maxPitch = if (latestShowFullBody) 80f else 60f
                                         if (pressed.size >= 2) {
                                             pressed.forEach { it.consume() }
                                             val p0 = pressed[0].position
@@ -7348,7 +7349,8 @@ fun InteractiveVulva3DCanvas(
                                                         camTargetZ.snapTo(nextTargetZ)
                                                     }
                                                 } else if (latestShowFullBody) {
-                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX).coerceIn(-2.4f, 2.4f)
+                                                    val cosY = cos(Math.toRadians(camYaw.value.toDouble())).toFloat()
+                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX * cosY).coerceIn(-2.4f, 2.4f)
                                                     val nextTargetY = (camTargetY.value + panDy * panSpanY).coerceIn(-3.2f, 8.2f)
                                                     val nextTargetZ = BlossomBodyBuilder.mattressSurfaceZ(nextTargetY) + 0.92f
                                                     coroutineScope.launch {
@@ -7357,7 +7359,8 @@ fun InteractiveVulva3DCanvas(
                                                         camTargetZ.snapTo(nextTargetZ.coerceIn(-1.45f, 0.14f))
                                                     }
                                                 } else {
-                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX).coerceIn(-1.2f, 1.2f)
+                                                    val cosY = cos(Math.toRadians(camYaw.value.toDouble())).toFloat()
+                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX * cosY).coerceIn(-1.2f, 1.2f)
                                                     val nextTargetY = (camTargetY.value + panDy * panSpanY * 0.6f).coerceIn(-1.2f, 1.2f)
                                                     coroutineScope.launch {
                                                         camTargetX.snapTo(nextTargetX)
@@ -7385,7 +7388,7 @@ fun InteractiveVulva3DCanvas(
                                                 val dx = (ch.position.x - prev.lastPos.x) / w
                                                 val dy = (ch.position.y - prev.lastPos.y) / h
                                                 prev.lastPos = ch.position
-                                                val nextYaw = (camYaw.value - dx * 130f).coerceIn(-maxYaw, maxYaw)
+                                                val nextYaw = camYaw.value - dx * 130f
                                                 val nextPitch = (camPitch.value + dy * 100f).coerceIn(minPitch, maxPitch)
                                                 coroutineScope.launch {
                                                     camYaw.snapTo(nextYaw)
