@@ -44,25 +44,31 @@ internal object AllFoursPelvis {
         val d = -C*y + S*z
         val h = -S*y - C*z
 
-        // Three shears reproduce the rigid pitch at the mount. Let the vertical
-        // shear release independently on the back so it cannot scoop out the spine.
+        // Three shears reproduce the rigid pitch at the mount. Keep wide dorsal
+        // ramps on the back (h > 0) for positive Jacobian, and release the ventral
+        // belly and front-upper-thigh quadrant (d < 0, h < 0) so the lower abdomen
+        // cannot form a hanging pouch and the anterior thighs stay round.
         val influence = ramp(ax, 1.92f, 0.22f)
         val shear = sa/(1f + ca) * influence
+        val ventralD = ramp(h, 0.05f, -0.38f) * ramp(d, 0.10f, -0.85f)
+        val frontThighD = ramp(ax, 0.35f, 0.85f) * ramp(h, 0.10f, -0.40f) * ramp(d, 0.45f, -0.15f)
         var rear = d - shear*h * ramp(h, -2.12f, -0.53f) * ramp(h, 2.5f, 1.45f) *
-            ramp(d, -2.9f, -1f) * ramp(d, 3.3f, 2.08f)
-        val bend = rear * ramp(rear, -1.92f, -0.51f) * ramp(rear, 3.1f, 0.36f)
+            ramp(d, -2.9f, -1f) * ramp(d, 3.3f, 2.08f) * (1f - ventralD) * (1f - frontThighD)
+        val bend = rear * ramp(rear, -0.45f, 0.04f) * ramp(rear, 3.1f, 0.36f)
         val spine = ramp(h, 0.29f, 1.12f) * ramp(rear, 0.70f, -0.42f)
         var height = h + sa*influence*bend * ramp(h, -1.94f, -0.48f) * ramp(h, 2.1f, 0.46f) * (1f - spine)
         height += LIFT * ramp(height, -1.7f, -0.47f) * ramp(height, 1.86f, 0.32f) *
-            ramp(ax, 1.77f, 0.23f) * ramp(abs(rear), 2f, 0.5f)
+            ramp(ax, 1.77f, 0.23f) * ramp(rear, -0.85f, 0.0f) * ramp(rear, 2f, 0.5f)
+        val ventralR = ramp(height, 0.15f, -0.32f) * ramp(rear, 0.05f, -0.85f)
+        val frontThighR = ramp(ax, 0.35f, 0.85f) * ramp(height, 0.10f, -0.40f) * ramp(rear, 0.45f, -0.15f)
         rear -= shear*(height - LIFT) * ramp(height, -1.94f, -0.53f) * ramp(height, 2.5f, 1.45f) *
-            ramp(rear, -2.7f, -1.4f) * ramp(rear, 3.15f, 1.91f)
+            ramp(rear, -2.7f, -1.4f) * ramp(rear, 3.15f, 1.91f) * (1f - ventralR) * (1f - frontThighR)
 
         // Roll the medial thigh inward before advancing the surface. Using the
         // original depth here separates the inner wall from the high point of the hip.
         val roll = (0.534f + 0.19f*ramp(height, 0.50f, -0.85f)) * excess(ax, 0.04f, 0.055f) *
             ramp(ax, 1.89f, 0.77f) * ramp(height, -2.31f, -0.76f) * ramp(height, 1.85f, 0.68f)
-        val u = ax - roll * ramp(rear, 1.55f, -0.16f) * ramp(rear, -2.65f, -0.31f)
+        val u = ax - roll * ramp(rear, 1.55f, -0.16f) * ramp(rear, -0.55f, 0.15f)
 
         // Span the patch and thigh with one gently curved surface. Retain a
         // positive depth slope through the blend for animated and asymmetric poses.
@@ -72,9 +78,10 @@ internal object AllFoursPelvis {
         val medial = ramp(ax, 0.08f, 0.56f) * ramp(ax, 1.23f, 0.70f) *
             ramp(height, -0.80f, -0.12f) * ramp(height, 1.51f, 0.83f) * ramp(rear, -0.76f, 0.105f)
         val leg = (0.16f + 0.215f*ramp(height, 0.49f, -0.58f)) * ramp(ax, 0.27f, 1.17f)
+        val frontThighAdv = ramp(ax, 0.30f, 0.78f) * ramp(height, 0.15f, -0.35f) * ramp(rear, 0.48f, -0.15f)
         rear += (advance + medial*(arc - advance) - leg) * ramp(ax, 2.26f, 0.42f) *
-            ramp(rear, -3f, -0.58f) * ramp(rear, 2.7f, 1.98f) *
-            ramp(height, 2.15f, 0.84f) * ramp(height, -1.91f, -0.30f)
+            ramp(rear, -1.55f, -0.05f) * ramp(rear, 2.7f, 1.98f) *
+            ramp(height, 2.15f, 0.84f) * ramp(height, -1.91f, -0.30f) * (1f - frontThighAdv)
 
         // Carry volume over the sacrum and place the projection on the broad
         // lateral lobes, with a gradual return to the posterior thigh.

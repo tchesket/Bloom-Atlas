@@ -241,6 +241,7 @@ class VulvaGlTextureView(
         val uStretchLoc = GLES20.glGetUniformLocation(programId, "uStretch")
         val uLightModeLoc = GLES20.glGetUniformLocation(programId, "uLightMode")
         val uAllFoursModeLoc = GLES20.glGetUniformLocation(programId, "uAllFoursMode")
+        val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
@@ -1177,6 +1178,9 @@ class VulvaGlTextureView(
         val headOriginalVal = headOriginalUniform(currentDeform, legsMode)
         val allowV81 = legsMode && !currentDeform.betaV5PortraitFace
         val legSh = mesh.legShadowContact
+        val drapeAlphaVal = if (legsMode) {
+            computeDrapeOpacity(camPosOut[0], camPosOut[1], camPosOut[2], currentDeform.allFoursMode)
+        } else 1.0f
 
         fun uploadFrameUniforms(h: ShaderProgramHandles) {
             if (h.uMvpLoc >= 0) GLES20.glUniformMatrix4fv(h.uMvpLoc, 1, false, mvpMatrix, 0)
@@ -1204,6 +1208,7 @@ class VulvaGlTextureView(
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
+            if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
             if (h.uBodyRealismLoc >= 0) GLES20.glUniform1f(h.uBodyRealismLoc, bodyRealismVal)
             if (h.uSoftShouldersLoc >= 0) GLES20.glUniform1f(h.uSoftShouldersLoc, softShouldersVal)
@@ -2177,7 +2182,9 @@ class VulvaGlTextureView(
                 drawMeshList(mesh.blossomEyelidRimMeshes, materialType = 0.0f)
             }
             drawMeshList(mesh.blossomHairMeshes, materialType = 3.0f)
-            drawMeshList(mesh.blossomDrapeMeshes, materialType = 1.0f)
+            if (drapeAlphaVal >= 0.995f) {
+                drawMeshList(mesh.blossomDrapeMeshes, materialType = 1.0f)
+            }
             if (currentDeform.betaRealismEyesAndLashes || currentDeform.betaV4EyesAndEyelids || currentDeform.betaV5PortraitFace || currentDeform.betaV81EyelidAndEyeRealism || currentDeform.betaV82EyelidEyeIntegration || currentDeform.betaV83AnatomicalFaceSculpt || currentDeform.betaV84CraniofacialSdf) {
                 // Pass G: Alpha-feathered 3D upper & lower eyelash fans (depth-tested, no depth write)
                 GLES20.glEnable(GLES20.GL_BLEND)
@@ -2225,6 +2232,16 @@ class VulvaGlTextureView(
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
                 drawMeshList(mesh.blossomCreampieMeshes, materialType = 13.0f)
+                GLES20.glDepthMask(true)
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
+            if (drapeAlphaVal < 0.995f) {
+                // Looking up from beneath the exam table: draw the sheet nearly transparent
+                // over the scene without writing depth so Blossom stays clearly visible through it.
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                GLES20.glDepthMask(false)
+                drawMeshList(mesh.blossomDrapeMeshes, materialType = 1.0f)
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
@@ -2599,6 +2616,29 @@ class VulvaGlTextureView(
             val baseTan = tan(Math.toRadians(DEFAULT_FOV_DEG * 0.5))
             val curTan = tan(Math.toRadians(clamped * 0.5))
             return (baseTan / curTan).toFloat()
+        }
+
+        /**
+         * Computes exam-sheet opacity (`0.06f..1.0f`) from camera height relative to the active
+         * exam table surface. Returns `1.0f` when viewing from above the table and fades smoothly
+         * to `0.06f` (almost completely transparent) when looking upward from beneath the sheet.
+         */
+        internal fun computeDrapeOpacity(
+            camX: Float,
+            camY: Float,
+            camZ: Float,
+            allFoursMode: Boolean
+        ): Float {
+            val heightAboveTable = if (allFoursMode) {
+                val tableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(camY)
+                (tableZ - camZ) * (-BlossomBodyBuilder.ALL_FOURS_UP_Z)
+            } else {
+                val tableZ = BlossomBodyBuilder.mattressSurfaceZ(camY.coerceIn(-7.65f, 8.55f))
+                camZ - tableZ
+            }
+            val t = ((heightAboveTable + 0.30f) / 0.42f).coerceIn(0f, 1f)
+            val smooth = t * t * (3f - 2f * t)
+            return 0.06f + 0.94f * smooth
         }
 
         /**
@@ -3487,20 +3527,26 @@ class VulvaGlTextureView(
                 // can release the vertical component independently.
                 vec4 influence = sin(uAfWarp.x)*afWindow(X,1.92,0.22);
                 vec4 shear = influence/(1.0+cos(uAfWarp.x));
-                vec4 D = depth - afProduct(shear, height, afBand(height,-2.12,-0.53,2.5,1.45),
-                    afBand(depth,-2.9,-1.0,3.3,2.08));
-                vec4 bend = afProduct(D, afBand(D,-1.92,-0.51,3.1,0.36));
+                vec4 ventralD = afProduct(afWindow(height,0.05,-0.38), afWindow(depth,0.10,-0.85));
+                vec4 frontThighD = afProduct(afProduct(afWindow(X,0.35,0.85), afWindow(height,0.10,-0.40)), afWindow(depth,0.45,-0.15));
+                vec4 releaseD = afProduct(afValue(1.0)-ventralD, afValue(1.0)-frontThighD);
+                vec4 D = depth - afProduct(afProduct(shear, height, afBand(height,-2.12,-0.53,2.5,1.45),
+                    afBand(depth,-2.9,-1.0,3.3,2.08)), releaseD);
+                vec4 bend = afProduct(D, afBand(D,-0.45,0.04,3.1,0.36));
                 vec4 spine = afProduct(afWindow(height,0.29,1.12), afWindow(D,0.70,-0.42));
                 vec4 H = height + afProduct(influence, bend, afBand(height,-1.94,-0.48,2.1,0.46),
                     afValue(1.0)-spine);
-                H += uAfWarp.z*afProduct(afWindow(H,-1.7,-0.47), afWindow(H,1.86,0.32),
-                    afWindow(X,1.77,0.23), afWindow(sign(D.x)*D,2.0,0.5));
-                D -= afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
-                    afBand(D,-2.7,-1.4,3.15,1.91));
+                H += uAfWarp.z*afProduct(afBand(H,-1.7,-0.47,1.86,0.32),
+                    afWindow(X,1.77,0.23), afWindow(D,-0.85,0.0), afWindow(D,2.0,0.5));
+                vec4 ventralR = afProduct(afWindow(H,0.15,-0.32), afWindow(D,0.05,-0.85));
+                vec4 frontThighR = afProduct(afProduct(afWindow(X,0.35,0.85), afWindow(H,0.10,-0.40)), afWindow(D,0.45,-0.15));
+                vec4 releaseR = afProduct(afValue(1.0)-ventralR, afValue(1.0)-frontThighR);
+                D -= afProduct(afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
+                    afBand(D,-2.7,-1.4,3.15,1.91)), releaseR);
 
                 vec4 roll = afProduct(afValue(0.534)+0.19*afWindow(H,0.50,-0.85), afExcess(X,0.04,0.055),
                     afWindow(X,1.89,0.77), afBand(H,-2.31,-0.76,1.85,0.68));
-                vec4 U = X - afProduct(roll, afBand(D,1.55,-0.16,-2.65,-0.31));
+                vec4 U = X - afProduct(roll, afBand(D,1.55,-0.16,-0.55,0.15));
 
                 // The two meshes share a single arc through the join. Its
                 // weight uses the original lateral coordinate on both sides.
@@ -3510,8 +3556,9 @@ class VulvaGlTextureView(
                 vec4 medial = afProduct(afBand(X,0.08,0.56,1.23,0.70), afWindow(H,-0.80,-0.12),
                     afWindow(H,1.51,0.83), afWindow(D,-0.76,0.105));
                 vec4 leg = afProduct(afValue(0.16)+0.215*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
-                D += afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
-                    afBand(D,-3.0,-0.58,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30));
+                vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.30,0.78), afWindow(H,0.15,-0.35)), afWindow(D,0.48,-0.15));
+                D += afProduct(afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
+                    afBand(D,-1.55,-0.05,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30)), afValue(1.0)-frontThighAdv);
 
                 H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
                     afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
@@ -3732,6 +3779,7 @@ class VulvaGlTextureView(
             uniform float uStretch;
             uniform float uLightMode;
             uniform float uAllFoursMode;
+            uniform float uDrapeAlpha;
             uniform float uMaterialType;
             uniform vec3 uHairBase;
             uniform vec3 uHairHighlight;
@@ -5561,7 +5609,12 @@ class VulvaGlTextureView(
                                     vec3(0.24, 0.20, 0.23) * clothSheen * clothAo;
                     vec3 drapeMapped = drapeLit / (drapeLit + vec3(0.74));
                     drapeMapped = pow(clamp(drapeMapped * 1.28, 0.0, 1.0), vec3(1.02));
-                    gl_FragColor = vec4(drapeMapped, 1.0);
+                    float drapeAlpha = uDrapeAlpha;
+                    if (drapeAlpha < 0.995) {
+                        // Single-layer fade from beneath so the closed slab does not double-blend
+                        drapeAlpha *= smoothstep(-0.08, 0.12, dot(normalize(vNormal), V));
+                    }
+                    gl_FragColor = vec4(drapeMapped, drapeAlpha);
                     return;
                 }
                 #endif
