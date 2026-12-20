@@ -111,6 +111,7 @@ class BlossomViewportSessionState {
     var showItemsMenu: Boolean by showItemsMenuState
     internal val eyesHeldClosedState = mutableStateOf(false)
     var eyesHeldClosed: Boolean by eyesHeldClosedState
+    var toesTucked by mutableStateOf(false)
     var supportLevel by mutableStateOf(0f)
     internal val allFoursModeState = mutableStateOf(false)
     var allFoursMode: Boolean by allFoursModeState

@@ -1,5 +1,8 @@
 package com.example
 
+import androidx.compose.ui.geometry.Offset
+import com.example.ui.components.FootDrag
+import com.example.ui.components.resolveFootDrag
 import com.example.ui.components.AllFoursSupport
 import com.example.ui.components.AllFoursPelvis
 import com.example.ui.components.AstraOptions
@@ -224,6 +227,71 @@ class BlossomAllFoursTest {
                 assertEquals(0.36f, gap * BlossomBodyBuilder.ALL_FOURS_FWD_Y, 0.002f)
                 val length = if (full) BlossomLegIkRig.FEMUR_LENGTH_FULL else BlossomLegIkRig.FEMUR_LENGTH_UPPER
                 assertEquals(length, (leg.knee - leg.hip).len(), 0.002f)
+            }
+        }
+    }
+
+    @Test
+    fun sideViewPicksBothSupportArmsAndFeet() {
+        for (side in listOf(-1f, 1f)) for (tucked in listOf(false, true)) {
+            val level = if (tucked) -1f else 1f
+            val deform = VulvaDeformationState(allFoursMode = true, supportLevel = level, toesTucked = tucked)
+            val cam = VulvaCamera3D(yawDeg = -side * 78f, pitchDeg = 10f, zoom = 0.10f,
+                targetY = 0f, targetZ = 1f, allFours = true)
+            val projector = BlossomCameraProjector(cam, 1f, level, tucked)
+            fun hit(p: BlossomArmIkRig.Vec3) = BlossomTouchHitResolver.resolveTouchZone(
+                projector.projectUnclamped(p.x, p.y, p.z)!!.toOffset(), cam, 1f, deform, true)
+            val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = level)
+            assertEquals(if (side < 0) "LEFT_HAND" else "RIGHT_HAND", hit(arm.elbow).zone.name)
+            val pair = BlossomLegIkRig.solveLegPairIk(0f, 0f, 0f, 0f, allFoursMode = true, toesTucked = tucked)
+            val leg = if (side < 0f) pair.left else pair.right
+            val foot = hit(leg.ankle + leg.poseFoot.axisY * 0.86f)
+            assertTrue("Side $side tucked $tucked got $foot", foot.isLowerLegFoot)
+            assertTrue(foot.legExtendScreenDir.getDistance() > 0.01f)
+        }
+    }
+
+    @Test
+    fun footDragsUseViewDirectionAndIgnoreJitter() {
+        fun drag(x: Float, y: Float) = resolveFootDrag(Offset(x,y), Offset(0.02f,-0.2f), 720f, 800f, 12f)
+        assertEquals(FootDrag.Tuck, drag(4f,-80f))
+        assertEquals(FootDrag.Release, drag(-4f,80f))
+        assertEquals(FootDrag.Pending, drag(1f,3f))
+        assertEquals(FootDrag.Spread, drag(72f,4f))
+    }
+
+    @Test
+    fun tuckedStanceHoldsKneesDownAndRaisesHeels() {
+        val pair = BlossomLegIkRig.solveLegPairIk(-1f, 1f, 0f, 0f, allFoursMode = true,
+            useFullFrontThigh = true, toesTucked = true)
+        assertEquals(1.39f, pair.right.knee.x + pair.left.knee.x, 0.01f)
+        for (leg in listOf(pair.left, pair.right)) {
+            fun gap(p: BlossomArmIkRig.Vec3) =
+                (BlossomBodyBuilder.allFoursTableSurfaceZ(p.y) - p.z) * BlossomBodyBuilder.ALL_FOURS_FWD_Y
+            assertEquals(0.36f, gap(leg.knee), 0.002f)
+            assertEquals(1.12f, gap(leg.ankle), 0.002f)
+            assertEquals(0f, gap(leg.ankle + leg.poseFoot.axisY * 1.12f), 0.002f)
+            assertEquals(BlossomLegIkRig.SHIN_LENGTH, (leg.ankle - leg.knee).len(), 0.002f)
+            assertEquals(gap(leg.hip) + AllFoursSupport.TUCK_LIFT, gap(AllFoursSupport.lifted(leg.hip)), 0.002f)
+        }
+    }
+
+    @Test
+    fun handsAndTuckedToesContactTheTableAtBothSupportLimits() {
+        val scene = VulvaAnatomySceneMesh()
+        for (level in listOf(1f, -1f, 0f)) {
+            scene.update(VulvaDeformationState(allFoursMode = true, astra = AstraOptions.ALL,
+                toesTucked = true, supportLevel = level, betaRealismFullFrontThigh = true), includeLithotomyBody = true)
+            for (mesh in listOf(scene.blossomHandsMesh, scene.blossomToesMesh, scene.blossomBodyMesh)) {
+                var minGap = Float.POSITIVE_INFINITY
+                val v = mesh.vertexBuffer
+                for (i in 0 until mesh.vertexCount) {
+                    val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                    val point = BlossomArmIkRig.Vec3(v[k], v[k+1], v[k+2])
+                    val p = AllFoursSupport.posed(point, level)
+                    minGap = minOf(minGap, BlossomBodyBuilder.allFoursTableSurfaceZ(p.y) - p.z)
+                }
+                assertTrue("Contact gap $minGap at $level", minGap in -0.002f..0.04f)
             }
         }
     }

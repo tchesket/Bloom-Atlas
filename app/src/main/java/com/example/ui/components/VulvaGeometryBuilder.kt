@@ -336,6 +336,7 @@ data class VulvaDeformationState(
     val clitoralRubRadiusScale: Float = 0f,
     val astra: AstraOptions = AstraOptions(),
     /** Examination position: false = On Back (supine lithotomy default), true = All Fours (hands & knees). */
+    val toesTucked: Boolean = false,
     val supportLevel: Float = 0f,
     val allFoursMode: Boolean = false
 )
@@ -562,6 +563,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBetaRealismDistributedGlutealVolume: Boolean? = null
     private var lastAppliedArmJointVolumePreservation: Boolean? = null
     private val mattressContact: BlossomMattressContact
+    private var lastToesTucked = false
     private var lastSupportLevel = 0f
     private var lastAppliedAllFoursMode: Boolean = false
     private var lastAppliedDiagWeightHeatmap: Boolean = false
@@ -2533,7 +2535,7 @@ class VulvaAnatomySceneMesh(
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend
-            val legsChanged = contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
+            val legsChanged = state.toesTucked != lastToesTucked || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
                 gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged ||
@@ -2612,6 +2614,7 @@ class VulvaAnatomySceneMesh(
                     inferomedialGlutealVolumeStrength = effInfGluteVolStrength,
                     useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
                     diagDeformStage = effDiagDeformStage,
+                    toesTucked = state.toesTucked,
                     allFoursMode = state.allFoursMode
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
@@ -2758,6 +2761,7 @@ class VulvaAnatomySceneMesh(
                         useFullFrontThigh = state.betaRealismFullFrontThigh,
                         leftExtend = state.leftLegExtend,
                         rightExtend = state.rightLegExtend,
+                        toesTucked = state.toesTucked,
                         allFoursMode = state.allFoursMode
                     )
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
@@ -3164,6 +3168,7 @@ class VulvaAnatomySceneMesh(
                             useFullFrontThigh = state.betaRealismFullFrontThigh,
                             leftExtend = state.leftLegExtend,
                             rightExtend = state.rightLegExtend,
+                            toesTucked = state.toesTucked,
                             allFoursMode = state.allFoursMode
                         )
                     } else {
@@ -3300,6 +3305,7 @@ class VulvaAnatomySceneMesh(
                 }
                 lastAppliedBraShow = state.showBra
             }
+            lastToesTucked = state.toesTucked
             lastSupportLevel = state.supportLevel
             lastAppliedAllFoursMode = state.allFoursMode
         } else {

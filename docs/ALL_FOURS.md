@@ -19,3 +19,12 @@ Added regression samples at three heights and below the hip. At seven horizontal
 The earlier mean inset missed a narrow ridge. Split the central pitch into three shears to release the lower back, roll the inner thigh using its depth before translation, and blend both meshes through one arc. Peak projection now falls on the broad hip. Shared shading normals soften the transition across the different mesh densities. On Back bypasses the correction.
 
 Replaced fixed join probes with posed profiles across five heights, the thigh and the lower back. Checked low, level and high projections, four leg settings, CPU/GPU agreement, triangle orientation and GLES shader linkage. The narrow stance still has the steepest transition. Device appearance and frame time remain unverified.
+
+## 6.3-Astra controls
+
+- Drag either arm vertically to adjust both shoulders. Release to hold the height. In Quick Poses, tap Extended arms or Rest on forearms again to return to the middle position.
+- Drag each knee sideways to adjust its position independently. Kneeling travel is 20% wider than before.
+- Drag either foot toward its knee to tuck both feet, or away to release them. Use a side view if the knee and ankle overlap. The Tuck toes button also switches stance.
+- Tucking keeps the knees down, raises the heels and adds a small hip lift. Lateral knee travel is 50% wider than the original range.
+
+Check the hip contours under both lighting presets and test arm and foot drags from both sides on a device. The focused JVM tests cover geometry and gesture calculations.

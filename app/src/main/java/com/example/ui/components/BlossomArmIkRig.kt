@@ -190,7 +190,15 @@ internal object BlossomArmIkRig {
         val fromPose: BlossomArmPose = BlossomArmPose.REST,
         val poseTransition: Float = 1f,
         val isAllFours: Boolean = false
-    )
+    ) {
+        // The wrist and hand frame are in torso space. Clip against the table
+        // in that same space before the renderer applies the support angle.
+        fun tableLimitZ(y: Float, padding: Float): Float {
+            val n = poseHand.axisZ
+            val clearance = (0.125f - padding) * BlossomBodyBuilder.ALL_FOURS_FWD_Y
+            return wrist.z + (-clearance - n.y * (y - wrist.y)) / n.z
+        }
+    }
 
     internal data class FingerFlexPose(
         val mcpFlexRad: Float,
@@ -2963,6 +2971,7 @@ internal object BlossomArmIkRig {
 
             val invNLen = 1f / sqrt(outNx * outNx + outNy * outNy + outNz * outNz).coerceAtLeast(1e-5f)
             val dst = bIdx[k] * stride
+            if (sol.isAllFours) outPz = min(outPz, sol.tableLimitZ(outPy, 0.018f))
             bData[dst] = outPx; bData[dst + 1] = outPy; bData[dst + 2] = outPz
             bData[dst + 3] = outNx * invNLen; bData[dst + 4] = outNy * invNLen; bData[dst + 5] = outNz * invNLen
         }

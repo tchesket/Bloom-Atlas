@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import kotlin.math.abs
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -87,7 +88,8 @@ internal data class ProjectedScreenPoint(
 internal class BlossomCameraProjector(
     cam: VulvaCamera3D,
     aspect: Float,
-    private val supportLevel: Float = 0f
+    private val supportLevel: Float = 0f,
+    private val toesTucked: Boolean = false
 ) {
     private val safeAspect = aspect.coerceAtLeast(0.1f)
     private val fov = cam.fovDeg.coerceIn(VulvaGlTextureView.MIN_FOV_DEG, VulvaGlTextureView.MAX_FOV_DEG)
@@ -177,7 +179,10 @@ internal class BlossomCameraProjector(
      */
     fun projectUnclamped(wx: Float, wy: Float, wz: Float): ProjectedScreenPoint? {
         val dx = wx - eyeX
-        val support = if (supportLevel != 0f) AllFoursSupport.posed(BlossomArmIkRig.Vec3(wx, wy, wz), supportLevel) else null
+        val support = if (supportLevel != 0f || toesTucked) {
+            val p = BlossomArmIkRig.Vec3(wx, wy, wz)
+            AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel)
+        } else null
         val dy = (support?.y ?: wy) - eyeY
         val dz = (support?.z ?: wz) - eyeZ
 
@@ -266,7 +271,8 @@ internal object BlossomTouchHitResolver {
         deform: VulvaDeformationState,
         showFullBody: Boolean
     ): TouchHitResult {
-        val projector = BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f)
+        val projector = BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f,
+            deform.allFoursMode && deform.toesTucked)
 
         // 1. PRIORITY 1 — Snug 3D-Projected Vulva Ellipse (+ modest finger-friendly margin)
         val vulvaFrame = buildProjectedVulvaFrame(projector, deform)
@@ -281,7 +287,11 @@ internal object BlossomTouchHitResolver {
             val uHit = (relX * vulvaFrame.dirX.x + relY * vulvaFrame.dirX.y) / vulvaFrame.hitRx
             val vHit = (relX * vulvaFrame.dirY.x + relY * vulvaFrame.dirY.y) / vulvaFrame.hitRy
             vulvaHitDistSq = uHit * uHit + vHit * vHit
-            if (vulvaHitDistSq <= 1.0f) {
+            // In side views both projected axes can become parallel. Bound the
+            // hit area so the resulting strip cannot capture distant feet or arms.
+            val withinBounds = !deform.allFoursMode || relX*relX + relY*relY <=
+                vulvaFrame.hitRx*vulvaFrame.hitRx + vulvaFrame.hitRy*vulvaFrame.hitRy
+            if (withinBounds && vulvaHitDistSq <= 1.0f) {
                 vulvaHitCandidate = TouchHitResult(
                     zone = TouchTargetZone.VULVA,
                     vulvaLocalNorm = vulvaFrame.screenToLocalNorm(rawScreenNorm),
@@ -423,6 +433,7 @@ internal object BlossomTouchHitResolver {
                 useFullFrontThigh = deform.betaRealismFullFrontThigh,
                 leftExtend = deform.leftLegExtend,
                 rightExtend = deform.rightLegExtend,
+                toesTucked = deform.toesTucked,
                 allFoursMode = deform.allFoursMode
             )
         } else null
@@ -440,7 +451,7 @@ internal object BlossomTouchHitResolver {
             }
             return TouchHitResult(
                 zone = if (isLeft) TouchTargetZone.LEFT_LEG else TouchTargetZone.RIGHT_LEG,
-                isLowerLegFoot = if (deform.allFoursMode) false else chosen.isLowerLegFoot,
+                isLowerLegFoot = chosen.isLowerLegFoot,
                 legExtendScreenDir = extendDir
             )
         }
@@ -710,10 +721,16 @@ internal object BlossomTouchHitResolver {
             tsZ = sol.hip.z + (sol.knee.z - sol.hip.z) * 0.26f
             knX = sol.knee.x; knY = sol.knee.y; knZ = sol.knee.z
             anX = sol.ankle.x; anY = sol.ankle.y; anZ = sol.ankle.z
-            toX = sol.poseFoot.origin.x + sol.poseFoot.axisY.x * 0.72f
-            toY = sol.poseFoot.origin.y + sol.poseFoot.axisY.y * 0.72f
-            toZ = sol.poseFoot.origin.z + sol.poseFoot.axisY.z * 0.72f
-            extendScreenDir = Offset(0f, 1f)
+            val reach = if (sol.toesTucked) 1.08f else if (deform.allFoursMode) 1.24f else 0.72f
+            val roll = if (sol.toesTucked) 0.38f else 0f
+            toX = sol.poseFoot.origin.x + sol.poseFoot.axisY.x * reach + sol.poseFoot.axisZ.x * roll
+            toY = sol.poseFoot.origin.y + sol.poseFoot.axisY.y * reach + sol.poseFoot.axisZ.y * roll
+            toZ = sol.poseFoot.origin.z + sol.poseFoot.axisY.z * reach + sol.poseFoot.axisZ.z * roll
+            extendScreenDir = if (deform.allFoursMode) {
+                val knee = projector.projectUnclamped(knX, knY, knZ)
+                val ankle = projector.projectUnclamped(anX, anY, anZ)
+                if (knee != null && ankle != null) knee.toOffset() - ankle.toOffset() else Offset.Zero
+            } else Offset(0f, 1f)
         } else {
             val spread = if (isLeft) deform.leftLegSpread else deform.rightLegSpread
             // Legacy transform fallback (preserves exact compatibility for non-IK unit tests)
@@ -779,7 +796,7 @@ internal object BlossomTouchHitResolver {
         )
         val dLower = minOf(dShin, dFoot)
         return if (dLower <= dThigh) {
-            LegCapsuleHit(dist = dLower, isLowerLegFoot = true, extendScreenDir = extendScreenDir)
+            LegCapsuleHit(dist = dLower, isLowerLegFoot = !deform.allFoursMode || dFoot <= dShin, extendScreenDir = extendScreenDir)
         } else {
             LegCapsuleHit(dist = dThigh, isLowerLegFoot = false, extendScreenDir = extendScreenDir)
         }
@@ -833,4 +850,19 @@ internal object BlossomTouchHitResolver {
         val ry = (projector.projectRadiusY(rWorld, depth) * 1.04f + 0.010f).coerceIn(0.026f, 0.24f)
         return hypot((touch.x - cx) / rx, (touch.y - cy) / ry)
     }
+}
+
+internal enum class FootDrag { Pending, Spread, Tuck, Release }
+
+// Classify once in pixels so aspect ratio and camera orbit do not invert the gesture.
+internal fun resolveFootDrag(delta: Offset, towardKnee: Offset, width: Float, height: Float, slop: Float): FootDrag {
+    val axis = Offset(towardKnee.x * width, towardKnee.y * height)
+    val length = axis.getDistance()
+    if (delta.getDistance() < slop) return FootDrag.Pending
+    if (length < slop) return FootDrag.Spread
+    val along = (delta.x * axis.x + delta.y * axis.y) / length
+    val across = (delta.x * axis.y - delta.y * axis.x) / length
+    if (abs(along) < abs(across) * 1.5f) return FootDrag.Spread
+    if (abs(along) < maxOf(slop * 2f, minOf(width, height) * 0.055f)) return FootDrag.Pending
+    return if (along > 0f) FootDrag.Tuck else FootDrag.Release
 }

@@ -1209,7 +1209,8 @@ class VulvaGlTextureView(
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             val support = if (legsMode && currentDeform.allFoursMode) currentDeform.supportLevel else 0f
-            GLES20.glUniform2f(h.uSupportLoc, AllFoursSupport.spine(support), AllFoursSupport.neck(support))
+            GLES20.glUniform3f(h.uSupportLoc, AllFoursSupport.spine(support), AllFoursSupport.neck(support),
+                if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1775,7 +1776,7 @@ class VulvaGlTextureView(
                         glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
                     currentDeform.supportLevel != 0f && (glMesh === mesh.blossomPalmsMesh ||
                         glMesh === mesh.blossomHandsMesh || materialType == 4f) -> 4
-                    materialType != 1f && currentDeform.supportLevel != 0f -> 3
+                    materialType != 1f && (currentDeform.supportLevel != 0f || currentDeform.toesTucked) -> 3
                     else -> 0
                 }
                 // A deformed mesh can extend beyond its unposed bounding box.
@@ -3447,7 +3448,7 @@ class VulvaGlTextureView(
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
-            uniform vec2 uSupport;
+            uniform vec3 uSupport;
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3711,11 +3712,19 @@ class VulvaGlTextureView(
                 }
 
                 if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) alignPelvis(pos, nrm);
-                if (uAfWarp.w > 0.5 && uSupport.x != 0.0) {
+                if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;
                     vec2 n = basis*nrm.yz;
                     float f = p.x;
+                    if (uSupport.z > 0.0) {
+                        vec4 lift = uSupport.z * afProduct(
+                            afBand(vec4(f,1.0,0.0,0.0),-3.1,-2.0,2.65,0.75),
+                            afWindow(vec4(p.y,0.0,1.0,0.0),-2.95,-0.85));
+                        p.y += lift.x;
+                        n.y /= 1.0 + lift.z;
+                        n.x -= lift.y*n.y;
+                    }
                     if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
                     supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0);
                     pos.yz = basis*p;

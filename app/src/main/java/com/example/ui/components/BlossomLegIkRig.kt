@@ -126,7 +126,8 @@ internal object BlossomLegIkRig {
         val isRestPose: Boolean,
         val contactCompress: FloatArray,
         val contactDirToOther: Vec3,
-        val isAllFours: Boolean = false
+        val isAllFours: Boolean = false,
+        val toesTucked: Boolean = false
     )
 
     internal data class LegPairIkSolution(
@@ -183,6 +184,10 @@ internal object BlossomLegIkRig {
                 val kneeTableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(ky)
                 val kneeClearance = max(0f, (kneeTableZ - (sol.knee.z + 0.36f)) * 0.972f)
 
+                if (sol.toesTucked) {
+                    val toe = sol.ankle + sol.poseFoot.axisY * 1.12f + sol.poseFoot.axisZ * 0.33f
+                    return floatArrayOf(kx, ky, kneeClearance, sol.poseFoot.axisZ.x, toe.x, toe.y, 0f, sol.poseFoot.axisZ.y)
+                }
                 val cx = sol.knee.x * 0.42f + sol.ankle.x * 0.58f
                 val cy = sol.knee.y * 0.42f + sol.ankle.y * 0.58f
                 val cz = sol.knee.z * 0.42f + sol.ankle.z * 0.58f
@@ -809,7 +814,8 @@ internal object BlossomLegIkRig {
         kneeShift: Float,
         tremor: Float,
         useUpperThighPivot: Boolean,
-        useFullFrontThigh: Boolean
+        useFullFrontThigh: Boolean,
+        toesTucked: Boolean
     ): SideLegIkSolution {
         val hip = when {
             useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
@@ -834,14 +840,15 @@ internal object BlossomLegIkRig {
 
         val m = BlossomBodyBuilder.ALL_FOURS_TABLE_SLOPE
         val kneePadZ = 0.36f / (-BlossomBodyBuilder.ALL_FOURS_UP_Z) // ~0.370f along Z
-        val anklePadZ = 0.25f / (-BlossomBodyBuilder.ALL_FOURS_UP_Z) // ~0.257f along Z
+        val anklePadZ = (if (toesTucked) 1.12f else 0.25f) / (-BlossomBodyBuilder.ALL_FOURS_UP_Z)
 
         // Solve exact knee point on the All-Fours table plane: |K - H| == femurLen
         // A wider base puts the thighs on an outward slope. Keep the narrow end
         // of the control and solve both bone chains against the table as before.
         // Scale travel about neutral, preserving the input range and all saved presets.
-        val supportedWidth = 1.56f + 1.20f * spread * (1.14f - 0.84f * spread)
-        val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(0.74f, 2.13f)
+        val travel = if (toesTucked) 1.50f else 1.20f
+        val supportedWidth = 1.56f + travel * spread * (1.14f - 0.84f * spread)
+        val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(if (toesTucked) 0.65f else 0.74f, if (toesTucked) 2.27f else 2.13f)
         val kneeX = side * kneeAx
         val dxH = kneeX - hip.x
         // Z(y) = ALL_FOURS_TABLE_Z0 - kneePadZ + m * (y - 0.72f)
@@ -868,7 +875,7 @@ internal object BlossomLegIkRig {
         }
 
         // Solve exact ankle point behind the knee on the All-Fours table plane: |A - K| == SHIN_LENGTH
-        val ankleAx = (1.02f + spread * 0.576f + ks * 0.22f).coerceIn(0.58f, 1.62f)
+        val ankleAx = (1.02f + spread * (if (toesTucked) 0.82f else 0.576f) + ks * 0.22f).coerceIn(0.58f, 1.62f)
         val ankleX = side * ankleAx
         val dxK = ankleX - posedKnee.x
         val zAnkleAtKneeY = BlossomBodyBuilder.allFoursTableSurfaceZ(posedKnee.y) - anklePadZ
@@ -894,7 +901,10 @@ internal object BlossomLegIkRig {
         val tableUp = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
         val tableDown = Vec3(0f, -BlossomBodyBuilder.ALL_FOURS_UP_Y, -BlossomBodyBuilder.ALL_FOURS_UP_Z)
         val footY = (shinDir + tableUp * 0.10f).normalized()
-        val poseFoot = buildBoneFrame(posedAnkle, footY, tableDown)
+        val poseFoot = if (toesTucked) {
+            // Metatarsals point down, the dorsum faces the knee.
+            buildBoneFrame(posedAnkle, tableDown, shinDir * -1f)
+        } else buildBoneFrame(posedAnkle, footY, tableDown)
 
         return SideLegIkSolution(
             side = side,
@@ -913,7 +923,8 @@ internal object BlossomLegIkRig {
             isRestPose = false,
             contactCompress = FloatArray(CONTACT_STATION_U.size),
             contactDirToOther = Vec3(-side, 0f, 0f),
-            isAllFours = true
+            isAllFours = true,
+            toesTucked = toesTucked
         )
     }
 
@@ -935,7 +946,8 @@ internal object BlossomLegIkRig {
         useFullFrontThigh: Boolean = false,
         leftExtend: Float = 0f,
         rightExtend: Float = 0f,
-        allFoursMode: Boolean = false
+        allFoursMode: Boolean = false,
+        toesTucked: Boolean = false
     ): LegPairIkSolution {
         if (allFoursMode) {
             // The short legacy supine pivot reaches the table only at neutral.
@@ -947,8 +959,8 @@ internal object BlossomLegIkRig {
                 else -> CONTACT_STATION_U
             }
             val stationR = if (useFullFrontThigh) CONTACT_STATION_RADIUS_FULL_FRONT else CONTACT_STATION_RADIUS
-            val lSol = solveAllFoursLegSide(-1f, leftSpread, leftKneeShift, leftTremor, effectiveUpper, useFullFrontThigh)
-            val rSol = solveAllFoursLegSide(+1f, rightSpread, rightKneeShift, rightTremor, effectiveUpper, useFullFrontThigh)
+            val lSol = solveAllFoursLegSide(-1f, leftSpread, leftKneeShift, leftTremor, effectiveUpper, useFullFrontThigh, toesTucked)
+            val rSol = solveAllFoursLegSide(+1f, rightSpread, rightKneeShift, rightTremor, effectiveUpper, useFullFrontThigh, toesTucked)
             val minSep = measureMinSurfaceSeparation(lSol, rSol, stationU, stationR)
             return LegPairIkSolution(lSol, rSol, minSep, 0f, isAllFours = true)
         }
@@ -2931,6 +2943,7 @@ internal object BlossomLegIkRig {
             } else if (wFoot >= 0.999f) {
                 // Pure foot/heel region: rigid cushion-grounded foot transform
                 BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFoot, sol.poseFoot, x, y, z, nx, ny, nz, tmp6)
+                if (sol.toesTucked) tuckForefoot(sol.poseFoot, tmp6)
                 outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             } else if (wShin <= 0.001f && wFoot <= 0.001f) {
@@ -3190,6 +3203,7 @@ internal object BlossomLegIkRig {
                 tData[dst + 3] = nx; tData[dst + 4] = ny; tData[dst + 5] = nz
             } else {
                 BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFoot, sol.poseFoot, x, y, z, nx, ny, nz, tmp6)
+                if (sol.toesTucked) tuckForefoot(sol.poseFoot, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
                 tData[dst] = tmp6[0]
@@ -3235,6 +3249,7 @@ internal object BlossomLegIkRig {
                 nData[dst + 3] = nx; nData[dst + 4] = ny; nData[dst + 5] = nz
             } else {
                 BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFoot, sol.poseFoot, x, y, z, nx, ny, nz, tmp6)
+                if (sol.toesTucked) tuckForefoot(sol.poseFoot, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
                 nData[dst] = tmp6[0]
@@ -4562,4 +4577,34 @@ internal object BlossomLegIkRig {
             rightKneeShiftScale = 1f - 0.82f * rBlend
         )
     }
+    // Sweep skin, toes and nails around the same ball of the foot. The arc
+    // ends tangent to the cushion so distal pads lie flat without shearing.
+    private fun tuckForefoot(frame: OrthoFrame, v: FloatArray) {
+        val y = frame.axisY
+        val z = frame.axisZ
+        val dx = v[0] - frame.origin.x
+        val dy = v[1] - frame.origin.y
+        val dz = v[2] - frame.origin.z
+        val along = dx*y.x + dy*y.y + dz*y.z - 0.77f
+        if (along <= 0f) return
+        val depth = dx*z.x + dy*z.y + dz*z.z
+        val radius = 0.205f
+        val angle = min(along / radius, 1.5707963f)
+        val c = cos(angle)
+        val s = sin(angle)
+        val u = (radius - depth)*s - along
+        val w = (radius - depth)*(1f - c) + (along - radius*angle)
+        v[0] += u*y.x + w*z.x
+        v[1] += u*y.y + w*z.y
+        v[2] += u*y.z + w*z.z
+        val ny = v[3]*y.x + v[4]*y.y + v[5]*y.z
+        val nz = v[3]*z.x + v[4]*z.y + v[5]*z.z
+        val tangent = if (c > 0f) ny * radius / (radius - depth).coerceAtLeast(0.05f) else ny
+        val a = tangent*c - nz*s - ny
+        val b = tangent*s + nz*c - nz
+        v[3] += a*y.x + b*z.x
+        v[4] += a*y.y + b*z.y
+        v[5] += a*y.z + b*z.z
+    }
+
 }

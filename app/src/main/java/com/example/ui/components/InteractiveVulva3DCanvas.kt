@@ -1041,6 +1041,7 @@ private data class Pointer3DTrack(
     val vulvaFrame: ProjectedVulvaFrame? = null,
     val isLowerMouthChin: Boolean = false,
     val isLowerLegFoot: Boolean = false,
+    var footDrag: FootDrag = FootDrag.Pending,
     var armDragging: Boolean = false,
     val legExtendScreenDir: Offset = Offset(0f, 1f),
     var lastSnappedArmPose: BlossomArmPose? = null,
@@ -2005,6 +2006,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { rightGluteY.animateTo(0f, gluteSpring) }
         // Only reset legs & head pose when explicitly requested (e.g., Reset button) — they are positional, not elastic
         if (resetLegs) {
+            sessionState.toesTucked = false
             sessionState.supportLevel = 0f
             clitoralRubRadiusScaleState.floatValue = 0f
             val positionalSpring = spring<Float>(
@@ -2151,6 +2153,7 @@ fun InteractiveVulva3DCanvas(
                 leftLegSpread.snapTo(clampedL)
                 rightLegSpread.snapTo(clampedR)
             }
+            sessionState.toesTucked = false
             sessionState.supportLevel = 0f
             allFoursMode = true
             hasManualCameraAdjustment = false
@@ -7530,6 +7533,7 @@ fun InteractiveVulva3DCanvas(
                                                 creampiePhase = creampiePhase.floatValue,
                                                 penisSpurtT = penisSpurtT.floatValue,
                                                 showBra = showBra,
+                                                toesTucked = latestAllFoursMode && sessionState.toesTucked,
                                                 supportLevel = if (latestAllFoursMode) sessionState.supportLevel else 0f,
                                                 allFoursMode = latestAllFoursMode && latestShowFullBody
                                             ).also { cachedLiveDeform = it }
@@ -7718,6 +7722,17 @@ fun InteractiveVulva3DCanvas(
                                                 val rawDy = (pos.y - existing.lastPos.y) / h
                                                 existing.lastPos = pos
 
+                                                val footGesture = latestAllFoursMode && existing.isLowerLegFoot
+                                                if (footGesture && existing.footDrag == FootDrag.Pending) {
+                                                    existing.footDrag = resolveFootDrag(pos - existing.startPos,
+                                                        existing.legExtendScreenDir, w, h, handDragSlopPx)
+                                                    when (existing.footDrag) {
+                                                        FootDrag.Tuck -> sessionState.toesTucked = true
+                                                        FootDrag.Release -> sessionState.toesTucked = false
+                                                        else -> Unit
+                                                    }
+                                                }
+
                                                 when (existing.zone) {
                                                     TouchTargetZone.NONE -> {
                                                         // Ignored non-interactive touch (zero tissue stretch, zero haptics) unless it holds the plug
@@ -7780,7 +7795,8 @@ fun InteractiveVulva3DCanvas(
                                                     TouchTargetZone.LEFT_LEG -> {
                                                         val legGain = (1.55f / zoomScale.coerceAtLeast(0.16f)).coerceIn(2.4f, 8.0f)
                                                         if (latestAllFoursMode) {
-                                                            val afSign = if (cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            val lateral = !footGesture || existing.footDrag == FootDrag.Spread
+                                                            val afSign = if (!lateral) 0f else if (cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
                                                             dLeftLeg += (-rawDx * afSign) * (legGain * 0.85f)
                                                         } else if (existing.isLowerLegFoot) {
                                                             val dir = existing.legExtendScreenDir
@@ -7809,7 +7825,8 @@ fun InteractiveVulva3DCanvas(
                                                     TouchTargetZone.RIGHT_LEG -> {
                                                         val legGain = (1.55f / zoomScale.coerceAtLeast(0.16f)).coerceIn(2.4f, 8.0f)
                                                         if (latestAllFoursMode) {
-                                                            val afSign = if (cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            val lateral = !footGesture || existing.footDrag == FootDrag.Spread
+                                                            val afSign = if (!lateral) 0f else if (cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
                                                             dRightLeg += (rawDx * afSign) * (legGain * 0.85f)
                                                         } else if (existing.isLowerLegFoot) {
                                                             val dir = existing.legExtendScreenDir
@@ -8652,6 +8669,13 @@ fun InteractiveVulva3DCanvas(
                                         onClick = { sessionState.supportLevel = if (sessionState.supportLevel == -1f) 0f else -1f },
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    MovementChoicePill(
+                                        label = "Tuck toes",
+                                        selected = sessionState.toesTucked,
+                                        tag = "movements_tuck_toes",
+                                        onClick = { sessionState.toesTucked = !sessionState.toesTucked },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                     val kneesNarrow = leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
                                     val kneesWide = leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
                                     Row(
@@ -8686,7 +8710,7 @@ fun InteractiveVulva3DCanvas(
                                         )
                                     }
                                     Text(
-                                        text = "Drag either arm up or down to change height. Release to hold. Drag knees sideways to adjust stance.",
+                                        text = "Drag either arm up or down to change height. Release to hold. Drag knees sideways to adjust stance. Drag either foot toward the knees to tuck both feet or away to release.",
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
                                         color = Color(0xFFE7BDC6).copy(alpha = 0.82f),
                                         modifier = Modifier.padding(top = 2.dp)
@@ -11285,6 +11309,7 @@ private fun BlossomGlViewportSync(
         creampiePhase = animatables.creampiePhase.floatValue,
         penisSpurtT = animatables.penisSpurtT.floatValue,
         showBra = sessionState.showBra,
+        toesTucked = activeAllFours && sessionState.toesTucked,
         supportLevel = if (activeAllFours) sessionState.supportLevel else 0f,
         allFoursMode = activeAllFours
     )

@@ -6,6 +6,7 @@ import kotlin.math.sin
 
 /** Table coordinates, shared with supportBend in the vertex shader. */
 internal object AllFoursSupport {
+    const val TUCK_LIFT = 0.10f
     private const val C = BlossomBodyBuilder.ALL_FOURS_FWD_Y
     private const val S = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
     fun spine(level: Float) = if (level < 0f) 0.455f * level.coerceAtLeast(-1f) else 0.13f * level.coerceAtMost(1f)
@@ -22,6 +23,13 @@ internal object AllFoursSupport {
         val c = cos(radians) - 1f
         val s = sin(radians)
         return Vec3(p.x, p.y + c*y + s*z, p.z + c*z - s*y)
+    }
+
+    fun lifted(p: Vec3): Vec3 {
+        val f = C*p.y - S*p.z
+        val h = -S*p.y - C*p.z
+        val lift = TUCK_LIFT * ramp((f+3.1f)/1.1f) * ramp((2.65f-f)/1.9f) * ramp((h+2.95f)/2.1f)
+        return Vec3(p.x, p.y - S*lift, p.z - C*lift)
     }
 
     fun posed(p: Vec3, level: Float): Vec3 {
