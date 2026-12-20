@@ -214,6 +214,21 @@ class BlossomAllFoursTest {
     }
 
     @Test
+    fun asymmetricKneesGainTravelAndStayOnTable() {
+        for (full in listOf(false, true)) {
+            val pair = BlossomLegIkRig.solveLegPairIk(-1f, 1f, 0f, 0f,
+                allFoursMode = true, useFullFrontThigh = full)
+            assertEquals(1.11f, pair.right.knee.x + pair.left.knee.x, 0.01f)
+            for (leg in listOf(pair.left, pair.right)) {
+                val gap = BlossomBodyBuilder.allFoursTableSurfaceZ(leg.knee.y) - leg.knee.z
+                assertEquals(0.36f, gap * BlossomBodyBuilder.ALL_FOURS_FWD_Y, 0.002f)
+                val length = if (full) BlossomLegIkRig.FEMUR_LENGTH_FULL else BlossomLegIkRig.FEMUR_LENGTH_UPPER
+                assertEquals(length, (leg.knee - leg.hip).len(), 0.002f)
+            }
+        }
+    }
+
+    @Test
     fun supportTracksTableAndKeepsBothArmsInReach() {
         for (side in listOf(-1f, 1f)) for (level in (-10..10).map { it * 0.1f }) {
             val sol = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = level)

@@ -839,8 +839,9 @@ internal object BlossomLegIkRig {
         // Solve exact knee point on the All-Fours table plane: |K - H| == femurLen
         // A wider base puts the thighs on an outward slope. Keep the narrow end
         // of the control and solve both bone chains against the table as before.
-        val supportedWidth = 1.56f + spread * (1.14f - 0.84f * spread)
-        val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(0.74f, 1.95f)
+        // Scale travel about neutral, preserving the input range and all saved presets.
+        val supportedWidth = 1.56f + 1.20f * spread * (1.14f - 0.84f * spread)
+        val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(0.74f, 2.13f)
         val kneeX = side * kneeAx
         val dxH = kneeX - hip.x
         // Z(y) = ALL_FOURS_TABLE_Z0 - kneePadZ + m * (y - 0.72f)
@@ -867,7 +868,7 @@ internal object BlossomLegIkRig {
         }
 
         // Solve exact ankle point behind the knee on the All-Fours table plane: |A - K| == SHIN_LENGTH
-        val ankleAx = (1.02f + spread * 0.48f + ks * 0.22f).coerceIn(0.58f, 1.62f)
+        val ankleAx = (1.02f + spread * 0.576f + ks * 0.22f).coerceIn(0.58f, 1.62f)
         val ankleX = side * ankleAx
         val dxK = ankleX - posedKnee.x
         val zAnkleAtKneeY = BlossomBodyBuilder.allFoursTableSurfaceZ(posedKnee.y) - anklePadZ
@@ -937,7 +938,9 @@ internal object BlossomLegIkRig {
         allFoursMode: Boolean = false
     ): LegPairIkSolution {
         if (allFoursMode) {
-            val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
+            // The short legacy supine pivot reaches the table only at neutral.
+            // Use the upper pivot for kneeling when the full thigh is disabled.
+            val effectiveUpper = !useFullFrontThigh
             val stationU = when {
                 useFullFrontThigh -> CONTACT_STATION_U_FULL_FRONT
                 effectiveUpper -> CONTACT_STATION_U_UPPER
