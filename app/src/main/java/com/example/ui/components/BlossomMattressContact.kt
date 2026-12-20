@@ -1,0 +1,120 @@
+package com.example.ui.components
+
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+/**
+ * Two rest shapes on the same surface-net topology. Keep the original compressed
+ * samples verbatim and solve only the mattress band against the free SDF. Switch
+ * BEFORE skinning so the restored volume follows the joints in every frame.
+ */
+internal class BlossomMattressContact(mesh: DynamicGlMesh) {
+    private val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+    private val slot = IntArray(mesh.vertexCount) { -1 }
+    private val vertices: IntArray
+    private val loaded: FloatArray
+    private var free: FloatArray? = null
+    var unloaded = false
+        private set
+
+    init {
+        val data = mesh.vertexData
+        var count = 0
+        for (v in slot.indices) {
+            val i = v * stride
+            val y = data[i + 1]
+            // Largest smooth intersection radius is .30 in the soft table zone.
+            val band = if (y in -1.50f..0.32f && abs(data[i]) < 1.80f) 0.33f else 0.15f
+            if (data[i + 5] < 0f && data[i + 2] < BlossomSdfBodyBuilder.mattressSurfaceZ(y) + band) {
+                slot[v] = count++
+            }
+        }
+        vertices = IntArray(count)
+        loaded = FloatArray(count * 6)
+        for (v in slot.indices) {
+            val k = slot[v]
+            if (k < 0) continue
+            vertices[k] = v
+            data.copyInto(loaded, k * 6, v * stride, v * stride + 6)
+        }
+    }
+
+    fun update(
+        state: VulvaDeformationState, pelvisRebuilt: Boolean, mesh: DynamicGlMesh,
+        pelvis: BlossomSdfBodyBuilder.PelvisBetaCache, legs: BlossomSdfBodyBuilder.LegSkinCache,
+        glutes: BlossomSdfBodyBuilder.GluteSkinCache, arms: BlossomArmIkRig.ArmSkinCache
+    ): Boolean {
+        val release = state.allFoursMode && state.astra.unloadAllFours
+        if (pelvisRebuilt) {
+            // Only the freshly rebuilt region is in bind space. The rest may be posed.
+            for (v in pelvis.bodyVertIndices) {
+                val k = slot[v]
+                if (k >= 0) mesh.vertexData.copyInto(loaded, k * 6, v * stride, v * stride + 6)
+            }
+            free = null
+        }
+        if (release == unloaded && !(release && pelvisRebuilt)) return false
+        val source = if (release) free ?: project(state).also { free = it } else loaded
+        for (k in vertices.indices) {
+            source.copyInto(mesh.vertexData, vertices[k] * stride, k * 6, k * 6 + 6)
+        }
+        fun sync(indices: IntArray, rest: FloatArray) {
+            for (i in indices.indices) {
+                val k = slot[indices[i]]
+                if (k >= 0) source.copyInto(rest, i * 6, k * 6, k * 6 + 6)
+            }
+        }
+        sync(legs.bodyVertIndices, legs.bodyBasePosNorm)
+        sync(glutes.bodyVertIndices, glutes.bodyRestPosNorm)
+        sync(arms.bodyVertIndices, arms.bodyBasePosNorm)
+        unloaded = release
+        return true
+    }
+
+    private fun project(state: VulvaDeformationState): FloatArray {
+        val result = loaded.copyOf()
+        BlossomParallelWorkers.parallelFor(vertices.size, minChunk = 128) { _, start, end ->
+            for (k in start until end) {
+                val i = k * 6
+                val x = loaded[i]
+                val y = loaded[i + 1]
+                val z = loaded[i + 2]
+                fun distance(depth: Float, contact: Boolean) = BlossomSdfBodyBuilder.evaluateBodySdf(
+                    x, y, depth, state.betaShortPerineum, state.betaSoftButtockTable,
+                    state.betaRealismInferiorGlutealReconcile, state.betaRealismPerinealProportion, contact
+                )
+                // Preserve the original meshing residual. Fixed x/y keeps the
+                // flattened patch from collapsing sideways at its perimeter.
+                val target = distance(z, true)
+                val pressure = target - distance(z, false)
+                if (pressure <= 0.00005f) continue
+                var inside = z
+                var outside = z - 0.5f
+                if (distance(outside, false) < target) continue
+                repeat(12) {
+                    val mid = (inside + outside) * 0.5f
+                    if (distance(mid, false) < target) inside = mid else outside = mid
+                }
+                val depth = (inside + outside) * 0.5f
+                val normal = BlossomSdfBodyBuilder.evaluateBodyNormal(
+                    x, y, depth, 0.014f, state.betaShortPerineum, state.betaSoftButtockTable,
+                    state.betaRealismInferiorGlutealReconcile, state.betaRealismPerinealProportion,
+                    supineContact = false
+                )
+                // Fade at grazing angles where the posterior surface ceases to be a height field.
+                val t = (-loaded[i + 5] / 0.5f).coerceIn(0f, 1f)
+                val w = t * t * (3f - 2f * t)
+                result[i + 2] = z + w * (depth - z)
+                var length2 = 0f
+                for (axis in 0..2) {
+                    val j = i + 3 + axis
+                    result[j] += w * (normal[axis] - loaded[j])
+                    length2 += result[j] * result[j]
+                }
+                val length = sqrt(length2).coerceAtLeast(1e-6f)
+                for (j in i + 3..i + 5) result[j] /= length
+            }
+        }
+        return result
+    }
+}

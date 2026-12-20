@@ -1204,13 +1204,7 @@ class VulvaGlTextureView(
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
-            if (h.uAfWarpLoc >= 0) {
-                val afOn = legsMode && currentDeform.allFoursMode
-                GLES20.glUniform4f(
-                    h.uAfWarpLoc, VulvaAnatomySceneMesh.AF_PIVOT_Y, VulvaAnatomySceneMesh.allFoursPivotZ,
-                    VulvaAnatomySceneMesh.AF_TILT_RAD, if (afOn) 1f else 0f
-                )
-            }
+
             if (h.uBodyRealismLoc >= 0) GLES20.glUniform1f(h.uBodyRealismLoc, bodyRealismVal)
             if (h.uSoftShouldersLoc >= 0) GLES20.glUniform1f(h.uSoftShouldersLoc, softShouldersVal)
             if (h.uBetaSmoothNeckSeamLoc >= 0) GLES20.glUniform1f(h.uBetaSmoothNeckSeamLoc, smoothNeckSeamVal)
@@ -1638,6 +1632,7 @@ class VulvaGlTextureView(
         var lastMaterialType = Float.NaN
         var lastAllowPubic = -1
         var lastAllowBreath = Float.NaN
+        var lastAfWarp = -1
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
@@ -1669,6 +1664,7 @@ class VulvaGlTextureView(
             lastMaterialType = Float.NaN
             lastAllowPubic = -1
             lastAllowBreath = Float.NaN
+            lastAfWarp = -1
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
@@ -1764,8 +1760,15 @@ class VulvaGlTextureView(
             for (i in meshes.indices) {
                 val glMesh = meshes[i]
                 if (glMesh.indexCount == 0) continue
-                // Exact conservative clip-space AABB frustum culling (skips off-screen head/hair/breasts/toes in close-ups)
-                if (!isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
+                val afWarp = when {
+                    !legsMode || !currentDeform.allFoursMode -> 0
+                    glMesh === mesh.vaginalCanalMesh -> 2
+                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
+                    else -> 0
+                }
+                // A deformed mesh can extend beyond its unposed bounding box.
+                if (afWarp == 0 && !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
                     continue
                 }
 
@@ -1794,6 +1797,11 @@ class VulvaGlTextureView(
                     }
                 )
 
+                if (h.uAfWarpLoc >= 0 && lastAfWarp != afWarp) {
+                    GLES20.glUniform4f(h.uAfWarpLoc, AllFoursPelvis.PITCH, AllFoursPelvis.REACH,
+                        AllFoursPelvis.LIFT, afWarp.toFloat())
+                    lastAfWarp = afWarp
+                }
                 if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
                     GLES20.glUniform1f(h.uMaterialTypeLoc, materialType)
                     lastMaterialType = materialType
@@ -3413,6 +3421,74 @@ class VulvaGlTextureView(
                 return -1.577574 - 0.06 * dy - 0.390095 * (1.0 - exp(-0.42 * dy));
             }
 
+            // Smooth window and its derivative. Both meshes evaluate it at the
+            // same posed point in pelvis space, independent of bind weights.
+            vec2 pelvicRamp(float x, float a, float b) {
+                float t = clamp((x-a)/(b-a), 0.0, 1.0);
+                return vec2(t*t*(3.0-2.0*t), 6.0*t*(1.0-t)/(b-a));
+            }
+
+            void alignPelvis(inout vec3 p, inout vec3 n) {
+                // Mode 2 is the rigid canal. The skin and patch share mode 1,
+                // including at duplicated seam vertices with different normals.
+                const float C = 0.9723873;
+                const float S = 0.23337296;
+                if (uAfWarp.w > 1.5) {
+                    float c = cos(uAfWarp.x), s = sin(uAfWarp.x);
+                    mat2 turn = mat2(c, s, -s, c);
+                    p.yz = turn * p.yz + mat2(-C,S,-S,-C) * uAfWarp.yz;
+                    n.yz = turn * n.yz;
+                    return;
+                }
+                vec2 q = p.yz;
+                float r = length(q);
+                if (r >= 4.1 || abs(p.x) >= 2.1) return;
+
+                // AllFoursPelvis.surface with derivatives for the normal transform.
+                // Radius-dependent twist avoids swinging the legs with the patch.
+                vec3 gx = vec3(sign(p.x), 0.0, 0.0);
+                vec2 wx = pelvicRamp(abs(p.x), 1.65, 0.23);
+                vec2 wr = pelvicRamp(r, 2.5, 1.5);
+                float t = max(0.0, r - 0.60) / 0.87;
+                float gain = uAfWarp.x / (1.0 + t*t);
+                float turn = gain * wx.x * wr.x;
+                float a = 0.23554498 + turn;
+                vec3 ga = gain * wx.y * wr.x * gx + vec3(0.0, q/max(r, 0.00001)) *
+                    (gain*wx.x*wr.y - turn*2.0*t/(0.87*(1.0+t*t)));
+                vec2 axis = vec2(-cos(a), sin(a));
+                float rear = dot(axis, q);
+                float h = dot(vec2(-axis.y, axis.x), q);
+                vec3 gr = vec3(0.0, axis) - h*ga;
+                vec3 gh = vec3(0.0, -axis.y, axis.x) + rear*ga;
+
+                vec2 wh = h < 0.0 ? pelvicRamp(-h, 2.15, 0.46) : pelvicRamp(h, 1.38, 0.33);
+                vec2 wd = pelvicRamp(abs(rear), 2.0, 0.45);
+                gh += uAfWarp.z * (wx.y*wh.x*wd.x*gx + wx.x*wh.y*sign(h)*wd.x*gh +
+                    wx.x*wh.x*wd.y*sign(rear)*gr);
+                h += uAfWarp.z * wx.x*wh.x*wd.x;
+
+                // Advance the recessed surface and limit motion at the thigh crest.
+                float k = max(0.0, rear - 0.14);
+                float j = k / (k + 0.045);
+                vec2 low = pelvicRamp(h, 0.62, -0.72);
+                vec2 side = pelvicRamp(abs(p.x), 0.22, 0.96);
+                float advance = uAfWarp.y - 0.79*k*j - 0.23*low.x*side.x;
+                vec3 gaDepth = -0.79*j*(2.0-j)*gr - 0.23*(low.y*side.x*gh + low.x*side.y*gx);
+                wx = pelvicRamp(abs(p.x), 2.1, 0.51);
+                wh = h < 0.0 ? pelvicRamp(-h, 2.9, 1.48) : pelvicRamp(h, 1.92, 0.95);
+                wd = rear < 0.0 ? pelvicRamp(rear, -2.2, -0.42) : pelvicRamp(rear, 2.65, 1.90);
+                gr += advance * (wx.y*wh.x*wd.x*gx + wx.x*wh.y*sign(h)*wd.x*gh + wx.x*wh.x*wd.y*gr)
+                    + wx.x*wh.x*wd.x*gaDepth;
+                rear += advance * wx.x*wh.x*wd.x;
+
+                mat2 restore = mat2(-C, S, -S, -C);
+                p.yz = restore * vec2(rear,h);
+                vec3 dx = vec3(1.0, restore * vec2(gr.x, gh.x));
+                vec3 dy = vec3(0.0, restore * vec2(gr.y, gh.y));
+                vec3 dz = vec3(0.0, restore * vec2(gr.z, gh.z));
+                n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
+            }
+
             void main() {
                 vec3 pos = aPos;
                 // The headrest previously hid the rear hair behind the linen.
@@ -3509,39 +3585,7 @@ class VulvaGlTextureView(
                     }
                 }
 
-                // All fours (rough): tip her vulva back and up toward her buttocks, fill out her cheeks and thighs.
-                if (uAfWarp.w > 0.5 && uMaterialType != 11.0) {
-                    float ax = abs(pos.x);
-                    // Work in her all-fours frame: d = depth toward a viewer behind her, h = height above the table.
-                    vec2 AFF = vec2(-0.9724, 0.2334); vec2 AFH = vec2(-0.2334, -0.9724);
-                    float d = dot(pos.yz, AFF); float h = dot(pos.yz, AFH);
-                    vec2 n2 = vec2(dot(nrm.yz, AFF), dot(nrm.yz, AFH));
-                    float tx = (ax - 0.42) / 0.26;
-                    float thigh = exp(-tx * tx) * smoothstep(-0.70, -0.35, pos.y) * (1.0 - smoothstep(0.10, 0.55, pos.y)) *
-                        smoothstep(uAfWarp.y - 0.10, uAfWarp.y + 0.25, pos.z) * smoothstep(0.30, 0.45, ax);
-                    float zMask = smoothstep(-0.75, -0.50, pos.z) * (1.0 - smoothstep(0.30, 0.70, pos.z));
-                    float wR = smoothstep(-0.78, -0.55, pos.y) * (1.0 - smoothstep(0.15, 0.60, pos.y)) * (1.0 - smoothstep(0.20, 0.80, ax)) * zMask;
-                    float wS = smoothstep(-0.80, -0.30, pos.y) * (1.0 - smoothstep(0.20, 0.65, pos.y)) * (1.0 - smoothstep(0.20, 0.80, ax)) * zMask;
-                    // Cleft and cheeks: nothing above the perineum may stand out past her anus (cleft) or a little past it (cheeks).
-                    float ang = 0.75 * wR; float ca = cos(ang); float sa = sin(ang);
-                    vec2 r = vec2(d, h) - vec2(0.53, 0.18);
-                    d = 0.53 + r.x * ca - r.y * sa + 0.20 * wS;
-                    h = 0.18 + r.x * sa + r.y * ca + 0.25 * wS;
-                    n2 = vec2(n2.x * ca - n2.y * sa, n2.x * sa + n2.y * ca);
-                    // Rear silhouette: round cheeks peaking near anus height, thigh backs receding below, cleft capped above the anus.
-                    float lat = smoothstep(0.04, 0.30, ax); float t = h - 0.65;
-                    float Dc = t > 0.0 ? 0.90 - 0.9 * t * t : 0.66 + 0.24 * exp(-t * t * 2.0);
-                    float D0 = mix(0.60, Dc, lat);
-                    float wP = max(smoothstep(0.30, 0.45, h) * (1.0 - (1.0 - smoothstep(0.04, 0.12, ax)) * (1.0 - smoothstep(0.52, 0.64, h))), smoothstep(0.20, 0.35, ax)) * (1.0 - smoothstep(1.3, 1.6, ax)) *
-                        smoothstep(-2.6, -1.4, h) * (1.0 - smoothstep(1.1, 1.4, h)) * (1.0 - step(1.2, pos.y));
-                    float eP = clamp((d - D0) / 0.15, -12.0, 12.0); float sP = max(eP, 0.0) + log(1.0 + exp(-abs(eP))); float gP = eP >= 0.0 ? 1.0 / (1.0 + exp(-eP)) : exp(eP) / (1.0 + exp(eP));
-                    d -= 0.6 * wP * 0.15 * sP + 0.25 * wP * smoothstep(D0 - 0.5, D0, d) * (1.0 - smoothstep(0.2, 0.5, h)) * smoothstep(0.3, 0.5, ax);
-                    float cP = max(1.0 - 0.6 * wP * gP, 0.15);
-                    n2.x /= cP;
-                    pos.yz = d * AFF + h * AFH;
-                    nrm = normalize(vec3(nrm.x, n2.x * AFF + n2.y * AFH));
-                    pos += nrm * (0.045 * thigh);
-                }
+                if (uAfWarp.w > 0.5) alignPelvis(pos, nrm);
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;

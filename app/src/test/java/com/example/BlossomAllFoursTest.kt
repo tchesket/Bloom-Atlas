@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.ui.components.AllFoursPelvis
+import com.example.ui.components.AstraOptions
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomCameraProjector
@@ -20,6 +22,30 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 class BlossomAllFoursTest {
+
+    @Test
+    fun rearSurfacePreservesOrientationAndFollowsTheCanalMount() {
+        val p = AllFoursPelvis
+        val center = p.surface(0f, -0.21f, -0.10f)
+        assertEquals(p.mountY(-0.21f, -0.10f), center[1], 1e-6f)
+        assertEquals(p.mountZ(-0.21f, -0.10f), center[2], 1e-6f)
+        assertEquals(BlossomBodyBuilder.ALL_FOURS_FWD_Y,
+            p.mountY(p.axisY, p.axisZ) - p.mountY(0f, 0f), 1e-6f)
+        assertEquals(BlossomBodyBuilder.ALL_FOURS_FWD_Z,
+            p.mountZ(p.axisY, p.axisZ) - p.mountZ(0f, 0f), 1e-6f)
+
+        // At fixed X the signed area must stay positive across both thigh roots.
+        for (ix in 0..20) for (iy in -22..14) for (iz in -14..23) {
+            val x = ix * 0.1f
+            val y = iy * 0.1f
+            val z = iz * 0.1f
+            val v = p.surface(x, y, z)
+            val u = p.surface(x, y + 0.001f, z)
+            val w = p.surface(x, y, z + 0.001f)
+            val area = (u[1]-v[1])*(w[2]-v[2]) - (u[2]-v[2])*(w[1]-v[1])
+            assertTrue("Fold at $x $y $z", area > 1e-7f)
+        }
+    }
 
     private fun dist(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float): Float {
         val dx = bx - ax
@@ -169,13 +195,13 @@ class BlossomAllFoursTest {
     @Test
     fun sceneMeshUpdatesCleanlyInAllFoursAndRestoresSupineBitIdentically() {
         val scene = VulvaAnatomySceneMesh()
-        val supineState = VulvaDeformationState(allFoursMode = false)
+        val supineState = VulvaDeformationState(allFoursMode = false, astra = AstraOptions(unloadAllFours = true))
         scene.update(supineState, includeLithotomyBody = true)
         val supineDrape = scene.blossomDrapeMeshes.first()
         val supineBodySnapshot = scene.blossomBodyMesh.vertexData.copyOf()
 
         // Switch to All Fours with active vulva spread, hood lift, items, and bra
-        val allFoursState = VulvaDeformationState(
+        val allFoursState = supineState.copy(
             leftOuter = 0.55f,
             rightOuter = 0.55f,
             leftInner = 0.60f,
@@ -206,6 +232,43 @@ class BlossomAllFoursTest {
             if (d > maxDiff) maxDiff = d
         }
         assertTrue("Supine body mesh should restore cleanly after All Fours round-trip (maxDiff=$maxDiff)", maxDiff < 1e-4f)
+    }
+
+    @Test
+    fun mattressReleaseRestoresPosteriorDepthOnlyOffTheTable() {
+        val scene = VulvaAnatomySceneMesh()
+        val mesh = scene.blossomBodyMesh
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val supine = VulvaDeformationState()
+        val legacy = supine.copy(allFoursMode = true)
+        val released = legacy.copy(astra = AstraOptions(unloadAllFours = true))
+        fun snapshot(state: VulvaDeformationState): FloatArray {
+            scene.update(state, includeLithotomyBody = true)
+            return mesh.vertexData.copyOf()
+        }
+        val original = snapshot(supine)
+        assertTrue(original.contentEquals(snapshot(supine.copy(astra = released.astra))))
+        val compressed = snapshot(legacy)
+        val free = snapshot(released)
+        assertAllVerticesFinite("unloaded", mesh)
+        var hips = 0
+        var back = 0
+        var peak = 0f
+        for (i in original.indices step stride) {
+            val y = original[i + 1]
+            val dz = compressed[i + 2] - free[i + 2]
+            if (abs(original[i]) < 1.3f && dz > 0.025f) {
+                if (y in -0.95f..0.15f) hips++
+                if (y in 0.3f..4.5f) back++
+            }
+            peak = maxOf(peak, abs(dz))
+        }
+        val stats = "hip vertices=$hips, back vertices=$back, peak depth change=$peak"
+        println(stats)
+        assertTrue(stats, hips > 30 && back > 30 && peak < 0.5f)
+        assertTrue("switch off restores legacy pose", compressed.contentEquals(snapshot(legacy)))
+        assertTrue("switch on is repeatable", free.contentEquals(snapshot(released)))
+        assertTrue("return to On Back", original.contentEquals(snapshot(supine)))
     }
 
     @Test

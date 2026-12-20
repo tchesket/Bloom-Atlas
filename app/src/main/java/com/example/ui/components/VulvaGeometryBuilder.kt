@@ -346,17 +346,19 @@ data class AstraOptions(
     val face: Boolean = false,
     val softShoulders: Boolean = false,
     val chestBlend: Boolean = false,
-    val bodyRealism: Boolean = false
+    val bodyRealism: Boolean = false,
+    val unloadAllFours: Boolean = false
 ) {
     val activeCount: Int get() = (if (hands) 1 else 0) + (if (feet) 1 else 0) +
         (if (asymmetry) 1 else 0) + (if (face) 1 else 0) +
-        (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0)
+        (if (softShoulders) 1 else 0) + (if (chestBlend) 1 else 0) + (if (bodyRealism) 1 else 0) +
+        (if (unloadAllFours) 1 else 0)
 
     companion object {
         /** Every Astra switch on: what the app starts with (All off turns them off). */
         val ALL = AstraOptions(
             hands = true, feet = true, asymmetry = true, face = true,
-            softShoulders = true, chestBlend = true, bodyRealism = true
+            softShoulders = true, chestBlend = true, bodyRealism = true, unloadAllFours = true
         )
     }
 }
@@ -558,6 +560,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedBetaRealismInferomedialGlutealVolumeStrength = Float.NaN
     private var lastAppliedBetaRealismDistributedGlutealVolume: Boolean? = null
     private var lastAppliedArmJointVolumePreservation: Boolean? = null
+    private val mattressContact: BlossomMattressContact
     private var lastAppliedAllFoursMode: Boolean = false
     private var lastAppliedDiagWeightHeatmap: Boolean = false
     private var lastAppliedDiagWeightMode: Int = -1
@@ -1434,6 +1437,7 @@ class VulvaAnatomySceneMesh(
         val (pelvisBuilt, armBuilt, stitchBuilt) = pelvisArmStitchFuture.get()
         blossomPelvisBetaCache = pelvisBuilt
         blossomArmSkinCache = armBuilt
+        mattressContact = BlossomMattressContact(blossomBodyMesh)
         seamTargetFuture.get()
         blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
 
@@ -1699,6 +1703,10 @@ class VulvaAnatomySceneMesh(
                 // Force leg+glute re-composition if legs or glutes are currently posed
                 lastAppliedLeftGluteX = Float.NaN
             }
+            val contactChanged = mattressContact.update(
+                state, betaChanged, blossomBodyMesh, blossomPelvisBetaCache,
+                blossomLegSkinCache, blossomGluteSkinCache, blossomArmSkinCache
+            )
 
             val useMakeHuman = state.betaV84CraniofacialSdf && !state.betaV5PortraitFace && !state.betaV84Original &&
                 state.betaMakeHumanHead && MakeHumanHeadAssets.available()
@@ -2307,9 +2315,6 @@ class VulvaAnatomySceneMesh(
                 lastBetaSoftHair = state.betaSoftHair
             }
 
-            if (state.allFoursMode) {
-                allFoursPivotZ = evaluateCentralBaseCurveZ(0f, AF_PIVOT_Y, true, resolveAnteriorLut(state))
-            }
             val vulvaNeedsUpdate = betaChanged ||
                 lastVulvaLithotomy != true ||
                 state.allFoursMode != lastAppliedAllFoursMode ||
@@ -2503,7 +2508,8 @@ class VulvaAnatomySceneMesh(
             val coreMaskSmoothChanged = state.betaRealismCoreMaskSmoothAndGluteCurve != lastAppliedBetaRealismCoreMaskSmoothAndGluteCurve
             val kneeDeformChanged = state.betaRealismKneeDeformationCorrection != lastAppliedBetaRealismKneeDeformationCorrection
             val jointVolPresChanged = state.betaRealismJointVolumePreservation != lastAppliedBetaRealismJointVolumePreservation
-            val effInfGluteVolStrength = if (state.betaRealismInferomedialGlutealVolume) {
+            // The v65/v66 refill assumes a mattress floor. Keep it on the loaded shape only.
+            val effInfGluteVolStrength = if (!mattressContact.unloaded && state.betaRealismInferomedialGlutealVolume) {
                 state.betaRealismInferomedialGlutealVolumeStrength.coerceIn(0f, 1f)
             } else {
                 0f
@@ -2524,7 +2530,7 @@ class VulvaAnatomySceneMesh(
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend
-            val legsChanged = allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
+            val legsChanged = contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
                 gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged ||
@@ -2631,7 +2637,8 @@ class VulvaAnatomySceneMesh(
                         leftGluteY = state.leftGluteY,
                         rightGluteX = state.rightGluteX,
                         rightGluteY = state.rightGluteY,
-                        commitBody = false
+                        commitBody = false,
+                        supineContact = !mattressContact.unloaded
                     )
                 }
                 // v51.0–v65.0 Geometric normal continuity across the deformed pelvic-thigh, gluteal-femoral & knee bands
@@ -2832,7 +2839,7 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
-            val armPoseNeedsUpdate = allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+            val armPoseNeedsUpdate = contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -3856,11 +3863,26 @@ class VulvaAnatomySceneMesh(
         ny /= len
         nz /= len
         val gluteShiftY = (s.leftGluteY + s.rightGluteY) * 0.06f
+        // The posterior mount follows the surface tangent, then withdraws rigidly.
+        var seatY = anusY + gluteShiftY
+        var seatZ = baseZ + 0.012f
+        if (includeLithotomy && s.allFoursMode) {
+            val seat = AllFoursPelvis.surface(0f, seatY, seatZ)
+            val up = AllFoursPelvis.surface(0f, seatY + dy, zUp)
+            val down = AllFoursPelvis.surface(0f, seatY - dy, zDn)
+            seatY = seat[1]
+            seatZ = seat[2]
+            val ty = up[1] - down[1]
+            val tz = up[2] - down[2]
+            val length = sqrt(ty*ty + tz*tz).coerceAtLeast(1e-5f)
+            ny = -tz / length
+            nz = ty / length
+        }
         val pull = s.buttPlugWithdraw.coerceIn(0f, 1f) * BlossomButtPlugBuilder.WITHDRAW_TRAVEL
         return BlossomButtPlugBuilder.ButtPlugAnchor(
             cx = 0f,
-            cy = anusY + gluteShiftY + ny * pull,
-            cz = baseZ + 0.012f + nz * pull,
+            cy = seatY + ny * pull,
+            cz = seatZ + nz * pull,
             nx = 0f,
             ny = ny,
             nz = nz
@@ -5442,14 +5464,11 @@ class VulvaAnatomySceneMesh(
         }
         val z0 = zSum / seg
 
-        // She is upright, so the axis runs into the body (-z) and up into the pelvis (+y); e2 is across the lumen,
-        // toward the front wall.
-        // On all fours (her hips tipped back) the canal runs much more along her body, so an item comes in from
-        // behind her rather than up from the table.
-        val tilt = if (s.allFoursMode) CANAL_UP_TILT_ALL_FOURS else CANAL_UP_TILT
-        val inv = 1f / sqrt(1f + tilt * tilt)
-        val dy = tilt * inv
-        val dz = -inv
+        // The shader rotates the canal rigidly. Build its axis in local space
+        // so the posed axis matches the table and the CPU attachment frame.
+        val inv = 1f / sqrt(1f + CANAL_UP_TILT * CANAL_UP_TILT)
+        val dy = if (s.allFoursMode) AllFoursPelvis.axisY else CANAL_UP_TILT * inv
+        val dz = if (s.allFoursMode) AllFoursPelvis.axisZ else -inv
         val e2y = -dz
         val e2z = dy
         val open = p.introGape
@@ -5457,20 +5476,11 @@ class VulvaAnatomySceneMesh(
         val deepY = 0.011f + 0.060f * open
         val aoDeep = 0.42f
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
-            if (s.allFoursMode && !spec) {
-                // Items are not warped by the shader, so carry the frame through the same tilt as her vulva.
-                // Matches the shader: in her pose frame (d back toward the viewer, h up) the vulva swings
-                // AF_TILT_RAD about (AF_PIVOT_D, AF_PIVOT_H), then lifts by (AF_SHIFT_D, AF_SHIFT_H).
-                val ca = cos(AF_TILT_RAD); val sa = sin(AF_TILT_RAD)
-                val d0 = -0.9724f * cy + 0.2334f * z0 - AF_PIVOT_D
-                val h0 = -0.2334f * cy - 0.9724f * z0 - AF_PIVOT_H
-                val d1 = AF_PIVOT_D + d0 * ca - h0 * sa + AF_SHIFT_D
-                val h1 = AF_PIVOT_H + d0 * sa + h0 * ca + AF_SHIFT_H
-                val dd0 = -0.9724f * dy + 0.2334f * dz; val dh0 = -0.2334f * dy - 0.9724f * dz
-                val dd1 = dd0 * ca - dh0 * sa; val dh1 = dd0 * sa + dh0 * ca
+            if (s.allFoursMode) {
                 BlossomSpeculumBuilder.SpeculumFrame(
-                    cx, -0.9724f * d1 - 0.2334f * h1, 0.2334f * d1 - 0.9724f * h1,
-                    -0.9724f * dd1 - 0.2334f * dh1, 0.2334f * dd1 - 0.9724f * dh1, flip = true
+                    cx, AllFoursPelvis.mountY(cy, z0), AllFoursPelvis.mountZ(cy, z0),
+                    BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z,
+                    flip = !spec
                 )
             } else {
                 BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz)
@@ -6982,18 +6992,6 @@ class VulvaAnatomySceneMesh(
         /** How far the tented vault runs on past a penis pushed against the cervix (units). */
         internal const val CANAL_PAST_PENIS = 0.035f
         internal const val CANAL_UP_TILT = 0.14f
-        /** All fours: the canal climbs at about 37° to her body (vs about 82° lying back), so he enters from behind. */
-        internal const val CANAL_UP_TILT_ALL_FOURS = 1.33f
-
-        /** All fours (rough shader warp): her vulva tips back this far about her mons, pivot height published here. */
-        const val AF_PIVOT_Y = 0.15f
-        const val AF_TILT_RAD = 0.75f
-        const val AF_PIVOT_D = 0.53f
-        const val AF_PIVOT_H = 0.18f
-        const val AF_SHIFT_D = 0.20f
-        const val AF_SHIFT_H = 0.25f
-        @Volatile
-        var allFoursPivotZ = 0f
         private const val CANAL_PIGMENT = 0.08f
         private const val FRENULUM_START_X = 0.008f
         private const val FRENULUM_START_Y = 0.235f
@@ -7199,7 +7197,7 @@ class VulvaAnatomySceneMesh(
         private val CONTACT_RIGHT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 4.3f - 1.15f)
 
         fun computeLandmark3D(partId: String, s: VulvaDeformationState): FloatArray {
-            return when (partId) {
+            val point = when (partId) {
                 "ext_mons" -> floatArrayOf(0f, 0.72f, 0.28f)
                 "ext_hood" -> floatArrayOf(0f, 0.34f + s.hoodRetract * 0.08f, 0.17f)
                 "ext_glans" -> floatArrayOf(0f, 0.254f, 0.11f)
@@ -7210,6 +7208,7 @@ class VulvaAnatomySceneMesh(
                 "ext_perineum" -> floatArrayOf(0f, -0.64f, 0.04f)
                 else -> floatArrayOf(0f, 0f, 0.12f)
             }
+            return if (s.allFoursMode) AllFoursPelvis.surface(point[0], point[1], point[2]) else point
         }
     }
 }

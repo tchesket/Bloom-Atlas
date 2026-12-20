@@ -859,11 +859,11 @@ private enum class CameraAnglePreset(
         }
         if (allFours) {
             return when (this) {
-                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -24f, zoom = 0.88f, targetY = -0.18f, targetZ = 0.04f, allFours = true)
+                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 0.88f, targetY = AllFoursPelvis.mountY(-0.12f, 0.05f), targetZ = AllFoursPelvis.mountZ(-0.12f, 0.05f), allFours = true)
                 FULL_LEGS -> VulvaCamera3D(yawDeg = -34f, pitchDeg = 12f, zoom = 0.165f, targetY = 1.95f, targetZ = 0.85f, allFours = true)
                 UPPER_BODY -> VulvaCamera3D(yawDeg = -88f, pitchDeg = 6f, zoom = 0.185f, targetY = 2.20f, targetZ = 0.90f, allFours = true)
                 FACE_CLOSE -> VulvaCamera3D(yawDeg = 166f, pitchDeg = -4f, zoom = 0.72f, targetY = 6.35f, targetZ = -0.60f, allFours = true)
-                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -26f, zoom = 1.48f, targetY = -0.04f, targetZ = 0.10f, allFours = true)
+                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 1.48f, targetY = AllFoursPelvis.mountY(-0.12f, 0.05f), targetZ = AllFoursPelvis.mountZ(-0.12f, 0.05f), allFours = true)
                 LEFT_34 -> VulvaCamera3D(yawDeg = -46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -36f, zoom = 0.62f, targetY = -0.08f, targetZ = 0.20f, allFours = true)
@@ -10149,6 +10149,10 @@ private fun BlossomCompactColorButton(
 
 @Composable
 private fun AstraBetaPanel(options: AstraOptions, update: (AstraOptions) -> Unit) {
+    VulvaBetaToggleRow(
+        "All Fours · release mattress pressure", "Restore back and hip volume off the mattress",
+        options.unloadAllFours, "beta_astra_unload_all_fours", compact = true
+    ) { update(options.copy(unloadAllFours = !options.unloadAllFours)) }
     VulvaBetaToggleRow(
         "Hands", "Blend the finger bases and thumb into the palm",
         options.hands, "beta_astra_hands", compact = true
