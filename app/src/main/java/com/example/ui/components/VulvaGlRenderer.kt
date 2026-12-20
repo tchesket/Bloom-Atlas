@@ -3428,6 +3428,24 @@ class VulvaGlTextureView(
                 return vec2(t*t*(3.0-2.0*t), 6.0*t*(1.0-t)/(b-a));
             }
 
+            // A scalar and its XYZ gradient. Propagate each change into the
+            // next contour so the normals follow both width and depth changes.
+            vec4 afWindow(vec4 v, float a, float b) {
+                vec2 w = pelvicRamp(v.x, a, b);
+                return vec4(w.x, w.y * v.yzw);
+            }
+            vec4 afBell(vec4 v, float center, float radius) {
+                float t = (v.x - center) / radius;
+                float w = exp(-t*t);
+                return vec4(w, (-2.0*t*w/radius)*v.yzw);
+            }
+            vec4 afProduct(vec4 a, vec4 b) {
+                return vec4(a.x*b.x, a.x*b.yzw + b.x*a.yzw);
+            }
+            vec4 afProduct(vec4 a, vec4 b, vec4 c, vec4 d) {
+                return afProduct(afProduct(a,b), afProduct(c,d));
+            }
+
             void alignPelvis(inout vec3 p, inout vec3 n) {
                 // Mode 2 is the rigid canal. The skin and patch share mode 1,
                 // including at duplicated seam vertices with different normals.
@@ -3442,50 +3460,63 @@ class VulvaGlTextureView(
                 }
                 vec2 q = p.yz;
                 float r = length(q);
-                if (r >= 4.1 || abs(p.x) >= 2.1) return;
+                if (r >= 4.1 || abs(p.x) >= 2.7) return;
 
                 // AllFoursPelvis.surface with derivatives for the normal transform.
                 // Radius-dependent twist avoids swinging the legs with the patch.
                 vec3 gx = vec3(sign(p.x), 0.0, 0.0);
-                vec2 wx = pelvicRamp(abs(p.x), 1.65, 0.23);
-                vec2 wr = pelvicRamp(r, 2.5, 1.5);
-                float t = max(0.0, r - 0.60) / 0.87;
+                vec2 wx = pelvicRamp(abs(p.x), 1.8, 0.21);
+                vec2 wr = pelvicRamp(r, 2.7, 1.56);
+                float t = max(0.0, r - 0.60) / 1.04;
                 float gain = uAfWarp.x / (1.0 + t*t);
                 float turn = gain * wx.x * wr.x;
                 float a = 0.23554498 + turn;
                 vec3 ga = gain * wx.y * wr.x * gx + vec3(0.0, q/max(r, 0.00001)) *
-                    (gain*wx.x*wr.y - turn*2.0*t/(0.87*(1.0+t*t)));
+                    (gain*wx.x*wr.y - turn*2.0*t/(1.04*(1.0+t*t)));
                 vec2 axis = vec2(-cos(a), sin(a));
                 float rear = dot(axis, q);
                 float h = dot(vec2(-axis.y, axis.x), q);
                 vec3 gr = vec3(0.0, axis) - h*ga;
                 vec3 gh = vec3(0.0, -axis.y, axis.x) + rear*ga;
 
-                vec2 wh = h < 0.0 ? pelvicRamp(-h, 2.15, 0.46) : pelvicRamp(h, 1.38, 0.33);
-                vec2 wd = pelvicRamp(abs(rear), 2.0, 0.45);
-                gh += uAfWarp.z * (wx.y*wh.x*wd.x*gx + wx.x*wh.y*sign(h)*wd.x*gh +
-                    wx.x*wh.x*wd.y*sign(rear)*gr);
-                h += uAfWarp.z * wx.x*wh.x*wd.x;
-
-                // Advance the recessed surface and limit motion at the thigh crest.
+                vec4 X = vec4(abs(p.x), gx);
+                vec4 H = vec4(h, gh);
+                vec4 D = vec4(rear, gr);
+                H += uAfWarp.z * afProduct(afWindow(H,-1.57,-0.48), afWindow(H,1.94,0.93),
+                    afWindow(X,2.40,0.92), afWindow(D,-1.55,-0.28));
                 float k = max(0.0, rear - 0.14);
                 float j = k / (k + 0.045);
-                vec2 low = pelvicRamp(h, 0.62, -0.72);
-                vec2 side = pelvicRamp(abs(p.x), 0.22, 0.96);
-                float advance = uAfWarp.y - 0.79*k*j - 0.23*low.x*side.x;
-                vec3 gaDepth = -0.79*j*(2.0-j)*gr - 0.23*(low.y*side.x*gh + low.x*side.y*gx);
-                wx = pelvicRamp(abs(p.x), 2.1, 0.51);
-                wh = h < 0.0 ? pelvicRamp(-h, 2.9, 1.48) : pelvicRamp(h, 1.92, 0.95);
-                wd = rear < 0.0 ? pelvicRamp(rear, -2.2, -0.42) : pelvicRamp(rear, 2.65, 1.90);
-                gr += advance * (wx.y*wh.x*wd.x*gx + wx.x*wh.y*sign(h)*wd.x*gh + wx.x*wh.x*wd.y*gr)
-                    + wx.x*wh.x*wd.x*gaDepth;
-                rear += advance * wx.x*wh.x*wd.x;
+                vec4 advance = vec4(uAfWarp.y - 0.73*k*j, -0.73*j*(2.0-j)*gr)
+                    - 0.22*afProduct(afWindow(H,0.35,-1.1), afWindow(X,0.20,1.07))
+                    - 0.06*(vec4(1.0,0.0,0.0,0.0) - afProduct(afWindow(X,0.62,0.12), afWindow(H,1.06,0.41)));
+                D += afProduct(advance, afWindow(X,2.27,0.42),
+                    afProduct(afWindow(H,-3.14,-1.17), afWindow(H,2.25,1.0)),
+                    afProduct(afWindow(D,-1.98,-0.44), afWindow(D,2.6,1.92)));
+
+                // Bring the medial thigh inward and distribute volume on each
+                // side of the sacrum, with separate transitions into the thighs.
+                vec4 U = X - 0.28*afProduct(afWindow(X,0.11,0.76), afWindow(X,2.04,0.66),
+                    afWindow(H,-1.9,0.24), afWindow(D,-0.68,0.89));
+                vec4 radial = vec4(r, 0.0, q/max(r,0.00001));
+                vec4 edge = afProduct(afWindow(X,2.7,2.22), afWindow(radial,4.1,3.04));
+                H += 0.19*afProduct(edge, afProduct(afBell(H,1.06,0.91), afBell(U,0.97,0.80),
+                    afWindow(D,-1.26,0.40), afWindow(U,0.11,0.55)));
+                D += 0.235*afProduct(edge, afProduct(afWindow(U,0.11,0.76), afBell(U,0.76,0.93),
+                    afBell(H,0.55,0.77), afWindow(D,-0.8,0.81)));
+                D -= 0.10*afProduct(edge, afProduct(afWindow(U,0.14,1.16), afWindow(H,0.16,-1.3),
+                    afWindow(H,-2.7,-1.5), afWindow(D,-0.6,0.8)));
+                H += 0.19*afProduct(edge, afProduct(afWindow(H,-0.35,-1.46), afWindow(H,-2.5,-1.4),
+                    afWindow(U,0.86,0.0), afWindow(D,-1.36,-0.28)));
+                D -= 0.115*afProduct(edge, afBell(U,0.0,0.19), afWindow(H,0.43,1.04), afWindow(D,-0.8,0.91));
+                vec4 width = 0.078*afBell(H,0.63,0.83) - 0.035*afBell(H,-1.1,1.0);
+                U += afProduct(U, afProduct(edge, width, afWindow(U,0.12,1.35), afWindow(D,-1.5,0.11)));
+                vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);
-                p.yz = restore * vec2(rear,h);
-                vec3 dx = vec3(1.0, restore * vec2(gr.x, gh.x));
-                vec3 dy = vec3(0.0, restore * vec2(gr.y, gh.y));
-                vec3 dz = vec3(0.0, restore * vec2(gr.z, gh.z));
+                p = vec3(lateral.x, restore * vec2(D.x,H.x));
+                vec3 dx = vec3(lateral.y, restore * vec2(D.y, H.y));
+                vec3 dy = vec3(lateral.z, restore * vec2(D.z, H.z));
+                vec3 dz = vec3(lateral.w, restore * vec2(D.w, H.w));
                 n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
             }
 

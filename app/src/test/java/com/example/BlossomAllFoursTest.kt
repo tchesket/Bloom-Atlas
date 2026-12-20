@@ -24,6 +24,24 @@ import kotlin.math.sqrt
 class BlossomAllFoursTest {
 
     @Test
+    fun raisedHipHasARoundedProfileInsteadOfAFlatThighWall() {
+        // Samples from the posterior skin, in posed coordinates before the vertex shader.
+        fun depth(x: Float, y: Float, z: Float): Float {
+            val p = AllFoursPelvis.surface(x, y, z)
+            return -p[1]*BlossomBodyBuilder.ALL_FOURS_FWD_Y - p[2]*BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        }
+        for (side in listOf(-1f, 1f)) {
+            val crest = depth(0.85f*side, -1.20f, 0.20f)
+            val thigh = depth(0.85f*side, -0.75f, 1.70f)
+            val back = depth(0.88f*side, -0.80f, -0.78f)
+            assertTrue(crest - thigh in 0.20f..0.65f)
+            assertTrue(crest - back in 0.35f..0.90f)
+            val inner = AllFoursPelvis.surface(0.45f*side, -0.60f, 0.55f)
+            assertTrue(inner[0]*side in 0.23f..0.38f)
+        }
+    }
+
+    @Test
     fun rearSurfacePreservesOrientationAndFollowsTheCanalMount() {
         val p = AllFoursPelvis
         val center = p.surface(0f, -0.21f, -0.10f)

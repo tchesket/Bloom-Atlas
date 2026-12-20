@@ -837,7 +837,10 @@ internal object BlossomLegIkRig {
         val anklePadZ = 0.25f / (-BlossomBodyBuilder.ALL_FOURS_UP_Z) // ~0.257f along Z
 
         // Solve exact knee point on the All-Fours table plane: |K - H| == femurLen
-        val kneeAx = (1.18f + spread * 0.72f + ks * 0.45f + tr * 0.22f).coerceIn(0.74f, 1.85f)
+        // A wider base puts the thighs on an outward slope. Keep the narrow end
+        // of the control and solve both bone chains against the table as before.
+        val supportedWidth = 1.56f + spread * (1.14f - 0.84f * spread)
+        val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(0.74f, 1.95f)
         val kneeX = side * kneeAx
         val dxH = kneeX - hip.x
         // Z(y) = ALL_FOURS_TABLE_Z0 - kneePadZ + m * (y - 0.72f)
