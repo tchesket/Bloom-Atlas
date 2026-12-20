@@ -3512,21 +3512,24 @@ class VulvaGlTextureView(
                 // All fours (rough): tip her vulva back and up toward her buttocks, fill out her cheeks and thighs.
                 if (uAfWarp.w > 0.5 && uMaterialType != 11.0) {
                     float ax = abs(pos.x);
+                    float eG = max(0.0, -0.55 - pos.y) * (1.0 - smoothstep(0.05, 0.35, pos.z));
+                    pos.y += eG * 0.55;
+                    pos.z -= 0.30 * eG * eG * smoothstep(-0.55, 0.05, pos.z);
                     float wP = smoothstep(-0.84, -0.50, pos.y) * (1.0 - smoothstep(0.05, 0.45, pos.y)) *
                         (1.0 - smoothstep(0.22, 0.55, ax));
                     float ang = uAfWarp.z * wP;
                     float ca = cos(ang); float sa = sin(ang);
                     float ry = pos.y - uAfWarp.x; float rz = pos.z - uAfWarp.y;
-                    pos.y = uAfWarp.x + ry * ca - rz * sa - 0.06 * wP;
+                    pos.y = uAfWarp.x + ry * ca - rz * sa - 0.15 * wP;
                     pos.z = uAfWarp.y + ry * sa + rz * ca;
                     nrm = vec3(nrm.x, nrm.y * ca - nrm.z * sa, nrm.y * sa + nrm.z * ca);
                     float gx = (ax - 0.40) / 0.24;
-                    float gy = (pos.y + 0.95) / 0.32;
+                    float gy = (pos.y + 0.80) / 0.32;
                     float glute = exp(-gx * gx - gy * gy) * smoothstep(-0.05, 0.55, -nrm.y - 0.3 * nrm.z);
                     float tx = (ax - 0.42) / 0.26;
                     float thigh = exp(-tx * tx) * smoothstep(-0.70, -0.35, pos.y) * (1.0 - smoothstep(0.10, 0.55, pos.y)) *
                         smoothstep(uAfWarp.y - 0.10, uAfWarp.y + 0.25, pos.z) * (1.0 - wP);
-                    pos += nrm * (0.075 * glute + 0.045 * thigh);
+                    pos += nrm * (0.035 * glute + 0.045 * thigh);
                 }
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;

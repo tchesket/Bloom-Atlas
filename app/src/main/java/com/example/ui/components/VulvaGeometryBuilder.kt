@@ -6982,7 +6982,7 @@ class VulvaAnatomySceneMesh(
         /** All fours (rough shader warp): her vulva tips back this far about her mons, pivot height published here. */
         const val AF_PIVOT_Y = 0.15f
         const val AF_TILT_RAD = 0.44f
-        const val AF_BACK_SHIFT = 0.06f
+        const val AF_BACK_SHIFT = 0.15f
         @Volatile
         var allFoursPivotZ = 0f
         private const val CANAL_PIGMENT = 0.08f
