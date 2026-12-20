@@ -3523,17 +3523,23 @@ class VulvaGlTextureView(
                     float wR = smoothstep(-0.78, -0.55, pos.y) * (1.0 - smoothstep(0.15, 0.60, pos.y)) * (1.0 - smoothstep(0.20, 0.80, ax)) * zMask;
                     float wS = smoothstep(-0.80, -0.30, pos.y) * (1.0 - smoothstep(0.20, 0.65, pos.y)) * (1.0 - smoothstep(0.20, 0.80, ax)) * zMask;
                     // Cleft and cheeks: nothing above the perineum may stand out past her anus (cleft) or a little past it (cheeks).
-                    float cap = 0.62 + 0.25 * smoothstep(0.04, 0.32, ax);
-                    float capW = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.75, 0.95, ax)) * (1.0 - wR);
-                    if (d > cap) d = mix(d, cap + (d - cap) * 0.3, capW);
-                    // Vulva and perineum: swing up about the back of the vulva so it faces backward, just under the anus.
                     float ang = 0.75 * wR; float ca = cos(ang); float sa = sin(ang);
                     vec2 r = vec2(d, h) - vec2(0.53, 0.18);
                     d = 0.53 + r.x * ca - r.y * sa + 0.20 * wS;
                     h = 0.18 + r.x * sa + r.y * ca + 0.25 * wS;
                     n2 = vec2(n2.x * ca - n2.y * sa, n2.x * sa + n2.y * ca);
+                    // Rear silhouette: round cheeks peaking near anus height, thigh backs receding below, cleft capped above the anus.
+                    float lat = smoothstep(0.04, 0.30, ax); float t = h - 0.65;
+                    float Dc = t > 0.0 ? 0.90 - 0.9 * t * t : 0.66 + 0.24 * exp(-t * t * 2.0);
+                    float D0 = mix(0.60, Dc, lat);
+                    float wP = max(smoothstep(0.52, 0.64, h) * (1.0 - lat), smoothstep(0.20, 0.35, ax)) * (1.0 - smoothstep(1.3, 1.6, ax)) *
+                        smoothstep(-2.6, -1.4, h) * (1.0 - smoothstep(1.1, 1.4, h)) * (1.0 - step(1.2, pos.y));
+                    float eP = clamp((d - D0) / 0.15, -30.0, 30.0);
+                    d -= 0.85 * wP * 0.15 * log(1.0 + exp(eP));
+                    float cP = max(1.0 - 0.85 * wP / (1.0 + exp(-eP)), 0.15);
+                    n2.x /= cP;
                     pos.yz = d * AFF + h * AFH;
-                    nrm = vec3(nrm.x, n2.x * AFF + n2.y * AFH);
+                    nrm = normalize(vec3(nrm.x, n2.x * AFF + n2.y * AFH));
                     pos += nrm * (0.045 * thigh);
                 }
                 vec4 worldPos = uModel * vec4(pos, 1.0);
