@@ -6327,7 +6327,7 @@ internal object BlossomSdfBodyBuilder {
 
     private fun glutealBridgeDistance(ax: Float, y: Float, z: Float): Float {
         // Retain the medial root and taper the lateral attachment earlier.
-        val outer = smoothStep(PATCH_RX, 1.20f, ax)
+        val outer = smoothStep(0.86f, 1.38f, ax)
         return sdCapsule(
             ax, y, z,
             0.96f, -0.52f, -0.46f,
@@ -6363,7 +6363,7 @@ internal object BlossomSdfBodyBuilder {
             val latMask = smoothStep(0.06f, 0.88f, latDot)
             // Preserve the inner contact surface where the thigh and pelvic
             // patch share the load in adduction. Taper only the free surface.
-            val free = 1f - smoothStep(1.15f, PATCH_RX, ax) * smoothStep(0.35f, 0.24f, hFem)
+            val free = 1f - smoothStep(1.38f, 0.86f, ax) * smoothStep(0.55f, 0.40f, hFem)
             val contactW = exp(-((hFem - 0.28f) / 0.24f).let { it * it }) *
                 smoothStep(0.02f, 0.14f, hFem) * (1f - smoothStep(0.56f, 0.78f, hFem))
             val contact = midHamstringMask * 0.042f * midThighW + backMask * 0.175f * contactW
@@ -6371,7 +6371,7 @@ internal object BlossomSdfBodyBuilder {
                 backMask * 0.065f * upperThirdBackW
             rFem += antMask * 0.036f * midThighW +
                 contact + free * (posterior - contact) +
-                smoothStep(0.12f, 0.92f, -latDot) * 0.055f * upperThirdBackW * smoothStep(0.28f, 0.48f, hFem) +
+                smoothStep(0.12f, 0.92f, -latDot) * 0.055f * upperThirdBackW * smoothStep(0.40f, 0.54f, hFem) +
                 latMask * 0.035f * upperThirdLatW
         }
         return fDist - rFem
