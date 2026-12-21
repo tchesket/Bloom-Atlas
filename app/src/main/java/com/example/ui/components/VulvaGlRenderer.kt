@@ -3552,6 +3552,11 @@ class VulvaGlTextureView(
                 D -= afProduct(afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
                     afBand(D,-2.7,-1.4,3.15,1.91)), releaseR);
 
+                // Spread the upper transition vertically before compressing depth.
+                vec4 sweep = afProduct(afWindow(D,0.10,1.17), afWindow(D,1.70,1.04),
+                    afValue(1.0), afWindow(X,1.45,0.60));
+                H += 0.23*afProduct(sweep,afBand(H,0.40,0.76,1.70,0.96));
+
                 // The two meshes share a single arc through the join. Its
                 // weight uses the original lateral coordinate on both sides.
                 vec4 advance = afValue(uAfWarp.y) - 0.535*afExcess(D,0.04,0.05) - 0.292*afExcess(D,0.32,0.098);
@@ -3572,12 +3577,17 @@ class VulvaGlTextureView(
                 H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
                     afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
                 H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
-                D += 0.40*afProduct(afWindow(U,0.31,1.12), afBell(H,0.57,0.94),
+                D += 0.445*afProduct(afWindow(U,0.26,1.12), afBell(H,0.59,0.90),
                     afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
                 D -= 0.47*afProduct(afWindow(H,0.09,-0.95), afWindow(H,-2.03,-0.89),
                     afWindow(D,0.14,1.52), afWindow(U,2.4,1.61));
                 D -= 0.40*afProduct(afExcess(D,1.46,0.06), afWindow(U,0.94,0.48),
-                    afWindow(H,-1.72,-0.35), afValue(1.0));
+                    afWindow(H,-1.72,-0.35), afWindow(H,1.27,0.08));
+
+                vec4 offset = D - afValue(0.48);
+                vec4 crown = afValue(1.27) + 0.19*afWindow(U,0.01,0.74) - 0.16*afProduct(offset,offset) - 0.62*afExcess(D,0.86,0.40);
+                H += 0.31*afProduct(crown-H,afWindow(H,0.60,1.32),
+                    afWindow(U,1.52,0.79),afBand(D,-0.86,0.28,1.77,1.32));
 
                 H += 0.058*afProduct(afBell(D,-2.62,0.94), afWindow(H,0.12,0.75), afWindow(U,1.65,0.55),afValue(1.0));
                 U = X + afProduct(edge,U-X);
@@ -3592,16 +3602,20 @@ class VulvaGlTextureView(
                 vec3 dz = vec3(lateral.w, restore * vec2(D.w, H.w));
                 n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
 
-                // The fine patch and the coarser thigh carry different source
-                // normals along the same curve. Give both a common broad tangent,
-                // retaining local detail and excluding the center and inward faces.
-                if (U.x < 1.20 && D.x > 0.93) {
-                    float weight = smoothstep(0.06,0.215,U.x)*(1.0-smoothstep(0.78,1.20,U.x)) *
-                        smoothstep(-0.85,-0.25,H.x)*(1.0-smoothstep(1.02,1.37,H.x)) *
-                        smoothstep(0.93,1.45,D.x);
-                    float slope = 1.16*(U.x-0.91)*smoothstep(0.055,0.46,U.x);
-                    vec3 guide = normalize(vec3(sign(p.x)*slope, restore*vec2(1.0,0.70*(H.x-0.32))));
-                    n = normalize(mix(n,guide,0.84*weight*smoothstep(0.0,0.56,dot(n,guide))));
+                // Blend across the change in tessellation with one continuous
+                // tangent field, turning the normal up as the surface rounds
+                // over the crest. Keep the underside and inward faces intact.
+                if (U.x < 1.52 && D.x > 0.48) {
+                    float top = smoothstep(0.46,1.34,H.x);
+                    float side = smoothstep(0.012,0.19,U.x);
+                    float fade = smoothstep(0.01,0.12,U.x) * (1.0-smoothstep(0.71,1.45,U.x));
+                    float weight = fade * smoothstep(-0.85,-0.18,H.x) * smoothstep(0.48,1.16,D.x);
+                    vec2 section = vec2(max(0.05,D.x-0.64),max(0.0,H.x-0.35));
+                    vec2 arcNormal = normalize(section*section);
+                    vec2 normal = mix(vec2(1.0,0.70*(H.x-0.32)),arcNormal,top);
+                    float slope = (U.x-0.89)*side*mix(1.10,0.88,top);
+                    vec3 guide = normalize(vec3(sign(p.x)*slope, restore*normal));
+                    n = normalize(mix(n,guide,0.90*weight*smoothstep(-0.25,0.43,dot(n,guide))));
                 }
             }
 

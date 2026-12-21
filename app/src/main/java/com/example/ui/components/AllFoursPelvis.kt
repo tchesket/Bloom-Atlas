@@ -64,6 +64,13 @@ internal object AllFoursPelvis {
         rear -= shear*(height - LIFT) * ramp(height, -1.94f, -0.53f) * ramp(height, 2.5f, 1.45f) *
             ramp(rear, -2.7f, -1.4f) * ramp(rear, 3.15f, 1.91f) * (1f - ventralR) * (1f - frontThighR)
 
+        // Let the upper transition follow the depth of the original surface.
+        // In a pitched pose, the rear edge of the thigh otherwise maps to a
+        // nearly constant height and makes a shelf across the join.
+        val sweep = ramp(rear, 0.10f, 1.17f) * ramp(rear, 1.70f, 1.04f) *
+            ramp(ax, 1.45f, 0.60f)
+        height += 0.23f * sweep * ramp(height, 0.40f, 0.76f) * ramp(height, 1.70f, 0.96f)
+
         // Span the patch and thigh with one gently curved surface. Retain a
         // positive depth slope through the blend for animated and asymmetric poses.
         val advance = REACH - 0.535f*excess(rear, 0.04f, 0.05f) - 0.292f*excess(rear, 0.32f, 0.098f)
@@ -88,14 +95,21 @@ internal object AllFoursPelvis {
         height += 0.335f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
             bell((u-0.72f)/1.07f) * ramp(rear, -1.3f, 0.44f)
         height += 0.22f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/0.76f)
-        rear += 0.40f * ramp(u, 0.31f, 1.12f) * bell((height-0.57f)/0.94f) *
+        rear += 0.445f * ramp(u, 0.26f, 1.12f) * bell((height-0.59f)/0.90f) *
             bell((u-1.09f)/0.99f) * ramp(rear, -1f, 1.18f)
 
         // Unload the thigh below the hip, leaving its front and the knee alone.
         // Limit the central projection as the knees come together.
         val taper = ramp(height, 0.09f, -0.95f) * ramp(height, -2.03f, -0.89f)
         rear -= 0.47f * taper * ramp(rear, 0.14f, 1.52f) * ramp(u, 2.4f, 1.61f)
-        rear -= 0.40f * excess(rear, 1.46f, 0.06f) * ramp(u, 0.94f, 0.48f) * ramp(height, -1.72f, -0.35f)
+        rear -= 0.40f * excess(rear, 1.46f, 0.06f) * ramp(u, 0.94f, 0.48f) * ramp(height, -1.72f, -0.35f) * ramp(height, 1.27f, 0.08f)
+
+        // Ease the shelf into a rounded profile. Fade below the crest so
+        // neither the contact points nor the underside are pulled upward.
+        val offset = rear - 0.48f
+        val crown = 1.27f + 0.19f*ramp(u, 0.01f, 0.74f) - 0.16f*offset*offset - 0.62f*excess(rear, 0.86f, 0.40f)
+        height += 0.31f * (crown - height) * ramp(height, 0.60f, 1.32f) *
+            ramp(u, 1.52f, 0.79f) * ramp(rear, -0.86f, 0.28f) * ramp(rear, 1.77f, 1.32f)
 
         // Blend the lumbar slope across the full width of the back.
         height += 0.058f * bell((rear+2.62f)/0.94f) * ramp(height, 0.12f, 0.75f) * ramp(u, 1.65f, 0.55f)

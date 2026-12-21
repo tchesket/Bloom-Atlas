@@ -136,6 +136,26 @@ class BlossomAllFoursTest {
     }
 
     @Test
+    fun upperHipSectionsRiseAcrossTheJoin() {
+        // Two sagittal sections sampled on the tucked pose. The old mapping
+        // compressed 0.20 of travel to <0.01 of rise even with a positive
+        // Jacobian, leaving a horizontal ledge visible at grazing angles.
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        for (side in listOf(-1f, 1f)) {
+            fun section(x: Float, z0: Float, z1: Float) {
+                val a = AllFoursPelvis.surface(side*x, -0.90f, z0)
+                val b = AllFoursPelvis.surface(side*x, -1.10f, z1)
+                val rise = -s*(b[1]-a[1]) - c*(b[2]-a[2])
+                val run = -c*(b[1]-a[1]) + s*(b[2]-a[2])
+                assertTrue("Shelf at x=$x, rise=$rise run=$run", rise > 0.05f && rise > abs(run))
+            }
+            section(0.40f, 0.00f, 0.12f)
+            section(0.58f, 0.30f, 0.36f)
+        }
+    }
+
+    @Test
     fun raisedHipHasARoundedProfileInsteadOfAFlatThighWall() {
         for (side in listOf(-1f, 1f)) {
             val crest = depth(0.85f*side, -1.20f, 0.20f)
