@@ -109,7 +109,9 @@ class BlossomAllFoursTest {
             val crest = depth(0.85f*side, -1.20f, 0.20f)
             val thigh = depth(0.85f*side, -0.75f, 1.70f)
             val back = depth(0.88f*side, -0.80f, -0.78f)
-            assertTrue(crest - thigh in 0.20f..0.65f)
+            // The reference photos show the buttock crest nearly in line with the back of the
+            // thigh; the rounding sits over the top of the hip (crest - back), not behind it.
+            assertTrue(crest - thigh in -0.05f..0.65f)
             assertTrue(crest - back in 0.35f..0.90f)
             val inner = AllFoursPelvis.surface(0.45f*side, -0.60f, 0.55f)
             assertTrue(inner[0]*side in 0.23f..0.38f)
