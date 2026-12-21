@@ -3102,6 +3102,37 @@ internal object BlossomLegIkRig {
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             }
 
+            // Flexion bows the middle of the skinned thigh towards the abdomen.
+            // Recenter each cross section along the table, easing to zero with
+            // zero slope at the hip and knee. Use this leg's actual stance so
+            // dragging one knee never changes the opposite thigh.
+            if (sol.isAllFours && wShin < 1f && wFoot == 0f) {
+                val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+                val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+                val height = -s*outPy - c*outPz
+                val t = 1f + height / 1.33f
+                if (abs(t) < 1f) {
+                    val depth = -c*outPy + s*outPz
+                    val stance = abs(sol.knee.x) - 1.56f
+                    val amount = (0.26f + 0.04f*stance) * (1f - wShin)
+                    val u = ((depth + 0.55f) / 1.95f).coerceIn(0f, 1f)
+                    val falloff = 0.69f - 0.18f*stance
+                    val scale = 1f - falloff*u*u*(3f - 2f*u)
+                    val arch = 1f - t*t
+                    val shift = amount*arch*arch*scale
+                    outPy -= c*shift
+                    outPz += s*shift
+
+                    // Inverse transpose of the depth shift in the table basis.
+                    val dDepth = -amount*arch*arch*falloff*6f*u*(1f-u)/1.95f
+                    val dHeight = -4f*amount*arch*t*scale/1.33f
+                    val nd = (-c*outNy + s*outNz)/(1f + dDepth)
+                    val nh = -s*outNy - c*outNz - dHeight*nd
+                    outNy = -c*nd - s*nh
+                    outNz = s*nd - c*nh
+                }
+            }
+
             var finalZ = outPz
             if (sol.isAllFours) {
                 if ((effectiveStageMask and STAGE_MATTRESS) != 0 && (wShin > 0.04f || wFoot > 0.04f || hFem > 0.76f)) {

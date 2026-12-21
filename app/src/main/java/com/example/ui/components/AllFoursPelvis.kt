@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 /** Pose-space correction shared by the All Fours surface, mounts and hit targets. */
 internal object AllFoursPelvis {
     const val PITCH = 0.9599311f
-    const val REACH = 1.445f
+    const val REACH = 1.2f
     const val LIFT = 0.23f
     private const val C = BlossomBodyBuilder.ALL_FOURS_FWD_Y
     private const val S = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
@@ -75,10 +75,10 @@ internal object AllFoursPelvis {
         // positive depth slope through the blend for animated and asymmetric poses.
         val advance = REACH - 0.535f*excess(rear, 0.04f, 0.05f) - 0.292f*excess(rear, 0.32f, 0.098f)
         val dh = height - 0.45f
-        val arc = 1.56f - 0.797f*rear - 0.125f*dh*dh
+        val arc = 1.315f - 0.797f*rear - 0.125f*dh*dh
         val medial = ramp(ax, 0.08f, 0.49f) * ramp(ax, 1.23f, 0.70f) *
             ramp(height, -0.80f, -0.12f) * ramp(height, 1.51f, 0.83f) * ramp(rear, -0.76f, 0.03f)
-        val leg = (0.16f + 0.215f*ramp(height, 0.49f, -0.58f)) * ramp(ax, 0.27f, 1.17f)
+        val leg = (0.18f + 0.13f*ramp(height, 0.49f, -0.58f)) * ramp(ax, 0.27f, 1.17f)
         val frontThighAdv = ramp(ax, 0.48f, 0.89f) * ramp(height, 0.15f, -0.35f) * ramp(rear, 0.48f, -0.15f)
         rear += (advance + medial*(arc - advance) - leg) * ramp(ax, 2.26f, 0.42f) *
             ramp(rear, -1.55f, -0.05f) * ramp(rear, 2.7f, 1.98f) *
@@ -88,24 +88,25 @@ internal object AllFoursPelvis {
         // points cross when the two displacement gradients oppose each other.
         val roll = (0.17f + 0.56f*ramp(height, 0.98f, 0.02f)) * excess(ax, 0.04f, 0.055f) *
             ramp(ax, 1.89f, 0.77f) * ramp(height, -1.82f, -0.22f) * ramp(height, 1.85f, 0.68f)
-        val u = ax - roll * ramp(rear, 2.13f, 1.15f) * ramp(rear, -0.67f, 0.72f)
+        val u = ax - roll * ramp(rear, 1.885f, 0.905f) * ramp(rear, -0.67f, 0.72f)
 
         // Carry volume over the sacrum and place the projection on the broad
         // lateral lobes, with a gradual return to the posterior thigh.
         height += 0.335f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
             bell((u-0.72f)/1.07f) * ramp(rear, -1.3f, 0.44f)
         height += 0.22f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/0.76f)
-        rear += 0.445f * ramp(u, 0.26f, 1.12f) * bell((height-0.54f)/0.98f) * ramp(height, 2.02f, 1.05f) *
+        rear += 0.287f * ramp(u, 0.23f, 1.01f) * bell((height-0.58f)/1.14f) * ramp(height, 2.02f, 1.05f) *
             bell((u-1.09f)/0.99f) * ramp(rear, -1f, 1.18f)
 
         // Unload the thigh below the hip, leaving its front and the knee alone.
         // Limit the central projection as the knees come together.
         val taper = bell((height + 0.86f)/0.96f) * ramp(height, -2.21f, -1.12f) * ramp(height, 0.45f, -0.61f)
-        rear -= 0.458f * taper * ramp(rear, 0.14f, 1.52f) * ramp(u, 2.4f, 1.61f)
-        rear -= 0.40f * excess(rear, 1.46f, 0.06f) * ramp(u, 0.94f, 0.48f) * ramp(height, -1.72f, -0.35f) * ramp(height, 1.27f, 0.08f)
+        rear -= 0.19f * taper * ramp(rear, 0.14f, 1.52f) * ramp(u, 2.4f, 1.61f)
+        rear -= 0.66f * excess(rear, 1.245f, 0.09f) * ramp(u, 1.75f, 0.73f) *
+            ramp(height, -2.14f, -0.96f) * ramp(height, 0.58f, -0.68f)
 
-        val offset = rear - 0.48f
-        val crown = 1.27f + 0.19f*ramp(u, 0.01f, 0.74f) - 0.16f*offset*offset - 0.62f*excess(rear, 0.86f, 0.40f)
+        val offset = rear - 0.235f
+        val crown = 1.27f + 0.19f*ramp(u, 0.01f, 0.74f) - 0.16f*offset*offset - 0.62f*excess(rear, 0.615f, 0.40f)
         height += 0.31f * (crown - height) * ramp(height, 0.60f, 1.32f) *
             ramp(u, 1.52f, 0.79f) * ramp(rear, -0.86f, 0.28f) * ramp(rear, 1.77f, 1.32f)
 

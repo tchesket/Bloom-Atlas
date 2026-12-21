@@ -3561,10 +3561,10 @@ class VulvaGlTextureView(
                 // weight uses the original lateral coordinate on both sides.
                 vec4 advance = afValue(uAfWarp.y) - 0.535*afExcess(D,0.04,0.05) - 0.292*afExcess(D,0.32,0.098);
                 vec4 dh = H-afValue(0.45);
-                vec4 arc = afValue(1.56) - 0.797*D - 0.125*afProduct(dh,dh);
+                vec4 arc = afValue(1.315) - 0.797*D - 0.125*afProduct(dh,dh);
                 vec4 medial = afProduct(afBand(X,0.08,0.49,1.23,0.70), afWindow(H,-0.80,-0.12),
                     afWindow(H,1.51,0.83), afWindow(D,-0.76,0.03));
-                vec4 leg = afProduct(afValue(0.16)+0.215*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
+                vec4 leg = afProduct(afValue(0.18)+0.13*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
                 vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.48,0.89), afWindow(H,0.15,-0.35)), afWindow(D,0.48,-0.15));
                 D += afProduct(afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
                     afBand(D,-1.55,-0.05,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30)), afValue(1.0)-frontThighAdv);
@@ -3572,20 +3572,20 @@ class VulvaGlTextureView(
                 // The inward roll depends on the advanced depth, matching AllFoursPelvis.
                 vec4 roll = afProduct(afValue(0.17)+0.56*afWindow(H,0.98,0.02), afExcess(X,0.04,0.055),
                     afWindow(X,1.89,0.77), afBand(H,-1.82,-0.22,1.85,0.68));
-                vec4 U = X - afProduct(roll, afBand(D,2.13,1.15,-0.67,0.72));
+                vec4 U = X - afProduct(roll, afBand(D,1.885,0.905,-0.67,0.72));
 
                 H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
                     afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
                 H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
-                D += 0.445*afProduct(afWindow(U,0.26,1.12), afProduct(afBell(H,0.54,0.98),afWindow(H,2.02,1.05)),
+                D += 0.287*afProduct(afWindow(U,0.23,1.01), afProduct(afBell(H,0.58,1.14),afWindow(H,2.02,1.05)),
                     afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
-                D -= 0.458*afProduct(afBell(H,-0.86,0.96), afBand(H,-2.21,-1.12,0.45,-0.61),
+                D -= 0.19*afProduct(afBell(H,-0.86,0.96), afBand(H,-2.21,-1.12,0.45,-0.61),
                     afWindow(D,0.14,1.52), afWindow(U,2.4,1.61));
-                D -= 0.40*afProduct(afExcess(D,1.46,0.06), afWindow(U,0.94,0.48),
-                    afWindow(H,-1.72,-0.35), afWindow(H,1.27,0.08));
+                D -= 0.66*afProduct(afExcess(D,1.245,0.09), afWindow(U,1.75,0.73),
+                    afWindow(H,-2.14,-0.96), afWindow(H,0.58,-0.68));
 
-                vec4 offset = D - afValue(0.48);
-                vec4 crown = afValue(1.27) + 0.19*afWindow(U,0.01,0.74) - 0.16*afProduct(offset,offset) - 0.62*afExcess(D,0.86,0.40);
+                vec4 offset = D - afValue(0.235);
+                vec4 crown = afValue(1.27) + 0.19*afWindow(U,0.01,0.74) - 0.16*afProduct(offset,offset) - 0.62*afExcess(D,0.615,0.40);
                 H += 0.31*afProduct(crown-H,afWindow(H,0.60,1.32),
                     afWindow(U,1.52,0.79),afBand(D,-0.86,0.28,1.77,1.32));
 
