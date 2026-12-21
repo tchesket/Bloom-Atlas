@@ -106,8 +106,11 @@ internal object AllFoursPelvis {
         // straight into the back of the thigh. The vulva sits in the full shift, so the
         // canal mount carries the same SLIM.
         rear -= SLIM * ramp(height, -0.95f, 0.15f) * ramp(rear, 0.0f, 1.0f)
+        // Fill out the inner thighs below the vulva into a rounded section.
+        val inner = 0.12f * ramp(u, 0.80f, 0.45f) * bell((rear-0.45f)/0.6f) *
+            ramp(height, -0.30f, -0.55f) * ramp(height, -1.9f, -1.3f)
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
-        val lateral = ax + edge*(u - ax)
+        val lateral = ax + edge*(u - inner - ax)
         rear = d + edge*(rear - d)
         height = h + edge*(height - h)
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
