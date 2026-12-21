@@ -3589,7 +3589,12 @@ class VulvaGlTextureView(
                 H += 0.31*afProduct(crown-H,afWindow(H,0.60,1.32),
                     afWindow(U,1.52,0.79),afBand(D,-0.86,0.28,1.77,1.32));
 
-                H += 0.058*afProduct(afBell(D,-2.62,0.94), afWindow(H,0.12,0.75), afWindow(U,1.65,0.55),afValue(1.0));
+                // Same longitudinal and transverse curves as AllFoursPelvis.
+                vec4 lumbar = afWindow(D,-3.86,-0.40);
+                vec4 back = afValue(0.84) + 0.46*lumbar -
+                    afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) - 0.043*afBell(U,0.0,0.22);
+                H += 0.62*afProduct(back-H,afWindow(H,0.06,0.65),
+                    afWindow(U,1.54,0.94),afBand(D,-4.10,-3.04,-0.16,-1.06));
                 U = X + afProduct(edge,U-X);
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);

@@ -133,6 +133,21 @@ class BlossomAllFoursTest {
             .maxOf { it.height }
         val spine = listOf(-2.2f, -1.6f, -1.25f, -0.8f, -0.4f, 0f).map(::back)
         assertTrue("Dip above pelvis", spine.zipWithNext().all { (a,b) -> b >= a-0.05f })
+
+        // A monotone profile can still have a shelf. Check the change in
+        // slope across the waist at the spine and on both sides of it.
+        for (offset in listOf(0f, 0.5f, 0.8f)) {
+            val heights = (0..11).map { step ->
+                val depth = -3.4f + 0.2f*step
+                points.asSequence()
+                    .filter { abs(abs(it.x)-offset) < 0.10f && abs(it.depth-depth) < 0.08f }
+                    .maxOf { it.height }
+            }
+            for (i in 1 until heights.lastIndex) {
+                val change = heights[i-1] - 2f*heights[i] + heights[i+1]
+                assertTrue("Back ridge at offset $offset, section $i", abs(change) < 0.035f)
+            }
+        }
     }
 
     @Test

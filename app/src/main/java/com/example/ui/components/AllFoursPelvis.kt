@@ -104,15 +104,19 @@ internal object AllFoursPelvis {
         rear -= 0.47f * taper * ramp(rear, 0.14f, 1.52f) * ramp(u, 2.4f, 1.61f)
         rear -= 0.40f * excess(rear, 1.46f, 0.06f) * ramp(u, 0.94f, 0.48f) * ramp(height, -1.72f, -0.35f) * ramp(height, 1.27f, 0.08f)
 
-        // Ease the shelf into a rounded profile. Fade below the crest so
-        // neither the contact points nor the underside are pulled upward.
         val offset = rear - 0.48f
         val crown = 1.27f + 0.19f*ramp(u, 0.01f, 0.74f) - 0.16f*offset*offset - 0.62f*excess(rear, 0.86f, 0.40f)
         height += 0.31f * (crown - height) * ramp(height, 0.60f, 1.32f) *
             ramp(u, 1.52f, 0.79f) * ramp(rear, -0.86f, 0.28f) * ramp(rear, 1.77f, 1.32f)
 
-        // Blend the lumbar slope across the full width of the back.
-        height += 0.058f * bell((rear+2.62f)/0.94f) * ramp(height, 0.12f, 0.75f) * ramp(u, 1.65f, 0.55f)
+        // Bridge the waist with a single longitudinal arc before support bending.
+        // The original table pose flattens the middle of the back. Restore the
+        // transverse curve and leave the flanks and shoulder blades free.
+        val lumbar = ramp(rear, -3.86f, -0.40f)
+        val back = 0.84f + 0.46f*lumbar - (0.27f - 0.12f*lumbar)*u*u -
+            0.043f*bell(u/0.22f)
+        height += 0.62f * (back - height) * ramp(height, 0.06f, 0.65f) *
+            ramp(u, 1.54f, 0.94f) * ramp(rear, -4.10f, -3.04f) * ramp(rear, -0.16f, -1.06f)
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
         val lateral = ax + edge*(u - ax)
         rear = d + edge*(rear - d)
