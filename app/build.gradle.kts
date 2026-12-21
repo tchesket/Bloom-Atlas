@@ -82,6 +82,8 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    // Required by the muse build type's resValue app_name override.
+    resValues = true
   }
   val robolectricDepDir = providers.environmentVariable("ROBOLECTRIC_DEPENDENCY_DIR")
   testOptions {
