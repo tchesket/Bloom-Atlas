@@ -87,7 +87,7 @@ internal object AllFoursPelvis {
         // Roll after the depth change. Using the old depth here lets adjacent
         // points cross when the two displacement gradients oppose each other.
         val roll = (0.17f + 0.56f*ramp(height, 0.98f, 0.02f)) * excess(ax, 0.04f, 0.055f) *
-            ramp(ax, 1.89f, 0.77f) * ramp(height, -1.56f, -0.60f) * ramp(height, 1.85f, 0.68f)
+            ramp(ax, 1.89f, 0.77f) * ramp(height, -1.82f, -0.22f) * ramp(height, 1.85f, 0.68f)
         val u = ax - roll * ramp(rear, 2.13f, 1.15f) * ramp(rear, -0.67f, 0.72f)
 
         // Carry volume over the sacrum and place the projection on the broad
@@ -95,19 +95,24 @@ internal object AllFoursPelvis {
         height += 0.335f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
             bell((u-0.72f)/1.07f) * ramp(rear, -1.3f, 0.44f)
         height += 0.22f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/0.76f)
-        rear += 0.445f * ramp(u, 0.26f, 1.12f) * bell((height-0.59f)/0.90f) *
+        rear += 0.445f * ramp(u, 0.26f, 1.12f) * bell((height-0.54f)/0.98f) * ramp(height, 2.02f, 1.05f) *
             bell((u-1.09f)/0.99f) * ramp(rear, -1f, 1.18f)
 
         // Unload the thigh below the hip, leaving its front and the knee alone.
         // Limit the central projection as the knees come together.
-        val taper = ramp(height, 0.09f, -0.95f) * ramp(height, -2.03f, -0.89f)
-        rear -= 0.47f * taper * ramp(rear, 0.14f, 1.52f) * ramp(u, 2.4f, 1.61f)
+        val taper = bell((height + 0.86f)/0.96f) * ramp(height, -2.21f, -1.12f) * ramp(height, 0.45f, -0.61f)
+        rear -= 0.458f * taper * ramp(rear, 0.14f, 1.52f) * ramp(u, 2.4f, 1.61f)
         rear -= 0.40f * excess(rear, 1.46f, 0.06f) * ramp(u, 0.94f, 0.48f) * ramp(height, -1.72f, -0.35f) * ramp(height, 1.27f, 0.08f)
 
         val offset = rear - 0.48f
         val crown = 1.27f + 0.19f*ramp(u, 0.01f, 0.74f) - 0.16f*offset*offset - 0.62f*excess(rear, 0.86f, 0.40f)
         height += 0.31f * (crown - height) * ramp(height, 0.60f, 1.32f) *
             ramp(u, 1.52f, 0.79f) * ramp(rear, -0.86f, 0.28f) * ramp(rear, 1.77f, 1.32f)
+
+        // Let the two upper contours separate gradually above the join.
+        val midline = bell(u/0.21f) * ramp(rear, 0.04f, 1.16f) * ramp(height, 0.58f, 1.32f)
+        rear -= 0.14f * midline
+        height -= 0.085f * midline
 
         // Bridge the waist with a single longitudinal arc before support bending.
         // The original table pose flattens the middle of the back. Restore the

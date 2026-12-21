@@ -3571,15 +3571,15 @@ class VulvaGlTextureView(
 
                 // The inward roll depends on the advanced depth, matching AllFoursPelvis.
                 vec4 roll = afProduct(afValue(0.17)+0.56*afWindow(H,0.98,0.02), afExcess(X,0.04,0.055),
-                    afWindow(X,1.89,0.77), afBand(H,-1.56,-0.60,1.85,0.68));
+                    afWindow(X,1.89,0.77), afBand(H,-1.82,-0.22,1.85,0.68));
                 vec4 U = X - afProduct(roll, afBand(D,2.13,1.15,-0.67,0.72));
 
                 H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
                     afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
                 H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
-                D += 0.445*afProduct(afWindow(U,0.26,1.12), afBell(H,0.59,0.90),
+                D += 0.445*afProduct(afWindow(U,0.26,1.12), afProduct(afBell(H,0.54,0.98),afWindow(H,2.02,1.05)),
                     afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
-                D -= 0.47*afProduct(afWindow(H,0.09,-0.95), afWindow(H,-2.03,-0.89),
+                D -= 0.458*afProduct(afBell(H,-0.86,0.96), afBand(H,-2.21,-1.12,0.45,-0.61),
                     afWindow(D,0.14,1.52), afWindow(U,2.4,1.61));
                 D -= 0.40*afProduct(afExcess(D,1.46,0.06), afWindow(U,0.94,0.48),
                     afWindow(H,-1.72,-0.35), afWindow(H,1.27,0.08));
@@ -3588,6 +3588,11 @@ class VulvaGlTextureView(
                 vec4 crown = afValue(1.27) + 0.19*afWindow(U,0.01,0.74) - 0.16*afProduct(offset,offset) - 0.62*afExcess(D,0.86,0.40);
                 H += 0.31*afProduct(crown-H,afWindow(H,0.60,1.32),
                     afWindow(U,1.52,0.79),afBand(D,-0.86,0.28,1.77,1.32));
+
+                vec4 midline = afProduct(afBell(U,0.0,0.21),afWindow(D,0.04,1.16),
+                    afWindow(H,0.58,1.32),afValue(1.0));
+                D -= 0.14*midline;
+                H -= 0.085*midline;
 
                 // Same longitudinal and transverse curves as AllFoursPelvis.
                 vec4 lumbar = afWindow(D,-3.86,-0.40);
@@ -3613,12 +3618,14 @@ class VulvaGlTextureView(
                 if (U.x < 1.52 && D.x > 0.48) {
                     float top = smoothstep(0.46,1.34,H.x);
                     float side = smoothstep(0.012,0.19,U.x);
-                    float fade = smoothstep(0.01,0.12,U.x) * (1.0-smoothstep(0.71,1.45,U.x));
+                    float fade = smoothstep(0.00,0.07,U.x) * (1.0-smoothstep(0.71,1.45,U.x));
                     float weight = fade * smoothstep(-0.85,-0.18,H.x) * smoothstep(0.48,1.16,D.x);
                     vec2 section = vec2(max(0.05,D.x-0.64),max(0.0,H.x-0.35));
                     vec2 arcNormal = normalize(section*section);
                     vec2 normal = mix(vec2(1.0,0.70*(H.x-0.32)),arcNormal,top);
                     float slope = (U.x-0.89)*side*mix(1.10,0.88,top);
+                    float groove = U.x / 0.16;
+                    slope -= top*2.2*groove*exp(-groove*groove);
                     vec3 guide = normalize(vec3(sign(p.x)*slope, restore*normal));
                     n = normalize(mix(n,guide,0.90*weight*smoothstep(-0.25,0.43,dot(n,guide))));
                 }
