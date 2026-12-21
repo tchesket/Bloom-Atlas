@@ -15,6 +15,19 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.bloomatlas.vrmqtx"
+    // GitHub Actions builds from any branch other than main get their own package and
+    // launcher name ("Bloom Atlas (Claude)"), so they install next to the main build
+    // instead of replacing it. GITHUB_REF_NAME is only set on GitHub Actions, so main,
+    // AI Studio and local builds keep the original package and name.
+    manifestPlaceholders["appLabel"] = "Bloom Atlas"
+    providers.environmentVariable("GITHUB_REF_NAME").orNull
+      ?.takeIf { it.isNotBlank() && it != "main" }
+      ?.let { branch ->
+        val segment = branch.lowercase().replace(Regex("[^a-z0-9_]"), "_")
+        applicationId = "$applicationId." + if (segment.first().isLetter()) segment else "b$segment"
+        manifestPlaceholders["appLabel"] =
+          "Bloom Atlas (${branch.replaceFirstChar { it.uppercase() }})"
+      }
     minSdk = 24
     targetSdk = 36
     versionCode = 132
