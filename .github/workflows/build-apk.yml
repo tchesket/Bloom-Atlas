@@ -8,6 +8,7 @@ on:
       - feature/audio-clitrub-buttplug
       - claude
       - 6.3-Astra
+      - 'muse/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref_name == '6.3-Astra' && github.run_id || 'branch' }}
@@ -67,14 +68,21 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      # muse/* branches build the side-by-side "Bloom Atlas (Muse)" variant
+      # (own package, .muse suffix); every other branch keeps the plain
+      # debug APK with the original package and label.
       - name: Build APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: |
+          case "$GITHUB_REF_NAME" in
+            muse/*) gradle :app:assembleMuse --stacktrace ;;
+            *) gradle :app:assembleDebug --stacktrace ;;
+          esac
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'feature/audio-clitrub-buttplug' && 'Bloom-Atlas-test-APK' || github.ref_name == 'claude' && 'Bloom-Atlas-claude-APK' || github.ref_name == '6.3-Astra' && 'Bloom-Atlas-6.3-Astra-APK' || 'Bloom-Atlas-main-APK' }}
-          path: app/build/outputs/apk/debug/*.apk
+          name: ${{ startsWith(github.ref_name, 'muse/') && 'Bloom-Atlas-muse-APK' || github.ref_name == 'feature/audio-clitrub-buttplug' && 'Bloom-Atlas-test-APK' || github.ref_name == 'claude' && 'Bloom-Atlas-claude-APK' || github.ref_name == '6.3-Astra' && 'Bloom-Atlas-6.3-Astra-APK' || 'Bloom-Atlas-main-APK' }}
+          path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
   unit-tests:
