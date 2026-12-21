@@ -3598,7 +3598,7 @@ class VulvaGlTextureView(
                 vec4 hd = H - afValue(0.50);
                 vec4 xd = afExcess(U,0.0,0.065) - afValue(0.76);
                 vec4 grooveH = afBell(U,0.0,0.21);
-                vec4 profile = afValue(1.622) - 0.16*afProduct(hd,hd) - 0.58*afProduct(xd,xd)
+                vec4 profile = afValue(1.606) - 0.115*afProduct(hd,hd) - 0.58*afProduct(xd,xd)
                     - 0.95*afExcess(H,1.07,0.16)
                     - 0.17*afProduct(grooveH,afWindow(H,0.64,1.29));
                 vec4 blend = afValue(1.0) - afProduct(afWindow(U,0.42,0.12),afWindow(H,1.1,0.60));
@@ -3629,7 +3629,9 @@ class VulvaGlTextureView(
                 if (U.x < 1.52 && D.x > 0.48) {
                     float top = smoothstep(0.46,1.34,H.x);
                     float side = smoothstep(0.012,0.19,U.x);
-                    float fade = smoothstep(0.00,0.07,U.x) * (1.0-smoothstep(0.71,1.45,U.x));
+                    // Above the mount, continue the tangent across the centerline.
+                    float center = mix(smoothstep(0.0,0.07,U.x),1.0,smoothstep(0.55,0.92,H.x));
+                    float fade = center * (1.0-smoothstep(0.71,1.45,U.x));
                     float weight = fade * smoothstep(-0.85,-0.18,H.x) * smoothstep(0.48,1.16,D.x);
                     vec2 section = vec2(max(0.05,D.x-0.64),max(0.0,H.x-0.35));
                     vec2 arcNormal = normalize(section*section);
@@ -3638,7 +3640,7 @@ class VulvaGlTextureView(
                     float groove = U.x / 0.16;
                     slope -= top*2.2*groove*exp(-groove*groove);
                     vec3 guide = normalize(vec3(sign(p.x)*slope, restore*normal));
-                    n = normalize(mix(n,guide,0.90*weight*smoothstep(-0.25,0.43,dot(n,guide))));
+                    n = normalize(mix(n,guide,mix(0.9,1.0,bridge.x)*weight*smoothstep(-0.38,0.12,dot(n,guide))));
                 }
             }
 

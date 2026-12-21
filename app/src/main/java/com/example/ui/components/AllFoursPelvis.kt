@@ -121,7 +121,7 @@ internal object AllFoursPelvis {
         val dz = height - 0.50f
         val dx = excess(u, 0f, 0.065f) - 0.76f
         val groove = bell(u/0.21f)
-        val profile = 1.622f - 0.16f*dz*dz - 0.58f*dx*dx -
+        val profile = 1.606f - 0.115f*dz*dz - 0.58f*dx*dx -
             0.95f*excess(height, 1.07f, 0.16f) -
             0.17f*groove*ramp(height, 0.64f, 1.29f)
         val blend = 1f - ramp(u, 0.42f, 0.12f)*ramp(height, 1.1f, 0.60f)
