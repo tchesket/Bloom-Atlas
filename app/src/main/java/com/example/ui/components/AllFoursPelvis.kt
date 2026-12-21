@@ -107,13 +107,27 @@ internal object AllFoursPelvis {
 
         val offset = rear - 0.235f
         val crown = 1.27f + 0.19f*ramp(u, 0.01f, 0.74f) - 0.16f*offset*offset - 0.62f*excess(rear, 0.615f, 0.40f)
-        height += 0.31f * (crown - height) * ramp(height, 0.60f, 1.32f) *
+        height += 0.15f * (crown - height) * ramp(height, 0.60f, 1.32f) *
             ramp(u, 1.52f, 0.79f) * ramp(rear, -0.86f, 0.28f) * ramp(rear, 1.77f, 1.32f)
 
         // Let the two upper contours separate gradually above the join.
         val midline = bell(u/0.21f) * ramp(rear, 0.04f, 1.16f) * ramp(height, 0.58f, 1.32f)
         rear -= 0.14f * midline
         height -= 0.085f * midline
+
+        // The fine patch and coarse body meet at different depth gradients.
+        // Give both a common curved profile, retaining some depth variation
+        // for motion. Release the mount below the join and the lateral thigh.
+        val dz = height - 0.50f
+        val dx = excess(u, 0f, 0.065f) - 0.76f
+        val groove = bell(u/0.21f)
+        val profile = 1.622f - 0.16f*dz*dz - 0.58f*dx*dx -
+            0.95f*excess(height, 1.07f, 0.16f) -
+            0.17f*groove*ramp(height, 0.64f, 1.29f)
+        val blend = 1f - ramp(u, 0.42f, 0.12f)*ramp(height, 1.1f, 0.60f)
+        val bridge = blend * ramp(0.7f*u + 0.3f*ax, 1.3f, 0.80f) *
+            ramp(height, -0.42f, 0.22f) * ramp(height, 1.48f, 1.10f)
+        rear += 0.90f * bridge * ramp(rear, 0.48f, 0.96f) * (profile - rear)
 
         // Bridge the waist with a single longitudinal arc before support bending.
         // The original table pose flattens the middle of the back. Restore the

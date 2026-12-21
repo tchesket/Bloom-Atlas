@@ -3586,13 +3586,24 @@ class VulvaGlTextureView(
 
                 vec4 offset = D - afValue(0.235);
                 vec4 crown = afValue(1.27) + 0.19*afWindow(U,0.01,0.74) - 0.16*afProduct(offset,offset) - 0.62*afExcess(D,0.615,0.40);
-                H += 0.31*afProduct(crown-H,afWindow(H,0.60,1.32),
+                H += 0.15*afProduct(crown-H,afWindow(H,0.60,1.32),
                     afWindow(U,1.52,0.79),afBand(D,-0.86,0.28,1.77,1.32));
 
                 vec4 midline = afProduct(afBell(U,0.0,0.21),afWindow(D,0.04,1.16),
                     afWindow(H,0.58,1.32),afValue(1.0));
                 D -= 0.14*midline;
                 H -= 0.085*midline;
+
+                // Match the shared patch/body profile and differentiate its falloff.
+                vec4 hd = H - afValue(0.50);
+                vec4 xd = afExcess(U,0.0,0.065) - afValue(0.76);
+                vec4 grooveH = afBell(U,0.0,0.21);
+                vec4 profile = afValue(1.622) - 0.16*afProduct(hd,hd) - 0.58*afProduct(xd,xd)
+                    - 0.95*afExcess(H,1.07,0.16)
+                    - 0.17*afProduct(grooveH,afWindow(H,0.64,1.29));
+                vec4 blend = afValue(1.0) - afProduct(afWindow(U,0.42,0.12),afWindow(H,1.1,0.60));
+                vec4 bridge = afProduct(blend,afWindow(0.7*U+0.3*X,1.3,0.80),afBand(H,-0.42,0.22,1.48,1.10),afWindow(D,0.48,0.96));
+                D += 0.90*afProduct(bridge,profile-D);
 
                 // Same longitudinal and transverse curves as AllFoursPelvis.
                 vec4 lumbar = afWindow(D,-3.86,-0.40);
