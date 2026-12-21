@@ -2397,6 +2397,35 @@ internal object BlossomLegIkRig {
         }
     }
 
+    // The body and the overlapping patch must receive the same depth shift.
+    // Otherwise their edges part in grazing views as the knees come together.
+    private fun recenterThigh(sol: SideLegIkSolution, wShin: Float, point: FloatArray) {
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val height = -s*point[1] - c*point[2]
+        val t = 1f + height / 1.33f
+        if (abs(t) < 1f) {
+            val depth = -c*point[1] + s*point[2]
+            val stance = abs(sol.knee.x) - 1.56f
+            val amount = (0.26f + 0.04f*stance) * (1f - wShin)
+            val u = ((depth + 0.55f) / 1.95f).coerceIn(0f, 1f)
+            val falloff = 0.69f - 0.18f*stance
+            val scale = 1f - falloff*u*u*(3f - 2f*u)
+            val arch = 1f - t*t
+            val shift = amount*arch*arch*scale
+            point[1] -= c*shift
+            point[2] += s*shift
+
+            // Inverse transpose of the depth shift in the table basis.
+            val dDepth = -amount*arch*arch*falloff*6f*u*(1f-u)/1.95f
+            val dHeight = -4f*amount*arch*t*scale/1.33f
+            val nd = (-c*point[4] + s*point[5])/(1f + dDepth)
+            val nh = -s*point[4] - c*point[5] - dHeight*nd
+            point[4] = -c*nd - s*nh
+            point[5] = s*nd - c*nh
+        }
+    }
+
     /**
      * Shared v51.0 full-front-thigh post-rotation modifier pipeline applied identically to both
      * `blossomBodyMesh` and `blossomVulvaPatchMesh` vertices (contact compression, midline adipose
@@ -3102,35 +3131,12 @@ internal object BlossomLegIkRig {
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             }
 
-            // Flexion bows the middle of the skinned thigh towards the abdomen.
-            // Recenter each cross section along the table, easing to zero with
-            // zero slope at the hip and knee. Use this leg's actual stance so
-            // dragging one knee never changes the opposite thigh.
             if (sol.isAllFours && wShin < 1f && wFoot == 0f) {
-                val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
-                val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
-                val height = -s*outPy - c*outPz
-                val t = 1f + height / 1.33f
-                if (abs(t) < 1f) {
-                    val depth = -c*outPy + s*outPz
-                    val stance = abs(sol.knee.x) - 1.56f
-                    val amount = (0.26f + 0.04f*stance) * (1f - wShin)
-                    val u = ((depth + 0.55f) / 1.95f).coerceIn(0f, 1f)
-                    val falloff = 0.69f - 0.18f*stance
-                    val scale = 1f - falloff*u*u*(3f - 2f*u)
-                    val arch = 1f - t*t
-                    val shift = amount*arch*arch*scale
-                    outPy -= c*shift
-                    outPz += s*shift
-
-                    // Inverse transpose of the depth shift in the table basis.
-                    val dDepth = -amount*arch*arch*falloff*6f*u*(1f-u)/1.95f
-                    val dHeight = -4f*amount*arch*t*scale/1.33f
-                    val nd = (-c*outNy + s*outNz)/(1f + dDepth)
-                    val nh = -s*outNy - c*outNz - dHeight*nd
-                    outNy = -c*nd - s*nh
-                    outNz = s*nd - c*nh
-                }
+                tmp6[1] = outPy; tmp6[2] = outPz
+                tmp6[4] = outNy; tmp6[5] = outNz
+                recenterThigh(sol, wShin, tmp6)
+                outPy = tmp6[1]; outPz = tmp6[2]
+                outNy = tmp6[4]; outNz = tmp6[5]
             }
 
             var finalZ = outPz
@@ -4112,6 +4118,7 @@ internal object BlossomLegIkRig {
                     )
                 }
 
+                if (sol.isAllFours) recenterThigh(sol, 0f, tmp6)
                 val nLen = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
                 pData[dst] = tmp6[0]
                 pData[dst + 1] = tmp6[1]

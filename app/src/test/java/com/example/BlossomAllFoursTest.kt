@@ -77,6 +77,39 @@ class BlossomAllFoursTest {
     }
 
     @Test
+    fun closedLegsKeepAContinuousInnerThighContour() {
+        val scene = VulvaAnatomySceneMesh()
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val closed = BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD
+        val sections = floatArrayOf(-0.55f, -0.78f, -1f, -1.2f, -1.42f, -1.64f, -1.86f, -2.08f)
+        for (tucked in listOf(false, true)) {
+            scene.update(astraPose().copy(toesTucked = tucked, leftLegSpread = closed,
+                rightLegSpread = closed), includeLithotomyBody = true)
+            val inner = Array(2) { FloatArray(sections.size) { Float.POSITIVE_INFINITY } }
+            for (mesh in listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh)) {
+                val v = mesh.vertexBuffer
+                for (i in 0 until mesh.vertexCount) {
+                    val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                    val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                    // Sample the inside wall, excluding the rear silhouette.
+                    val depth = -c*p[1] + s*p[2]
+                    if (depth !in 0.15f..0.92f) continue
+                    val height = -s*p[1] - c*p[2]
+                    val row = inner[if (p[0] < 0f) 0 else 1]
+                    for (j in sections.indices) if (abs(height - sections[j]) < 0.08f) {
+                        row[j] = minOf(row[j], abs(p[0]))
+                    }
+                }
+            }
+            for (row in inner) {
+                assertTrue("Closed thigh cutout, tucked=$tucked: ${row.contentToString()}",
+                    row.all { it.isFinite() && it > 0f } && row.max() - row.min() < 0.11f)
+            }
+        }
+    }
+
+    @Test
     fun allFoursHasBroadHipCrestsAndContinuousBackAndThighProfiles() {
         val scene = VulvaAnatomySceneMesh()
         scene.update(astraPose(), includeLithotomyBody = true)

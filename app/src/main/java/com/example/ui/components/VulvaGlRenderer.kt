@@ -3536,18 +3536,18 @@ class VulvaGlTextureView(
                 vec4 influence = sin(uAfWarp.x)*afWindow(X,1.92,0.22);
                 vec4 shear = influence/(1.0+cos(uAfWarp.x));
                 vec4 ventralD = afProduct(afWindow(height,0.05,-0.38), afWindow(depth,0.10,-0.85));
-                vec4 frontThighD = afProduct(afProduct(afWindow(X,0.46,0.89), afWindow(height,0.10,-0.40)), afWindow(depth,0.45,-0.15));
+                vec4 frontThighD = afProduct(afProduct(afWindow(X,0.18,0.80), afWindow(height,0.10,-0.40)), afWindow(depth,0.68,-0.25));
                 vec4 releaseD = afProduct(afValue(1.0)-ventralD, afValue(1.0)-frontThighD);
-                vec4 D = depth - afProduct(afProduct(shear, height, afBand(height,-2.12,-0.53,2.5,1.45),
+                vec4 D = depth - afProduct(afProduct(shear, height, afBand(height,-1.90,-0.32,2.5,1.45),
                     afBand(depth,-2.9,-1.0,3.3,2.08)), releaseD);
                 vec4 bend = afProduct(D, afBand(D,-0.45,0.04,3.1,0.36));
                 vec4 spine = afProduct(afWindow(height,0.29,1.12), afWindow(D,0.70,-0.42));
-                vec4 H = height + afProduct(influence, bend, afBand(height,-1.94,-0.48,2.1,0.46),
+                vec4 H = height + afProduct(influence, bend, afBand(height,-1.65,-0.28,2.1,0.46),
                     afValue(1.0)-spine);
                 H += uAfWarp.z*afProduct(afBand(H,-1.7,-0.47,1.86,0.32),
                     afWindow(X,1.77,0.23), afWindow(D,-0.85,0.0), afWindow(D,2.0,0.5));
                 vec4 ventralR = afProduct(afWindow(H,0.15,-0.32), afWindow(D,0.05,-0.85));
-                vec4 frontThighR = afProduct(afProduct(afWindow(X,0.46,0.89), afWindow(H,0.10,-0.40)), afWindow(D,0.45,-0.15));
+                vec4 frontThighR = afProduct(afProduct(afWindow(X,0.18,0.80), afWindow(H,0.10,-0.40)), afWindow(D,0.68,-0.25));
                 vec4 releaseR = afProduct(afValue(1.0)-ventralR, afValue(1.0)-frontThighR);
                 D -= afProduct(afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
                     afBand(D,-2.7,-1.4,3.15,1.91)), releaseR);
@@ -3555,31 +3555,33 @@ class VulvaGlTextureView(
                 // Spread the upper transition vertically before compressing depth.
                 vec4 sweep = afProduct(afWindow(D,0.10,1.17), afWindow(D,1.70,1.04),
                     afValue(1.0), afWindow(X,1.45,0.60));
-                H += 0.23*afProduct(sweep,afBand(H,0.40,0.76,1.70,0.96));
+                vec4 settle = afProduct(afWindow(X,1.27,0.45),afWindow(D,-0.36,0.24));
+                H += afProduct(0.342*sweep - 0.085*settle,afBand(H,0.49,0.78,1.70,0.96));
 
                 // The two meshes share a single arc through the join. Its
                 // weight uses the original lateral coordinate on both sides.
+                vec4 pitched = D;
                 vec4 advance = afValue(uAfWarp.y) - 0.535*afExcess(D,0.04,0.05) - 0.292*afExcess(D,0.32,0.098);
                 vec4 dh = H-afValue(0.45);
                 vec4 arc = afValue(1.315) - 0.797*D - 0.125*afProduct(dh,dh);
                 vec4 medial = afProduct(afBand(X,0.08,0.49,1.23,0.70), afWindow(H,-0.80,-0.12),
                     afWindow(H,1.51,0.83), afWindow(D,-0.76,0.03));
                 vec4 leg = afProduct(afValue(0.18)+0.13*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
-                vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.48,0.89), afWindow(H,0.15,-0.35)), afWindow(D,0.48,-0.15));
+                vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.15,0.72), afWindow(H,0.15,-0.35)), afWindow(D,0.86,-0.25));
                 D += afProduct(afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
-                    afBand(D,-1.55,-0.05,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30)), afValue(1.0)-frontThighAdv);
+                    afBand(D,-1.55,-0.05,2.7,1.98), afBand(H,2.15,0.84,-1.75,-0.10)), afValue(1.0)-frontThighAdv);
 
                 // The inward roll depends on the advanced depth, matching AllFoursPelvis.
-                vec4 roll = afProduct(afValue(0.17)+0.56*afWindow(H,0.98,0.02), afExcess(X,0.04,0.055),
-                    afWindow(X,1.89,0.77), afBand(H,-1.82,-0.22,1.85,0.68));
-                vec4 U = X - afProduct(roll, afBand(D,1.885,0.905,-0.67,0.72));
+                vec4 roll = afProduct(afValue(0.17)+0.55*afWindow(H,0.98,0.02), afExcess(X,0.04,0.055),
+                    afWindow(X,1.89,0.77), afBand(H,-2.16,-0.63,1.85,0.68));
+                vec4 U = X - afProduct(roll, afBand(D,1.885,0.905,-0.7,0.60));
 
                 H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
                     afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
                 H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
                 D += 0.287*afProduct(afWindow(U,0.23,1.01), afProduct(afBell(H,0.58,1.14),afWindow(H,2.02,1.05)),
                     afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
-                D -= 0.19*afProduct(afBell(H,-0.86,0.96), afBand(H,-2.21,-1.12,0.45,-0.61),
+                D -= 0.214*afProduct(afBell(H,-0.86,0.96), afBand(H,-2.21,-1.12,0.45,-0.61),
                     afWindow(D,0.14,1.52), afWindow(U,2.4,1.61));
                 D -= 0.66*afProduct(afExcess(D,1.245,0.09), afWindow(U,1.75,0.73),
                     afWindow(H,-2.14,-0.96), afWindow(H,0.58,-0.68));
@@ -3598,11 +3600,14 @@ class VulvaGlTextureView(
                 vec4 hd = H - afValue(0.50);
                 vec4 xd = afExcess(U,0.0,0.065) - afValue(0.76);
                 vec4 grooveH = afBell(U,0.0,0.21);
-                vec4 profile = afValue(1.606) - 0.115*afProduct(hd,hd) - 0.58*afProduct(xd,xd)
+                vec4 sectionDepth = afWindow(X,0.256,0.69);
+                vec4 turnDepth = afProduct(afWindow(H,0.76,1.22),afWindow(X,0.70,0.34));
+                vec4 restDepth = afValue(0.16) + afProduct(afValue(1.14) - 0.58*hd,sectionDepth) + 0.39*turnDepth;
+                vec4 profile = 0.145*(pitched-restDepth) + afValue(1.556) - 0.122*afProduct(hd,hd) - 0.58*afProduct(xd,xd)
                     - 0.95*afExcess(H,1.07,0.16)
                     - 0.17*afProduct(grooveH,afWindow(H,0.64,1.29));
                 vec4 blend = afValue(1.0) - afProduct(afWindow(U,0.42,0.12),afWindow(H,1.1,0.60));
-                vec4 bridge = afProduct(blend,afWindow(0.7*U+0.3*X,1.3,0.80),afBand(H,-0.42,0.22,1.48,1.10),afWindow(D,0.48,0.96));
+                vec4 bridge = afProduct(blend,afWindow(0.7*U+0.3*X,1.3,0.80),afBand(H,-0.98,0.36,1.48,1.10),afWindow(D,0.48,0.96));
                 D += 0.90*afProduct(bridge,profile-D);
 
                 // Same longitudinal and transverse curves as AllFoursPelvis.
@@ -3611,7 +3616,9 @@ class VulvaGlTextureView(
                     afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) - 0.043*afBell(U,0.0,0.22);
                 H += 0.62*afProduct(back-H,afWindow(H,0.06,0.65),
                     afWindow(U,1.54,0.94),afBand(D,-4.10,-3.04,-0.16,-1.06));
-                U = X + afProduct(edge,U-X);
+                vec4 contact = 0.059*afProduct(afWindow(U,0.0,0.11),afWindow(U,0.53,0.15),
+                    afBell(H,-1.62,0.71),afWindow(D,-0.52,0.12));
+                U = X + afProduct(edge,U+contact-X);
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
@@ -3632,10 +3639,10 @@ class VulvaGlTextureView(
                     // Above the mount, continue the tangent across the centerline.
                     float center = mix(smoothstep(0.0,0.07,U.x),1.0,smoothstep(0.55,0.92,H.x));
                     float fade = center * (1.0-smoothstep(0.71,1.45,U.x));
-                    float weight = fade * smoothstep(-0.85,-0.18,H.x) * smoothstep(0.48,1.16,D.x);
+                    float weight = fade * smoothstep(-1.46,-0.08,H.x) * smoothstep(0.56,1.21,D.x);
                     vec2 section = vec2(max(0.05,D.x-0.64),max(0.0,H.x-0.35));
                     vec2 arcNormal = normalize(section*section);
-                    vec2 normal = mix(vec2(1.0,0.70*(H.x-0.32)),arcNormal,top);
+                    vec2 normal = mix(vec2(1.0,0.36*(H.x-0.32)),arcNormal,top);
                     float slope = (U.x-0.89)*side*mix(1.10,0.88,top);
                     float groove = U.x / 0.16;
                     slope -= top*2.2*groove*exp(-groove*groove);
@@ -6374,8 +6381,10 @@ class VulvaGlTextureView(
 
                 // Beta Lab "Anus detail": uneven radial creases drawn per pixel (the patch mesh is far too coarse here).
                 float anusShade = 0.0;
-                if (uVulvaRealism2.x > 0.5 && uIsLabiaArchMesh < 0.5 && uIsGlansMesh < 0.5) {
-                    vec2 a0 = vec2(vWorldPos.x / 0.072, (vWorldPos.y - uVulvaRealism2.y) / 0.084);
+                // The center is authored on the patch (or the legacy pelvis).
+                // World XY also selects an unrelated surface after the hip turns.
+                if (uVulvaRealism2.x > 0.5 && uAllowPubicHair > 0.5 && !isBodyMeshBind) {
+                    vec2 a0 = vec2(vRestPos.x / 0.072, (vRestPos.y - uVulvaRealism2.y) / 0.084);
                     if (dot(a0, a0) < 2.56) {
                         float h0 = 0.0, hx = 0.0, hy = 0.0;
                         for (int sp = 0; sp < 3; sp++) {
