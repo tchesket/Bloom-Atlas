@@ -3536,7 +3536,7 @@ class VulvaGlTextureView(
                 vec4 influence = sin(uAfWarp.x)*afWindow(X,1.92,0.22);
                 vec4 shear = influence/(1.0+cos(uAfWarp.x));
                 vec4 ventralD = afProduct(afWindow(height,0.05,-0.38), afWindow(depth,0.10,-0.85));
-                vec4 frontThighD = afProduct(afProduct(afWindow(X,0.35,0.85), afWindow(height,0.10,-0.40)), afWindow(depth,0.45,-0.15));
+                vec4 frontThighD = afProduct(afProduct(afWindow(X,0.12,1.08), afWindow(height,0.22,-0.62)), afWindow(depth,0.45,-0.15));
                 vec4 releaseD = afProduct(afValue(1.0)-ventralD, afValue(1.0)-frontThighD);
                 vec4 D = depth - afProduct(afProduct(shear, height, afBand(height,-2.12,-0.53,2.5,1.45),
                     afBand(depth,-2.9,-1.0,3.3,2.08)), releaseD);
@@ -3547,7 +3547,7 @@ class VulvaGlTextureView(
                 H += uAfWarp.z*afProduct(afBand(H,-1.7,-0.47,1.86,0.32),
                     afWindow(X,1.77,0.23), afWindow(D,-0.85,0.0), afWindow(D,2.0,0.5));
                 vec4 ventralR = afProduct(afWindow(H,0.15,-0.32), afWindow(D,0.05,-0.85));
-                vec4 frontThighR = afProduct(afProduct(afWindow(X,0.35,0.85), afWindow(H,0.10,-0.40)), afWindow(D,0.45,-0.15));
+                vec4 frontThighR = afProduct(afProduct(afWindow(X,0.12,1.08), afWindow(H,0.22,-0.62)), afWindow(D,0.45,-0.15));
                 vec4 releaseR = afProduct(afValue(1.0)-ventralR, afValue(1.0)-frontThighR);
                 D -= afProduct(afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
                     afBand(D,-2.7,-1.4,3.15,1.91)), releaseR);
@@ -3564,14 +3564,14 @@ class VulvaGlTextureView(
                 vec4 medial = afProduct(afBand(X,0.08,0.56,1.23,0.70), afWindow(H,-0.80,-0.12),
                     afWindow(H,1.51,0.83), afWindow(D,-0.76,0.105));
                 vec4 leg = afProduct(afValue(0.16)+0.215*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
-                vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.30,0.78), afWindow(H,0.15,-0.35)), afWindow(D,0.48,-0.15));
+                vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.10,1.02), afWindow(H,0.28,-0.58)), afWindow(D,0.48,-0.15));
                 D += afProduct(afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
                     afBand(D,-1.55,-0.05,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30)), afValue(1.0)-frontThighAdv);
 
-                H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
+                H += 0.26*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,1.25),
                     afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
-                H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
-                D += 0.31*afProduct(afWindow(U,0.14,1.12), afBell(H,0.57,0.94),
+                H += 0.16*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,1.0));
+                D += 0.26*afProduct(afWindow(U,0.14,1.12), afBell(H,0.57,1.20),
                     afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
                 D -= 0.115*afProduct(afWindow(H,-0.20,-1.30), afWindow(H,-2.35,-1.29),
                     afWindow(D,-1.0,1.01), afWindow(U,2.23,1.34));
@@ -3592,9 +3592,9 @@ class VulvaGlTextureView(
                 // The fine patch and the coarser thigh carry different source
                 // normals along the same curve. Give both a common broad tangent,
                 // retaining local detail and excluding the center and inward faces.
-                if (U.x < 1.20 && D.x > 0.93) {
-                    float weight = smoothstep(0.06,0.215,U.x)*(1.0-smoothstep(0.78,1.20,U.x)) *
-                        smoothstep(-0.85,-0.25,H.x)*(1.0-smoothstep(1.02,1.37,H.x)) *
+                if (U.x < 1.50 && D.x > 0.93) {
+                    float weight = smoothstep(0.06,0.215,U.x)*(1.0-smoothstep(0.70,1.45,U.x)) *
+                        smoothstep(-0.85,-0.25,H.x)*(1.0-smoothstep(0.85,1.65,H.x)) *
                         smoothstep(0.93,1.45,D.x);
                     float slope = 1.16*(U.x-0.91)*smoothstep(0.055,0.46,U.x);
                     vec3 guide = normalize(vec3(sign(p.x)*slope, restore*vec2(1.0,0.70*(H.x-0.32))));

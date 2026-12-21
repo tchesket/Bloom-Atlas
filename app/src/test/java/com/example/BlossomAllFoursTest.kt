@@ -96,6 +96,19 @@ class BlossomAllFoursTest {
             val posterior = profile(side*0.99f, -1.34f)
             assertTrue("Thigh lost its rounded section", posterior - medial in 0.15f..0.45f)
         }
+        // The sacral/cheek volume bells must not raise two silhouette humps
+        // above the center or push the crest into a shelf: on the posed mesh
+        // the tighter bells measured a 0.09 hump and a 1.90 crest, the softer
+        // wider bells 0.06 and 1.87.
+        fun silhouette(x: Float) = points.asSequence()
+            .filter { abs(abs(it.x)-x) < 0.075f && it.depth > 1f }
+            .maxOf { it.height }
+        assertTrue("Upper butt humps above sacrum",
+            silhouette(0.75f) - silhouette(0f) < 0.075f)
+        val crest = points.asSequence()
+            .filter { abs(it.x) in 0.6f..0.9f && it.height in 0.3f..0.9f }
+            .maxOf { it.depth }
+        assertTrue("Cheek crest shelf: $crest", crest in 1.80f..1.89f)
         fun back(depth: Float) = points.asSequence()
             .filter { abs(it.x) < 0.25f && abs(it.depth-depth) < 0.08f }
             .maxOf { it.height }
@@ -113,6 +126,37 @@ class BlossomAllFoursTest {
             assertTrue(crest - back in 0.35f..0.90f)
             val inner = AllFoursPelvis.surface(0.45f*side, -0.60f, 0.55f)
             assertTrue(inner[0]*side in 0.23f..0.38f)
+        }
+    }
+
+    @Test
+    fun hipInnerThighJoinHasNoDepthCliff() {
+        // The three front-thigh releases in AllFoursPelvis used to transition in
+        // the same narrow lateral band, so rear depth fell ~1.6 units between
+        // ax 0.5 and 0.8 (max step 0.43 per 0.05 of ax on the first slice
+        // below) while the medial roll compressed lateral motion. Skin crossing
+        // that band -- worst with narrow knees, which bring the thigh wall into
+        // it -- was stretched into a steep crease. Bound the depth step across
+        // the join on slices through the lower pelvis/inner thigh; the widened
+        // releases measure 0.24 / 0.16 / 0.13 on these slices.
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        for (side in listOf(-1f, 1f)) {
+            for ((d, h) in listOf(-0.15f to -0.85f, -0.40f to -0.60f, 0f to -0.50f)) {
+                // Invert (d, h) back to posed (y, z): y = -c*d - s*h, z = s*d - c*h.
+                val y = -c * d - s * h
+                val z = s * d - c * h
+                var previous = depth(0f, y, z)
+                for (i in 1..26) {
+                    val current = depth(side * 0.05f * i, y, z)
+                    assertTrue(
+                        "Depth cliff at side $side slice d=$d h=$h ax=${0.05f * i}: " +
+                            "step ${abs(current - previous)}",
+                        abs(current - previous) < 0.28f
+                    )
+                    previous = current
+                }
+            }
         }
     }
 

@@ -51,7 +51,14 @@ internal object AllFoursPelvis {
         val influence = ramp(ax, 1.92f, 0.22f)
         val shear = sa/(1f + ca) * influence
         val ventralD = ramp(h, 0.05f, -0.38f) * ramp(d, 0.10f, -0.85f)
-        val frontThighD = ramp(ax, 0.35f, 0.85f) * ramp(h, 0.10f, -0.40f) * ramp(d, 0.45f, -0.15f)
+        // The three front-thigh releases below used to share one narrow lateral
+        // band (ax 0.30..0.85), stacking their slopes into a depth cliff across
+        // the hip/inner-thigh join: rear depth fell ~1.6 units over ax 0.5..0.8
+        // while the roll compressed lateral motion, stretching that skin. The
+        // widened ramps keep the same centers and the same full release on the
+        // front thigh, but spread the transition over roughly twice the width.
+        // At ax = 0 they are still exactly zero, so the mount is unchanged.
+        val frontThighD = ramp(ax, 0.12f, 1.08f) * ramp(h, 0.22f, -0.62f) * ramp(d, 0.45f, -0.15f)
         var rear = d - shear*h * ramp(h, -2.12f, -0.53f) * ramp(h, 2.5f, 1.45f) *
             ramp(d, -2.9f, -1f) * ramp(d, 3.3f, 2.08f) * (1f - ventralD) * (1f - frontThighD)
         val bend = rear * ramp(rear, -0.45f, 0.04f) * ramp(rear, 3.1f, 0.36f)
@@ -60,7 +67,7 @@ internal object AllFoursPelvis {
         height += LIFT * ramp(height, -1.7f, -0.47f) * ramp(height, 1.86f, 0.32f) *
             ramp(ax, 1.77f, 0.23f) * ramp(rear, -0.85f, 0.0f) * ramp(rear, 2f, 0.5f)
         val ventralR = ramp(height, 0.15f, -0.32f) * ramp(rear, 0.05f, -0.85f)
-        val frontThighR = ramp(ax, 0.35f, 0.85f) * ramp(height, 0.10f, -0.40f) * ramp(rear, 0.45f, -0.15f)
+        val frontThighR = ramp(ax, 0.12f, 1.08f) * ramp(height, 0.22f, -0.62f) * ramp(rear, 0.45f, -0.15f)
         rear -= shear*(height - LIFT) * ramp(height, -1.94f, -0.53f) * ramp(height, 2.5f, 1.45f) *
             ramp(rear, -2.7f, -1.4f) * ramp(rear, 3.15f, 1.91f) * (1f - ventralR) * (1f - frontThighR)
 
@@ -78,17 +85,22 @@ internal object AllFoursPelvis {
         val medial = ramp(ax, 0.08f, 0.56f) * ramp(ax, 1.23f, 0.70f) *
             ramp(height, -0.80f, -0.12f) * ramp(height, 1.51f, 0.83f) * ramp(rear, -0.76f, 0.105f)
         val leg = (0.16f + 0.215f*ramp(height, 0.49f, -0.58f)) * ramp(ax, 0.27f, 1.17f)
-        val frontThighAdv = ramp(ax, 0.30f, 0.78f) * ramp(height, 0.15f, -0.35f) * ramp(rear, 0.48f, -0.15f)
+        val frontThighAdv = ramp(ax, 0.10f, 1.02f) * ramp(height, 0.28f, -0.58f) * ramp(rear, 0.48f, -0.15f)
         rear += (advance + medial*(arc - advance) - leg) * ramp(ax, 2.26f, 0.42f) *
             ramp(rear, -1.55f, -0.05f) * ramp(rear, 2.7f, 1.98f) *
             ramp(height, 2.15f, 0.84f) * ramp(height, -1.91f, -0.30f) * (1f - frontThighAdv)
 
         // Carry volume over the sacrum and place the projection on the broad
-        // lateral lobes, with a gradual return to the posterior thigh.
-        height += 0.335f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
+        // lateral lobes, with a gradual return to the posterior thigh. These
+        // bells are deliberately lower and wider than the first pass: on the
+        // posed body+patch mesh the tighter bells raised two silhouette humps
+        // 0.09 units above the sacral center and pushed the cheek crest to
+        // 1.90, reading as a shelf across the upper butt. The softer bells
+        // measure a 0.06 hump and a 1.87 crest on the same mesh.
+        height += 0.26f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/1.25f) *
             bell((u-0.72f)/1.07f) * ramp(rear, -1.3f, 0.44f)
-        height += 0.22f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/0.76f)
-        rear += 0.31f * ramp(u, 0.14f, 1.12f) * bell((height-0.57f)/0.94f) *
+        height += 0.16f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/1.0f)
+        rear += 0.26f * ramp(u, 0.14f, 1.12f) * bell((height-0.57f)/1.20f) *
             bell((u-1.09f)/0.99f) * ramp(rear, -1f, 1.18f)
         rear -= 0.115f * ramp(height, -0.20f, -1.30f) * ramp(height, -2.35f, -1.29f) *
             ramp(rear, -1f, 1.01f) * ramp(u, 2.23f, 1.34f)

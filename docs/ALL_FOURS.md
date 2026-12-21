@@ -28,3 +28,64 @@ Replaced fixed join probes with posed profiles across five heights, the thigh an
 - Tucking keeps the knees down, raises the heels and adds a small hip lift. Lateral knee travel is 50% wider than the original range.
 
 Check the hip contours under both lighting presets and test arm and foot drags from both sides on a device. The focused JVM tests cover geometry and gesture calculations.
+
+## Muse branch: front-thigh release cliff
+
+Measured on the pose-space field itself (`AllFoursPelvis.surface`, sampled over
+ax 0.05..1.40, depth -0.6..1.2, height -1.6..1.2): the worst stretch sat in the
+lower hip/inner-thigh join, with max singular value 10.2 and
+|d(rear depth)/d(ax)| up to 8.5 near ax 0.65, depth -0.15, height -0.85. Rear
+depth fell about 1.6 units between ax 0.5 and 0.8 while the medial roll
+compressed lateral motion, so skin crossing that band was stretched into the
+steep crease, worst in a narrow stance. The cause was stacking: all three
+front-thigh releases (the two shear releases and the advance gate) transitioned
+in the same narrow lateral band, ax 0.30..0.85, so their slopes added.
+
+Widened those three ramps in both `AllFoursPelvis` and the shader's
+`alignPelvis`, keeping their centers, the full release on the front thigh, and
+exactly zero at the midline, so the canal mount, patch seam, and On Back are
+unchanged. After: max singular value 7.1, max |d(rear depth)/d(ax)| 4.8, and
+the largest rear-depth step per 0.05 of ax across the join slices fell from
+0.43 to 0.24. A regression test (`hipInnerThighJoinHasNoDepthCliff`) bounds
+that step. Device appearance is unverified: check low rear and oblique views
+in narrow, default, wide, and asymmetric stances under both lights, confirm
+the front thigh still reads round (not flattened or pushed back), then switch
+back to On Back.
+
+## Muse branch: upper butt shelf
+
+The front-thigh release widening above does not move the upper butt at all
+(measured on the posed body+patch mesh: max displacement 0.000001 above
+height 0.8, 0.01 on the cheek), so it cannot be the fix for a messed-up ass
+seen from behind. Rendering the actual posed mesh through the CPU field
+showed the visible defect is higher: the sacral/cheek volume bells raised two
+silhouette humps 0.09 units above the sacral center with the cheek crest at
+1.90 depth, and the shader guide-normal faded out across height 1.02..1.37 /
+lateral 0.78..1.20, right where screenshots show the transverse crease.
+Lowered and widened the three volume bells in `AllFoursPelvis` and the
+shader's `alignPelvis` (hump 0.09 -> 0.06, crest 1.90 -> 1.87 on the same
+mesh; cheek edge-normal p95 9.4 -> 8.0 degrees with the guide fade widened to
+height 0.85..1.65 / lateral 0.70..1.45). A regression assertion bounds the
+hump and crest. This is a softening, not a proven cure: the sharpest measured
+band (height 1.2..1.4, medial) is already in the source SDF mesh before the
+field, and device appearance is unverified. Check rear close-up and oblique
+under both lights; if the transverse crease is still there, the next step is
+the source body SDF/contour smoothing, not more field bells.
+
+## Muse branch: side-by-side APK
+
+`gradle :app:assembleMuse` (CI runs it automatically on `muse/*` branches and
+uploads a `Bloom-Atlas-muse-APK` artifact) builds the same debug-signed code as
+**Bloom Atlas (Muse)**, package `com.aistudio.bloomatlas.vrmqtx.muse`,
+version name suffixed `-muse`. The different package means it installs
+alongside the main/claude/Astra builds instead of replacing them, with its own
+separate app data, so versions can be compared side by side on one phone.
+
+This is an opt-in `muse` build type in `app/build.gradle.kts`, not a change to
+`defaultConfig`, `debug`, or `release`. Merging a muse branch into main
+therefore does not rename main's APK: main keeps building `assembleDebug` with
+the original package and "Bloom Atlas" label, and the muse variant merely
+remains available if explicitly requested. There is no `google-services.json`
+in the repo, so nothing else needs registering; if one is added later, the
+`.muse` package would need its own entry in it for Firebase features to work
+in the muse build.

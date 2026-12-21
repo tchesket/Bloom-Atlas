@@ -56,6 +56,24 @@ android {
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
+    // Opt-in side-by-side comparison variant for muse branches: same code and
+    // debug signing as `debug`, but its own package and label so it installs
+    // alongside the main/claude/Astra builds with separate app data.
+    // This is deliberately a build type, not branch detection and not a change
+    // to defaultConfig/debug/release: main keeps building assembleDebug with
+    // the original package and label, so merging a muse branch into main does
+    // not rename main's APK. The muse variant merely stays available opt-in
+    // via assembleMuse (CI runs it automatically on muse/* branches).
+    create("muse") {
+      initWith(getByName("debug"))
+      isDebuggable = true
+      isCrunchPngs = false
+      signingConfig = signingConfigs.getByName("debugConfig")
+      applicationIdSuffix = ".muse"
+      versionNameSuffix = "-muse"
+      resValue("string", "app_name", "Bloom Atlas (Muse)")
+      matchingFallbacks += listOf("debug")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
