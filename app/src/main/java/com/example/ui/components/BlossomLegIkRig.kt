@@ -817,7 +817,7 @@ internal object BlossomLegIkRig {
         useFullFrontThigh: Boolean,
         toesTucked: Boolean
     ): SideLegIkSolution {
-        val hip = when {
+        val restHip = when {
             useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
             useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
             else -> Vec3(side * HIP_AX, HIP_Y, HIP_Z)
@@ -829,10 +829,10 @@ internal object BlossomLegIkRig {
         }
         val restKnee = Vec3(side * KNEE_AX, KNEE_Y, KNEE_Z)
         val restAnkle = Vec3(side * ANKLE_AX, ANKLE_Y, ANKLE_Z)
-        val restBendPlane = computeBendPlaneUp(hip, restKnee, restAnkle)
-        val restFemur = buildBoneFrame(hip, restKnee - hip, restBendPlane)
+        val restBendPlane = computeBendPlaneUp(restHip, restKnee, restAnkle)
+        val restFemur = buildBoneFrame(restHip, restKnee - restHip, restBendPlane)
         val restShin = buildBoneFrame(restKnee, restAnkle - restKnee, restBendPlane)
-        val restFoot = buildFootFrame(side, hip, restAnkle, isRest = true)
+        val restFoot = buildFootFrame(side, restHip, restAnkle, isRest = true)
 
         val spread = rawSpread.coerceIn(ALL_FOURS_MIN_LEG_SPREAD, ALL_FOURS_MAX_LEG_SPREAD)
         val ks = kneeShift.coerceIn(-1.0f, 1.0f) * 0.25f
@@ -850,29 +850,20 @@ internal object BlossomLegIkRig {
         val supportedWidth = 1.56f + travel * spread * (1.14f - 0.84f * spread)
         val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(if (toesTucked) 0.65f else 0.74f, if (toesTucked) 2.27f else 2.13f)
         val kneeX = side * kneeAx
-        val dxH = kneeX - hip.x
-        // Z(y) = ALL_FOURS_TABLE_Z0 - kneePadZ + m * (y - 0.72f)
-        // Let t = y - hip.y => dz(t) = zAtHipY - hip.z + m * t
-        val zKneeAtHipY = BlossomBodyBuilder.allFoursTableSurfaceZ(hip.y) - kneePadZ
-        val dz0 = zKneeAtHipY - hip.z
-        val qa = 1f + m * m
-        val qb = 2f * m * dz0
-        val qc = dxH * dxH + dz0 * dz0 - femurLen * femurLen
-        val disc = qb * qb - 4f * qa * qc
-        val posedKnee = if (disc >= 0f) {
-            // Posterior root puts the knee comfortably beneath/slightly behind the hip
-            val t = (-qb - sqrt(disc)) / (2f * qa)
-            val ky = hip.y + t
-            val kz = BlossomBodyBuilder.allFoursTableSurfaceZ(ky) - kneePadZ
-            Vec3(kneeX, ky, kz)
-        } else {
-            // Fallback when femur is slightly shorter than table height: closest point on table, exact femurLen
-            val tMin = -qb / (2f * qa)
-            val ky = hip.y + tMin
-            val kzTable = BlossomBodyBuilder.allFoursTableSurfaceZ(ky) - kneePadZ
-            val dir = Vec3(kneeX - hip.x, ky - hip.y, kzTable - hip.z).normalized()
-            hip + dir * femurLen
-        }
+        // In the kneeling pose the hip rotates up with the pelvis. Place the
+        // knee below the thigh and solve the hip height at fixed femur length.
+        val up = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
+        val qa = 1f + m*m
+        val kneeZAtOrigin = BlossomBodyBuilder.allFoursTableSurfaceZ(0f) - kneePadZ
+        // Depth along the table is independent of the knee spread.
+        val kneeDepth = 0.68f
+        val kneeY = -kneeDepth * BlossomBodyBuilder.ALL_FOURS_FWD_Y - kneeZAtOrigin * m / qa
+        val kneeZ = BlossomBodyBuilder.allFoursTableSurfaceZ(kneeY) - kneePadZ
+        val posedKnee = Vec3(kneeX, kneeY, kneeZ)
+        val offset = restHip - posedKnee
+        val height = offset.dot(up)
+        val rise = sqrt((femurLen*femurLen - offset.dot(offset) + height*height).coerceAtLeast(0f))
+        val hip = restHip + up * (rise - height)
 
         // Solve exact ankle point behind the knee on the All-Fours table plane: |A - K| == SHIN_LENGTH
         val ankleAx = (1.02f + spread * (if (toesTucked) 0.82f else 0.576f) + ks * 0.22f).coerceIn(0.58f, 1.62f)
@@ -1420,6 +1411,7 @@ internal object BlossomLegIkRig {
         val hipX: Float,
         val hipY: Float,
         val hipZ: Float,
+        val posedHip: Vec3,
         val restAxisX: Float,
         val restAxisY: Float,
         val restAxisZ: Float,
@@ -1441,7 +1433,7 @@ internal object BlossomLegIkRig {
 
     internal fun buildProximalMedialSideContext(sol: SideLegIkSolution): ProximalMedialSideContext {
         val side = sol.side
-        val hip = sol.hip
+        val hip = sol.restFemur.origin
         val restKnee = Vec3(side * KNEE_AX, KNEE_Y, KNEE_Z)
         val restAxis = (restKnee - hip).normalized()
         val rawMed = Vec3(-side, 0f, 0f)
@@ -1465,7 +1457,7 @@ internal object BlossomLegIkRig {
             poseAxis = restAxis
             poseMed = restMed
         } else {
-            poseAxis = (sol.knee - hip).normalized()
+            poseAxis = (sol.knee - sol.hip).normalized()
             val dAxis = poseAxis - restAxis
             val medDot = dAxis.dot(restMed)
             val femurAdduct = medDot.coerceAtLeast(0f)
@@ -1482,7 +1474,7 @@ internal object BlossomLegIkRig {
             poseMed = sol.poseFemur.localToWorldDir(medLocal.x, medLocal.y, medLocal.z).normalized()
         }
         return ProximalMedialSideContext(
-            hipX = hip.x, hipY = hip.y, hipZ = hip.z,
+            hipX = hip.x, hipY = hip.y, hipZ = hip.z, posedHip = sol.hip,
             restAxisX = restAxis.x, restAxisY = restAxis.y, restAxisZ = restAxis.z,
             restMedX = restMed.x, restMedY = restMed.y, restMedZ = restMed.z,
             poseAxisX = poseAxis.x, poseAxisY = poseAxis.y, poseAxisZ = poseAxis.z,
@@ -1699,9 +1691,9 @@ internal object BlossomLegIkRig {
         }
         val poseAmp = 0.105f * strength * motionDrive * lagW * combinedDamp * axialPose * proxCommonMask
         if (poseAmp <= 1e-5f) return
-        val dx = inOut6[0] - ctx.hipX
-        val dy = inOut6[1] - ctx.hipY
-        val dz = inOut6[2] - ctx.hipZ
+        val dx = inOut6[0] - ctx.posedHip.x
+        val dy = inOut6[1] - ctx.posedHip.y
+        val dz = inOut6[2] - ctx.posedHip.z
         val along = dx * ctx.poseAxisX + dy * ctx.poseAxisY + dz * ctx.poseAxisZ
         val rx = dx - ctx.poseAxisX * along
         val ry = dy - ctx.poseAxisY * along
@@ -2397,6 +2389,53 @@ internal object BlossomLegIkRig {
         }
     }
 
+    // At zero weight the pelvis stays in place. Translate the pivot by
+    // the same weight as its rotation on both sides of the patch boundary.
+    private fun blendHip(
+        sol: SideLegIkSolution, x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float,
+        id0: Vec3, id1: Vec3, fem0: Vec3, fem1: Vec3, weight: Float, out: FloatArray
+    ) {
+        val rest = sol.restFemur.origin
+        BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
+            x, y, z, nx, ny, nz, rest.x, rest.y, rest.z,
+            rest.x + weight * (sol.hip.x - rest.x),
+            rest.y + weight * (sol.hip.y - rest.y),
+            rest.z + weight * (sol.hip.z - rest.z),
+            id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
+            id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
+            weight, out
+        )
+    }
+
+    // The body and the overlapping patch must receive the same depth shift.
+    // Otherwise their edges part in grazing views as the knees come together.
+    private fun recenterThigh(sol: SideLegIkSolution, wShin: Float, point: FloatArray) {
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val height = -s*point[1] - c*point[2]
+        val t = 1f + height / 1.33f
+        if (abs(t) < 1f) {
+            val depth = -c*point[1] + s*point[2]
+            val stance = abs(sol.knee.x) - 1.56f
+            val amount = (0.26f + 0.04f*stance) * (1f - wShin)
+            val u = ((depth + 0.55f) / 1.95f).coerceIn(0f, 1f)
+            val falloff = 0.69f - 0.18f*stance
+            val scale = 1f - falloff*u*u*(3f - 2f*u)
+            val arch = 1f - t*t
+            val shift = amount*arch*arch*scale
+            point[1] -= c*shift
+            point[2] += s*shift
+
+            // Inverse transpose of the depth shift in the table basis.
+            val dDepth = -amount*arch*arch*falloff*6f*u*(1f-u)/1.95f
+            val dHeight = -4f*amount*arch*t*scale/1.33f
+            val nd = (-c*point[4] + s*point[5])/(1f + dDepth)
+            val nh = -s*point[4] - c*point[5] - dHeight*nd
+            point[4] = -c*nd - s*nh
+            point[5] = s*nd - c*nh
+        }
+    }
+
     /**
      * Shared v51.0 full-front-thigh post-rotation modifier pipeline applied identically to both
      * `blossomBodyMesh` and `blossomVulvaPatchMesh` vertices (contact compression, midline adipose
@@ -2613,14 +2652,7 @@ internal object BlossomLegIkRig {
         if (wHipEff >= 0.999f) {
             BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFemur, sol.poseFemur, x0, y0, z0, nx, ny, nz, out6)
         } else {
-            BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
-                x0, y0, z0, nx, ny, nz,
-                sol.hip.x, sol.hip.y, sol.hip.z,
-                sol.hip.x, sol.hip.y, sol.hip.z,
-                id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
-                id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
-                wHipEff, out6
-            )
+            blendHip(sol, x0, y0, z0, nx, ny, nz, id0, id1, fem0, fem1, wHipEff, out6)
         }
         if (needGluteContPose && proxCtx != null) {
             if (useV64CoreSmoothAndGluteCurve) {
@@ -2959,14 +2991,7 @@ internal object BlossomLegIkRig {
                     val id1 = if (isLeft) lIdFem1 else rIdFem1
                     val fem0 = if (isLeft) lFem0 else rFem0
                     val fem1 = if (isLeft) lFem1 else rFem1
-                    BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
-                        x, y, z, nx, ny, nz,
-                        sol.hip.x, sol.hip.y, sol.hip.z,
-                        sol.hip.x, sol.hip.y, sol.hip.z,
-                        id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
-                        id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
-                        wHipEff, tmp6
-                    )
+                    blendHip(sol, x, y, z, nx, ny, nz, id0, id1, fem0, fem1, wHipEff, tmp6)
                     outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                     outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
                 }
@@ -3100,6 +3125,14 @@ internal object BlossomLegIkRig {
                 )
                 outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
+            }
+
+            if (sol.isAllFours && wShin < 1f && wFoot == 0f) {
+                tmp6[1] = outPy; tmp6[2] = outPz
+                tmp6[4] = outNy; tmp6[5] = outNz
+                recenterThigh(sol, wShin, tmp6)
+                outPy = tmp6[1]; outPz = tmp6[2]
+                outNy = tmp6[4]; outNz = tmp6[5]
             }
 
             var finalZ = outPz
@@ -4015,14 +4048,7 @@ internal object BlossomLegIkRig {
                     val id1 = if (isLeft) lIdFem1 else rIdFem1
                     val fem0 = if (isLeft) lFem0 else rFem0
                     val fem1 = if (isLeft) lFem1 else rFem1
-                    BlossomArmIkRig.applyBlendedJointTransformPrecomputed(
-                        x, y, z, nx, ny, nz,
-                        sol.hip.x, sol.hip.y, sol.hip.z,
-                        sol.hip.x, sol.hip.y, sol.hip.z,
-                        id0.x, id0.y, id0.z, fem0.x, fem0.y, fem0.z,
-                        id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
-                        wHipEff, tmp6
-                    )
+                    blendHip(sol, x, y, z, nx, ny, nz, id0, id1, fem0, fem1, wHipEff, tmp6)
                 }
 
                 if (postRestDx != 0f || postRestDy != 0f || postRestDz != 0f) {
@@ -4081,6 +4107,7 @@ internal object BlossomLegIkRig {
                     )
                 }
 
+                if (sol.isAllFours) recenterThigh(sol, 0f, tmp6)
                 val nLen = sqrt(tmp6[3] * tmp6[3] + tmp6[4] * tmp6[4] + tmp6[5] * tmp6[5]).coerceAtLeast(1e-5f)
                 pData[dst] = tmp6[0]
                 pData[dst + 1] = tmp6[1]

@@ -2483,18 +2483,21 @@ class VulvaAnatomySceneMesh(
             val hipThighSwingChanged = state.betaRealismHipThighSwing != lastAppliedBetaRealismHipThighSwing
             val upperThighPivotChanged = state.betaRealismUpperThighPivot != lastAppliedBetaRealismUpperThighPivot
             val fullFrontThighChanged = state.betaRealismFullFrontThigh != lastAppliedBetaRealismFullFrontThigh
+            // The kneeling skin warp already rolls the inner thigh toward the
+            // pelvis. Applying the full supine correction as well pinches it.
+            val proximalScale = if (state.allFoursMode) 0.25f else 1f
             val effProxMedVolStrength = if (state.betaRealismProximalMedialThighVolume) {
-                state.betaRealismProximalMedialThighVolumeStrength.coerceIn(0f, 1f)
+                state.betaRealismProximalMedialThighVolumeStrength.coerceIn(0f, 1f) * proximalScale
             } else {
                 0f
             }
             val effProxMedSupReach = if (state.betaRealismProximalMedialThighVolume) {
-                state.betaRealismProximalMedialSuperiorReach.coerceIn(0f, 1f)
+                state.betaRealismProximalMedialSuperiorReach.coerceIn(0f, 1f) * proximalScale
             } else {
                 0f
             }
             val effProxMedFemInf = if (state.betaRealismProximalMedialThighVolume) {
-                state.betaRealismProximalMedialFemoralInfluence.coerceIn(0f, 1f)
+                state.betaRealismProximalMedialFemoralInfluence.coerceIn(0f, 1f) * proximalScale
             } else {
                 0f
             }

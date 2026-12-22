@@ -9,8 +9,11 @@ import kotlin.math.sqrt
 /** Pose-space correction shared by the All Fours surface, mounts and hit targets. */
 internal object AllFoursPelvis {
     const val PITCH = 0.9599311f
-    const val REACH = 1.445f
-    const val LIFT = 0.23f
+    // The curved profile is fitted in its original coordinate system.
+    // Move the completed surface and the rigid mount by the same distance.
+    private const val PROFILE_REACH = 1.17f
+    const val REACH = 0.96f
+    const val LIFT = 0.242f
     private const val C = BlossomBodyBuilder.ALL_FOURS_FWD_Y
     private const val S = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
     private val ca = cos(PITCH)
@@ -51,54 +54,132 @@ internal object AllFoursPelvis {
         val influence = ramp(ax, 1.92f, 0.22f)
         val shear = sa/(1f + ca) * influence
         val ventralD = ramp(h, 0.05f, -0.38f) * ramp(d, 0.10f, -0.85f)
-        val frontThighD = ramp(ax, 0.35f, 0.85f) * ramp(h, 0.10f, -0.40f) * ramp(d, 0.45f, -0.15f)
-        var rear = d - shear*h * ramp(h, -2.12f, -0.53f) * ramp(h, 2.5f, 1.45f) *
+        val frontThighD = ramp(ax, 0.18f, 0.80f) * ramp(h, 0.10f, -0.40f) * ramp(d, 0.68f, -0.25f)
+        var rear = d - shear*h * ramp(h, -1.90f, -0.32f) * ramp(h, 2.5f, 1.45f) *
             ramp(d, -2.9f, -1f) * ramp(d, 3.3f, 2.08f) * (1f - ventralD) * (1f - frontThighD)
         val bend = rear * ramp(rear, -0.45f, 0.04f) * ramp(rear, 3.1f, 0.36f)
         val spine = ramp(h, 0.29f, 1.12f) * ramp(rear, 0.70f, -0.42f)
-        var height = h + sa*influence*bend * ramp(h, -1.94f, -0.48f) * ramp(h, 2.1f, 0.46f) * (1f - spine)
+        var height = h + sa*influence*bend * ramp(h, -1.65f, -0.28f) * ramp(h, 2.1f, 0.46f) * (1f - spine)
         height += LIFT * ramp(height, -1.7f, -0.47f) * ramp(height, 1.86f, 0.32f) *
             ramp(ax, 1.77f, 0.23f) * ramp(rear, -0.85f, 0.0f) * ramp(rear, 2f, 0.5f)
         val ventralR = ramp(height, 0.15f, -0.32f) * ramp(rear, 0.05f, -0.85f)
-        val frontThighR = ramp(ax, 0.35f, 0.85f) * ramp(height, 0.10f, -0.40f) * ramp(rear, 0.45f, -0.15f)
+        val frontThighR = ramp(ax, 0.18f, 0.80f) * ramp(height, 0.10f, -0.40f) * ramp(rear, 0.68f, -0.25f)
         rear -= shear*(height - LIFT) * ramp(height, -1.94f, -0.53f) * ramp(height, 2.5f, 1.45f) *
             ramp(rear, -2.7f, -1.4f) * ramp(rear, 3.15f, 1.91f) * (1f - ventralR) * (1f - frontThighR)
 
-        // Roll the medial thigh inward before advancing the surface. Using the
-        // original depth here separates the inner wall from the high point of the hip.
-        val roll = (0.534f + 0.155f*ramp(height, 0.50f, -0.85f)) * excess(ax, 0.04f, 0.055f) *
-            ramp(ax, 1.89f, 0.77f) * ramp(height, -2.31f, -0.76f) * ramp(height, 1.85f, 0.68f)
-        val u = ax - roll * ramp(rear, 1.55f, -0.16f) * ramp(rear, -0.55f, 0.15f)
+        // Let the upper transition follow the depth of the original surface.
+        // In a pitched pose, the rear edge of the thigh otherwise maps to a
+        // nearly constant height and makes a shelf across the join.
+        val sweep = ramp(rear, 0.10f, 1.17f) * ramp(rear, 1.70f, 1.04f) *
+            ramp(ax, 1.45f, 0.60f)
+        val settle = ramp(ax, 1.27f, 0.45f) * ramp(rear, -0.36f, 0.24f)
+        height += (0.342f * sweep - 0.085f * settle) *
+            ramp(height, 0.49f, 0.78f) * ramp(height, 1.70f, 0.96f)
 
         // Span the patch and thigh with one gently curved surface. Retain a
         // positive depth slope through the blend for animated and asymmetric poses.
-        val advance = REACH - 0.535f*excess(rear, 0.04f, 0.05f) - 0.292f*excess(rear, 0.32f, 0.098f)
+        val pitched = rear
+        val advance = PROFILE_REACH - 0.535f*excess(rear, 0.04f, 0.05f) - 0.292f*excess(rear, 0.32f, 0.098f)
         val dh = height - 0.45f
-        val arc = 1.56f - 0.797f*rear - 0.125f*dh*dh
-        val medial = ramp(ax, 0.08f, 0.56f) * ramp(ax, 1.23f, 0.70f) *
-            ramp(height, -0.80f, -0.12f) * ramp(height, 1.51f, 0.83f) * ramp(rear, -0.76f, 0.105f)
-        val leg = (0.16f + 0.215f*ramp(height, 0.49f, -0.58f)) * ramp(ax, 0.27f, 1.17f)
-        val frontThighAdv = ramp(ax, 0.30f, 0.78f) * ramp(height, 0.15f, -0.35f) * ramp(rear, 0.48f, -0.15f)
+        val arc = 1.315f - 0.797f*rear - 0.125f*dh*dh
+        val medial = ramp(ax, 0.08f, 0.49f) * ramp(ax, 1.23f, 0.70f) *
+            ramp(height, -0.80f, -0.12f) * ramp(height, 1.51f, 0.83f) * ramp(rear, -0.76f, 0.03f)
+        val leg = (0.18f + 0.13f*ramp(height, 0.49f, -0.58f)) * ramp(ax, 0.27f, 1.17f)
+        val frontThighAdv = ramp(ax, 0.15f, 0.72f) * ramp(height, 0.15f, -0.35f) * ramp(rear, 0.86f, -0.25f)
         rear += (advance + medial*(arc - advance) - leg) * ramp(ax, 2.26f, 0.42f) *
             ramp(rear, -1.55f, -0.05f) * ramp(rear, 2.7f, 1.98f) *
-            ramp(height, 2.15f, 0.84f) * ramp(height, -1.91f, -0.30f) * (1f - frontThighAdv)
+            ramp(height, 2.15f, 0.84f) * ramp(height, -1.75f, -0.10f) * (1f - frontThighAdv)
+
+        // Roll after the depth change. Using the old depth here lets adjacent
+        // points cross when the two displacement gradients oppose each other.
+        val roll = (0.17f + 0.55f*ramp(height, 0.98f, 0.02f)) * excess(ax, 0.04f, 0.055f) *
+            ramp(ax, 1.89f, 0.77f) * ramp(height, -2.16f, -0.63f) * ramp(height, 1.85f, 0.68f)
+        val u = ax - roll * ramp(rear, 1.885f, 0.905f) * ramp(rear, -0.7f, 0.60f)
 
         // Carry volume over the sacrum and place the projection on the broad
         // lateral lobes, with a gradual return to the posterior thigh.
-        height += 0.335f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
+        height += 0.22f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
             bell((u-0.72f)/1.07f) * ramp(rear, -1.3f, 0.44f)
         height += 0.22f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/0.76f)
-        rear += 0.31f * ramp(u, 0.14f, 1.12f) * bell((height-0.57f)/0.94f) *
+        rear += 0.287f * ramp(u, 0.23f, 1.01f) * bell((height-0.58f)/1.14f) * ramp(height, 2.02f, 1.05f) *
             bell((u-1.09f)/0.99f) * ramp(rear, -1f, 1.18f)
-        rear -= 0.115f * ramp(height, -0.20f, -1.30f) * ramp(height, -2.35f, -1.29f) *
-            ramp(rear, -1f, 1.01f) * ramp(u, 2.23f, 1.34f)
 
-        // Blend the lumbar slope across the full width of the back.
-        height += 0.058f * bell((rear+2.62f)/0.94f) * ramp(height, 0.12f, 0.75f) * ramp(u, 1.65f, 0.55f)
+        // Unload the thigh below the hip, leaving its front and the knee alone.
+        // Limit the central projection as the knees come together.
+        val taper = bell((height + 0.86f)/0.96f) * ramp(height, -2.21f, -1.12f) * ramp(height, 0.45f, -0.61f)
+        rear -= 0.214f * taper * ramp(rear, 0.14f, 1.52f) * ramp(u, 2.4f, 1.61f)
+        rear -= 0.66f * excess(rear, 1.245f, 0.09f) * ramp(u, 1.75f, 0.73f) *
+            ramp(height, -2.14f, -0.96f) * ramp(height, 0.58f, -0.68f)
+
+        val offset = rear - 0.235f
+        val crown = 1.27f + 0.19f*ramp(u, 0.01f, 0.74f) - 0.16f*offset*offset - 0.62f*excess(rear, 0.615f, 0.40f)
+        height += 0.15f * (crown - height) * ramp(height, 0.60f, 1.32f) *
+            ramp(u, 1.52f, 0.79f) * ramp(rear, -0.86f, 0.28f) * ramp(rear, 1.77f, 1.32f)
+
+        // Let the two upper contours separate gradually above the join.
+        val midline = bell(u/0.21f) * ramp(rear, 0.04f, 1.16f) * ramp(height, 0.58f, 1.32f)
+        rear -= 0.14f * midline
+        height -= 0.085f * midline
+
+        // The fine patch and coarse body meet at different depth gradients.
+        // Give both a common curved profile, retaining some depth variation
+        // for motion. Release the mount below the join and the lateral thigh.
+        val dz = height - 0.50f
+        val dx = excess(u, 0f, 0.065f) - 0.76f
+        val groove = bell(u/0.21f)
+        // Keep a fraction of the depth before the two meshes are compressed.
+        // Measure it against the expected section at this height, so a thicker
+        // thigh does not move the entire join outward when the knees close.
+        val section = ramp(ax, 0.256f, 0.69f)
+        val turn = ramp(height, 0.76f, 1.22f) * ramp(ax, 0.70f, 0.34f)
+        val restDepth = 0.16f + (1.14f - 0.58f*dz)*section + 0.39f*turn
+        val profile = 0.145f*(pitched - restDepth) + 1.492f - 0.122f*dz*dz - 0.58f*dx*dx -
+            0.95f*excess(height, 1.07f, 0.16f) -
+            0.17f*groove*ramp(height, 0.64f, 1.29f)
+        val blend = 1f - ramp(u, 0.42f, 0.12f)*ramp(height, 1.1f, 0.60f)
+        val bridge = blend * ramp(0.7f*u + 0.3f*ax, 1.3f, 0.80f) *
+            ramp(height, -0.98f, 0.36f) * ramp(height, 1.48f, 1.10f)
+        rear += 0.90f * bridge * ramp(rear, 0.48f, 0.96f) * (profile - rear)
+
+        // Bridge the waist with a single longitudinal arc before support bending.
+        // The original table pose flattens the middle of the back. Restore the
+        // transverse curve and leave the flanks and shoulder blades free.
+        val lumbar = ramp(rear, -3.86f, -0.40f)
+        val back = 0.84f + 0.46f*lumbar - (0.27f - 0.12f*lumbar)*u*u -
+            0.043f*bell(u/0.22f)
+        height += 0.62f * (back - height) * ramp(height, 0.06f, 0.65f) *
+            ramp(u, 1.54f, 0.94f) * ramp(rear, -4.10f, -3.04f) * ramp(rear, -0.16f, -1.06f)
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
-        val lateral = ax + edge*(u - ax)
+        // Ease the inward pressure at mid-thigh only where the two legs
+        // approach each other. Keep the centerline and knee fixed.
+        val contact = 0.043f * ramp(u, 0f, 0.11f) * ramp(u, 0.53f, 0.15f) *
+            bell((height + 1.31f)/0.56f) * ramp(rear, -0.52f, 0.12f)
+        // Round the two inside corners without moving the central mount.
+        val root = ramp(u, 0.082f, 0.247f) * ramp(u, 0.68f, 0.29f)
+        height -= 0.18f * root * ramp(height, -1.14f, -0.41f) * ramp(height, 0.38f, -0.045f) *
+            ramp(rear, -0.55f, 0.46f) * ramp(rear, 1.63f, 1.22f)
+
+        // Narrow the flanks, roll the top down and blend into the upright
+        // thigh. Both offsets release before the planted knee.
+        val trim = ramp(rear, -0.94f, 0.86f) * ramp(height, -2.04f, -1.02f)
+        val waist = ramp(rear, -1.76f, -0.36f) * ramp(height, -2.55f, -0.32f)
+        var lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f))
+        val inner = 0.14f * bell((height + 1.42f)/0.47f) * ramp(u, 1.0f, 0.70f)
+        rear -= trim * (PROFILE_REACH - REACH + 0.14f*ramp(height, 0.77f, 1.67f)) +
+            inner * ramp(rear, 0.52f, 1.18f)
         rear = d + edge*(rear - d)
         height = h + edge*(height - h)
+
+        // Match the vertex shader's inner-thigh arc at full closure.
+        // The incoming width controls how quickly it releases as the legs open.
+        val medialFit = ramp(height, -2.83f, -1.78f) * ramp(height, 0.01f, -0.33f) *
+            ramp(ax, 0.77f, 0.46f) * ramp(lateral, 0.03f, 0.122f) *
+            ramp(lateral, 0.56f, 0.25f) * ramp(rear, -0.16f, 0.40f) * ramp(rear, 1.24f, 1.0f)
+        val t = rear - 0.54f
+        val arcX = 0.171f - 0.049f*ramp(height, -0.75f, -0.22f) +
+            0.047f*excess(-height, 0.94f, 0.43f) +
+            0.16f*t*t + 0.40f*excess(rear, 0.84f, 0.22f)
+        lateral += 0.96f * medialFit * (arcX - lateral)
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
     }
 }
