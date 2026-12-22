@@ -95,9 +95,6 @@ internal object AllFoursPelvis {
 
         // Blend the lumbar slope across the full width of the back.
         height += 0.058f * bell((rear+2.62f)/0.94f) * ramp(height, 0.12f, 0.75f) * ramp(u, 1.65f, 0.55f)
-        // Straighten the back of the thigh from the buttock crease to the knee.
-        rear += ramp(ax, 0.30f, 0.50f) * ramp(rear, 0.0f, 1.0f) *
-            (-0.18f*bell((height+0.85f)/0.35f) + 0.22f*bell((height+1.75f)/0.45f))
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
         val lateral = ax + edge*(u - ax)
         rear = d + edge*(rear - d)

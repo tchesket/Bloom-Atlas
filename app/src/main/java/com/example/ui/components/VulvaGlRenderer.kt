@@ -3577,11 +3577,6 @@ class VulvaGlTextureView(
                     afWindow(D,-1.0,1.01), afWindow(U,2.23,1.34));
 
                 H += 0.058*afProduct(afBell(D,-2.62,0.94), afWindow(H,0.12,0.75), afWindow(U,1.65,0.55),afValue(1.0));
-                // Straighten the back of the thigh from the buttock crease to the knee: ease the
-                // upper thigh in and fill the dip above the knee. Only the back surface moves, so the
-                // front of the thigh and the groin keep their shape.
-                D += afProduct(afProduct(afWindow(X,0.30,0.50), afWindow(D,0.0,1.0)),
-                    -0.18*afBell(H,-0.85,0.35) + 0.22*afBell(H,-1.75,0.45));
                 U = X + afProduct(edge,U-X);
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);
