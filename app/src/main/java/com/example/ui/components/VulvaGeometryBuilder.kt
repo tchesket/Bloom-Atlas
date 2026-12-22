@@ -1719,6 +1719,11 @@ class VulvaAnatomySceneMesh(
                 // Force leg+glute re-composition if legs or glutes are currently posed
                 lastAppliedLeftGluteX = Float.NaN
             }
+            // The swap overwrites the soles. Lift the foot shaping off first; it goes back on the new rest shape below.
+            if (footContours != null && mattressContact.willChange(state, betaChanged)) {
+                footContours?.restore(blossomLegSkinCache)
+                footContours = null
+            }
             val contactChanged = mattressContact.update(
                 state, betaChanged, blossomBodyMesh, blossomPelvisBetaCache,
                 blossomLegSkinCache, blossomGluteSkinCache, blossomArmSkinCache
@@ -2485,7 +2490,7 @@ class VulvaAnatomySceneMesh(
             val feetChanged = state.astra.feet != (footContours != null)
             if (feetChanged) {
                 if (state.astra.feet) {
-                    footContours = AstraFootContours(blossomLegSkinCache)
+                    footContours = AstraFootContours(blossomLegSkinCache, blossomBodyMesh)
                 } else {
                     footContours?.restore(blossomLegSkinCache)
                     footContours = null

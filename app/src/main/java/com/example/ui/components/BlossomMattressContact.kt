@@ -39,6 +39,12 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
         }
     }
 
+    /** Whether [update] is about to swap rest shapes, overwriting anything shaped on top of the last one. */
+    fun willChange(state: VulvaDeformationState, pelvisRebuilt: Boolean): Boolean {
+        val release = state.allFoursMode && state.astra.unloadAllFours
+        return release != unloaded || (release && pelvisRebuilt)
+    }
+
     fun update(
         state: VulvaDeformationState, pelvisRebuilt: Boolean, mesh: DynamicGlMesh,
         pelvis: BlossomSdfBodyBuilder.PelvisBetaCache, legs: BlossomSdfBodyBuilder.LegSkinCache,
@@ -53,7 +59,7 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
             }
             free = null
         }
-        if (release == unloaded && !(release && pelvisRebuilt)) return false
+        if (!willChange(state, pelvisRebuilt)) return false
         val source = if (release) free ?: project(state).also { free = it } else loaded
         for (k in vertices.indices) {
             source.copyInto(mesh.vertexData, vertices[k] * stride, k * 6, k * 6 + 6)
@@ -87,15 +93,21 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
                 // flattened patch from collapsing sideways at its perimeter.
                 val target = distance(z, true)
                 val pressure = target - distance(z, false)
-                if (pressure <= 0.00005f) continue
-                var inside = z
-                var outside = z - 0.5f
-                if (distance(outside, false) < target) continue
-                repeat(12) {
-                    val mid = (inside + outside) * 0.5f
-                    if (distance(mid, false) < target) inside = mid else outside = mid
+                // In the back, points the table barely touched still need the free normal. Keeping the flattened one
+                // beside released neighbours shaded as a pucker in the small of the back.
+                val back = y in 1.50f..4.90f && abs(x) < 1.40f
+                if (pressure <= 0.00005f && !back) continue
+                var depth = z
+                if (pressure > 0.00005f) {
+                    var inside = z
+                    var outside = z - 0.5f
+                    if (distance(outside, false) < target) continue
+                    repeat(12) {
+                        val mid = (inside + outside) * 0.5f
+                        if (distance(mid, false) < target) inside = mid else outside = mid
+                    }
+                    depth = (inside + outside) * 0.5f
                 }
-                val depth = (inside + outside) * 0.5f
                 val normal = BlossomSdfBodyBuilder.evaluateBodyNormal(
                     x, y, depth, 0.014f, state.betaShortPerineum, state.betaSoftButtockTable,
                     state.betaRealismInferiorGlutealReconcile, state.betaRealismPerinealProportion,
@@ -103,7 +115,14 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
                 )
                 // Fade at grazing angles where the posterior surface ceases to be a height field.
                 val t = (-loaded[i + 5] / 0.5f).coerceIn(0f, 1f)
-                val w = t * t * (3f - 2f * t)
+                var w = t * t * (3f - 2f * t)
+                if (pressure <= 0.00005f) {
+                    // Ease off up the flanks, toward the points above the table band that keep their normal,
+                    // and down to the waist line.
+                    val rise = ((z - BlossomSdfBodyBuilder.mattressSurfaceZ(y) - 0.03f) / 0.11f).coerceIn(0f, 1f)
+                    val above = ((y - 1.50f) / 0.30f).coerceIn(0f, 1f)
+                    w *= (1f - rise * rise * (3f - 2f * rise)) * above * above * (3f - 2f * above)
+                }
                 result[i + 2] = z + w * (depth - z)
                 var length2 = 0f
                 for (axis in 0..2) {
