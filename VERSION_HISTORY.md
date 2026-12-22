@@ -15,7 +15,8 @@
   - Slimmer nose and a shorter, rounder chin, applied with the Astra face option. The nose base stays low and the lips, eyes and neck join do not move: a longer upper lip over a short chin read as a muzzle. The nostril shading follows the shape.
 - **Lower legs and back (`BlossomSdfBodyBuilder.kt`)**
   - Calf with separate inner and outer heads behind a straighter shin, narrowing earlier to the ankle; the bump where the Achilles tendon began is gone.
-  - Shoulder blades, the muscles beside the spine and a softer spine line, fading out at the waist.
+  - Shoulder blades and a softer spine line; the muscles beside the spine run down the small of the back and end above the pelvis.
+  - On all fours the back is shaded in its free shape (`BlossomMattressContact.kt`). Points the table barely touched kept their flattened normals, which hid the shoulder blades and spine and left a pucker in the small of the back.
 - **Hands (`BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`), with the Astra hands option**
   - The little finger joins the hand: the palm used to stop level with that finger's open first ring, which left a notch and a visible gap. The palm's two outer edges run straight into the index and little fingers.
   - Knuckles are gentle swellings instead of pinched rings. Fingernails are longer than wide, with a curved cuticle and a rounded free edge that follow the finger. Nail ridges are fainter on every variant.

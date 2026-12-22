@@ -1082,10 +1082,11 @@ internal object BlossomSdfBodyBuilder {
 
     /**
      * Shoulder blades, the long muscles beside the spine and the hollow between them (negative = outward).
-     * Fades out at the waist: nothing below y = 1.95 changes.
+     * The blades fade out at the waist; the spinal muscles run on down the small of the back and end above the
+     * pelvis: nothing below y = 1.50 changes.
      */
     private fun upperBackRelief(ax: Float, y: Float): Float {
-        if (y < 1.95f || y > 4.95f || ax > 1.30f) return 0f
+        if (y < 1.50f || y > 4.95f || ax > 1.30f) return 0f
         fun g(v: Float) = exp(-v * v)
         // The blade's inner border runs slightly outward on its way down to the lower tip.
         val border = 0.36f + 0.17f * smoothStep(4.45f, 3.35f, y)
@@ -1093,9 +1094,9 @@ internal object BlossomSdfBodyBuilder {
             smoothStep(3.22f, 3.62f, y) * (1f - smoothStep(4.20f, 4.66f, y))
         val borderHollow = g((ax - (border - 0.08f)) / 0.13f) * smoothBell(y, 3.55f, 4.30f, 0.26f)
         val belowBlade = g((ax - 0.62f) / 0.26f) * g((y - 3.12f) / 0.22f)
-        val column = g((ax - 0.25f) / 0.17f) * smoothBell(y, 2.40f, 3.40f, 0.60f)
+        val column = g((ax - 0.25f) / 0.17f) * smoothBell(y, 2.15f, 3.40f, 0.60f)
         val relief = -0.036f * blade + 0.009f * borderHollow + 0.008f * belowBlade - 0.013f * column
-        return relief * smoothStep(1.95f, 2.45f, y) * (1f - smoothStep(4.70f, 4.95f, y))
+        return relief * smoothStep(1.50f, 2.20f, y) * (1f - smoothStep(4.70f, 4.95f, y))
     }
 
     private fun trapeziusDistance(ax: Float, y: Float, z: Float, neckZ: Float, shoulderZ: Float): Float {
