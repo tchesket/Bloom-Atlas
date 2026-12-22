@@ -444,6 +444,7 @@ class VulvaGlTextureView(
     private val vpMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
     private val invHeadMatrix = FloatArray(16)
+    private val supportUniform = FloatArray(3)
     private val identityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
     init {
@@ -1210,8 +1211,10 @@ class VulvaGlTextureView(
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             val support = if (legsMode && currentDeform.allFoursMode) currentDeform.supportLevel else 0f
-            GLES20.glUniform3f(h.uSupportLoc, AllFoursSupport.spine(support), AllFoursSupport.neck(support),
-                if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f)
+            supportUniform[0] = AllFoursSupport.spine(support)
+            supportUniform[1] = AllFoursSupport.neck(support)
+            supportUniform[2] = if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f
+            GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], 0f)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1652,6 +1655,7 @@ class VulvaGlTextureView(
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
         var lastInvHeadIsHead = -1
+        var lastSupportMesh = -1
         var lastIsGlans = -1
         var lastCanalCut = -1
         var lastSurf0 = Float.NaN
@@ -1684,6 +1688,7 @@ class VulvaGlTextureView(
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
             lastInvHeadIsHead = -1
+            lastSupportMesh = -1
             lastIsGlans = -1
             lastCanalCut = -1
             lastSurf0 = Float.NaN
@@ -1905,6 +1910,15 @@ class VulvaGlTextureView(
                         0
                     )
                     lastInvHeadIsHead = invHeadInt
+                }
+                val supportMesh = when {
+                    !isHeadAnchoredMesh -> 0
+                    glMesh === mesh.blossomHeadMesh -> 2
+                    else -> 1
+                }
+                if (h.uSupportLoc >= 0 && lastSupportMesh != supportMesh) {
+                    GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], supportMesh.toFloat())
+                    lastSupportMesh = supportMesh
                 }
                 if (h.uVaginalCanalLoc >= 0 && (canalCutInt != 0 || lastCanalCut != 0)) {
                     val cut = mesh.vaginalCanalCut
@@ -3457,7 +3471,7 @@ class VulvaGlTextureView(
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
-            uniform vec3 uSupport;
+            uniform vec4 uSupport; // spine, neck, tuck lift, head-anchored mesh
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3683,10 +3697,11 @@ class VulvaGlTextureView(
 
             // Angle varies along the table. Apply the inverse transpose of the
             // bend Jacobian to normals so the blend regions shade continuously.
-            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width) {
+            // rigid lifts part of the ramp as one piece: 1 on her skull and face.
+            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width, float rigid) {
                 t = clamp(t, 0.0, 1.0);
-                float a = angle*t*t*(3.0-2.0*t);
-                float slope = angle*6.0*t*(1.0-t)/width;
+                float a = angle*mix(t*t*(3.0-2.0*t), 1.0, rigid);
+                float slope = angle*(1.0-rigid)*6.0*t*(1.0-t)/width;
                 vec2 v = p - pivot;
                 mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a));
                 n.x = (n.x - slope*v.x*n.y) / max(0.1, 1.0 - slope*v.y);
@@ -3804,8 +3819,16 @@ class VulvaGlTextureView(
                         n.y /= 1.0 + lift.z;
                         n.x -= lift.y*n.y;
                     }
-                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
-                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0);
+                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) {
+                        // Hair, eyes and the mouth interior turn with the skull (w 1). The v84 head
+                        // carries the rig's cervical weight (attribute w - 2), which is 0 at the neck
+                        // seam like the body; other heads (w 2) ramp up the neck from their rest height.
+                        float rigid = 0.0;
+                        if (uSupport.w > 0.5) rigid = aBodyBindHole.w > 1.5 ? clamp(aBodyBindHole.w - 2.0, 0.0, 1.0)
+                            : uSupport.w > 1.5 ? smoothstep(5.27, 5.72, (uInvHeadMatrix * vec4(aPos, 1.0)).y) : 1.0;
+                        supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9,rigid);
+                    }
+                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0,0.0);
                     pos.yz = basis*p;
                     nrm = normalize(vec3(nrm.x, basis*n));
                 }

@@ -177,11 +177,12 @@ internal class BlossomCameraProjector(
      * Projects a 3D world point to unclamped normalized screen space `(0..1, 0..1)`.
      * Returns `null` if the point lies behind or on the camera near plane.
      */
-    fun projectUnclamped(wx: Float, wy: Float, wz: Float): ProjectedScreenPoint? {
+    /** [headRigid] is 1 for points on her skull or face, which lift with her head as one piece on all fours. */
+    fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f): ProjectedScreenPoint? {
         val dx = wx - eyeX
         val support = if (supportLevel != 0f || toesTucked) {
             val p = BlossomArmIkRig.Vec3(wx, wy, wz)
-            AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel)
+            AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel, headRigid)
         } else null
         val dy = (support?.y ?: wy) - eyeY
         val dz = (support?.z ?: wz) - eyeZ
@@ -613,7 +614,7 @@ internal object BlossomTouchHitResolver {
             headPitch = deform.headPitch,
             headRollOffset = deform.headRollOffset
         )
-        val p = projector.projectUnclamped(mouthChinWorld) ?: return false
+        val p = projector.projectUnclamped(mouthChinWorld[0], mouthChinWorld[1], mouthChinWorld[2], headRigid = 1f) ?: return false
         if (p.x !in -0.15f..1.15f || p.y !in -0.15f..1.15f) return false
         val rx = (projector.projectRadiusX(0.32f, p.depth) + 0.018f).coerceIn(0.030f, 0.24f)
         val ry = (projector.projectRadiusY(0.28f + 0.05f * openFrac, p.depth) + 0.018f).coerceIn(0.030f, 0.22f)

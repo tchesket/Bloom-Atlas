@@ -32,11 +32,17 @@ internal object AllFoursSupport {
         return Vec3(p.x, p.y - S*lift, p.z - C*lift)
     }
 
-    fun posed(p: Vec3, level: Float): Vec3 {
+    /**
+     * [rigid] is the head rig's cervical weight: 1 on her skull and face, which lift as one piece,
+     * falling to 0 at the neck seam, where the head meets the body's gradual neck bend.
+     */
+    fun posed(p: Vec3, level: Float, rigid: Float = 0f): Vec3 {
         if (level == 0f) return p
         val f = C*p.y - S*p.z
-        val head = if (kotlin.math.abs(p.x) < 1.08f && -S*p.y - C*p.z > -2f)
-            turn(p, neck(level) * ramp((f - 4.85f) / 0.90f), 5.3f, -0.12f) else p
+        val head = if (kotlin.math.abs(p.x) < 1.08f && -S*p.y - C*p.z > -2f) {
+            val bend = ramp((f - 4.85f) / 0.90f)
+            turn(p, neck(level) * (bend + (1f - bend) * rigid.coerceIn(0f, 1f)), 5.3f, -0.12f)
+        } else p
         return turn(head, spine(level) * ramp((f - 0.65f) / 2f), 1.5f, 0.2f)
     }
 
