@@ -3844,6 +3844,8 @@ class VulvaGlTextureView(
                     float y0 = qy;
                     for (int i = 0; i < 4; i++) y0 = qy - side * (1.0 - smoothstep(-0.225, -0.02, y0)) * smoothstep(-0.350, -0.262, y0);
                     vRestPos.y -= (qy - y0) * 1.254;
+                    // The same bell narrowed her nose by 13%.
+                    vRestPos.x /= 1.0 - 0.13 * (qy - y0) / uNoseLift.x;
                 }
                 vNormal = nrm;
                 vMat = aMat;
@@ -7480,14 +7482,16 @@ ${analCreaseGlsl()}
                         float v82NoseOn = max(uBetaV82Flags.x, v83Face);
                         if (hlyC > -0.36 && hlyC < -0.15 && axC < 0.16 && antMaskC > 0.02) {
                             if (uPortraitDetail > 0.5) {
-                                // Project into the same sloped plane as BlossomNasalSurface.sculpt.
+                                // The teardrop opening of BlossomNasalSurface.aperture: a defined edge at the rim,
+                                // with the skin just inside it lit and the vestibule darker further in.
                                 float dx = axC - 0.047;
                                 float along = 0.48 * (hlyC + 0.256) + 0.877 * (surfaceZ - 0.852);
-                                vec2 aperture = vec2((0.78 * dx - 0.626 * along) / 0.038,
-                                                     (0.626 * dx + 0.78 * along) / 0.019);
-                                float r = length(aperture);
-                                nostrilDepth = (1.0 - smoothstep(0.36, 1.02, r)) * smoothstep(0.75, 0.80, surfaceZ);
-                                float rim = exp(-sq((r - 1.18) / 0.28));
+                                float nu = (0.643 * dx - 0.766 * along) / 0.038;
+                                float nv = (0.766 * dx + 0.643 * along) / (0.020 * (1.0 + 0.3 * clamp(nu, -1.0, 1.0)));
+                                float r = length(vec2(nu, nv));
+                                nostrilDepth = (1.0 - smoothstep(0.84, 0.97, r)) * mix(0.74, 1.0, 1.0 - smoothstep(0.35, 0.85, r)) *
+                                    smoothstep(0.75, 0.80, surfaceZ);
+                                float rim = exp(-sq((r - 1.04) / 0.10));
                                 float foldX = axC - 0.115 + 0.014 * sq((hlyC + 0.225) / 0.039);
                                 float fold = exp(-sq(foldX / 0.012) - sq((hlyC + 0.226) / 0.042));
                                 float base = exp(-sq((axC - 0.062) / 0.067) - sq((hlyC + 0.273) / 0.024));
