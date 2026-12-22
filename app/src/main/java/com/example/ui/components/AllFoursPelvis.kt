@@ -172,12 +172,13 @@ internal object AllFoursPelvis {
 
         // Match the vertex shader's inner-thigh arc at full closure.
         // The incoming width controls how quickly it releases as the legs open.
-        val medialFit = ramp(height, -1.83f, -1.05f) * ramp(height, -0.06f, -0.47f) *
-            ramp(ax, 0.77f, 0.46f) * ramp(lateral, 0.02f, 0.15f) *
+        val medialFit = ramp(height, -2.83f, -1.78f) * ramp(height, 0.01f, -0.33f) *
+            ramp(ax, 0.77f, 0.46f) * ramp(lateral, 0.03f, 0.122f) *
             ramp(lateral, 0.56f, 0.25f) * ramp(rear, -0.16f, 0.40f) * ramp(rear, 1.24f, 1.0f)
         val t = rear - 0.54f
-        val arcX = 0.192f + 0.035f*excess(-height, 0.46f, 0.26f) +
-            0.12f*t*t + 0.36f*excess(rear, 0.84f, 0.22f)
+        val arcX = 0.171f - 0.049f*ramp(height, -0.75f, -0.22f) +
+            0.047f*excess(-height, 0.94f, 0.43f) +
+            0.16f*t*t + 0.40f*excess(rear, 0.84f, 0.22f)
         lateral += 0.96f * medialFit * (arcX - lateral)
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
     }

@@ -3636,11 +3636,11 @@ class VulvaGlTextureView(
                 // The inner thigh doubles back in depth at full closure.
                 // Fit one arc across that bend, releasing toward the knee
                 // and as the original leg moves away from the center.
-                vec4 medialFit = afProduct(afBand(H,-1.83,-1.05,-0.06,-0.47),afWindow(X,0.77,0.46),
-                    afBand(U,0.02,0.15,0.56,0.25),afBand(D,-0.16,0.40,1.24,1.0));
+                vec4 medialFit = afProduct(afBand(H,-2.83,-1.78,0.01,-0.33),afWindow(X,0.77,0.46),
+                    afBand(U,0.03,0.122,0.56,0.25),afBand(D,-0.16,0.40,1.24,1.0));
                 vec4 t = D - afValue(0.54);
-                vec4 arcX = afValue(0.192) + 0.035*afExcess(-H,0.46,0.26) +
-                    0.12*afProduct(t,t) + 0.36*afExcess(D,0.84,0.22);
+                vec4 arcX = afValue(0.171) - 0.049*afWindow(H,-0.75,-0.22) + 0.047*afExcess(-H,0.94,0.43) +
+                    0.16*afProduct(t,t) + 0.40*afExcess(D,0.84,0.22);
                 U += 0.96*afProduct(medialFit,arcX-U);
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
