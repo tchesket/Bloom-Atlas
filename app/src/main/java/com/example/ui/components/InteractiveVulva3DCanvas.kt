@@ -3076,7 +3076,9 @@ fun InteractiveVulva3DCanvas(
             creampieFlow.step(dt, BlossomCanalToyBuilder.penetration(toy, ins), speed)
             val amount = max(creampieAmount.floatValue, creampieFlow.out)
             val pulse = creampieFlow.pulse
-            val front = BlossomCreampieBuilder.advanceFront(creampieFront.floatValue, amount, pulse, dt)
+            val front = BlossomCreampieBuilder.advanceFront(
+                creampieFront.floatValue, amount, pulse, dt, allFours = latestAllFoursMode && latestShowFullBody
+            )
             if (abs(amount - creampieAmount.floatValue) > 1e-4f) creampieAmount.floatValue = amount
             if (abs(pulse - creampiePulse.floatValue) > 1e-3f) creampiePulse.floatValue = pulse
             if (front != creampieFront.floatValue) creampieFront.floatValue = front

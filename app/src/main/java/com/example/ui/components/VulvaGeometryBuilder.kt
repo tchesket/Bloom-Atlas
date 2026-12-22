@@ -1253,11 +1253,22 @@ class VulvaAnatomySceneMesh(
     private var lastUrinePhase = 0f
     private var lastUrinePuddle = 0f
     private var urinePuddleY = Float.NaN
+    private var urineAllFours = false
 
-    /** The "Creampie" pool and run (blended, legs view only), and what they were last built at. */
+    /**
+     * The "Creampie" meshes (blended, legs view only): the film on the skin, then the flight off it (the spurts, and
+     * the drip on all fours); and what they were last built at.
+     */
     var blossomCreampieMeshes: List<DynamicGlMesh> = emptyList()
         private set
     private var creampieMesh: DynamicGlMesh? = null
+    private var creampieFlightMesh: DynamicGlMesh? = null
+    /** The film (pool, run and streams), built in rest shape: on all fours the renderer turns it with the skin. */
+    val creampieFilmMesh: DynamicGlMesh? get() = creampieMesh
+    private var creampieAllFours = false
+    private var creampieFilmPhase = Float.NaN
+    private var creampieDripStart = Float.NaN
+    private val canalMouthRest = FloatArray(3)
     private var lastCreampie = FloatArray(6)
     var blossomBraMesh: DynamicGlMesh? = null
         private set
@@ -2393,11 +2404,13 @@ class VulvaAnatomySceneMesh(
                 // Vibrating, the tampon's stain growing, getting wetter or throbbing: only the item changes.
                 updateCanalToy(state)
             }
-            if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle) {
+            if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle ||
+                (blossomUrineMeshes.isNotEmpty() && state.allFoursMode != urineAllFours)
+            ) {
                 updateUrine(state)
             }
             if (creampieNeedsUpdate(state, vulvaNeedsUpdate)) {
-                updateCreampie(state)
+                updateCreampie(state, vulvaNeedsUpdate)
             }
             if (vulvaNeedsUpdate) {
                 val deferPatchCommit = state.betaRealismFullFrontThigh ||
@@ -5301,7 +5314,11 @@ class VulvaAnatomySceneMesh(
     /** How far a side wall sags in at [sn] (sine of its angle round from mid-height): fully at mid-height, none past [s0]. */
     private fun sideSag(sn: Float, s0: Float): Float = if (s0 > 1e-3f) 1f - smoothStep(0f, s0, abs(sn)) else 0f
 
-    /** Builds the "Urinate" stream from the urethral opening, and the puddle on the mattress, or clears them. */
+    /**
+     * Builds the "Urinate" stream from the urethral opening, and the puddle on the mattress (on the table, on all
+     * fours), or clears them. On all fours the opening is where the renderer's pelvis turn puts it
+     * ([AllFoursPelvis.surface]) and the stream falls toward the table, so the mesh is built in that posed space.
+     */
     private fun updateUrine(s: VulvaDeformationState) {
         lastUrineFlow = s.urineFlow
         lastUrinePhase = s.urinePhase
@@ -5312,49 +5329,94 @@ class VulvaAnatomySceneMesh(
             return
         }
         val mesh = urineMesh ?: BlossomUrineBuilder.createEmptyMesh().also { urineMesh = it }
-        val y0 = URETHRA_Y
-        val z0 = sampleBodySurfaceZ(0f, y0, s, true) + 0.004f
-        val floor: (Float) -> Float = { y -> BlossomBodyBuilder.mattressSurfaceZ(y) }
-        if (urinePuddleY.isNaN()) {
-            // A new puddle: where the steady stream lands; it stays there until it has soaked away.
+        val allFours = s.allFoursMode
+        val ground = FluidGround.forPose(allFours)
+        val zRest = sampleBodySurfaceZ(0f, URETHRA_Y, s, true) + 0.004f
+        val o = if (allFours) AllFoursPelvis.surface(0f, URETHRA_Y, zRest) else floatArrayOf(0f, URETHRA_Y, zRest)
+        if (urinePuddleY.isNaN() || allFours != urineAllFours) {
+            // A new puddle: where the steady stream lands; it stays there until it has soaked away (or she moves).
             val land = FloatArray(2)
-            BlossomUrineBuilder.landing(y0, z0, BlossomUrineBuilder.STEADY_FLOW, floor, land)
+            BlossomUrineBuilder.landing(o[1], o[2], BlossomUrineBuilder.STEADY_FLOW, ground, land)
             urinePuddleY = land[1]
+            urineAllFours = allFours
         }
-        BlossomUrineBuilder.updateMesh(mesh, 0f, y0, z0, s.urineFlow, s.urinePhase, s.urinePuddle, urinePuddleY, floor)
+        BlossomUrineBuilder.updateMesh(mesh, o[0], o[1], o[2], s.urineFlow, s.urinePhase, s.urinePuddle, urinePuddleY, ground)
         if (blossomUrineMeshes.isEmpty()) blossomUrineMeshes = listOf(mesh)
     }
 
     /**
-     * Whether the "Creampie" pool and run need rebuilding: when what has come out or how far it has run changes, a
-     * gush swells, the sheen clock has moved on a little, or the skin under it has moved.
+     * Whether the "Creampie" meshes need rebuilding: when what has come out or how far it has run changes, a gush
+     * swells, the sheen clock has moved on a little (every frame while it drips off her, so a falling drop moves
+     * smoothly), the pose changes, or the skin under it has moved.
      */
     private fun creampieNeedsUpdate(s: VulvaDeformationState, skinMoved: Boolean): Boolean {
         val l = lastCreampie
         val spurting = s.penisSpurtT >= 0f && s.canalToy == BlossomCanalToyBuilder.PENIS
         if (s.creampieAmount <= 0f && !spurting) return blossomCreampieMeshes.isNotEmpty()
-        return skinMoved || blossomCreampieMeshes.isEmpty() ||
+        val tick = if (creampieDripping(s)) 0.012f else 0.05f
+        return skinMoved || blossomCreampieMeshes.isEmpty() || s.allFoursMode != creampieAllFours ||
             abs(s.creampieAmount - l[0]) > 0.002f || abs(s.creampieFront - l[1]) > 0.002f ||
-            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - l[3]) > 0.05f ||
+            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - l[3]) > tick ||
             (spurting && (s.penisSpurtT != l[4] || s.canalToyInsert != l[5])) || (!spurting && l[4] >= 0f)
     }
 
-    /** Builds the "Creampie" pool at the opening and the run down the perineum on the live skin, or clears them. */
-    private fun updateCreampie(s: VulvaDeformationState) {
+    /** Whether the run has reached where her skin turns under on all fours, so it drips off her to the table. */
+    private fun creampieDripping(s: VulvaDeformationState): Boolean =
+        s.allFoursMode && s.creampieAmount > 0.002f && s.creampieFront >= BlossomCreampieBuilder.DRIP_FRONT
+
+    /** A rest-shape point where it is in the pose: turned with the pelvis on all fours ([AllFoursPelvis.surface]). */
+    private fun toPose(x: Float, y: Float, z: Float, allFours: Boolean): FloatArray =
+        if (allFours) AllFoursPelvis.surface(x, y, z) else floatArrayOf(x, y, z)
+
+    /**
+     * Builds the "Creampie" pool at the opening and the run down from it on the live skin (down the perineum on her
+     * back, down the vestibule over the clitoris on all fours), the spurts, and on all fours the drip off her onto
+     * the table; or clears them.
+     */
+    private fun updateCreampie(s: VulvaDeformationState, skinMoved: Boolean) {
         val l = lastCreampie
+        val allFours = s.allFoursMode
+        // The film only changes with what is on her, the sheen and the skin under it; while a drop falls the
+        // flight is rebuilt every frame and the film keeps its slower pace.
+        val filmStale = skinMoved || blossomCreampieMeshes.isEmpty() || allFours != creampieAllFours ||
+            abs(s.creampieAmount - l[0]) > 0.002f || abs(s.creampieFront - l[1]) > 0.002f ||
+            abs(s.creampiePulse - l[2]) > 0.004f || abs(s.creampiePhase - creampieFilmPhase) > 0.05f
         l[0] = s.creampieAmount; l[1] = s.creampieFront; l[2] = s.creampiePulse; l[3] = s.creampiePhase
+        creampieAllFours = allFours
         val spurt = penisSpurt(s)
         l[4] = if (spurt != null) s.penisSpurtT else -1f
         l[5] = s.canalToyInsert
         if (s.creampieAmount <= 0f && spurt == null) {
             if (blossomCreampieMeshes.isNotEmpty()) blossomCreampieMeshes = emptyList()
+            creampieDripStart = Float.NaN
+            creampieFilmPhase = Float.NaN
             return
         }
-        val mesh = creampieMesh ?: BlossomCreampieBuilder.createEmptyMesh().also { creampieMesh = it }
-        BlossomCreampieBuilder.updateMesh(mesh, s.creampieAmount, s.creampieFront, s.creampiePulse, s.creampiePhase, spurt) { x, y ->
-            sampleBodySurfaceZ(x, y, s, true)
+        val film = creampieMesh ?: BlossomCreampieBuilder.createEmptyMesh().also { creampieMesh = it }
+        val flight = creampieFlightMesh ?: BlossomCreampieBuilder.createFlightMesh().also { creampieFlightMesh = it }
+        val surfaceZ: (Float, Float) -> Float = { x, y -> sampleBodySurfaceZ(x, y, s, true) }
+        if (filmStale || creampieFilmPhase.isNaN()) {
+            BlossomCreampieBuilder.updateMesh(film, s.creampieAmount, s.creampieFront, s.creampiePulse, s.creampiePhase, allFours, surfaceZ)
+            creampieFilmPhase = s.creampiePhase
         }
-        if (blossomCreampieMeshes.isEmpty()) blossomCreampieMeshes = listOf(mesh)
+        // Dripping off her once the run has reached where the skin turns under, timed from when it got there.
+        val dripping = creampieDripping(s)
+        if (!dripping) {
+            creampieDripStart = Float.NaN
+        } else if (creampieDripStart.isNaN() || s.creampiePhase < creampieDripStart) {
+            creampieDripStart = s.creampiePhase
+        }
+        val drip = if (dripping) {
+            val a = BlossomCreampieBuilder.dripAnchorRest(s.creampieAmount, s.creampieFront, true, surfaceZ)
+            val p = AllFoursPelvis.surface(a[0], a[1], a[2])
+            BlossomCreampieBuilder.Drip(p[0], p[1], p[2], s.creampieAmount, s.creampiePulse, s.creampiePhase - creampieDripStart)
+        } else {
+            null
+        }
+        val poolY = if (allFours) BlossomCreampieBuilder.POOL_Y_ALL_FOURS else BlossomCreampieBuilder.POOL_Y
+        val rest = toPose(0f, poolY, surfaceZ(0f, poolY) + 0.003f, allFours)
+        BlossomCreampieBuilder.updateFlight(flight, spurt, drip, FluidGround.forPose(allFours), rest)
+        if (blossomCreampieMeshes.size != 2) blossomCreampieMeshes = listOf(film, flight)
     }
 
     /**
@@ -5365,11 +5427,16 @@ class VulvaAnatomySceneMesh(
         val frame = speculumFrame ?: return null
         if (s.penisSpurtT < 0f || s.canalToy != BlossomCanalToyBuilder.PENIS || s.showSpeculum) return null
         val tip = BlossomCanalToyBuilder.tipDepth(BlossomCanalToyBuilder.PENIS, s.canalToyInsert)
-        val landY = frame.cy - 0.012f
+        // It lands just past the opening on its low side, on the skin. On all fours the frame is already in the
+        // pose, so the landing is taken from the opening's rest place and turned into the pose with the skin.
+        val allFours = s.allFoursMode
+        val landX = if (allFours) canalMouthRest[0] else frame.cx
+        val landY = if (allFours) canalMouthRest[1] + 0.012f else frame.cy - 0.012f
+        val land = toPose(landX, landY, sampleBodySurfaceZ(landX, landY, s, true) + 0.003f, allFours)
         return BlossomCreampieBuilder.Spurt(
             tipX = frame.cx, tipY = frame.cy + frame.dy * tip, tipZ = frame.cz + frame.dz * tip,
             dirX = 0f, dirY = frame.dy, dirZ = frame.dz,
-            landX = frame.cx, landY = landY, landZ = sampleBodySurfaceZ(frame.cx, landY, s, true) + 0.003f,
+            landX = land[0], landY = land[1], landZ = land[2],
             inside = tip > 0.004f, t = s.penisSpurtT,
             spurtTimes = BlossomCanalToyBuilder.THROB_TIMES, spurtSizes = BlossomCanalToyBuilder.SPURT_SHARES
         )
@@ -5491,6 +5558,7 @@ class VulvaAnatomySceneMesh(
         val deepX = 0.050f + 0.10f * open
         val deepY = 0.011f + 0.060f * open
         val aoDeep = 0.42f
+        canalMouthRest[0] = cx; canalMouthRest[1] = cy; canalMouthRest[2] = z0
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
             if (s.allFoursMode) {
                 BlossomSpeculumBuilder.SpeculumFrame(

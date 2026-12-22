@@ -1773,7 +1773,8 @@ class VulvaGlTextureView(
                     !legsMode || !currentDeform.allFoursMode -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
-                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.creampieFilmMesh -> 1
                     currentDeform.supportLevel != 0f && (glMesh === mesh.blossomPalmsMesh ||
                         glMesh === mesh.blossomHandsMesh || materialType == 4f) -> 4
                     materialType != 1f && (currentDeform.supportLevel != 0f || currentDeform.toesTucked) -> 3
@@ -2234,7 +2235,8 @@ class VulvaGlTextureView(
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
             if (mesh.blossomCreampieMeshes.isNotEmpty()) {
-                // "Creampie": semen pooled at the opening and running down the perineum, thick translucent liquid.
+                // "Creampie": semen pooled at the opening and running down from it (and dripping off her on all
+                // fours), thick translucent liquid.
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
