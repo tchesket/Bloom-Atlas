@@ -532,7 +532,7 @@ internal object BlossomSdfBodyBuilder {
             val backW = smoothStep(0.10f, 0.48f, zSpine - z)
             if (backW > 0.001f) {
                 val spineGroove = 0.030f * exp(-((x / 0.15f).let { it * it })) * smoothStep(0.25f, 4.65f, y)
-                dTorso += spineGroove * backW
+                dTorso += (spineGroove + upperBackRelief(ax, y)) * backW
             }
         }
 
@@ -636,11 +636,15 @@ internal object BlossomSdfBodyBuilder {
             val tpy = y - (ky + TIB_DY * hTib)
             val tpz = z - (kz + TIB_DZ * hTib)
             val tDist = sqrt(tpx * tpx + tpy * tpy + tpz * tpz)
-            val calfBelly = exp(-((hTib - 0.34f) / 0.24f).let { it * it })
-            var rTib = 0.44f - 0.205f * smoothStep(0.14f, 0.96f, hTib) + 0.042f * calfBelly
+            // The muscle sits in the upper half behind the bone, the inner head a little lower and fuller than the
+            // outer one; below it the leg narrows early to the ankle and the shin stays nearly straight.
+            val calfBelly = exp(-((hTib - 0.33f) / 0.20f).let { it * it })
+            var rTib = 0.44f - 0.200f * smoothStep(0.18f, 0.86f, hTib) + 0.030f * calfBelly
             if (calfBelly > 0.001f && tDist > 1e-4f) {
                 val postFactor = ((tpy * TIB_POST_Y + tpz * TIB_POST_Z) / tDist).coerceIn(-1f, 1f)
-                rTib += max(0f, postFactor) * 0.062f * calfBelly
+                val inner = smoothStep(0.35f, -0.35f, tpx / tDist)
+                val head = exp(-((hTib - 0.30f - 0.07f * inner) / (0.17f + 0.02f * inner)).let { it * it })
+                rTib += max(0f, postFactor) * (0.088f + 0.014f * inner) * head - max(0f, -postFactor) * 0.018f * calfBelly
             }
             val dTibia = tDist - rTib
 
@@ -704,9 +708,9 @@ internal object BlossomSdfBodyBuilder {
                 )
                 val dAchilles = sdCapsule(
                     ax, y, z,
-                    1.71f, -3.72f, -0.46f,
+                    1.735f, -3.667f, -0.367f,
                     1.68f, -4.10f, -0.96f,
-                    0.125f, 0.115f
+                    0.070f, 0.108f
                 )
                 val dHeel = sdEllipsoid(
                     px = ax - 1.68f,
@@ -1074,6 +1078,24 @@ internal object BlossomSdfBodyBuilder {
         val hollow = 0.026f * exp(-((dy - 0.17f) / 0.135f).let { it * it })
         val lowerPlane = 0.013f * exp(-((dy + 0.18f) / 0.148f).let { it * it })
         return span * (ridge + (hollow + lowerPlane) * smoothStep(0.15f, 0.44f, ax))
+    }
+
+    /**
+     * Shoulder blades, the long muscles beside the spine and the hollow between them (negative = outward).
+     * Fades out at the waist: nothing below y = 1.95 changes.
+     */
+    private fun upperBackRelief(ax: Float, y: Float): Float {
+        if (y < 1.95f || y > 4.95f || ax > 1.30f) return 0f
+        fun g(v: Float) = exp(-v * v)
+        // The blade's inner border runs slightly outward on its way down to the lower tip.
+        val border = 0.36f + 0.17f * smoothStep(4.45f, 3.35f, y)
+        val blade = smoothStep(border - 0.14f, border + 0.22f, ax) * (1f - smoothStep(0.78f, 1.14f, ax)) *
+            smoothStep(3.22f, 3.62f, y) * (1f - smoothStep(4.20f, 4.66f, y))
+        val borderHollow = g((ax - (border - 0.08f)) / 0.13f) * smoothBell(y, 3.55f, 4.30f, 0.26f)
+        val belowBlade = g((ax - 0.62f) / 0.26f) * g((y - 3.12f) / 0.22f)
+        val column = g((ax - 0.25f) / 0.17f) * smoothBell(y, 2.40f, 3.40f, 0.60f)
+        val relief = -0.036f * blade + 0.009f * borderHollow + 0.008f * belowBlade - 0.013f * column
+        return relief * smoothStep(1.95f, 2.45f, y) * (1f - smoothStep(4.70f, 4.95f, y))
     }
 
     private fun trapeziusDistance(ax: Float, y: Float, z: Float, neckZ: Float, shoulderZ: Float): Float {

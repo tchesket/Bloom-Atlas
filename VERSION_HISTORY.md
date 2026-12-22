@@ -11,6 +11,11 @@
 - **Refined v84 face (`VulvaGlRenderer.kt`)**
   - Softer, pinker blush, lighter nose-side and under-eye shading, less sheen on the nose, a neutral shadow under the fringe, brows with a soft arch and a shorter tail, fuller upper lashes, lip colour that fades sooner at the corners, and a single crease on the closed lid.
   - The Refined baseline and Original v84 heads keep their look.
+- **Face proportions (`BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - Slimmer nose and a shorter, rounder chin, applied with the Astra face option. The nose base stays low and the lips, eyes and neck join do not move: a longer upper lip over a short chin read as a muzzle. The nostril shading follows the shape.
+- **Lower legs and back (`BlossomSdfBodyBuilder.kt`)**
+  - Calf with separate inner and outer heads behind a straighter shin, narrowing earlier to the ankle; the bump where the Achilles tendon began is gone.
+  - Shoulder blades, the muscles beside the spine and a softer spine line, fading out at the waist.
 
 ---
 

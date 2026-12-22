@@ -304,6 +304,7 @@ class VulvaGlTextureView(
         val uSpecLightDirLoc = GLES20.glGetUniformLocation(programId, "uSpecLightDir")
         val uRefinedHeadLoc = GLES20.glGetUniformLocation(programId, "uRefinedHead")
         val uPortraitDetailLoc = GLES20.glGetUniformLocation(programId, "uPortraitDetail")
+        val uNoseLiftLoc = GLES20.glGetUniformLocation(programId, "uNoseLift")
         val uHeadrestCompressionLoc = GLES20.glGetUniformLocation(programId, "uHeadrestCompression")
         val uBetaV82FlagsLoc = GLES20.glGetUniformLocation(programId, "uBetaV82Flags")
         val uMeshSurfaceFlagsLoc = GLES20.glGetUniformLocation(programId, "uMeshSurfaceFlags")
@@ -1327,6 +1328,11 @@ class VulvaGlTextureView(
             }
             if (h.uRefinedHeadLoc >= 0) GLES20.glUniform1f(h.uRefinedHeadLoc, if (refinedHeadBool) 1f else 0f)
             if (h.uPortraitDetailLoc >= 0) GLES20.glUniform1f(h.uPortraitDetailLoc, if (refinedHeadBool && !currentDeform.betaV84RefinedBaseline) 1f else 0f)
+            if (h.uNoseLiftLoc >= 0) GLES20.glUniform2f(
+                h.uNoseLiftLoc,
+                if (currentDeform.astra.face && refinedHeadBool && !currentDeform.betaV84RefinedBaseline) BlossomUpperBodyBuilder.NOSE_LIFT else 0f,
+                BlossomUpperBodyBuilder.V84_HEAD_CENTER_Z
+            )
             if (h.uHeadrestCompressionLoc >= 0) GLES20.glUniform1f(h.uHeadrestCompressionLoc, headrestCompressionVal)
             if (h.uVulvaExperimentalLoc >= 0) GLES20.glUniform1f(h.uVulvaExperimentalLoc, if (vr.lifelikeTissue) 1.0f else 0.0f)
             if (h.uVulvaRealism2Loc >= 0) {
@@ -3438,6 +3444,7 @@ class VulvaGlTextureView(
             uniform float uHeadrestCompression;
             uniform mat4 uModel;
             uniform mat4 uInvHeadMatrix;
+            uniform vec2 uNoseLift;          // lift, head centre z
             uniform float uBreathChest;
             uniform float uBreathAbdomen;
             uniform float uAllowBreathing;
@@ -3803,6 +3810,16 @@ class VulvaGlTextureView(
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;
+                if (uNoseLift.x > 0.0 && vRestPos.y > 5.85 && vRestPos.y < 6.40) {
+                    // Undo BlossomUpperBodyBuilder.faceProportionShift so the nostril shading stays on the nostrils.
+                    vec3 q = vRestPos - vec3(0.0, 6.39, uNoseLift.y);
+                    float qy = (q.y * 0.99595 + q.z * 0.08988) / 1.254;
+                    float qz = (q.z * 0.99595 - q.y * 0.08988) / 1.254;
+                    float side = uNoseLift.x * (1.0 - smoothstep(0.12, 0.27, abs(q.x) / 1.254)) * smoothstep(0.60, 0.76, qz);
+                    float y0 = qy;
+                    for (int i = 0; i < 4; i++) y0 = qy - side * (1.0 - smoothstep(-0.225, -0.02, y0)) * smoothstep(-0.350, -0.262, y0);
+                    vRestPos.y -= (qy - y0) * 1.254;
+                }
                 vNormal = nrm;
                 vMat = aMat;
                 vArchAlpha = aArchAlpha;

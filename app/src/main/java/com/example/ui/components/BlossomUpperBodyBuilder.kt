@@ -116,7 +116,71 @@ internal object BlossomUpperBodyBuilder {
             data[i + 4] = ny * inv
             data[i + 5] = nz * inv
         }
+        softenFaceProportions(data)
         mesh.commitVertices()
+    }
+
+    /** How far the nose tip rises (head-local). VulvaGlRenderer moves the nostril shading by the same amount. */
+    internal const val NOSE_LIFT = 0.006f
+
+    /**
+     * Slimmer nose and a shorter, rounder chin. The mouth does not move, so the nose base must stay low: a long upper
+     * lip over a short chin reads as a muzzle. Smooth displacement of a head-local point; zero at the eyes, the lips,
+     * the ears and the neck join, so the lid, mouth and neck rigs keep their coordinates.
+     */
+    private fun faceProportionShift(x: Float, y: Float, z: Float, out: FloatArray) {
+        val ax = abs(x)
+        val nose = smoothStep(-0.02f, -0.225f, y) * smoothStep(-0.350f, -0.262f, y) *
+            (1f - smoothStep(0.12f, 0.27f, ax)) * smoothStep(0.60f, 0.76f, z)
+        val chinFront = smoothStep(0.16f, 0.46f, z)
+        val chin = smoothStep(-0.515f, -0.655f, y) * chinFront
+        val round = smoothStep(-0.515f, -0.605f, y) * smoothStep(-0.760f, -0.660f, y) * smoothStep(0.05f, 0.18f, ax) * chinFront
+        out[0] = -0.13f * x * nose + (if (x < 0f) -1f else 1f) * 0.011f * round
+        out[1] = NOSE_LIFT * nose + 0.023f * chin
+        out[2] = 0f
+    }
+
+    private fun softenFaceProportions(data: FloatArray) {
+        val p = FloatArray(3)
+        val d = FloatArray(3)
+        val j = FloatArray(9)
+        val h = 0.002f
+        for (i in data.indices step DynamicGlMesh.FLOATS_PER_VERTEX) {
+            val dy = data[i + 1] - V84_HEAD_CENTER_Y
+            val dz = data[i + 2] - V84_HEAD_CENTER_Z
+            p[0] = data[i] / V84_HEAD_SCALE
+            p[1] = (dy * COS_PITCH + dz * SIN_PITCH) / V84_HEAD_SCALE
+            p[2] = (dz * COS_PITCH - dy * SIN_PITCH) / V84_HEAD_SCALE
+            if (p[1] > -0.015f || p[2] < 0.155f) continue
+            // Rows of the Jacobian, then its cofactors: they carry the normal through the bend.
+            for (c in 0..2) {
+                val keep = p[c]
+                p[c] = keep + h
+                faceProportionShift(p[0], p[1], p[2], d)
+                for (r in 0..2) j[r * 3 + c] = d[r]
+                p[c] = keep - h
+                faceProportionShift(p[0], p[1], p[2], d)
+                for (r in 0..2) j[r * 3 + c] = (j[r * 3 + c] - d[r]) / (2f * h) + if (r == c) 1f else 0f
+                p[c] = keep
+            }
+            faceProportionShift(p[0], p[1], p[2], d)
+            if (d[0] == 0f && d[1] == 0f && d[2] == 0f) continue
+            val w = v84HeadLocalToWorld(p[0] + d[0], p[1] + d[1], p[2] + d[2])
+            data[i] = w[0]
+            data[i + 1] = w[1]
+            data[i + 2] = w[2]
+            val nx = data[i + 3]
+            val ny = data[i + 4] * COS_PITCH + data[i + 5] * SIN_PITCH
+            val nz = data[i + 5] * COS_PITCH - data[i + 4] * SIN_PITCH
+            val n = headNormalToWorld(
+                (j[4] * j[8] - j[5] * j[7]) * nx + (j[5] * j[6] - j[3] * j[8]) * ny + (j[3] * j[7] - j[4] * j[6]) * nz,
+                (j[2] * j[7] - j[1] * j[8]) * nx + (j[0] * j[8] - j[2] * j[6]) * ny + (j[1] * j[6] - j[0] * j[7]) * nz,
+                (j[1] * j[5] - j[2] * j[4]) * nx + (j[2] * j[3] - j[0] * j[5]) * ny + (j[0] * j[4] - j[1] * j[3]) * nz
+            )
+            data[i + 3] = n[0]
+            data[i + 4] = n[1]
+            data[i + 5] = n[2]
+        }
     }
 
     internal fun headNormalToWorld(nx: Float, ny: Float, nz: Float): FloatArray {
