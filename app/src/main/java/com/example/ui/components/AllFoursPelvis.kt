@@ -9,7 +9,10 @@ import kotlin.math.sqrt
 /** Pose-space correction shared by the All Fours surface, mounts and hit targets. */
 internal object AllFoursPelvis {
     const val PITCH = 0.9599311f
-    const val REACH = 1.17f
+    // The curved profile is fitted in its original coordinate system.
+    // Move the completed surface and the rigid mount by the same distance.
+    private const val PROFILE_REACH = 1.17f
+    const val REACH = 0.96f
     const val LIFT = 0.242f
     private const val C = BlossomBodyBuilder.ALL_FOURS_FWD_Y
     private const val S = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
@@ -76,7 +79,7 @@ internal object AllFoursPelvis {
         // Span the patch and thigh with one gently curved surface. Retain a
         // positive depth slope through the blend for animated and asymmetric poses.
         val pitched = rear
-        val advance = REACH - 0.535f*excess(rear, 0.04f, 0.05f) - 0.292f*excess(rear, 0.32f, 0.098f)
+        val advance = PROFILE_REACH - 0.535f*excess(rear, 0.04f, 0.05f) - 0.292f*excess(rear, 0.32f, 0.098f)
         val dh = height - 0.45f
         val arc = 1.315f - 0.797f*rear - 0.125f*dh*dh
         val medial = ramp(ax, 0.08f, 0.49f) * ramp(ax, 1.23f, 0.70f) *
@@ -95,7 +98,7 @@ internal object AllFoursPelvis {
 
         // Carry volume over the sacrum and place the projection on the broad
         // lateral lobes, with a gradual return to the posterior thigh.
-        height += 0.335f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
+        height += 0.22f * ramp(u, 0.13f, 0.84f) * bell((height-1.13f)/0.87f) *
             bell((u-0.72f)/1.07f) * ramp(rear, -1.3f, 0.44f)
         height += 0.22f * ramp(u, 0.85f, 0.05f) * ramp(height, 0.5f, 1.1f) * bell((rear-0.86f)/0.76f)
         rear += 0.287f * ramp(u, 0.23f, 1.01f) * bell((height-0.58f)/1.14f) * ramp(height, 2.02f, 1.05f) *
@@ -130,7 +133,7 @@ internal object AllFoursPelvis {
         val section = ramp(ax, 0.256f, 0.69f)
         val turn = ramp(height, 0.76f, 1.22f) * ramp(ax, 0.70f, 0.34f)
         val restDepth = 0.16f + (1.14f - 0.58f*dz)*section + 0.39f*turn
-        val profile = 0.145f*(pitched - restDepth) + 1.556f - 0.122f*dz*dz - 0.58f*dx*dx -
+        val profile = 0.145f*(pitched - restDepth) + 1.492f - 0.122f*dz*dz - 0.58f*dx*dx -
             0.95f*excess(height, 1.07f, 0.16f) -
             0.17f*groove*ramp(height, 0.64f, 1.29f)
         val blend = 1f - ramp(u, 0.42f, 0.12f)*ramp(height, 1.1f, 0.60f)
@@ -149,9 +152,21 @@ internal object AllFoursPelvis {
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
         // Ease the inward pressure at mid-thigh only where the two legs
         // approach each other. Keep the centerline and knee fixed.
-        val contact = 0.059f * ramp(u, 0f, 0.11f) * ramp(u, 0.53f, 0.15f) *
-            bell((height + 1.62f)/0.71f) * ramp(rear, -0.52f, 0.12f)
-        val lateral = ax + edge*(u + contact - ax)
+        val contact = 0.043f * ramp(u, 0f, 0.11f) * ramp(u, 0.53f, 0.15f) *
+            bell((height + 1.31f)/0.56f) * ramp(rear, -0.52f, 0.12f)
+        // Round the two inside corners without moving the central mount.
+        val root = ramp(u, 0.095f, 0.26f) * ramp(u, 0.68f, 0.29f)
+        height -= 0.18f * root * ramp(height, -1.14f, -0.41f) * ramp(height, 0.38f, -0.045f) *
+            ramp(rear, -0.55f, 0.46f) * ramp(rear, 1.63f, 1.22f)
+
+        // Narrow the flanks, roll the top down and blend into the upright
+        // thigh. Both offsets release before the planted knee.
+        val trim = ramp(rear, -0.94f, 0.86f) * ramp(height, -2.04f, -1.02f)
+        val waist = ramp(rear, -1.76f, -0.36f) * ramp(height, -2.55f, -0.32f)
+        val lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f))
+        val inner = 0.14f * bell((height + 1.42f)/0.47f) * ramp(u, 1.0f, 0.70f)
+        rear -= trim * (PROFILE_REACH - REACH + 0.14f*ramp(height, 0.77f, 1.67f)) +
+            inner * ramp(rear, 0.52f, 1.18f)
         rear = d + edge*(rear - d)
         height = h + edge*(height - h)
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)

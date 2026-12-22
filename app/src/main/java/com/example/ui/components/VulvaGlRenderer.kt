@@ -3561,7 +3561,8 @@ class VulvaGlTextureView(
                 // The two meshes share a single arc through the join. Its
                 // weight uses the original lateral coordinate on both sides.
                 vec4 pitched = D;
-                vec4 advance = afValue(uAfWarp.y) - 0.535*afExcess(D,0.04,0.05) - 0.292*afExcess(D,0.32,0.098);
+                const float profileReach = 1.17;
+                vec4 advance = afValue(profileReach) - 0.535*afExcess(D,0.04,0.05) - 0.292*afExcess(D,0.32,0.098);
                 vec4 dh = H-afValue(0.45);
                 vec4 arc = afValue(1.315) - 0.797*D - 0.125*afProduct(dh,dh);
                 vec4 medial = afProduct(afBand(X,0.08,0.49,1.23,0.70), afWindow(H,-0.80,-0.12),
@@ -3576,7 +3577,7 @@ class VulvaGlTextureView(
                     afWindow(X,1.89,0.77), afBand(H,-2.16,-0.63,1.85,0.68));
                 vec4 U = X - afProduct(roll, afBand(D,1.885,0.905,-0.7,0.60));
 
-                H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
+                H += 0.22*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
                     afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
                 H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
                 D += 0.287*afProduct(afWindow(U,0.23,1.01), afProduct(afBell(H,0.58,1.14),afWindow(H,2.02,1.05)),
@@ -3603,7 +3604,7 @@ class VulvaGlTextureView(
                 vec4 sectionDepth = afWindow(X,0.256,0.69);
                 vec4 turnDepth = afProduct(afWindow(H,0.76,1.22),afWindow(X,0.70,0.34));
                 vec4 restDepth = afValue(0.16) + afProduct(afValue(1.14) - 0.58*hd,sectionDepth) + 0.39*turnDepth;
-                vec4 profile = 0.145*(pitched-restDepth) + afValue(1.556) - 0.122*afProduct(hd,hd) - 0.58*afProduct(xd,xd)
+                vec4 profile = 0.145*(pitched-restDepth) + afValue(1.492) - 0.122*afProduct(hd,hd) - 0.58*afProduct(xd,xd)
                     - 0.95*afExcess(H,1.07,0.16)
                     - 0.17*afProduct(grooveH,afWindow(H,0.64,1.29));
                 vec4 blend = afValue(1.0) - afProduct(afWindow(U,0.42,0.12),afWindow(H,1.1,0.60));
@@ -3616,9 +3617,16 @@ class VulvaGlTextureView(
                     afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) - 0.043*afBell(U,0.0,0.22);
                 H += 0.62*afProduct(back-H,afWindow(H,0.06,0.65),
                     afWindow(U,1.54,0.94),afBand(D,-4.10,-3.04,-0.16,-1.06));
-                vec4 contact = 0.059*afProduct(afWindow(U,0.0,0.11),afWindow(U,0.53,0.15),
-                    afBell(H,-1.62,0.71),afWindow(D,-0.52,0.12));
-                U = X + afProduct(edge,U+contact-X);
+                vec4 contact = 0.043*afProduct(afWindow(U,0.0,0.11),afWindow(U,0.53,0.15),
+                    afBell(H,-1.31,0.56),afWindow(D,-0.52,0.12));
+                vec4 root = afBand(U,0.095,0.26,0.68,0.29);
+                H -= 0.18*afProduct(root,afWindow(H,-1.14,-0.41),afWindow(H,0.38,-0.045),afBand(D,-0.55,0.46,1.63,1.22));
+                vec4 trim = afProduct(afWindow(D,-0.94,0.86),afWindow(H,-2.04,-1.02));
+                vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
+                vec4 inner = 0.14*afProduct(afBell(H,-1.42,0.47),afWindow(U,1.0,0.70));
+                U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)));
+                D -= afProduct(trim,afValue(profileReach-uAfWarp.y)+0.14*afWindow(H,0.77,1.67)) +
+                    afProduct(inner,afWindow(D,0.52,1.18));
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;

@@ -58,6 +58,7 @@ class BlossomAllFoursTest {
             val v = mesh.vertexBuffer
             val upper = mutableListOf<Float>()
             val middle = mutableListOf<Float>()
+            val lower = mutableListOf<Float>()
             for (i in 0 until mesh.vertexCount) {
                 val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
                 if (v[k] <= 0f) continue
@@ -68,7 +69,12 @@ class BlossomAllFoursTest {
                 val height = -s*p[1] - c*p[2]
                 if (abs(height + 0.85f) < 0.06f) upper.add(depth)
                 if (abs(height + 1.75f) < 0.06f) middle.add(depth)
+                if (abs(height + 2.32f) < 0.06f) lower.add(depth)
             }
+            // The silhouette center should stay within ten degrees of vertical
+            // in side view even as the knees spread laterally.
+            val drift = (lower.max() + lower.min() - upper.max() - upper.min()) * 0.5f
+            assertTrue("Thigh drift $drift at $spread, tucked=$tucked", abs(drift) < 0.26f)
             val thickness = upper.max() - upper.min()
             val taper = thickness - (middle.max() - middle.min())
             assertTrue("Upper thigh $thickness at $spread, tucked=$tucked", thickness in 1.7f..2.2f)
