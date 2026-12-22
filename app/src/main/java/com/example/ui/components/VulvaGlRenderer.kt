@@ -3595,11 +3595,6 @@ class VulvaGlTextureView(
                 // half moves, so the front of the hips and thighs keep their shape. The canal mount
                 // carries the same 0.20 (AllFoursPelvis.SLIM).
                 D -= 0.20*afProduct(afWindow(H,-0.95,0.15), afWindow(D,0.0,1.0));
-                // Fill out the inner thighs below the vulva so each thigh has a rounded section
-                // instead of a flat inner wall with sharp front and back edges. Only lateral
-                // movement, strongest halfway between the back and the front of the thigh.
-                U -= 0.12*afProduct(afProduct(afWindow(U,0.80,0.45), afBell(D,0.45,0.6)),
-                    afProduct(afWindow(H,-0.30,-0.55), afWindow(H,-1.9,-1.3)));
                 U = X + afProduct(edge,U-X);
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);
