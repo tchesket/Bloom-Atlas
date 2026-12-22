@@ -62,7 +62,7 @@ class BlossomAllFoursTest {
             for (i in 0 until mesh.vertexCount) {
                 val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
                 if (v[k] <= 0f) continue
-                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2], spread, spread)
                 val depth = -c*p[1] + s*p[2]
                 // The same plane also cuts through the arms.
                 if (depth !in -1.2f..2.3f) continue
@@ -97,7 +97,7 @@ class BlossomAllFoursTest {
                 val v = mesh.vertexBuffer
                 for (i in 0 until mesh.vertexCount) {
                     val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
-                    val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                    val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2], closed, closed)
                     // Sample the inside wall, excluding the rear silhouette.
                     val depth = -c*p[1] + s*p[2]
                     if (depth !in 0.15f..0.92f) continue
@@ -112,6 +112,33 @@ class BlossomAllFoursTest {
                 assertTrue("Closed thigh cutout, tucked=$tucked: ${row.contentToString()}",
                     row.all { it.isFinite() && it > 0f } && row.max() - row.min() < 0.11f)
             }
+        }
+    }
+
+    @Test
+    fun openLegsLeaveNoChannelInFrontOfTheVulva() {
+        // The groin creases open into a V toward the vulva instead of two parallel
+        // thigh walls hanging down beside a narrow mons strip.
+        val scene = VulvaAnatomySceneMesh()
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        for (tucked in listOf(false, true)) {
+            val state = astraPose().copy(toesTucked = tucked)
+            scene.update(state, includeLithotomyBody = true)
+            val lowest = FloatArray(2) { Float.POSITIVE_INFINITY }
+            for (mesh in listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh)) {
+                val v = mesh.vertexBuffer
+                for (i in 0 until mesh.vertexCount) {
+                    val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                    val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2], state.leftLegSpread, state.rightLegSpread)
+                    val depth = -c*p[1] + s*p[2]
+                    if (abs(abs(p[0]) - 0.2f) > 0.03f || depth !in 0.42f..0.63f) continue
+                    val side = if (p[0] < 0f) 0 else 1
+                    lowest[side] = minOf(lowest[side], -s*p[1] - c*p[2])
+                }
+            }
+            assertTrue("Groin channel, tucked=$tucked: ${lowest.contentToString()}",
+                lowest.all { it.isFinite() && it > -0.85f })
         }
     }
 

@@ -244,6 +244,7 @@ class VulvaGlTextureView(
         val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
         val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
+        val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -1215,6 +1216,8 @@ class VulvaGlTextureView(
             supportUniform[1] = AllFoursSupport.neck(support)
             supportUniform[2] = if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f
             GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], 0f)
+            // The same spreads the leg rig used for this frame's mesh.
+            if (h.uAfLegsLoc >= 0) GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -3472,6 +3475,7 @@ class VulvaGlTextureView(
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
             uniform vec4 uSupport; // spine, neck, tuck lift, head-anchored mesh
+            uniform vec2 uAfLegs; // left (x < 0) and right leg spread
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3668,7 +3672,20 @@ class VulvaGlTextureView(
                 vec4 t = D - afValue(0.54);
                 vec4 arcX = afValue(0.171) - 0.049*afWindow(H,-0.75,-0.22) + 0.047*afExcess(-H,0.94,0.43) +
                     0.16*afProduct(t,t) + 0.40*afExcess(D,0.84,0.22);
-                U += 0.96*afProduct(medialFit,arcX-U);
+                // Closed legs hold the inner thighs to the arc. As the legs open, the
+                // walls in front of the vulva are only pushed apart, so the groin opens
+                // instead of closing into a narrow channel; behind the vulva the arc holds.
+                float legOpen = smoothstep(-0.38, -0.10, p.x < 0.0 ? uAfLegs.x : uAfLegs.y);
+                vec4 gap = arcX - U;
+                float gapR = sqrt(gap.x*gap.x + 0.0009);
+                vec4 keep = afValue(1.0) - legOpen*(afValue(1.0)-afWindow(D,0.55,0.85));
+                U += 0.96*afProduct(medialFit,afProduct(keep,gap) +
+                    0.5*afProduct(afValue(1.0)-keep,gap + vec4(gapR, gap.yzw*(gap.x/gapR))));
+                // Fill the medial face of each outer lip so it reads as a round
+                // pillow from behind. Zero on the midline, so the canal mount stays.
+                vec4 outerLips = afProduct(afBand(U,0.02,0.10,0.25,0.12),afBand(H,-0.26,-0.06,0.55,0.05),
+                    afWindow(D,0.78,0.96),afValue(1.0));
+                D += 0.05*outerLips;
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);
@@ -3688,6 +3705,9 @@ class VulvaGlTextureView(
                     float center = mix(smoothstep(0.0,0.07,U.x),1.0,smoothstep(0.55,0.92,H.x));
                     float fade = center * (1.0-smoothstep(0.71,1.45,U.x));
                     float weight = fade * smoothstep(-1.46,-0.08,H.x) * smoothstep(0.56,1.21,profileD);
+                    // Let the outer lips keep their own shading.
+                    weight *= 1.0 - 0.85*smoothstep(0.03,0.09,U.x)*(1.0-smoothstep(0.20,0.30,U.x))*
+                        smoothstep(-0.30,-0.08,H.x)*(1.0-smoothstep(0.50,0.66,H.x));
                     vec2 section = vec2(max(0.05,profileD-0.64),max(0.0,H.x-0.35));
                     vec2 arcNormal = normalize(section*section);
                     vec2 normal = mix(vec2(1.0,0.36*(H.x-0.32)),arcNormal,top);

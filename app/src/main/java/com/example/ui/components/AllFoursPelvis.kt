@@ -40,7 +40,9 @@ internal object AllFoursPelvis {
 
     // CPU counterpart of alignPelvis for landmarks and contact points. Work in
     // lateral distance, posterior depth and height relative to the support plane.
-    fun surface(x: Float, y: Float, z: Float): FloatArray {
+    // The leg spreads (uAfLegs in the shader; the left leg is at x < 0) only move
+    // the inner-thigh walls in front of the vulva.
+    fun surface(x: Float, y: Float, z: Float, leftSpread: Float = 0f, rightSpread: Float = 0f): FloatArray {
         val radius = sqrt(y*y + z*z)
         val ax = abs(x)
         if (radius >= 4.1f || ax >= 2.7f) return floatArrayOf(x, y, z)
@@ -188,7 +190,18 @@ internal object AllFoursPelvis {
         val arcX = 0.171f - 0.049f*ramp(height, -0.75f, -0.22f) +
             0.047f*excess(-height, 0.94f, 0.43f) +
             0.16f*t*t + 0.40f*excess(rear, 0.84f, 0.22f)
-        lateral += 0.96f * medialFit * (arcX - lateral)
+        // Closed legs hold the inner thighs to the arc. As the legs open, the walls
+        // in front of the vulva are only pushed apart, so the groin opens instead of
+        // closing into a narrow channel; behind the vulva the arc still holds.
+        val open = ramp(if (x < 0f) leftSpread else rightSpread,
+            BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD, -0.10f)
+        val gap = arcX - lateral
+        val keep = 1f - open * (1f - ramp(rear, 0.55f, 0.85f))
+        lateral += 0.96f * medialFit * (keep*gap + (1f - keep)*0.5f*(gap + sqrt(gap*gap + 0.0009f)))
+        // Fill the medial face of each outer lip so it reads as a round pillow
+        // from behind. Zero on the midline, so the canal mount stays put.
+        rear += 0.05f * ramp(lateral, 0.02f, 0.10f) * ramp(lateral, 0.25f, 0.12f) *
+            ramp(height, -0.26f, -0.06f) * ramp(height, 0.55f, 0.05f) * ramp(rear, 0.78f, 0.96f)
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
     }
 }

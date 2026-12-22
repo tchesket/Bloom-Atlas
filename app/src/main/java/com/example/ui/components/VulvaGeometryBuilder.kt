@@ -5370,8 +5370,8 @@ class VulvaAnatomySceneMesh(
         s.allFoursMode && s.creampieAmount > 0.002f && s.creampieFront >= BlossomCreampieBuilder.DRIP_FRONT
 
     /** A rest-shape point where it is in the pose: turned with the pelvis on all fours ([AllFoursPelvis.surface]). */
-    private fun toPose(x: Float, y: Float, z: Float, allFours: Boolean): FloatArray =
-        if (allFours) AllFoursPelvis.surface(x, y, z) else floatArrayOf(x, y, z)
+    private fun toPose(x: Float, y: Float, z: Float, s: VulvaDeformationState): FloatArray =
+        if (s.allFoursMode) AllFoursPelvis.surface(x, y, z, s.leftLegSpread, s.rightLegSpread) else floatArrayOf(x, y, z)
 
     /**
      * Builds the "Creampie" pool at the opening and the run down from it on the live skin (down the perineum on her
@@ -5413,13 +5413,13 @@ class VulvaAnatomySceneMesh(
         }
         val drip = if (dripping) {
             val a = BlossomCreampieBuilder.dripAnchorRest(s.creampieAmount, s.creampieFront, true, surfaceZ)
-            val p = AllFoursPelvis.surface(a[0], a[1], a[2])
+            val p = AllFoursPelvis.surface(a[0], a[1], a[2], s.leftLegSpread, s.rightLegSpread)
             BlossomCreampieBuilder.Drip(p[0], p[1], p[2], s.creampieAmount, s.creampiePulse, s.creampiePhase - creampieDripStart)
         } else {
             null
         }
         val poolY = if (allFours) BlossomCreampieBuilder.POOL_Y_ALL_FOURS else BlossomCreampieBuilder.POOL_Y
-        val rest = toPose(0f, poolY, surfaceZ(0f, poolY) + 0.003f, allFours)
+        val rest = toPose(0f, poolY, surfaceZ(0f, poolY) + 0.003f, s)
         BlossomCreampieBuilder.updateFlight(flight, spurt, drip, FluidGround.forPose(allFours), rest)
         if (blossomCreampieMeshes.size != 2) blossomCreampieMeshes = listOf(film, flight)
     }
@@ -5437,7 +5437,7 @@ class VulvaAnatomySceneMesh(
         val allFours = s.allFoursMode
         val landX = if (allFours) canalMouthRest[0] else frame.cx
         val landY = if (allFours) canalMouthRest[1] + 0.012f else frame.cy - 0.012f
-        val land = toPose(landX, landY, sampleBodySurfaceZ(landX, landY, s, true) + 0.003f, allFours)
+        val land = toPose(landX, landY, sampleBodySurfaceZ(landX, landY, s, true) + 0.003f, s)
         return BlossomCreampieBuilder.Spurt(
             tipX = frame.cx, tipY = frame.cy + frame.dy * tip, tipZ = frame.cz + frame.dz * tip,
             dirX = 0f, dirY = frame.dy, dirZ = frame.dz,
@@ -7297,7 +7297,7 @@ class VulvaAnatomySceneMesh(
                 "ext_perineum" -> floatArrayOf(0f, -0.64f, 0.04f)
                 else -> floatArrayOf(0f, 0f, 0.12f)
             }
-            return if (s.allFoursMode) AllFoursPelvis.surface(point[0], point[1], point[2]) else point
+            return if (s.allFoursMode) AllFoursPelvis.surface(point[0], point[1], point[2], s.leftLegSpread, s.rightLegSpread) else point
         }
     }
 }
