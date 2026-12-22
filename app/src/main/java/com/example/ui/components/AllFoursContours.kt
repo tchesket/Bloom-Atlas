@@ -37,10 +37,15 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
             val d = -c * scratch[i+1] + s * scratch[i+2]
             val h = -s * scratch[i+1] - c * scratch[i+2]
             // Final contour relief can displace a grounded knee past the pad.
-            // The arms use their own tilted support plane in torso coordinates.
+            // Use a C1-smooth cushion so grounded knee/shin faces never flatten or invert.
             if (d > -0.5f && h < -3f) {
                 val limit = BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1]) - 0.004f
-                if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
+                val cushionBand = 0.055f
+                val cushionStart = limit - cushionBand
+                if (scratch[i+2] > cushionStart) {
+                    val over = ((scratch[i+2] - cushionStart) / cushionBand).coerceAtMost(10f)
+                    data.put(v * stride + 2, limit - cushionBand * kotlin.math.exp(-over))
+                }
             }
             val back = ramp((h - 0.38f) * 2f) * ramp((d + 3.8f) * 1.5f)
             val thigh = ramp((ax - 0.46f) * 4f) * ramp((d + 1.9f) * 2f)

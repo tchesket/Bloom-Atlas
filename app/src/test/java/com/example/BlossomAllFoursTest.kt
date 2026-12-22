@@ -871,6 +871,121 @@ class BlossomAllFoursTest {
         }
     }
 
+    @Test
+    fun allFoursPelvisThighsAndAnklesHaveCleanContoursAndTriangleValidity() {
+        val state = VulvaDeformationState(
+            allFoursMode = true,
+            astra = AstraOptions.ALL,
+            betaRealismHipThighSwing = true,
+            betaRealismFullFrontThigh = true,
+            betaRealismProximalMedialThighVolume = true,
+            betaRealismProximalMedialThighVolumeStrength = 0.75f,
+            betaRealismProximalMedialSuperiorReach = 0.10f,
+            betaRealismProximalMedialFemoralInfluence = 0.20f,
+            betaRealismSdfThighOwnership = true,
+            betaRealismCleanSdfThighRing = true,
+            betaRealismGlutealFemoralContinuity = true,
+            betaRealismInferomedialGlutealCoupling = true,
+            betaRealismPelvicSeamContinuity = true,
+            betaRealismInferiorGlutealReconcile = true,
+            betaRealismCoreMaskSmoothAndGluteCurve = true,
+            betaRealismPerinealProportion = true,
+            betaRealismKneeDeformationCorrection = true,
+            betaRealismJointVolumePreservation = true,
+            betaRealismInferomedialGlutealVolume = true,
+            betaRealismDistributedGlutealVolume = true
+        )
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(state, includeLithotomyBody = true)
+        val supineScene = VulvaAnatomySceneMesh()
+        supineScene.update(state.copy(allFoursMode = false), includeLithotomyBody = true)
+
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        fun countTriWarnings(mesh: DynamicGlMesh): Pair<Int, Int> {
+            val d = mesh.vertexData
+            val idx = mesh.indexBuffer
+            var red = 0
+            var yellow = 0
+            for (t in 0 until mesh.indexCount / 3) {
+                val ao = (idx.get(t * 3).toInt() and 0xFFFF) * stride
+                val bo = (idx.get(t * 3 + 1).toInt() and 0xFFFF) * stride
+                val co = (idx.get(t * 3 + 2).toInt() and 0xFFFF) * stride
+                val e1x = d[bo] - d[ao]; val e1y = d[bo + 1] - d[ao + 1]; val e1z = d[bo + 2] - d[ao + 2]
+                val e2x = d[co] - d[ao]; val e2y = d[co + 1] - d[ao + 1]; val e2z = d[co + 2] - d[ao + 2]
+                val e3x = d[co] - d[bo]; val e3y = d[co + 1] - d[bo + 1]; val e3z = d[co + 2] - d[bo + 2]
+                val cx = e1y * e2z - e1z * e2y; val cy = e1z * e2x - e1x * e2z; val cz = e1x * e2y - e1y * e2x
+                val area2 = sqrt(cx * cx + cy * cy + cz * cz)
+                val align: Float
+                val aspect: Float
+                if (area2 < 1e-6f) {
+                    align = -1f; aspect = 999f
+                } else {
+                    val anx = d[ao + 3] + d[bo + 3] + d[co + 3]
+                    val any = d[ao + 4] + d[bo + 4] + d[co + 4]
+                    val anz = d[ao + 5] + d[bo + 5] + d[co + 5]
+                    val anLen = sqrt(anx * anx + any * any + anz * anz).coerceAtLeast(1e-5f)
+                    align = ((cx * anx + cy * any + cz * anz) / area2) / anLen
+                    val l1 = sqrt(e1x * e1x + e1y * e1y + e1z * e1z)
+                    val l2 = sqrt(e2x * e2x + e2y * e2y + e2z * e2z)
+                    val l3 = sqrt(e3x * e3x + e3y * e3y + e3z * e3z)
+                    aspect = maxOf(l1, l2, l3) * (l1 + l2 + l3) / (3.4641f * area2)
+                }
+                when {
+                    align < -0.05f -> red++
+                    align < 0.25f || aspect > 6.5f -> yellow++
+                }
+            }
+            return red to yellow
+        }
+
+        val (bodyRed, _) = countTriWarnings(scene.blossomBodyMesh)
+        val (patchRed, patchYellow) = countTriWarnings(scene.blossomVulvaPatchMesh)
+        assertTrue("Body inverted triangles in All Fours should stay <= 24 (was $bodyRed)", bodyRed <= 24)
+        assertTrue("Vulva patch inverted triangles should stay <= 10 (was $patchRed)", patchRed <= 10)
+        assertTrue("Vulva patch stretched triangles should stay <= 550 (was $patchYellow)", patchYellow <= 550)
+
+        // Vulva patch rim must not be torn away from its supine rest coordinates
+        val pData = scene.blossomVulvaPatchMesh.vertexData
+        val spData = supineScene.blossomVulvaPatchMesh.vertexData
+        var maxPatchDisp = 0f
+        for (v in 0 until scene.blossomVulvaPatchMesh.vertexCount) {
+            val k = v * stride
+            val disp = dist(pData[k], pData[k + 1], pData[k + 2], spData[k], spData[k + 1], spData[k + 2])
+            if (disp > maxPatchDisp) maxPatchDisp = disp
+        }
+        assertTrue("Worst vulva patch displacement in All Fours should stay < 0.20 (was $maxPatchDisp)", maxPatchDisp < 0.20f)
+
+        // Check outer hip width, back-of-knee continuity, and absence of inner lower V-prongs
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val bBuf = scene.blossomBodyMesh.vertexBuffer
+        var maxOuterHipX = 0f
+        var backKneeD = -99f
+        var innerVProngCount = 0
+        for (v in 0 until scene.blossomBodyMesh.vertexCount) {
+            val k = v * stride
+            val x = bBuf[k]; val y = bBuf[k + 1]; val z = bBuf[k + 2]
+            if (y > 1.8f) continue
+            val p = AllFoursPelvis.surface(x, y, z)
+            val ax = abs(p[0])
+            val d = -c * p[1] + s * p[2]
+            val h = -s * p[1] - c * p[2]
+            if (h in -1.20f..-0.40f && ax > maxOuterHipX) maxOuterHipX = ax
+            if (ax > 0.35f && abs(h - (-1.80f)) < 0.08f && d > backKneeD) backKneeD = d
+            if (h in -0.60f..-0.30f && ax in 0.28f..0.45f && d > 1.40f) innerVProngCount++
+        }
+        assertTrue("Outer hip/thigh should stay streamlined without saddlebag bulge (maxX=$maxOuterHipX)", maxOuterHipX <= 2.04f)
+        assertTrue("Posterior lower thigh should stay continuous above the knee without concave pinch (backKneeD=$backKneeD)", backKneeD >= 1.42f)
+        assertEquals("Inner thighs below vulva must not pinch into sharp V-prongs", 0, innerVProngCount)
+
+        // Verify GPU vertex shader alignPelvis stays 1:1 synced with AllFoursPelvis.kt
+        val vs = com.example.ui.components.VulvaGlTextureView.VERTEX_SHADER
+        assertTrue("Vertex shader must include frontThighAdv release", vs.contains("vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.24,0.68), afWindow(H,0.10,-0.38)), afWindow(D,0.55,-0.05));"))
+        assertTrue("Vertex shader roll must match AllFoursPelvis", vs.contains("vec4 roll = afProduct(afValue(0.50)+0.15*afWindow(H,0.35,-0.80), afExcess(X,0.04,0.055),"))
+        assertTrue("Vertex shader gluteal dome must match AllFoursPelvis", vs.contains("D += 0.30*afProduct(afWindow(U,0.22,1.08), afBell(H,0.56,0.94),"))
+        assertTrue("Vertex shader subgluteal tuck must match AllFoursPelvis", vs.contains("D -= 0.18*afProduct(afWindow(U,0.28,1.02), afBell(H,-1.08,0.56),"))
+    }
+
     private fun assertAllVerticesFinite(label: String, mesh: DynamicGlMesh) {
         val data = mesh.vertexData
         for (i in 0 until mesh.vertexCount * DynamicGlMesh.FLOATS_PER_VERTEX) {

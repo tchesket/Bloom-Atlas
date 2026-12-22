@@ -4312,16 +4312,10 @@ class VulvaAnatomySceneMesh(
         val fleshy = s.vulvaRealism.fleshyLabialContours
         // Experimental (tissue texture): the skin texture is drawn per pixel; the mesh ripples read as stripes here.
         val rippleV = !s.vulvaRealism.tissueTexture
-        // Puffy outer labia (on her back): taller, flat-topped pillows with a clear fold beside the thigh, keeping more
-        // of their volume toward the two commissures. On all fours the pose already sets the lips flush with the
-        // cheeks, and a fold there reads as a raised rim, so they keep their earlier shape.
-        val puffyV = !s.allFoursMode
-        val fullerEnds = 1f + FULLER_END_FULLNESS * (1f - almondCurve)
         if (fullnessL > 1e-6f && lDist < 4.3f) {
             if (fullerV) {
-                val profileL = if (puffyV) puffyCushionProfile(lDist, medial = x > w.leftCrestX) * FULLER_OUTER_HEIGHT * fullerEnds
-                    else fullerCushionProfile(lDist, medial = x > w.leftCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT_ALL_FOURS
-                dz += profileL * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
+                dz += fullerCushionProfile(lDist, medial = x > w.leftCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT *
+                    (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
             } else {
                 val lProfD = if (fleshy && x > w.leftCrestX) lDist * 0.90f else lDist
                 dz += fastCushionProfile(lProfD) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
@@ -4340,9 +4334,8 @@ class VulvaAnatomySceneMesh(
         }
         if (fullnessR > 1e-6f && rDist < 4.3f) {
             if (fullerV) {
-                val profileR = if (puffyV) puffyCushionProfile(rDist, medial = x < w.rightCrestX) * FULLER_OUTER_HEIGHT * fullerEnds
-                    else fullerCushionProfile(rDist, medial = x < w.rightCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT_ALL_FOURS
-                dz += profileR * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
+                dz += fullerCushionProfile(rDist, medial = x < w.rightCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT *
+                    (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
             } else {
                 val rProfD = if (fleshy && x < w.rightCrestX) rDist * 0.90f else rDist
                 dz += fastCushionProfile(rProfD) * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
@@ -4835,26 +4828,10 @@ class VulvaAnatomySceneMesh(
      * Experimental (fuller outer labia): cross-section of an outer labium, 1 at its crest, by distance in widths. The
      * lateral side keeps the shipped cushion; the medial side stays full longer and then rolls down into the groove.
      */
-    /**
-     * Puffy outer labia: a flat-topped pillow. The top stays full toward the cleft, then rolls down into the slit;
-     * on the thigh's side it falls more steeply into the fold beside the thigh instead of trailing off across the groin.
-     * [d] is the distance from the crest in units of the labium's width.
-     */
     private fun fullerCushionProfile(d: Float, medial: Boolean, fleshy: Boolean = false): Float =
         if (medial) {
             if (fleshy) 0.55f * fastExpNeg(d * d * d) + 0.45f * fastCushionProfile(d) else fastExpNeg(d * d * d)
         } else fastCushionProfile(d)
-
-    private fun puffyCushionProfile(d: Float, medial: Boolean): Float {
-        val t = d * (if (medial) PUFFY_INV_MEDIAL_WIDTH else PUFFY_INV_LATERAL_WIDTH)
-        if (t <= 0f) return 1f
-        if (t >= CUSHION_LUT_MAX_D) return 0f
-        val lut = if (medial) PUFFY_MEDIAL_LUT else PUFFY_LATERAL_LUT
-        val f = t * CUSHION_LUT_SCALE
-        val idx = f.toInt()
-        val a = lut[idx]
-        return a + (lut[idx + 1] - a) * (f - idx)
-    }
 
     /**
      * Experimental (fuller outer labia): faint skin creases running across the labium, in broken patches rather than
@@ -7112,14 +7089,7 @@ class VulvaAnatomySceneMesh(
         private const val FRENULUM_WIDTH = 0.012f
         private const val FRENULUM_HEIGHT = 0.0115f
         /** Fuller outer labia: cushion height over the shipped one, and the depth of the skin creases across it. */
-        /** Puffy outer labia: taller (1.75, was 1.22), flat-topped, with a clear fold beside the thigh, fuller toward both ends. */
-        private const val FULLER_OUTER_HEIGHT = 1.75f
-        private const val FULLER_OUTER_HEIGHT_ALL_FOURS = 1.22f
-        private const val FULLER_END_FULLNESS = 0.25f
-        private const val PUFFY_INV_MEDIAL_WIDTH = 1f / 1.0f
-        private const val PUFFY_MEDIAL_POWER = 3.2
-        private const val PUFFY_INV_LATERAL_WIDTH = 1f / 0.85f
-        private const val PUFFY_LATERAL_POWER = 2.6
+        private const val FULLER_OUTER_HEIGHT = 1.22f
         private const val FULLER_CREASE_DEPTH = 0.0009f
         /** Strength of the ruffled edges and frenulum folds (1.3: a third stronger than first shipped). */
         private const val RUFFLE_GAIN = 1.3f
@@ -7145,12 +7115,6 @@ class VulvaAnatomySceneMesh(
                 val skewed = sin(Math.pow(t.toDouble(), 0.85).toFloat() * PI.toFloat())
                 (0.45f * sVal + 0.55f * skewed).coerceIn(0f, 1f)
             }
-        }
-        private val PUFFY_MEDIAL_LUT = FloatArray(LUT_STEPS + 1) { i ->
-            exp(-Math.pow((i.toDouble() / LUT_STEPS) * CUSHION_LUT_MAX_D, PUFFY_MEDIAL_POWER)).toFloat()
-        }
-        private val PUFFY_LATERAL_LUT = FloatArray(LUT_STEPS + 1) { i ->
-            exp(-Math.pow((i.toDouble() / LUT_STEPS) * CUSHION_LUT_MAX_D, PUFFY_LATERAL_POWER)).toFloat()
         }
         private val CUSHION_PROFILE_LUT = FloatArray(LUT_STEPS + 1) { i ->
             val d = (i.toDouble() / LUT_STEPS) * CUSHION_LUT_MAX_D

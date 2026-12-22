@@ -895,7 +895,7 @@ internal object BlossomLegIkRig {
         val shinDir = (posedAnkle - posedKnee).normalized()
         val tableUp = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
         val tableDown = Vec3(0f, -BlossomBodyBuilder.ALL_FOURS_UP_Y, -BlossomBodyBuilder.ALL_FOURS_UP_Z)
-        val footY = (shinDir + tableUp * 0.10f).normalized()
+        val footY = (shinDir - tableUp * 0.12f).normalized()
         val poseFoot = if (toesTucked) {
             // Metatarsals point down, the dorsum faces the knee.
             buildBoneFrame(posedAnkle, tableDown, shinDir * -1f)
@@ -2552,7 +2552,7 @@ internal object BlossomLegIkRig {
                     }
                 }
             }
-            if ((stageMask and STAGE_ENVELOPE) != 0 &&
+            if ((stageMask and STAGE_ENVELOPE) != 0 && !sol.isAllFours &&
                 wHip > 0.40f && outPz > 0.10f && outNz > -0.10f && outPy > -0.60f && outPy < 0.78f && abs(outPx) < 0.48f
             ) {
                 val ovalCore = sqrt(
@@ -2593,6 +2593,103 @@ internal object BlossomLegIkRig {
 
         inOut6[0] = outPx; inOut6[1] = outPy; inOut6[2] = outPz
         inOut6[3] = outNx; inOut6[4] = outNy; inOut6[5] = outNz
+    }
+
+    /**
+     * C1-smooth All-Fours proximal hip weight easing applied identically to both `blossomBodyMesh`
+     * and `blossomVulvaPatchMesh`. Softens the steep Supine-authored Seam-D weight ramp under All
+     * Fours' 43-degree hip flexion so the vulva patch rim never tears or stretches into high-aspect
+     * prongs while preserving 0.0 on the vulva core and 1.0 on the mid/distal thigh.
+     */
+    private fun evaluateAllFoursSmoothHipWeight(
+        restX: Float,
+        restY: Float,
+        baseWHip: Float,
+        hFem: Float
+    ): Float {
+        if (baseWHip <= 0.0001f || baseWHip >= 0.999f) return baseWHip
+        val ax = abs(restX)
+        // Smoothly damp femoral rotation across the vulva patch rim (|x| <= 0.60) and
+        // transition gradually across the broad medial buttock (|x| = 0.56..1.25) so Seam D
+        // stays distortion-free and the buttock flows smoothly out from the patch with no cliff.
+        val patchRimGuard = 1f - smoothStep(0.58f, 1.24f, ax)
+        val superiorY = smoothStep(-1.44f, -0.48f, restY)
+        val proxH = 1f - smoothStep(0.14f, 0.58f, hFem)
+        val rimDamp = 0.97f * patchRimGuard * superiorY * proxH
+
+        val collarAx = 1f - smoothStep(0.64f, 1.52f, ax)
+        val collarY = smoothStep(-1.62f, -0.58f, restY)
+        val collarH = 1f - smoothStep(0.22f, 0.60f, hFem)
+        val collarMask = collarAx * collarY * collarH
+        val broadEase = baseWHip * baseWHip * (1.60f - 0.60f * baseWHip)
+        val smoothed = baseWHip + (broadEase - baseWHip) * (0.60f * collarMask)
+        return (smoothed * (1f - rimDamp)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * C1-smooth femur-local All-Fours thigh soft-tissue sculpting (strictly All-Fours only):
+     * 1. Streamlines the wide Supine lateral trochanter bulge down into the narrower kneeling femur.
+     * 2. Restores smooth posterior hamstring fullness above the back of the knee (eliminates pinch).
+     * 3. Gently tapers excess anterior mid-thigh banana bulge for a clean, athletic kneeling profile.
+     */
+    private fun applyAllFoursThighContour(
+        sol: SideLegIkSolution,
+        wHip: Float,
+        wShin: Float,
+        inOut6: FloatArray
+    ) {
+        if (!sol.isAllFours || wHip <= 0.20f || wShin >= 0.80f) return
+        val px = inOut6[0]
+        val py = inOut6[1]
+        val pz = inOut6[2]
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val d = -c * py + s * pz
+        val h = -s * py - c * pz
+        if (h > 0.65f || h < -2.70f) return
+
+        val dHip = -c * sol.hip.y + s * sol.hip.z
+        val hHip = -s * sol.hip.y - c * sol.hip.z
+        val dKnee = -c * sol.knee.y + s * sol.knee.z
+        val hKnee = -s * sol.knee.y - c * sol.knee.z
+        val tBone = ((h - hHip) / (hKnee - hHip).coerceAtMost(-0.5f)).coerceIn(0f, 1f)
+        val dBone = dHip + tBone * (dKnee - dHip)
+
+        val side = sol.side
+        val signedX = px * side
+        val shinFade = 1f - smoothStep(0.18f, 0.72f, wShin)
+
+        // 1. Lateral hip-to-thigh saddlebag taper
+        val latMask = smoothStep(1.36f, 2.05f, signedX) * smoothStep(0.24f, 0.72f, wHip) * shinFade *
+            smoothStep(-2.25f, -1.10f, h) * (1f - smoothStep(-0.10f, 0.65f, h))
+        if (latMask > 1e-4f) {
+            inOut6[0] -= side * (0.22f * latMask)
+        }
+
+        // 2. Medial mid-thigh adductor rounding below the gluteal fold (preserves natural cylindrical
+        //    thigh section without re-introducing upper inner-thigh V-prongs near the vulva)
+        val medMask = (1f - smoothStep(0.58f, 1.18f, signedX)) * smoothStep(0.32f, 0.50f, signedX) *
+            smoothStep(dBone - 0.08f, dBone + 0.48f, d) * smoothStep(0.45f, 0.88f, wHip) * shinFade *
+            smoothStep(-2.18f, -1.52f, h) * (1f - smoothStep(-1.05f, -0.62f, h))
+        if (medMask > 1e-4f) {
+            inOut6[0] -= side * (0.095f * medMask)
+        }
+
+        // 3. Posterior hamstring continuity above the back of the knee (removes concave pinch)
+        val postMask = smoothStep(dBone + 0.14f, dBone + 0.72f, d) * smoothStep(0.52f, 0.92f, wHip) * shinFade *
+            smoothStep(-2.62f, -2.02f, h) * (1f - smoothStep(-1.55f, -0.95f, h))
+        var deltaD = 0.24f * postMask
+
+        // 4. Anterior mid-thigh streamlining (softens forward banana bulge without flattening upper thigh)
+        val antMask = smoothStep(dBone - 0.12f, dBone - 0.58f, d) * smoothStep(0.42f, 0.86f, signedX) *
+            smoothStep(0.45f, 0.88f, wHip) * shinFade *
+            smoothStep(-2.58f, -1.82f, h) * (1f - smoothStep(-1.05f, -0.60f, h))
+        deltaD += 0.18f * antMask
+
+        if (deltaD > 1e-4f) {
+            inOut6[1] -= c * deltaD
+            inOut6[2] += s * deltaD
+        }
     }
 
     /**
@@ -2648,7 +2745,9 @@ internal object BlossomLegIkRig {
             return
         }
         val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
-        val wHipEff = if (proxCtx != null && proxFemInf > 1e-4f) {
+        val wHipEff = if (sol.isAllFours) {
+            evaluateAllFoursSmoothHipWeight(restX, restY, wHip, hFem)
+        } else if (proxCtx != null && proxFemInf > 1e-4f) {
             evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf, sdfBoost)
         } else {
             wHip
@@ -2726,11 +2825,12 @@ internal object BlossomLegIkRig {
             DEFORM_STAGE_CONSTRAINTS -> stageMask and STAGE_GEOM_NORMALS.inv()
             else -> stageMask
         }
-        val proxMedStr = if (stageAllowPoseCorr) proximalMedialVolumeStrength.coerceIn(0f, 1f) else 0f
-        val proxSupReach = if (stageAllowPoseCorr) proximalMedialSuperiorReach.coerceIn(0f, 1f) else 0f
-        val proxFemInf = if (stageAllowPoseCorr) proximalMedialFemoralInfluence.coerceIn(0f, 1f) else 0f
+        val isAllFours = pairSol.isAllFours
+        val proxMedStr = if (stageAllowPoseCorr && !isAllFours) proximalMedialVolumeStrength.coerceIn(0f, 1f) else 0f
+        val proxSupReach = if (stageAllowPoseCorr && !isAllFours) proximalMedialSuperiorReach.coerceIn(0f, 1f) else 0f
+        val proxFemInf = if (stageAllowPoseCorr && !isAllFours) proximalMedialFemoralInfluence.coerceIn(0f, 1f) else 0f
         val effectiveDistGluteVol = useDistributedGlutealVolume && cache.bodyV66DistGluteVolW.isNotEmpty()
-        val infGluteVolStr = if (stageAllowPoseCorr && (if (effectiveDistGluteVol) cache.bodyV66DistGluteVolW.isNotEmpty() else cache.bodyV65InfGluteVolW.isNotEmpty())) {
+        val infGluteVolStr = if (stageAllowPoseCorr && !isAllFours && (if (effectiveDistGluteVol) cache.bodyV66DistGluteVolW.isNotEmpty() else cache.bodyV65InfGluteVolW.isNotEmpty())) {
             inferomedialGlutealVolumeStrength.coerceIn(0f, 1f)
         } else 0f
         val hasInfGluteVol = infGluteVolStr > 1e-4f
@@ -2831,8 +2931,8 @@ internal object BlossomLegIkRig {
         val tmpRight6 = FloatArray(6)
         val tmpProx4 = FloatArray(4)
         val hasContactCompress = pairSol.maxContactCompression > 0.001f
-        val needGluteContPose = (effectiveGluteCont || effectiveInferoGlute || effectiveSeamCont || effectiveBilateralGlute) && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
-        val needHipVolPres = useJointVolumePreservation && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
+        val needGluteContPose = !isAllFours && (effectiveGluteCont || effectiveInferoGlute || effectiveSeamCont || effectiveBilateralGlute) && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
+        val needHipVolPres = !isAllFours && useJointVolumePreservation && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
         val lProxCtx = if (hasProxMedAny || needGluteContPose || needHipVolPres || (hasInfGluteVol && !lSol.isRestPose)) buildProximalMedialSideContext(lSol) else null
         val rProxCtx = if (hasProxMedAny || needGluteContPose || needHipVolPres || (hasInfGluteVol && !rSol.isRestPose)) buildProximalMedialSideContext(rSol) else null
         val bothRestPose = lSol.isRestPose && rSol.isRestPose
@@ -2925,7 +3025,9 @@ internal object BlossomLegIkRig {
 
             val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
             val proxCtx = if (isLeft) lProxCtx else rProxCtx
-            val wHipEff = if (proxCtx != null && proxFemInf > 1e-4f && wFoot < 0.05f && !sol.isRestPose) {
+            val wHipEff = if (sol.isAllFours && wFoot < 0.05f && !sol.isRestPose) {
+                evaluateAllFoursSmoothHipWeight(restX, restY, wHip, hFem)
+            } else if (proxCtx != null && proxFemInf > 1e-4f && wFoot < 0.05f && !sol.isRestPose) {
                 evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf, sdfBoost)
             } else {
                 wHip
@@ -3044,6 +3146,21 @@ internal object BlossomLegIkRig {
                 )
                 outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
+                if (sol.isAllFours && !sol.toesTucked) {
+                    // Prevent plantarflexion self-folding in the posterior Achilles/heel crease
+                    val blendEnv = 4f * wFoot * (1f - wFoot)
+                    val upY = BlossomBodyBuilder.ALL_FOURS_UP_Y
+                    val upZ = BlossomBodyBuilder.ALL_FOURS_UP_Z
+                    val relUp = (outPy - sol.ankle.y) * upY + (outPz - sol.ankle.z) * upZ
+                    val postMask = smoothStep(-0.04f, 0.22f, relUp) * blendEnv
+                    if (postMask > 1e-4f) {
+                        val pushUp = 0.11f * postMask
+                        val pushFwd = -0.09f * postMask
+                        outPx += sol.poseShin.axisY.x * pushFwd
+                        outPy += upY * pushUp + sol.poseShin.axisY.y * pushFwd
+                        outPz += upZ * pushUp + sol.poseShin.axisY.z * pushFwd
+                    }
+                }
             }
 
             // Rotate superior-reach portion of Component 1 rigidly with posed femur frame so corrective
@@ -3127,6 +3244,7 @@ internal object BlossomLegIkRig {
                     midlineWallScale = if (effectiveBilateralGlute || hasInfGluteVol) smoothStep(0.06f, 0.24f, abs(restX)) else 1f,
                     oppLegMidlineProximity = oppProx
                 )
+                applyAllFoursThighContour(sol, wHipEff, wShin, tmp6)
                 outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                 outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             }
@@ -3142,9 +3260,12 @@ internal object BlossomLegIkRig {
             var finalZ = outPz
             if (sol.isAllFours) {
                 if ((effectiveStageMask and STAGE_MATTRESS) != 0 && (wShin > 0.04f || wFoot > 0.04f || hFem > 0.76f)) {
-                    val tableLimitZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.006f
-                    if (finalZ > tableLimitZ) {
-                        finalZ = tableLimitZ
+                    val tableLimitZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.004f
+                    val cushionBand = 0.055f
+                    val cushionStart = tableLimitZ - cushionBand
+                    if (finalZ > cushionStart) {
+                        val over = ((finalZ - cushionStart) / cushionBand).coerceAtMost(10f)
+                        finalZ = tableLimitZ - cushionBand * exp(-over)
                     }
                 }
             } else if ((effectiveStageMask and STAGE_MATTRESS) != 0 && y < -3.40f && finalZ < footFloorZ) {
@@ -3707,9 +3828,13 @@ internal object BlossomLegIkRig {
                     useUpperThighPivot -> legCache.bodyIkUpperThighHFem
                     else -> legCache.bodyIkHFem
                 }
+                val isAllFoursDiag = pairSol?.isAllFours == true
                 for (k in bIdx.indices) {
                     val baseW = activeHipW[k]
-                    val wEff = if (needLiveProxFem && bFootW[k] < 0.05f) {
+                    val wEff = if (isAllFoursDiag && bFootW[k] < 0.05f) {
+                        val src = k * 6
+                        evaluateAllFoursSmoothHipWeight(bBase[src], bBase[src + 1], baseW, bHFem[k])
+                    } else if (needLiveProxFem && bFootW[k] < 0.05f) {
                         val isLeft = bSides[k] < 0f
                         val sol = if (isLeft) pairSol!!.left else pairSol!!.right
                         val ctx = if (isLeft) lProxCtx else rProxCtx
@@ -3752,7 +3877,10 @@ internal object BlossomLegIkRig {
                         useFullFrontThigh -> wLeg
                         else -> 0f
                     }
-                    val wEff = if (needLiveProxFem && baseW > 0.0001f) {
+                    val wEff = if (isAllFoursDiag && baseW > 0.0001f) {
+                        val hFem = ((abs(rx) - HIP_FULL_AX) * fdxF + (ry - HIP_FULL_Y) * fdyF + (rz - HIP_FULL_Z) * fdzF) / fLenF2
+                        evaluateAllFoursSmoothHipWeight(rx, ry, baseW, hFem)
+                    } else if (needLiveProxFem && baseW > 0.0001f) {
                         val isLeft = rx < 0f
                         val sol = if (isLeft) pairSol!!.left else pairSol!!.right
                         val ctx = if (isLeft) lProxCtx else rProxCtx
@@ -3810,10 +3938,11 @@ internal object BlossomLegIkRig {
             DEFORM_STAGE_CONSTRAINTS -> stageMask and STAGE_GEOM_NORMALS.inv()
             else -> stageMask
         }
-        val proxMedStr = if (stageAllowPoseCorr) proximalMedialVolumeStrength.coerceIn(0f, 1f) else 0f
-        val proxSupReach = if (stageAllowPoseCorr) proximalMedialSuperiorReach.coerceIn(0f, 1f) else 0f
-        val proxFemInf = if (stageAllowPoseCorr) proximalMedialFemoralInfluence.coerceIn(0f, 1f) else 0f
-        val infGluteVolStr = if (stageAllowPoseCorr && cache.hasOwnershipCache) {
+        val isAllFours = pairSol.isAllFours
+        val proxMedStr = if (stageAllowPoseCorr && !isAllFours) proximalMedialVolumeStrength.coerceIn(0f, 1f) else 0f
+        val proxSupReach = if (stageAllowPoseCorr && !isAllFours) proximalMedialSuperiorReach.coerceIn(0f, 1f) else 0f
+        val proxFemInf = if (stageAllowPoseCorr && !isAllFours) proximalMedialFemoralInfluence.coerceIn(0f, 1f) else 0f
+        val infGluteVolStr = if (stageAllowPoseCorr && !isAllFours && cache.hasOwnershipCache) {
             inferomedialGlutealVolumeStrength.coerceIn(0f, 1f)
         } else 0f
         val hasInfGluteVol = infGluteVolStr > 1e-4f
@@ -3845,8 +3974,8 @@ internal object BlossomLegIkRig {
         val fLenF2 = fdxF * fdxF + fdyF * fdyF + fdzF * fdzF
         val hasContactCompress = pairSol.maxContactCompression > 0.001f
         val effectiveBilateralGlute = useCoreMaskSmoothAndGluteCurve || useInferiorGlutealReconcile
-        val needGluteContPose = (useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute) && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
-        val needHipVolPres = useJointVolumePreservation && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
+        val needGluteContPose = !isAllFours && (useGlutealFemoralContinuity || useInferomedialGlutealCoupling || usePelvicSeamContinuity || effectiveBilateralGlute) && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
+        val needHipVolPres = !isAllFours && useJointVolumePreservation && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
         val lProxCtx = if (hasProxMedAny || needGluteContPose || needHipVolPres || (hasInfGluteVol && !lSol.isRestPose)) buildProximalMedialSideContext(lSol) else null
         val rProxCtx = if (hasProxMedAny || needGluteContPose || needHipVolPres || (hasInfGluteVol && !rSol.isRestPose)) buildProximalMedialSideContext(rSol) else null
         val bothRestPose = lSol.isRestPose && rSol.isRestPose
@@ -4001,7 +4130,9 @@ internal object BlossomLegIkRig {
 
                 val proxCtx = if (isLeft) lProxCtx else rProxCtx
                 val sdfBoost = (wHip - wHipLegacy).coerceAtLeast(0f)
-                val wHipEff = if (proxCtx != null && proxFemInf > 1e-4f && !sol.isRestPose) {
+                val wHipEff = if (sol.isAllFours && !sol.isRestPose) {
+                    evaluateAllFoursSmoothHipWeight(restX, restY, wHip, hFem)
+                } else if (proxCtx != null && proxFemInf > 1e-4f && !sol.isRestPose) {
                     evaluateEffectiveProximalHipWeight(restX, restY, restZ, wHip, hFem, proxCtx, proxFemInf, sdfBoost)
                 } else {
                     wHip
