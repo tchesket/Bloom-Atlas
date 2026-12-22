@@ -3076,7 +3076,9 @@ fun InteractiveVulva3DCanvas(
             creampieFlow.step(dt, BlossomCanalToyBuilder.penetration(toy, ins), speed)
             val amount = max(creampieAmount.floatValue, creampieFlow.out)
             val pulse = creampieFlow.pulse
-            val front = BlossomCreampieBuilder.advanceFront(creampieFront.floatValue, amount, pulse, dt)
+            val front = BlossomCreampieBuilder.advanceFront(
+                creampieFront.floatValue, amount, pulse, dt, allFours = latestAllFoursMode && latestShowFullBody
+            )
             if (abs(amount - creampieAmount.floatValue) > 1e-4f) creampieAmount.floatValue = amount
             if (abs(pulse - creampiePulse.floatValue) > 1e-3f) creampiePulse.floatValue = pulse
             if (front != creampieFront.floatValue) creampieFront.floatValue = front
@@ -7560,7 +7562,7 @@ fun InteractiveVulva3DCanvas(
                                                 )
                                                 val plugTravel = if (showButtPlug) {
                                                     BlossomButtPlugBuilder.publishedAnchor?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor, liveDeform)
                                                     }
                                                 } else {
                                                     null
@@ -7570,7 +7572,7 @@ fun InteractiveVulva3DCanvas(
                                                 ) {
                                                     // The speculum's handle end, or the vibrator's end or the tampon's string
                                                     (if (showSpeculum) BlossomSpeculumBuilder.publishedAnchor else BlossomCanalToyBuilder.publishedAnchor)?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor, liveDeform)
                                                     }
                                                 } else {
                                                     null

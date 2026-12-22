@@ -27,24 +27,29 @@ internal object BlossomNasalSurface {
             if (abs(x[i]) > 0.20f || z[i] < frontZ) continue
             val p = BlossomUpperBodyBuilder.v84HeadWorldToLocal(x[i], y[i], z[i])
             if (p[1] in -0.303f..-0.123f && p[2] > 0.70f) {
-                // Only the tight curvature inside the alar rims needs a second pass.
-                level[i] = if (abs(p[0]) < 0.105f && p[1] in -0.290f..-0.205f) 2 else 1
+                // Only the tight curvature inside the alar rims needs a second pass, and the walls of the
+                // nostril openings a third, so their rims stay smooth when seen edge-on.
+                level[i] = when {
+                    aperture(abs(p[0]), p[1], p[2]) < 1.8f -> 3
+                    abs(p[0]) < 0.105f && p[1] in -0.290f..-0.205f -> 2
+                    else -> 1
+                }
             }
         }
+        // A sample inserted on an edge is refined as far as the coarser of its two ends.
+        val insertedLevel = ArrayList<Int>()
+        fun levelOf(i: Int) = if (i < level.size) level[i] else insertedLevel[i - level.size]
         var triangles = base
-        repeat(2) { pass ->
+        repeat(3) { pass ->
             // An edge gets one shared midpoint on both of its incident triangles.
             // Along the perimeter a triangle with just two selected corners splits in two.
             val mids = HashMap<Long, Int>()
-            fun selected(i: Int): Boolean {
-                if (i < level.size) return level[i] > pass
-                val edge = parents[i - level.size]
-                return level[edge.first] > pass && level[edge.second] > pass
-            }
+            fun selected(i: Int) = levelOf(i) > pass
             fun mid(a: Int, b: Int): Int {
                 val key = (min(a, b).toLong() shl 32) or max(a, b).toLong()
                 return mids.getOrPut(key) {
                     parents.add(a to b)
+                    insertedLevel.add(min(levelOf(a), levelOf(b)))
                     x.size + parents.lastIndex
                 }
             }
@@ -99,6 +104,19 @@ internal object BlossomNasalSurface {
 
     private fun sq(x: Float) = x * x
 
+    /**
+     * Distance across her nostril opening in head-local units, 1 at the rim: a teardrop on the sloping underside of the
+     * nose, blunt at the alar base and narrowing toward the tip, about 9.5 mm long and 5 to 6.5 mm wide. Its long axis
+     * runs from the tip back and out at 40 degrees to the midline. VulvaGlRenderer shades the same shape.
+     */
+    fun aperture(ax: Float, y: Float, z: Float): Float {
+        val dx = ax - 0.047f
+        val along = 0.48f * (y + 0.256f) + 0.877f * (z - 0.852f)
+        val u = (0.643f * dx - 0.766f * along) / 0.038f
+        val v = (0.766f * dx + 0.643f * along) / (0.020f * (1f + 0.3f * u.coerceIn(-1f, 1f)))
+        return sqrt(u * u + v * v)
+    }
+
     fun sculpt(patch: Patch, data: FloatArray, baseCount: Int, weights: FloatArray) {
         // Project the inserted edge samples back onto the smooth undetailed surface.
         for ((i, edge) in patch.parents.withIndex()) {
@@ -121,17 +139,13 @@ internal object BlossomNasalSurface {
                 (1f - smoothStep(-0.164f, -0.123f, y)) * smoothStep(0.71f, 0.76f, z)
             if (blend == 0f) continue
             weights[i] = blend
-            // Keep the sloped aperture aligned with the nostril shading in VulvaGlRenderer.
-            // On the sloping underside the long axis runs outward and back. Recess
-            // the floor along its normal so the central column and the rim remain proud.
-            val dx = x - 0.047f
-            val along = 0.48f * (y + 0.256f) + 0.877f * (z - 0.852f)
-            val u = (0.78f * dx - 0.626f * along) / 0.038f
-            val v = (0.626f * dx + 0.78f * along) / 0.019f
-            val radius = sqrt(u * u + v * v)
-            val floor = 1f - smoothStep(0.10f, 1.26f, radius)
-            val roll = exp(-sq((radius - 1.32f) / 0.32f))
-            val inset = blend * (0.0090f * floor - 0.0010f * roll)
+            // An opening, not a dimple: inside a defined rim the floor drops about 3 mm along the normal of the
+            // sloping underside, so the alar rim and the central column stay proud. The inset is normal to the
+            // aperture's plane, so the nostril shading in VulvaGlRenderer still finds the same teardrop.
+            val radius = aperture(x, y, z)
+            val floor = 1f - smoothStep(0.50f, 1.0f, radius)
+            val roll = exp(-sq((radius - 1.10f) / 0.20f))
+            val inset = blend * (0.022f * floor - 0.0015f * roll)
             // Ease the break above the lobule and define the return into the cheek.
             val bridge = exp(-sq(x / 0.061f) - sq((y + 0.153f) / 0.032f))
             val tip = exp(-sq(x / 0.056f) - sq((y + 0.194f) / 0.026f))

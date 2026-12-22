@@ -1,9 +1,12 @@
 package com.example
 
+import com.example.ui.components.AllFoursPelvis
+import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomCanalToyBuilder
 import com.example.ui.components.BlossomCreampieBuilder
 import com.example.ui.components.CreampieFlow
 import com.example.ui.components.DynamicGlMesh
+import com.example.ui.components.FluidGround
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.VulvaRealism
@@ -19,7 +22,7 @@ class BlossomCreampieTest {
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
 
     /** Runs one go at 60 frames a second: (amount, front) at the end, and the time the run stopped creeping. */
-    private fun simulate(seconds: Float): Triple<Float, Float, Float> {
+    private fun simulate(seconds: Float, allFours: Boolean = false): Triple<Float, Float, Float> {
         var amount = 0f
         var front = 0f
         var lastMove = 0f
@@ -28,7 +31,7 @@ class BlossomCreampieTest {
         while (t < seconds) {
             t += dt
             amount = maxOf(amount, BlossomCreampieBuilder.amountAt(t))
-            val next = BlossomCreampieBuilder.advanceFront(front, amount, BlossomCreampieBuilder.pulseAt(t), dt)
+            val next = BlossomCreampieBuilder.advanceFront(front, amount, BlossomCreampieBuilder.pulseAt(t), dt, allFours)
             assertTrue("the run never creeps back up", next >= front)
             if (next > front) lastMove = t
             front = next
@@ -80,7 +83,7 @@ class BlossomCreampieTest {
         assertTrue("nothing until it starts", scene.blossomCreampieMeshes.isEmpty())
         val s = base.copy(creampieAmount = 0.8f, creampieFront = 0.85f, creampiePulse = 0.3f, creampiePhase = 2f)
         scene.update(s, includeLithotomyBody = true)
-        assertEquals(1, scene.blossomCreampieMeshes.size)
+        assertEquals("the film on her and the flight off her", 2, scene.blossomCreampieMeshes.size)
         val d = scene.blossomCreampieMeshes[0].vertexData
         val n = BlossomCreampieBuilder.VERTEX_COUNT
         var poolCount = 0
@@ -225,16 +228,17 @@ class BlossomCreampieTest {
 
     @Test
     fun aSpurtFliesFromTheTipToHerAndADropHangsAfter() {
-        val mesh = BlossomCreampieBuilder.createEmptyMesh()
+        val mesh = BlossomCreampieBuilder.createFlightMesh()
+        val rest = floatArrayOf(0f, -0.31f, 0.05f)
         fun spurt(t: Float, inside: Boolean) = BlossomCreampieBuilder.Spurt(
             tipX = 0f, tipY = -0.33f, tipZ = 0.30f, dirX = 0f, dirY = 0.14f, dirZ = -0.99f,
             landX = 0f, landY = -0.31f, landZ = 0.05f, inside = inside, t = t,
             spurtTimes = BlossomCanalToyBuilder.THROB_TIMES, spurtSizes = BlossomCanalToyBuilder.SPURT_SHARES
         )
         fun spurtVerts(sp: BlossomCreampieBuilder.Spurt?): List<FloatArray> {
-            BlossomCreampieBuilder.updateMesh(mesh, 0.3f, 0.2f, 0f, 0f, sp) { _, _ -> 0f }
+            BlossomCreampieBuilder.updateFlight(mesh, sp, null, FluidGround.ON_BACK, rest)
             val d = mesh.vertexData
-            return (0 until BlossomCreampieBuilder.VERTEX_COUNT).map { it * st }
+            return (0 until BlossomCreampieBuilder.FLIGHT_VERTEX_COUNT).map { it * st }
                 .filter { d[it + 9] == BlossomCreampieBuilder.ZONE_SPURT }
                 .map { floatArrayOf(d[it], d[it + 1], d[it + 2]) }
         }
@@ -247,6 +251,91 @@ class BlossomCreampieTest {
         val drop = spurtVerts(spurt(6f, inside = false)).filter { abs(it[2] - 0.30f) < 0.03f }
         assertTrue("a drop hangs at the tip afterwards", drop.size > 20)
         assertTrue("and it is gone after a while", spread(spurtVerts(spurt(25f, inside = false))) < 1e-6f)
+    }
+
+    @Test
+    fun onAllFoursItRunsDownOverHerClitorisAndDripsToTheTable() {
+        // On all fours one load left alone runs all the way to where her skin turns under.
+        val (_, oneLoad, _) = simulate(BlossomCreampieBuilder.DURATION_SEC, allFours = true)
+        assertTrue("one load reaches the drip point: $oneLoad", oneLoad >= BlossomCreampieBuilder.DRIP_FRONT)
+
+        val scene = VulvaAnatomySceneMesh()
+        val pose = base.copy(allFoursMode = true)
+        val s = pose.copy(creampieAmount = 1f, creampieFront = 1f, creampiePulse = 0f, creampiePhase = 10f)
+        scene.update(s, includeLithotomyBody = true)
+        assertEquals(2, scene.blossomCreampieMeshes.size)
+        fun height(y: Float, z: Float) = y * BlossomBodyBuilder.ALL_FOURS_UP_Y + z * BlossomBodyBuilder.ALL_FOURS_UP_Z
+        fun forward(y: Float, z: Float) = y * BlossomBodyBuilder.ALL_FOURS_FWD_Y + z * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+
+        // The film lies on the skin in its rest shape, and the renderer turns it with her; turned the same way here,
+        // the run's centre line goes downhill the whole way, from the opening over her clitoris.
+        val film = scene.blossomCreampieMeshes[0].vertexData
+        var runRows = 0
+        var prevH = Float.POSITIVE_INFINITY
+        var firstH = 0f
+        for (v in 0 until BlossomCreampieBuilder.VERTEX_COUNT) {
+            val i = v * st
+            val x = film[i]; val y = film[i + 1]; val z = film[i + 2]
+            val skin = scene.sampleBodySurfaceZForTest(x, y, s)
+            assertTrue("never under the skin at ($x, $y): ${z - skin}", z >= skin + 0.002f)
+            assertTrue("never floats off it: ${z - skin}", z <= skin + 0.06f)
+            // The run's centre column, row by row.
+            if (film[i + 9] != BlossomCreampieBuilder.ZONE_RUN || film[i + 6] != 0.5f) continue
+            val p = AllFoursPelvis.surface(x, y, z)
+            val h = height(p[1], p[2])
+            if (runRows == 0) firstH = h
+            assertTrue("row $runRows runs downhill: $h after $prevH", h <= prevH + 1e-3f)
+            prevH = h
+            runRows++
+        }
+        assertEquals(52, runRows)
+        assertTrue("it falls a few centimetres down her: ${firstH - prevH}", firstH - prevH > 0.3f)
+
+        // The drip hangs straight down from the run's end, and nothing of it is above her.
+        val flight = scene.blossomCreampieMeshes[1]
+        fun dripVerts(): List<FloatArray> {
+            val d = flight.vertexData
+            return (0 until BlossomCreampieBuilder.FLIGHT_VERTEX_COUNT).map { it * st }
+                .filter { d[it + 9] == BlossomCreampieBuilder.ZONE_DRIP && d[it + 8] > 0f }
+                .map { floatArrayOf(d[it], d[it + 1], d[it + 2]) }
+        }
+        val hanging = dripVerts()
+        assertTrue("a drip hangs from her", hanging.size > 50)
+        val top = hanging.maxBy { height(it[1], it[2]) }
+        val topH = height(top[1], top[2])
+        assertTrue("it hangs from the bottom of her vulva: $topH", topH < firstH)
+        for (v in hanging) {
+            assertTrue("straight down: ${abs(v[0] - top[0])}", abs(v[0] - top[0]) < 0.05f)
+            assertTrue("straight down: ${abs(forward(v[1], v[2]) - forward(top[1], top[2]))}",
+                abs(forward(v[1], v[2]) - forward(top[1], top[2])) < 0.05f)
+        }
+
+        // A little later a drop has let go and is falling to the table, straight down.
+        val period = BlossomCreampieBuilder.dripPeriod(1f)
+        scene.update(s.copy(creampiePhase = 10f + period * 0.78f + 0.1f), includeLithotomyBody = true)
+        val falling = dripVerts()
+        val lowest = falling.minBy { height(it[1], it[2]) }
+        assertTrue("a drop falls below her: ${topH - height(lowest[1], lowest[2])}", topH - height(lowest[1], lowest[2]) > 0.3f)
+        assertEquals("straight down", forward(top[1], top[2]), forward(lowest[1], lowest[2]), 0.05f)
+        falling.forEach { assertTrue("never up: ${height(it[1], it[2])}", height(it[1], it[2]) <= topH + 0.02f) }
+
+        // After a few drops there is a puddle on the table under her.
+        scene.update(s.copy(creampiePhase = 10f + period * 3.5f), includeLithotomyBody = true)
+        val d = flight.vertexData
+        var table = 0
+        for (v in 0 until BlossomCreampieBuilder.FLIGHT_VERTEX_COUNT) {
+            val i = v * st
+            if (d[i + 9] != BlossomCreampieBuilder.ZONE_TABLE || d[i + 8] <= 0f) continue
+            table++
+            val h = FluidGround.ALL_FOURS.height(d[i + 1], d[i + 2])
+            assertTrue("the puddle lies on the table: $h", h in -0.001f..0.03f)
+            assertEquals("under the drip", forward(top[1], top[2]), forward(d[i + 1], d[i + 2]), 0.25f)
+        }
+        assertTrue("a puddle has formed", table > 50)
+
+        // Back on her back: the old course, down the perineum, and no drip.
+        scene.update(s.copy(allFoursMode = false, creampiePhase = 40f), includeLithotomyBody = true)
+        assertTrue("no drip on her back", dripVerts().isEmpty())
     }
 
     @Test

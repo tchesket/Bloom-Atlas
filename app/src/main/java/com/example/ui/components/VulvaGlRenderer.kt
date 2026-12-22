@@ -244,6 +244,7 @@ class VulvaGlTextureView(
         val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
         val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
+        val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -444,6 +445,7 @@ class VulvaGlTextureView(
     private val vpMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
     private val invHeadMatrix = FloatArray(16)
+    private val supportUniform = FloatArray(3)
     private val identityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
     init {
@@ -1210,8 +1212,12 @@ class VulvaGlTextureView(
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             val support = if (legsMode && currentDeform.allFoursMode) currentDeform.supportLevel else 0f
-            GLES20.glUniform3f(h.uSupportLoc, AllFoursSupport.spine(support), AllFoursSupport.neck(support),
-                if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f)
+            supportUniform[0] = AllFoursSupport.spine(support)
+            supportUniform[1] = AllFoursSupport.neck(support)
+            supportUniform[2] = if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f
+            GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], 0f)
+            // The same spreads the leg rig used for this frame's mesh.
+            if (h.uAfLegsLoc >= 0) GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1652,6 +1658,7 @@ class VulvaGlTextureView(
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
         var lastInvHeadIsHead = -1
+        var lastSupportMesh = -1
         var lastIsGlans = -1
         var lastCanalCut = -1
         var lastSurf0 = Float.NaN
@@ -1684,6 +1691,7 @@ class VulvaGlTextureView(
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
             lastInvHeadIsHead = -1
+            lastSupportMesh = -1
             lastIsGlans = -1
             lastCanalCut = -1
             lastSurf0 = Float.NaN
@@ -1779,7 +1787,8 @@ class VulvaGlTextureView(
                     !legsMode || !currentDeform.allFoursMode -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
-                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.creampieFilmMesh -> 1
                     currentDeform.supportLevel != 0f && (glMesh === mesh.blossomPalmsMesh ||
                         glMesh === mesh.blossomHandsMesh || materialType == 4f) -> 4
                     materialType != 1f && (currentDeform.supportLevel != 0f || currentDeform.toesTucked) -> 3
@@ -1904,6 +1913,15 @@ class VulvaGlTextureView(
                         0
                     )
                     lastInvHeadIsHead = invHeadInt
+                }
+                val supportMesh = when {
+                    !isHeadAnchoredMesh -> 0
+                    glMesh === mesh.blossomHeadMesh -> 2
+                    else -> 1
+                }
+                if (h.uSupportLoc >= 0 && lastSupportMesh != supportMesh) {
+                    GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], supportMesh.toFloat())
+                    lastSupportMesh = supportMesh
                 }
                 if (h.uVaginalCanalLoc >= 0 && (canalCutInt != 0 || lastCanalCut != 0)) {
                     val cut = mesh.vaginalCanalCut
@@ -2240,7 +2258,8 @@ class VulvaGlTextureView(
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
             if (mesh.blossomCreampieMeshes.isNotEmpty()) {
-                // "Creampie": semen pooled at the opening and running down the perineum, thick translucent liquid.
+                // "Creampie": semen pooled at the opening and running down from it (and dripping off her on all
+                // fours), thick translucent liquid.
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
@@ -3455,7 +3474,8 @@ class VulvaGlTextureView(
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
-            uniform vec3 uSupport;
+            uniform vec4 uSupport; // spine, neck, tuck lift, head-anchored mesh
+            uniform vec2 uAfLegs; // left (x < 0) and right leg spread
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3621,9 +3641,12 @@ class VulvaGlTextureView(
                 // Same longitudinal and transverse curves as AllFoursPelvis.
                 vec4 lumbar = afWindow(D,-3.86,-0.40);
                 vec4 back = afValue(0.84) + 0.46*lumbar -
-                    afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) - 0.043*afBell(U,0.0,0.22);
+                    afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) -
+                    0.032*afProduct(afBell(U,0.0,0.22),afBand(D,-3.1,-2.5,-1.15,-1.6));
                 H += 0.62*afProduct(back-H,afWindow(H,0.06,0.65),
                     afWindow(U,1.54,0.94),afBand(D,-4.10,-3.04,-0.16,-1.06));
+                H -= 0.12*afProduct(afProduct(afBell(D,-1.95,0.75),afWindow(H,0.30,0.80)),afWindow(U,1.60,1.10));
+                H -= 0.30*afProduct(afBell(D,-2.3,1.8),afWindow(H,-0.6,0.3),afWindow(U,1.8,1.2),afWindow(D,0.05,-1.05));
                 vec4 contact = 0.043*afProduct(afWindow(U,0.0,0.11),afWindow(U,0.53,0.15),
                     afBell(H,-1.31,0.56),afWindow(D,-0.52,0.12));
                 vec4 root = afBand(U,0.082,0.247,0.68,0.29);
@@ -3631,7 +3654,8 @@ class VulvaGlTextureView(
                 vec4 trim = afProduct(afWindow(D,-0.94,0.86),afWindow(H,-2.04,-1.02));
                 vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
                 vec4 inner = 0.14*afProduct(afBell(H,-1.42,0.47),afWindow(U,1.0,0.70));
-                U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)));
+                U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)) -
+                    0.27*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));
                 // The tangent guide follows the original section. Moving the
                 // crest forward must not fade the guide across the mesh join.
                 float profileD = mix(depth.x, D.x, edge.x);
@@ -3648,7 +3672,20 @@ class VulvaGlTextureView(
                 vec4 t = D - afValue(0.54);
                 vec4 arcX = afValue(0.171) - 0.049*afWindow(H,-0.75,-0.22) + 0.047*afExcess(-H,0.94,0.43) +
                     0.16*afProduct(t,t) + 0.40*afExcess(D,0.84,0.22);
-                U += 0.96*afProduct(medialFit,arcX-U);
+                // Closed legs hold the inner thighs to the arc. As the legs open, the
+                // walls in front of the vulva are only pushed apart, so the groin opens
+                // instead of closing into a narrow channel; behind the vulva the arc holds.
+                float legOpen = smoothstep(-0.38, -0.10, p.x < 0.0 ? uAfLegs.x : uAfLegs.y);
+                vec4 gap = arcX - U;
+                float gapR = sqrt(gap.x*gap.x + 0.0009);
+                vec4 keep = afValue(1.0) - legOpen*(afValue(1.0)-afWindow(D,0.55,0.85));
+                U += 0.96*afProduct(medialFit,afProduct(keep,gap) +
+                    0.5*afProduct(afValue(1.0)-keep,gap + vec4(gapR, gap.yzw*(gap.x/gapR))));
+                // Fill the medial face of each outer lip so it reads as a round
+                // pillow from behind. Zero on the midline, so the canal mount stays.
+                vec4 outerLips = afProduct(afBand(U,0.02,0.10,0.25,0.12),afBand(H,-0.26,-0.06,0.55,0.05),
+                    afWindow(D,0.78,0.96),afValue(1.0));
+                D += 0.05*outerLips;
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);
@@ -3668,6 +3705,9 @@ class VulvaGlTextureView(
                     float center = mix(smoothstep(0.0,0.07,U.x),1.0,smoothstep(0.55,0.92,H.x));
                     float fade = center * (1.0-smoothstep(0.71,1.45,U.x));
                     float weight = fade * smoothstep(-1.46,-0.08,H.x) * smoothstep(0.56,1.21,profileD);
+                    // Let the outer lips keep their own shading.
+                    weight *= 1.0 - 0.85*smoothstep(0.03,0.09,U.x)*(1.0-smoothstep(0.20,0.30,U.x))*
+                        smoothstep(-0.30,-0.08,H.x)*(1.0-smoothstep(0.50,0.66,H.x));
                     vec2 section = vec2(max(0.05,profileD-0.64),max(0.0,H.x-0.35));
                     vec2 arcNormal = normalize(section*section);
                     vec2 normal = mix(vec2(1.0,0.36*(H.x-0.32)),arcNormal,top);
@@ -3681,10 +3721,11 @@ class VulvaGlTextureView(
 
             // Angle varies along the table. Apply the inverse transpose of the
             // bend Jacobian to normals so the blend regions shade continuously.
-            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width) {
+            // rigid lifts part of the ramp as one piece: 1 on her skull and face.
+            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width, float rigid) {
                 t = clamp(t, 0.0, 1.0);
-                float a = angle*t*t*(3.0-2.0*t);
-                float slope = angle*6.0*t*(1.0-t)/width;
+                float a = angle*mix(t*t*(3.0-2.0*t), 1.0, rigid);
+                float slope = angle*(1.0-rigid)*6.0*t*(1.0-t)/width;
                 vec2 v = p - pivot;
                 mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a));
                 n.x = (n.x - slope*v.x*n.y) / max(0.1, 1.0 - slope*v.y);
@@ -3802,8 +3843,16 @@ class VulvaGlTextureView(
                         n.y /= 1.0 + lift.z;
                         n.x -= lift.y*n.y;
                     }
-                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
-                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0);
+                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) {
+                        // Hair, eyes and the mouth interior turn with the skull (w 1). The v84 head
+                        // carries the rig's cervical weight (attribute w - 2), which is 0 at the neck
+                        // seam like the body; other heads (w 2) ramp up the neck from their rest height.
+                        float rigid = 0.0;
+                        if (uSupport.w > 0.5) rigid = aBodyBindHole.w > 1.5 ? clamp(aBodyBindHole.w - 2.0, 0.0, 1.0)
+                            : uSupport.w > 1.5 ? smoothstep(5.27, 5.72, (uInvHeadMatrix * vec4(aPos, 1.0)).y) : 1.0;
+                        supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9,rigid);
+                    }
+                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0,0.0);
                     pos.yz = basis*p;
                     nrm = normalize(vec3(nrm.x, basis*n));
                 }
@@ -3819,6 +3868,8 @@ class VulvaGlTextureView(
                     float y0 = qy;
                     for (int i = 0; i < 4; i++) y0 = qy - side * (1.0 - smoothstep(-0.225, -0.02, y0)) * smoothstep(-0.350, -0.262, y0);
                     vRestPos.y -= (qy - y0) * 1.254;
+                    // The same bell narrowed her nose by 13%.
+                    vRestPos.x /= 1.0 - 0.13 * (qy - y0) / uNoseLift.x;
                 }
                 vNormal = nrm;
                 vMat = aMat;
@@ -5825,7 +5876,10 @@ class VulvaGlTextureView(
                     ? vec3(vBodyBindHole.x * 0.64, vBodyBindHole.y * 1.02 - 0.06, vBodyBindHole.z)
                     : vRestPos;
                 vec3 pelvicCoord = isBodyMeshBind ? bindPos : vRestPos;
-                float pelvicBindZGuard = isBodyMeshBind ? (1.0 - smoothstep(0.42, 0.68, bindPos.z)) : 1.0;
+                // Keep pelvic skin off the mons and off the lower back/outer buttocks (bind z < -0.95).
+                float pelvicBindZGuard = isBodyMeshBind
+                    ? (1.0 - smoothstep(0.42, 0.68, bindPos.z)) * smoothstep(-0.95, -0.55, bindPos.z)
+                    : 1.0;
 
                 float pelvicSkinZone = smoothstep(-1.32, -0.92, pelvicCoord.y) *
                                        (1.0 - smoothstep(0.92, 1.32, pelvicCoord.y)) *
@@ -7455,14 +7509,16 @@ ${analCreaseGlsl()}
                         float v82NoseOn = max(uBetaV82Flags.x, v83Face);
                         if (hlyC > -0.36 && hlyC < -0.15 && axC < 0.16 && antMaskC > 0.02) {
                             if (uPortraitDetail > 0.5) {
-                                // Project into the same sloped plane as BlossomNasalSurface.sculpt.
+                                // The teardrop opening of BlossomNasalSurface.aperture: a defined edge at the rim,
+                                // with the skin just inside it lit and the vestibule darker further in.
                                 float dx = axC - 0.047;
                                 float along = 0.48 * (hlyC + 0.256) + 0.877 * (surfaceZ - 0.852);
-                                vec2 aperture = vec2((0.78 * dx - 0.626 * along) / 0.038,
-                                                     (0.626 * dx + 0.78 * along) / 0.019);
-                                float r = length(aperture);
-                                nostrilDepth = (1.0 - smoothstep(0.36, 1.02, r)) * smoothstep(0.75, 0.80, surfaceZ);
-                                float rim = exp(-sq((r - 1.18) / 0.28));
+                                float nu = (0.643 * dx - 0.766 * along) / 0.038;
+                                float nv = (0.766 * dx + 0.643 * along) / (0.020 * (1.0 + 0.3 * clamp(nu, -1.0, 1.0)));
+                                float r = length(vec2(nu, nv));
+                                nostrilDepth = (1.0 - smoothstep(0.84, 0.97, r)) * mix(0.74, 1.0, 1.0 - smoothstep(0.35, 0.85, r)) *
+                                    smoothstep(0.75, 0.80, surfaceZ);
+                                float rim = exp(-sq((r - 1.04) / 0.10));
                                 float foldX = axC - 0.115 + 0.014 * sq((hlyC + 0.225) / 0.039);
                                 float fold = exp(-sq(foldX / 0.012) - sq((hlyC + 0.226) / 0.042));
                                 float base = exp(-sq((axC - 0.062) / 0.067) - sq((hlyC + 0.273) / 0.024));

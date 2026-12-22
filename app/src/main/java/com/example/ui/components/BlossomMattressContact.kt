@@ -17,6 +17,13 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
     var unloaded = false
         private set
 
+    // The table's contact shadow is baked into the occlusion of the skin that faces it (x, y, z, nz,
+    // occlusion per vertex, in the On Back rest shape). Nothing rests on that skin on all fours.
+    private val shadeSlot = IntArray(mesh.vertexCount) { -1 }
+    private val shaded: IntArray
+    private val shadeRest: FloatArray
+    private var shadowLifted = false
+
     init {
         val data = mesh.vertexData
         var count = 0
@@ -37,6 +44,53 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
             vertices[k] = v
             data.copyInto(loaded, k * 6, v * stride, v * stride + 6)
         }
+        var shadedCount = 0
+        for (v in shadeSlot.indices) {
+            val i = v * stride
+            // mattressContactAo is exactly 1 above the widest contact span (0.34) or facing away.
+            if (data[i + 5] < -0.10f && data[i + 2] < BlossomSdfBodyBuilder.mattressSurfaceZ(data[i + 1]) + 0.345f) {
+                shadeSlot[v] = shadedCount++
+            }
+        }
+        shaded = IntArray(shadedCount)
+        shadeRest = FloatArray(shadedCount * 5)
+        for (v in shadeSlot.indices) {
+            val k = shadeSlot[v]
+            if (k < 0) continue
+            shaded[k] = v
+            captureShadePosition(k, v, data)
+        }
+    }
+
+    private fun captureShadePosition(k: Int, v: Int, data: FloatArray) {
+        val i = v * stride
+        shadeRest[k * 5] = data[i]
+        shadeRest[k * 5 + 1] = data[i + 1]
+        shadeRest[k * 5 + 2] = data[i + 2]
+        shadeRest[k * 5 + 3] = data[i + 5]
+    }
+
+    /**
+     * Lifts the table's contact shadow on all fours and puts the stored value back On Back. The
+     * stored value is read when the lift engages, after any later rewrite such as the neck stitch.
+     */
+    private fun updateShadow(state: VulvaDeformationState, pelvisRebuilt: Boolean, data: FloatArray): Boolean {
+        val lift = state.allFoursMode
+        if (lift == shadowLifted && !(lift && pelvisRebuilt)) return false
+        if (lift) {
+            if (!shadowLifted) for (k in shaded.indices) shadeRest[k * 5 + 4] = data[shaded[k] * stride + 8]
+            for (k in shaded.indices) {
+                val o = k * 5
+                val table = BlossomSdfBodyBuilder.mattressContactAo(
+                    shadeRest[o], shadeRest[o + 1], shadeRest[o + 2], shadeRest[o + 3], state.betaSoftButtockTable
+                )
+                data[shaded[k] * stride + 8] = (shadeRest[o + 4] / table.coerceAtLeast(0.5f)).coerceIn(shadeRest[o + 4], 1f)
+            }
+        } else {
+            for (k in shaded.indices) data[shaded[k] * stride + 8] = shadeRest[k * 5 + 4]
+        }
+        shadowLifted = lift
+        return true
     }
 
     /** Whether [update] is about to swap rest shapes, overwriting anything shaped on top of the last one. */
@@ -56,10 +110,17 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
             for (v in pelvis.bodyVertIndices) {
                 val k = slot[v]
                 if (k >= 0) mesh.vertexData.copyInto(loaded, k * 6, v * stride, v * stride + 6)
+                val s = shadeSlot[v]
+                if (s >= 0) {
+                    // Rebuilt in its rest shape with the table's shadow baked in again.
+                    captureShadePosition(s, v, mesh.vertexData)
+                    if (shadowLifted) shadeRest[s * 5 + 4] = mesh.vertexData[v * stride + 8]
+                }
             }
             free = null
         }
-        if (!willChange(state, pelvisRebuilt)) return false
+        val shadowChanged = updateShadow(state, pelvisRebuilt, mesh.vertexData)
+        if (!willChange(state, pelvisRebuilt)) return shadowChanged
         val source = if (release) free ?: project(state).also { free = it } else loaded
         for (k in vertices.indices) {
             source.copyInto(mesh.vertexData, vertices[k] * stride, k * 6, k * 6 + 6)
