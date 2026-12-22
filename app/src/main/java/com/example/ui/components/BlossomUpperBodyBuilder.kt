@@ -272,6 +272,9 @@ internal object BlossomUpperBodyBuilder {
     /** The Astra palm reaches further along the pinky, so its edge needs less narrowing to meet the finger. */
     private const val ASTRA_PINKY_REACH = 0.088f
     private const val ASTRA_PINKY_EDGE_TAPER = 0.030f
+    /** Outer half-width of the index and little finger where they leave the palm, relative to the shaft. */
+    private const val ASTRA_INDEX_EDGE = 1.05f
+    private const val ASTRA_PINKY_EDGE = 0.90f
 
     /** Where the nail plate starts and ends along the digit: the Astra nail covers the outer half of the last joint. */
     private fun nailSpan(isThumb: Boolean, astra: Boolean): Pair<Float, Float> = when {
@@ -1159,6 +1162,15 @@ internal object BlossomUpperBodyBuilder {
                         val rootBlend = if (astraHands) 1f - smoothStep(0.11f, 0.41f, s)
                             else 1f - smoothStep(0f, 0.24f, s)
                         val rootPad = if (astraHands) smoothStep(0f, 0.09f, s) * rootBlend else 0f
+                        // The hand's two outer edges run straight from the palm into the index and little fingers,
+                        // without the flare that suits the webs between them.
+                        val outerEdge = if (astraHands && specIdx == 1) -1f else if (astraHands && specIdx == 4) 1f else 0f
+                        val outerRoot = if (outerEdge == 0f) 1f else {
+                            val webFlare = (1f + 0.16f * (1f - smoothStep(0f, 0.22f, s))) *
+                                (0.72f + 0.28f * smoothStep(0f, 0.10f, s)) * (1f + 0.055f * rootPad)
+                            val straight = if (specIdx == 1) ASTRA_INDEX_EDGE else ASTRA_PINKY_EDGE
+                            1f + (straight / webFlare - 1f) * (1f - smoothStep(0.10f, 0.36f, s))
+                        }
 
                         // v71.0 Sculpted anatomical dorsal knuckle contours + double-band skin wrinkle creases aligned to exact rigid hinges
                         val pipCrease = if (spec.isThumb) {
@@ -1242,7 +1254,8 @@ internal object BlossomUpperBodyBuilder {
                             val sqCos = FINGER_SQ_COS_PHI[c]
                             val shapedCos = cosPhi * rowOneMinusLatBlend + sqCos * rowLatBlend
 
-                            val localLat = latRad * shapedCos * (1f + 0.055f * rootPad)
+                            var localLat = latRad * shapedCos * (1f + 0.055f * rootPad)
+                            if (outerRoot != 1f) localLat *= 1f + (outerRoot - 1f) * smoothStep(0.10f, 0.80f, cosPhi * outerEdge)
                             var localDors = dorsRad * sinPhi + nailIndent
                             if (sinPhi < 0f) {
                                 // Plump phalangeal fat pads + crisp indented MCP/PIP/DIP palmar flexion creases

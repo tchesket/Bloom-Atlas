@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -35,10 +37,12 @@ internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache, mesh
                 setNormal(body, i, body[i + 3] + nz * slope * dx, body[i + 4] - nz * slope, nz)
             }
             body[i + 1] += 0.036f * t * t
+            levelBall(body, i)
             tuckForefootEdges(body, i)
             blendForefoot(body, i, t)
         }
         smoothForefoot(cache, mesh)
+        for (vertex in offsets) sinkIntoToes(body, vertex * 6)
 
         val data = cache.toesBasePosNorm
         val specs = BlossomSdfBodyBuilder.BLOSSOM_TOE_SPECS
@@ -54,8 +58,10 @@ internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache, mesh
                 // existing toe before the nail bed. Keep web valleys distinct.
                 val t = ((0.64f - s) / 0.38f).coerceIn(0f, 1f)
                 val root = t * t * (3f - 2f * t)
-                // Close the open first rings inside the foot. The little toe's used to show at its outer edge.
-                val narrow = (if (index == 4) 0.62f else 0.42f) * (1f - ease(s / (if (index == 4) 0.40f else 0.27f)))
+                // Close the open first rings inside the foot. The outer two toes' used to show at the foot's edges.
+                val edgeToe = index == 0 || index == 4
+                val narrow = (if (edgeToe) 0.62f else 0.42f) *
+                    (1f - ease(s / (if (index == 4) 0.40f else if (index == 0) 0.30f else 0.27f)))
                 val first = (digit * rows + r) * cols * 6
                 val middle = 0.5f * (data[first] + data[first + (cols - 1) / 2 * 6])
                 val height = 0.5f * (data[first + 2] + data[first + (cols - 1) / 2 * 6 + 2])
@@ -66,12 +72,27 @@ internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache, mesh
                     val top = nz.coerceAtLeast(0f)
                     val rise = (if (index == 0) 0.023f else 0.027f) * root * (s * 5f).coerceAtMost(1f)
                     data[i] += nx * 0.007f * root + (middle - data[i]) * narrow
-                    if (index == 4) data[i + 2] += (height - data[i + 2]) * narrow
+                    if (edgeToe) data[i + 2] += (height - data[i + 2]) * narrow
                     data[i + 2] += rise * (0.24f + 0.76f * top)
                     blendForefoot(data, i, root)
                 }
             }
         }
+    }
+
+    /**
+     * Bring the front of the ball down to the level of the toes' undersides. Off the table (on all fours) the sole
+     * regains its full depth and the toes do not, which left them in a step below the ball.
+     */
+    private fun levelBall(body: FloatArray, i: Int) {
+        val lateral = ((abs(body[i]) - 1.676f) / 0.438f).coerceIn(0f, 1f)
+        val depth = -1.088f - body[i + 2]
+        if (depth <= 0f) return
+        val t = ease((-body[i + 1] - 4.88f + 0.17f * lateral) / 0.32f)
+        val keep = 1f - 0.92f * t
+        val slope = depth * 0.92f * 6f * t.coerceIn(0f, 1f) * (1f - t) / 0.32f
+        body[i + 2] = -1.088f - depth * keep
+        setNormal(body, i, body[i + 3], body[i + 4] - slope * abs(body[i + 5]), body[i + 5])
     }
 
     /**
@@ -132,6 +153,29 @@ internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache, mesh
         }
     }
 
+    /**
+     * Draw the front of the ball in under each toe's skin, so the two meet along a rounded line. Its rim used to
+     * stand proud of the toes as a stepped edge under them. The webs between the toes stay where they are.
+     */
+    private fun sinkIntoToes(body: FloatArray, i: Int) {
+        val side = if (body[i] < 0f) -1f else 1f
+        for ((index, spec) in BlossomSdfBodyBuilder.BLOSSOM_TOE_SPECS.withIndex()) {
+            if (index == 4) continue
+            val dx = abs(body[i]) - spec.rootAx
+            val dy = body[i + 1] - spec.rootY
+            val forward = dx * sin(spec.yawOut) - dy * cos(spec.yawOut)
+            val lateral = dx * cos(spec.yawOut) + dy * sin(spec.yawOut)
+            val height = body[i + 2] - spec.rootZ
+            val out = sqrt((lateral / spec.rLat).let { it * it } + (height / spec.rZ).let { it * it })
+            val w = ease((forward + 0.045f) / 0.10f) * (1f - ease((out - 1.35f) / 0.45f))
+            if (w <= 0f || out <= SUNK) continue
+            val pull = (1f - SUNK / out) * w
+            body[i] -= side * lateral * cos(spec.yawOut) * pull
+            body[i + 1] -= lateral * sin(spec.yawOut) * pull
+            body[i + 2] -= height * pull
+        }
+    }
+
     private fun ease(value: Float): Float {
         val t = value.coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
@@ -160,6 +204,9 @@ internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache, mesh
         toes.copyInto(cache.toesBasePosNorm)
     }
 }
+
+/** How far out from a toe's middle the ball ends up, relative to the toe's own radius. */
+private const val SUNK = 0.60f
 
 private fun setNormal(data: FloatArray, i: Int, x: Float, y: Float, z: Float) {
     val inv = 1f / sqrt(x * x + y * y + z * z).coerceAtLeast(1e-5f)

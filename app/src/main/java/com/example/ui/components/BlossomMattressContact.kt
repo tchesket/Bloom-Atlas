@@ -39,6 +39,12 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
         }
     }
 
+    /** Whether [update] is about to swap rest shapes, overwriting anything shaped on top of the last one. */
+    fun willChange(state: VulvaDeformationState, pelvisRebuilt: Boolean): Boolean {
+        val release = state.allFoursMode && state.astra.unloadAllFours
+        return release != unloaded || (release && pelvisRebuilt)
+    }
+
     fun update(
         state: VulvaDeformationState, pelvisRebuilt: Boolean, mesh: DynamicGlMesh,
         pelvis: BlossomSdfBodyBuilder.PelvisBetaCache, legs: BlossomSdfBodyBuilder.LegSkinCache,
@@ -53,7 +59,7 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
             }
             free = null
         }
-        if (release == unloaded && !(release && pelvisRebuilt)) return false
+        if (!willChange(state, pelvisRebuilt)) return false
         val source = if (release) free ?: project(state).also { free = it } else loaded
         for (k in vertices.indices) {
             source.copyInto(mesh.vertexData, vertices[k] * stride, k * 6, k * 6 + 6)
