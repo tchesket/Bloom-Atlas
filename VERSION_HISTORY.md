@@ -16,6 +16,14 @@
 - **Lower legs and back (`BlossomSdfBodyBuilder.kt`)**
   - Calf with separate inner and outer heads behind a straighter shin, narrowing earlier to the ankle; the bump where the Achilles tendon began is gone.
   - Shoulder blades, the muscles beside the spine and a softer spine line, fading out at the waist.
+- **Hands (`BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`), with the Astra hands option**
+  - The little finger joins the hand: the palm used to stop level with that finger's open first ring, which left a notch and a visible gap. The palm edge also meets the index finger smoothly.
+  - Knuckles are gentle swellings instead of pinched rings. Fingernails are longer than wide, with a curved cuticle and a rounded free edge that follow the finger. Nail ridges are fainter on every variant.
+- **Feet (`AstraFootContours.kt`, `BlossomSdfBodyBuilder.kt`, `BlossomUpperBodyBuilder.kt`)**
+  - With the Astra feet option: the forefoot narrows to the sides of the big and little toes, so all five toes show; the hole beside the little toe is closed; the coarse facets around the ball of the foot are averaged out.
+  - On every variant: toe roots take the foot's own tone, so no darker rings remain where they join, and toenails are narrower with a curved cuticle.
+- **Arms (`BlossomSdfBodyBuilder.kt`)**
+  - Separate deltoid, biceps and triceps forms, a softer elbow, and a forearm that is fullest below the elbow and tapers evenly to the wrist.
 
 ---
 

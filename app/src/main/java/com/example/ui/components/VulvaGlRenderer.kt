@@ -5039,10 +5039,10 @@ class VulvaGlTextureView(
                     float nailMicroRidge = sin(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0) * 0.5 + 0.5;
                     float ridgeSlope = cos(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0);
                     vec3 nailSideAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.010 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
+                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.005 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
                     if (uBetaRealismFlags3.w > 0.5) {
                         nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.30), lunulaMask * 0.15);
-                        nailAlbedo *= mix(0.978, 1.022, nailMicroRidge);
+                        nailAlbedo *= mix(0.991, 1.009, nailMicroRidge);
                     }
 
                     // Living RGB subsurface-scattered nailbed lighting matching Pass A finger/toe skin warmth

@@ -105,7 +105,7 @@ class BlossomAstraTest {
             val result = snapshot(rest.copy(astra = options))
             assertEquals(changed.toSet(), result.keys.filterNot { result[it]!!.contentEquals(baseline[it]!!) }.toSet())
         }
-        checkSwitch(AstraOptions(hands = true), "palms", "hands")
+        checkSwitch(AstraOptions(hands = true), "palms", "hands", "nails")
         checkSwitch(AstraOptions(feet = true), "body", "toes")
         checkSwitch(AstraOptions(asymmetry = true), "chest")
         checkSwitch(AstraOptions(face = true), "head")

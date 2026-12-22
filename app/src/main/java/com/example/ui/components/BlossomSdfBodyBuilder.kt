@@ -1138,13 +1138,19 @@ internal object BlossomSdfBodyBuilder {
         val uapz = z - (uaz0 + ARM_UA_DZ * hUpperArm)
         val uaDist = sqrt(uapx * uapx + uapy * uapy + uapz * uapz)
         val bicepFullness = exp(-((hUpperArm - 0.44f) / 0.27f).let { it * it })
-        val rUpperArm = 0.338f - 0.043f * smoothStep(0.32f, 1.0f, hUpperArm) + 0.040f * bicepFullness
+        val rUpperArm = 0.328f - 0.036f * smoothStep(0.32f, 1.0f, hUpperArm) + 0.022f * bicepFullness
         val upperPlane = if (hUpperArm > 0f && hUpperArm < 1f) {
             val deltoid = smoothBell(hUpperArm, 0.17f, 0.26f, 0.09f)
             val belly = smoothBell(hUpperArm, 0.32f, 0.69f, 0.18f)
             val lateral = (uapx / rUpperArm).coerceIn(-1f, 1f)
             val front = (uapz / rUpperArm).coerceIn(-1f, 1f)
-            0.032f * deltoid * lateral + 0.024f * deltoid * front + belly * (0.024f * front * front - 0.012f)
+            // The deltoid ends in a shallow dip on the outside. Below it the biceps sits low on the
+            // front and the triceps higher on the back, so the arm is not the same all the way round.
+            val insertion = exp(-((hUpperArm - 0.40f) / 0.085f).let { it * it }) * lateral.coerceAtLeast(0f)
+            val biceps = exp(-((hUpperArm - 0.58f) / 0.150f).let { it * it }) * front.coerceAtLeast(0f)
+            val triceps = exp(-((hUpperArm - 0.45f) / 0.170f).let { it * it }) * (-front).coerceAtLeast(0f)
+            0.032f * deltoid * lateral + 0.024f * deltoid * front - 0.012f * belly - 0.015f * insertion +
+                0.034f * biceps * front.coerceAtLeast(0f) + 0.030f * triceps * (-front).coerceAtLeast(0f)
         } else 0f
         val dUpperArm = uaDist - rUpperArm - upperPlane
 
@@ -1154,8 +1160,8 @@ internal object BlossomSdfBodyBuilder {
         val fapy = y - (uay1 + ARM_FA_DY * hForearm)
         val fapz = z - (zElbow + ARM_FA_DZ * hForearm)
         val faDist = sqrt(fapx * fapx + fapy * fapy + fapz * fapz)
-        val forearmBelly = exp(-((hForearm - 0.20f) / 0.28f).let { it * it })
-        val rForearmBase = 0.295f - 0.067f * smoothStep(0.08f, 1.0f, hForearm) + 0.034f * forearmBelly
+        val forearmBelly = exp(-((hForearm - 0.21f) / 0.26f).let { it * it })
+        val rForearmBase = 0.292f - 0.064f * smoothStep(0.12f, 0.98f, hForearm) + 0.034f * forearmBelly
         val distalOvalW = smoothStep(0.38f, 1.0f, hForearm)
         val rForearm = if (distalOvalW > 0.001f && faDist > 1e-4f) {
             val zComp = abs(fapz / faDist)
@@ -1165,7 +1171,7 @@ internal object BlossomSdfBodyBuilder {
         }
         val forearmPlane = if (hForearm > 0f && hForearm < 0.50f) {
             val radial = ((fapx + 0.38f * fapz) / rForearmBase).coerceIn(-1f, 1f)
-            0.021f * radial * smoothBell(hForearm, 0.19f, 0.34f, 0.16f)
+            0.017f * radial * smoothBell(hForearm, 0.19f, 0.34f, 0.18f)
         } else 0f
         val dForearm = faDist - rForearm - forearmPlane
 
@@ -1204,9 +1210,9 @@ internal object BlossomSdfBodyBuilder {
             val radial = sqrt(dx * dx / (1f + slope * slope) + dz * dz)
             val side = (abs(dx) / 0.30f).coerceAtMost(1f)
             val epicondyle = exp(-((dy + 0.18f * dx) / 0.165f).let { it * it }) * side * side
-            val crease = exp(-((dy + 0.32f * dx) / 0.15f).let { it * it }) *
+            val crease = exp(-((dy + 0.32f * dx) / 0.20f).let { it * it }) *
                 smoothStep(0.08f, 0.28f, dz)
-            val elbow = radial - 0.302f - 0.016f * epicondyle + 0.021f * crease
+            val elbow = radial - 0.293f - 0.016f * epicondyle + 0.005f * crease
             dArmChain += (elbow - dArmChain) * (1f - smoothStep(0.07f, bendSpan, abs(dy)))
         }
         if ((abs(y - 2.26f) - 0.180f) * 0.805f < dArmChain + 0.1401f) {
@@ -1967,6 +1973,12 @@ internal object BlossomSdfBodyBuilder {
         BlossomToeSpec(rootAx = 2.114f, rootY = -5.01f, rootZ = -1.052f, length = 0.182f, rLat = 0.043f, rZ = 0.040f, yawOut = 0.045f, archLift = 0.015f)
     )
 
+    /** Where a toenail starts and ends along its toe, at the middle of the plate. */
+    internal fun toenailSpan(isHallux: Boolean): Pair<Float, Float> = if (isHallux) Pair(0.665f, 0.930f) else Pair(0.700f, 0.930f)
+
+    /** Extra start along the toe for the corners of the cuticle, so it curves; [across] runs 0 (middle) to 1 (edge). */
+    internal fun toenailCuticleCurve(across: Float): Float = 0.042f * across * across
+
     internal fun toeTipStartS(spec: BlossomToeSpec, isHallux: Boolean): Float {
         val totalLen = spec.length + 0.095f
         // Slightly oblate blunt-hemispherical human toe pad (never pointy!)
@@ -2051,6 +2063,8 @@ internal object BlossomSdfBodyBuilder {
                     }
                 }
 
+                val (nailStart, nailEnd) = toenailSpan(isHallux)
+
                 // Forward & lateral unit vectors in world space for this toe
                 val fwdX = side * sin(spec.yawOut)
                 val fwdY = -cos(spec.yawOut)
@@ -2086,12 +2100,13 @@ internal object BlossomSdfBodyBuilder {
                         val cosP = cos(phi)
                         val sinP = sin(phi)
 
-                        // v71.0 Sculpted dorsal nailbed fold + anatomical IP joint crease contour (s in 0.62..0.90)
-                        val nailMask = smoothBell(s, 0.62f, 0.90f, 0.05f) * smoothStep(0.45f, 0.92f, sinP) *
+                        // v71.0 Sculpted dorsal nailbed fold + anatomical IP joint crease contour, under the nail plate
+                        val nailFrom = nailStart + toenailCuticleCurve((abs(cosP) / 0.76f).coerceAtMost(1f))
+                        val nailMask = smoothBell(s, nailFrom, nailEnd, 0.05f) * smoothStep(0.45f, 0.92f, sinP) *
                             (1f - smoothStep(0.55f, 0.88f, abs(cosP)))
-                        val cuticleRimT = exp(-((s - 0.615f) / 0.022f).let { it * it }) * smoothStep(0.45f, 0.90f, sinP) *
+                        val cuticleRimT = exp(-((s - nailFrom + 0.005f) / 0.022f).let { it * it }) * smoothStep(0.45f, 0.90f, sinP) *
                             (1f - smoothStep(0.55f, 0.86f, abs(cosP)))
-                        val nailFoldT = (smoothBell(s, 0.62f, 0.90f, 0.05f) * smoothStep(0.32f, 0.78f, sinP) *
+                        val nailFoldT = (smoothBell(s, nailFrom, nailEnd, 0.05f) * smoothStep(0.32f, 0.78f, sinP) *
                             exp(-((abs(cosP) - 0.62f) / 0.13f).let { it * it }) + cuticleRimT * 0.85f).coerceIn(0f, 1.2f)
                         val nailIndent = -0.0044f * nailMask - 0.0014f * nailFoldT
                         val ipBand = exp(-((s - 0.50f) / 0.068f).let { it * it })
@@ -2145,10 +2160,17 @@ internal object BlossomSdfBodyBuilder {
                         val interdigitalAo = 1f - abs(cosP) * 0.27f * (1f - smoothStep(0.10f, 0.62f, s))
                         val ipCreaseAo = 1f - 0.095f * ipBand * smoothStep(0.25f, 0.90f, sinP) - 0.068f * nailFoldT
                         val soleAo = 1f - smoothStep(0.10f, 0.80f, -sinP) * 0.34f
-                        val ao = (interdigitalAo * ipCreaseAo * soleAo).coerceIn(0.34f, 1f)
+                        var ao = (interdigitalAo * ipCreaseAo * soleAo).coerceIn(0.34f, 1f)
                         val wetness = (0.054f + nailMask * 0.24f).coerceIn(0f, 0.48f)
-                        val pigment = (0.082f + smoothStep(0.58f, 0.96f, s) * 0.102f +
+                        var pigment = (0.082f + smoothStep(0.58f, 0.96f, s) * 0.102f +
                             ipBand * 0.055f * smoothStep(0.25f, 0.90f, sinP) + nailMask * 0.14f).coerceIn(0f, 1f)
+                        // Start each toe in the foot's own tone, so no ring shows where it comes out of the forefoot.
+                        val footTone = 1f - smoothStep(0.26f, 0.62f, s)
+                        if (footTone > 0.001f) {
+                            val (footAo, footPigment) = evaluateBodyMaterial(px, py, pz, nx, ny, nz)
+                            ao += (footAo * (1f - 0.09f * abs(cosP)) - ao) * footTone
+                            pigment += (footPigment - pigment) * footTone
+                        }
 
                         val vIdx = (baseVert + r * cols + c) * stride
                         data[vIdx] = px

@@ -269,6 +269,22 @@ internal object BlossomUpperBodyBuilder {
     /** How far the palm's little-finger edge narrows toward the knuckles, to meet the pinky's outer side. */
     private const val PINKY_EDGE_TAPER = 0.066f
 
+    /** The Astra palm reaches further along the pinky, so its edge needs less narrowing to meet the finger. */
+    private const val ASTRA_PINKY_REACH = 0.088f
+    private const val ASTRA_PINKY_EDGE_TAPER = 0.030f
+
+    /** Where the nail plate starts and ends along the digit: the Astra nail covers the outer half of the last joint. */
+    private fun nailSpan(isThumb: Boolean, astra: Boolean): Pair<Float, Float> = when {
+        astra && isThumb -> Pair(0.778f, 0.972f)
+        astra -> Pair(0.804f, 0.976f)
+        isThumb -> Pair(0.762f, 0.956f)
+        else -> Pair(0.778f, 0.962f)
+    }
+
+    /** How far the Astra cuticle's corners sit beyond its middle, as a share of the digit's length. */
+    private const val ASTRA_CUTICLE_CURVE = 0.032f
+    private const val ASTRA_NAIL_TIP_CURVE = 0.010f
+
     const val PALM_COLS = 37
     const val PALM_ROWS = 22
     // Fine enough round and along each finger for the knuckles, joint creases and nail folds modelled below to show
@@ -293,12 +309,14 @@ internal object BlossomUpperBodyBuilder {
     private val FINGER_CAP_ANGLES_DEG = floatArrayOf(20f, 40f, 60f, 78f, 90f)
 
     // Precomputed static per-vertex nail cross-section & material tables (bit-identical to per-frame trig/pow)
-    private class StaticNailTable(isThumb: Boolean) {
+    private class StaticNailTable(isThumb: Boolean, astra: Boolean = false) {
         val rowS = FloatArray(NAIL_ROWS)
-        val rowRadScale = FloatArray(NAIL_ROWS)
-        val rowRadialW = FloatArray(NAIL_ROWS)
-        val rowFwdW = FloatArray(NAIL_ROWS)
-        val rowShaftFlat = FloatArray(NAIL_ROWS)
+        // Per vertex, because the Astra cuticle and free edge curve across the plate.
+        val along = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val radScale = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val radialW = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val fwdW = FloatArray(NAIL_ROWS * NAIL_COLS)
+        val shaftFlat = FloatArray(NAIL_ROWS * NAIL_COLS)
         val cosPhi = FloatArray(NAIL_ROWS * NAIL_COLS)
         val sinPhi = FloatArray(NAIL_ROWS * NAIL_COLS)
         val shapedCos = FloatArray(NAIL_ROWS * NAIL_COLS)
@@ -308,21 +326,15 @@ internal object BlossomUpperBodyBuilder {
         val uAttr = FloatArray(NAIL_ROWS * NAIL_COLS)
 
         init {
-            val nailArcHalf = if (isThumb) 0.335f * PI.toFloat() else 0.285f * PI.toFloat()
+            val nailArcHalf = (if (astra) (if (isThumb) 0.300f else 0.272f) else if (isThumb) 0.335f else 0.285f) * PI.toFloat()
+            val (nailStart, nailEnd) = nailSpan(isThumb, astra)
             for (r in 0 until NAIL_ROWS) {
                 val v = r.toFloat() / (NAIL_ROWS - 1)
-                val s = if (isThumb) 0.762f + v * 0.194f else 0.778f + v * 0.184f
-                val (radScale, tipAngle) = fingerRadiusProfile(s, isThumb)
-                rowS[r] = s
-                rowRadScale[r] = radScale
-                rowRadialW[r] = cos(tipAngle * 0.58f)
-                rowFwdW[r] = sin(tipAngle * 0.58f)
-                val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
-                rowShaftFlat[r] = 1f - 0.052f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
+                rowS[r] = nailStart + v * (nailEnd - nailStart)
                 // Graceful slightly tapered oval-almond nail plate silhouette (snug cuticle base -> gentle free-edge taper)
                 val vCentered = v * 2f - 1f
                 val cuticleNarrow = 1f - 0.14f * (1f - smoothStep(0f, 0.26f, v))
-                val tipTaper = 1f - 0.20f * smoothStep(0.66f, 1.0f, v)
+                val tipTaper = 1f - (if (astra) 0.08f else 0.20f) * smoothStep(0.66f, 1.0f, v)
                 val almondWidth = sqrt((1f - vCentered * vCentered * 0.36f).coerceAtLeast(0.30f)) * cuticleNarrow * tipTaper
                 val sinV = sin(v * PI.toFloat()).coerceAtLeast(0.14f)
                 val longArch = sin(v * PI.toFloat())
@@ -330,12 +342,21 @@ internal object BlossomUpperBodyBuilder {
                 for (c in 0 until NAIL_COLS) {
                     val u = c.toFloat() / (NAIL_COLS - 1)
                     val uCentered = u * 2f - 1f
+                    val s = rowS[r] + (if (astra) uCentered * uCentered *
+                        (ASTRA_CUTICLE_CURVE * (1f - v) * (1f - v) - ASTRA_NAIL_TIP_CURVE * v * v) else 0f)
+                    val (scale, tipAngle) = fingerRadiusProfile(s, isThumb, astra)
+                    val sectionW = smoothStep(0.08f, 0.24f, s) * (1f - smoothStep(0.84f, 0.96f, s))
                     val phi = (PI.toFloat() * 0.5f) - uCentered * nailArcHalf * almondWidth
                     val cp = cos(phi)
                     val sp = sin(phi)
                     val cSign = if (cp >= 0f) 1f else -1f
                     val sqCos = cSign * Math.pow(abs(cp).toDouble().coerceAtLeast(1e-5), 0.92).toFloat()
                     val idx = r * NAIL_COLS + c
+                    along[idx] = s - rowS[r]
+                    radScale[idx] = scale
+                    radialW[idx] = cos(tipAngle * 0.58f)
+                    fwdW[idx] = sin(tipAngle * 0.58f)
+                    shaftFlat[idx] = 1f - 0.052f * sectionW * (1f - smoothStep(0.72f, 0.86f, s))
                     cosPhi[idx] = cp
                     sinPhi[idx] = sp
                     shapedCos[idx] = cp * (1f - 0.36f * sectionW) + sqCos * (0.36f * sectionW)
@@ -352,6 +373,8 @@ internal object BlossomUpperBodyBuilder {
 
     private val NAIL_TABLE_THUMB by lazy { StaticNailTable(isThumb = true) }
     private val NAIL_TABLE_FINGER by lazy { StaticNailTable(isThumb = false) }
+    private val ASTRA_NAIL_TABLE_THUMB by lazy { StaticNailTable(isThumb = true, astra = true) }
+    private val ASTRA_NAIL_TABLE_FINGER by lazy { StaticNailTable(isThumb = false, astra = true) }
 
     // Per-thread cache of rest-hand-space finger & fingernail geometry keyed by (flex, floorClampW).
     // Eliminates ~4,500 body-SDF normal evaluations + spine integrations per frame whenever finger flex is steady!
@@ -366,6 +389,7 @@ internal object BlossomUpperBodyBuilder {
         val fingerValid = BooleanArray(totalFingers)
         val astraFinger = BooleanArray(totalFingers)
         val nailValid = BooleanArray(totalFingers)
+        val astraNail = BooleanArray(totalFingers)
         val lastFingerFlex = arrayOfNulls<BlossomArmIkRig.FingerFlexPose>(totalFingers)
         val lastFingerFloorClampW = FloatArray(totalFingers) { Float.NaN }
         val lastNailFlex = arrayOfNulls<BlossomArmIkRig.FingerFlexPose>(totalFingers)
@@ -520,7 +544,7 @@ internal object BlossomUpperBodyBuilder {
         return tipStart + sin(rad) * (1f - tipStart)
     }
 
-    internal fun fingerRadiusProfile(s: Float, isThumb: Boolean = false): Pair<Float, Float> {
+    internal fun fingerRadiusProfile(s: Float, isThumb: Boolean = false, astra: Boolean = false): Pair<Float, Float> {
         // True plump hemispherical rounded human fingertip dome (never pointy/cone-tipped!)
         val tipStart = fingerTipStartS(isThumb)
         val tipAngle: Float
@@ -544,7 +568,21 @@ internal object BlossomUpperBodyBuilder {
             (1f + 0.16f * (1f - smoothStep(0f, 0.22f, s))) * rootCapTuck
         }
         val distalTaper = 1f - (if (isThumb) 0.180f else 0.245f) * smoothStep(0.14f, 0.88f, s)
-        val jointProfile = if (isThumb) {
+        val jointProfile = if (astra) {
+            // Low, broad joints on nearly straight shafts. Each swelling spans the whole
+            // knuckle, so the outline does not read as a string of beads.
+            if (isThumb) {
+                (1f - 0.022f * exp(-((s - 0.36f) / 0.115f).let { it * it })) *
+                    (1f + 0.046f * exp(-((s - 0.58f) / 0.078f).let { it * it })) *
+                    (1f + 0.082f * exp(-((s - 0.83f) / 0.105f).let { it * it }))
+            } else {
+                (1f - 0.022f * exp(-((s - 0.30f) / 0.100f).let { it * it })) *
+                    (1f - 0.020f * exp(-((s - 0.63f) / 0.070f).let { it * it })) *
+                    (1f + 0.046f * exp(-((s - 0.48f) / 0.070f).let { it * it })) *
+                    (1f + 0.024f * exp(-((s - 0.75f) / 0.055f).let { it * it })) *
+                    (1f + 0.074f * exp(-((s - 0.865f) / 0.090f).let { it * it }))
+            }
+        } else if (isThumb) {
             // Sculpted thumb IP condyle at s=0.58 + sleek proximal phalanx waist + plump opposable thumbpad
             val proxWaist = 1f - 0.056f * exp(-((s - 0.36f) / 0.088f).let { it * it })
             val ipJoint = 1f + 0.106f * exp(-((s - 0.58f) / 0.054f).let { it * it })
@@ -649,7 +687,10 @@ internal object BlossomUpperBodyBuilder {
                         (0.024f * smoothStep(0.12f, 0.94f, cosPhi) +
                             0.016f * smoothStep(-0.18f, -0.94f, cosPhi)) * distalEnv
                     } else 0f
-                    val knuckleSlantY = baseKnuckleSlantY + relaxedKnuckleRoundY
+                    // Carry the little-finger side on past the pinky's first ring, as the palm does under the
+                    // other three. It used to close level with that ring and leave the finger's open end showing.
+                    val pinkyReach = if (astra) ASTRA_PINKY_REACH * smoothStep(0.52f, 0.88f, s) * smoothStep(0.16f, 0.86f, cosPhi) else 0f
+                    val knuckleSlantY = baseKnuckleSlantY + relaxedKnuckleRoundY - pinkyReach
                     if (relaxedKnuckleOutline) {
                         // Gentle transverse metacarpal arch softening the back-of-hand silhouette near the knuckles
                         localZ += 0.008f * (1f - cosPhi * cosPhi) * smoothStep(0.50f, 0.88f, s) * (1f - capT)
@@ -674,7 +715,14 @@ internal object BlossomUpperBodyBuilder {
                     localLat -= 0.022f * smoothBell(s, 0.39f, 0.70f, 0.20f) * smoothStep(0.18f, 0.96f, cosPhi)
                     // Then run it on into the pinky's outer side: it stood ~5 mm proud of the pinky where the finger
                     // starts and dropped inside it a little further on, a ledge at the pinky's root.
-                    localLat -= PINKY_EDGE_TAPER * smoothStep(0.60f, 0.86f, s) * smoothStep(0.40f, 0.95f, cosPhi)
+                    val edgeTaper = if (astra) ASTRA_PINKY_EDGE_TAPER else PINKY_EDGE_TAPER
+                    localLat -= edgeTaper * smoothStep(0.60f, 0.86f, s) * smoothStep(0.40f, 0.95f, cosPhi)
+                    if (astra) {
+                        localLat -= 0.016f * smoothBell(s, 0.55f, 0.68f, 0.14f) * smoothStep(0.30f, 0.95f, cosPhi)
+                        // Meet the outer sides of the pinky and index finger along their length, not at an angle.
+                        localLat -= 0.0305f * exp(-((s - 0.753f) / 0.073f).let { it * it }) * smoothStep(0.40f, 0.95f, cosPhi)
+                        localLat += 0.018f * exp(-((s - 0.765f) / 0.058f).let { it * it }) * smoothStep(-0.35f, -0.95f, cosPhi)
+                    }
 
                     // 3. Sculpted Hypothenar heel pad (ulnar-palmar border) & distal metacarpal ball
                     val hypoS = exp(-((s - 0.40f) / 0.22f).let { it * it })
@@ -1054,7 +1102,7 @@ internal object BlossomUpperBodyBuilder {
             }
         }
         updateArticulatedHandsInternal(handsMesh, leftSol, rightSol, relaxedHands, flexArr, astraHands)
-        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands, commitNails, flexArr)
+        updateArticulatedFingernailsInternal(nailsMesh, leftSol, rightSol, relaxedHands, commitNails, flexArr, astraHands)
     }
 
     private fun updateArticulatedHandsInternal(
@@ -1100,9 +1148,11 @@ internal object BlossomUpperBodyBuilder {
                     val invRZ = 1f / spec.rZ
                     val bendBoost = 1f + 0.60f * (abs(flex.pipFlexRad) / 1.4f).coerceIn(0f, 1f)
                     val bendWrinkleDamp = 1.0f - 0.35f * (bendBoost - 1.0f).coerceIn(0f, 0.6f)
+                    val jointRelief = if (astraHands) 0.35f else 1f
+                    val (nailStart, nailEnd) = nailSpan(spec.isThumb, astraHands)
                     for (r in 0 until rows) {
                         val s = fingerRowParameterS(r, rows, spec.isThumb)
-                        val (radScale, tipAngle) = fingerRadiusProfile(s, spec.isThumb)
+                        val (radScale, tipAngle) = fingerRadiusProfile(s, spec.isThumb, astraHands)
                         val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
                         val radialW = cos(tipAngle)
                         val fwdW = sin(tipAngle)
@@ -1146,9 +1196,9 @@ internal object BlossomUpperBodyBuilder {
                                 0.0054f * exp(-((s - 0.875f) / 0.082f).let { it * it })
                         }
                         // Lateral condylar flare at PIP & DIP (bony collateral prominence without thickening shaft)
-                        val latCondyleFlare = 1f + (0.042f * pipCrease + 0.028f * dipCrease)
-                        val nailBellS = smoothBell(s, 0.78f, 0.955f, 0.036f)
-                        val cuticleRimS = exp(-((s - 0.768f) / 0.015f).let { it * it })
+                        val latCondyleFlare = 1f + (0.042f * pipCrease + 0.028f * dipCrease) * jointRelief
+                        val rowNailBell = smoothBell(s, 0.78f, 0.955f, 0.036f)
+                        val rowCuticleRim = exp(-((s - 0.768f) / 0.015f).let { it * it })
                         val rowInterAoScale = 0.24f * (1f - smoothStep(0.08f, 0.62f, s))
                         val rowTipBlushScale = smoothStep(0.66f, 0.96f, s)
                         val rowKnuckleDorsAo = 0.115f * pipCrease + 0.088f * dipCrease + 0.060f * pipWrinklePair + 0.044f * dipWrinklePair
@@ -1167,6 +1217,16 @@ internal object BlossomUpperBodyBuilder {
                             val cosPhi = FINGER_COS_PHI[c]
                             val sinPhi = FINGER_SIN_PHI[c]
                             val absCosPhi = abs(cosPhi)
+
+                            // The Astra bed follows its shorter plate and curved cuticle.
+                            var nailBellS = rowNailBell
+                            var cuticleRimS = rowCuticleRim
+                            if (astraHands) {
+                                val across = (absCosPhi / 0.76f).coerceAtMost(1f)
+                                val cuticle = nailStart + ASTRA_CUTICLE_CURVE * across * across
+                                nailBellS = if (s > 0.72f) smoothBell(s, cuticle, nailEnd - 0.006f, 0.032f) else 0f
+                                cuticleRimS = if (s > 0.72f) exp(-((s - cuticle + 0.012f) / 0.017f).let { it * it }) else 0f
+                            }
 
                             // Recessed dorsal nail bed framed by soft raised lateral nail walls (paronychia) & proximal cuticle lip (eponychium)
                             val nailMask = nailBellS * smoothStep(0.48f, 0.92f, sinPhi) *
@@ -1196,7 +1256,7 @@ internal object BlossomUpperBodyBuilder {
                                     bendWrinkleDamp * smoothStep(0.32f, 0.92f, sinPhi) *
                                     (1f - smoothStep(0.54f, 0.88f, absCosPhi))
                                 localDors = localDors * shaftFlat +
-                                    (0.0068f * pipCrease * bendBoost + 0.0044f * dipCrease * bendBoost) * sinPhi +
+                                    (0.0068f * pipCrease * bendBoost + 0.0044f * dipCrease * bendBoost) * sinPhi * (0.4f + 0.6f * jointRelief) +
                                     knuckleCreaseDip
                             }
 
@@ -1352,7 +1412,8 @@ internal object BlossomUpperBodyBuilder {
         rightSol: BlossomArmIkRig.SideArmIkSolution,
         relaxedHands: Boolean = false,
         commitNails: Boolean = true,
-        preResolvedFlex: Array<BlossomArmIkRig.FingerFlexPose?>? = null
+        preResolvedFlex: Array<BlossomArmIkRig.FingerFlexPose?>? = null,
+        astraHands: Boolean = false
     ) {
         val nailCols = NAIL_COLS
         val nailRows = NAIL_ROWS
@@ -1363,8 +1424,8 @@ internal object BlossomUpperBodyBuilder {
         val restData = cache.nailRestData
         val digitFloats = cache.nailStrideFloats
         val tmp6 = cache.tmp6
-        val thumbTable = NAIL_TABLE_THUMB
-        val fingerTable = NAIL_TABLE_FINGER
+        val thumbTable = if (astraHands) ASTRA_NAIL_TABLE_THUMB else NAIL_TABLE_THUMB
+        val fingerTable = if (astraHands) ASTRA_NAIL_TABLE_FINGER else NAIL_TABLE_FINGER
 
         var nailIdx = 0
         for (sideIdx in 0..1) {
@@ -1378,20 +1439,15 @@ internal object BlossomUpperBodyBuilder {
                     ?: BlossomArmIkRig.resolveLocalFingerFlexWithThighClearance(specIdx, side, sol, relaxedHands)
                 val digitBaseFloat = nailIdx * digitFloats
 
-                val needRebuildRest = !cache.nailValid[nailIdx] || cache.lastNailFlex[nailIdx] != flex
+                val needRebuildRest = !cache.nailValid[nailIdx] || cache.astraNail[nailIdx] != astraHands ||
+                    cache.lastNailFlex[nailIdx] != flex
                 if (needRebuildRest) {
                     val tbl = if (spec.isThumb) thumbTable else fingerTable
                     val invRLat = 1f / spec.rLat
                     val invRZ = 1f / spec.rZ
+                    val digitLength = spec.length + if (spec.isThumb) 0.105f else 0.125f
                     for (r in 0 until nailRows) {
-                        val s = tbl.rowS[r]
-                        val radScale = tbl.rowRadScale[r]
-                        val spine = evaluateArticulatedFingerSpine(spec, side, s, flex)
-                        val radOverRLat = tbl.rowRadialW[r] * invRLat
-                        val radOverRZ = tbl.rowRadialW[r] * invRZ
-                        val fwdOverRLat = tbl.rowFwdW[r] * invRLat
-                        val latRad = spec.rLat * radScale
-                        val dorsRadFlat = spec.rZ * radScale * tbl.rowShaftFlat[r]
+                        val spine = evaluateArticulatedFingerSpine(spec, side, tbl.rowS[r], flex)
                         val tblRowBase = r * nailCols
                         val outRowBase = digitBaseFloat + tblRowBase * stride
 
@@ -1399,22 +1455,25 @@ internal object BlossomUpperBodyBuilder {
                             val tIdx = tblRowBase + c
                             val cp = tbl.cosPhi[tIdx]
                             val sp = tbl.sinPhi[tIdx]
-                            val cW = cp * radOverRLat
-                            val sW = sp * radOverRZ
+                            val cW = cp * (tbl.radialW[tIdx] * invRLat)
+                            val sW = sp * (tbl.radialW[tIdx] * invRZ)
+                            val fwdOverRLat = tbl.fwdW[tIdx] * invRLat
                             var nx = spine.latX * cW + spine.dorsX * sW + spine.tanX * fwdOverRLat
                             var ny = spine.latY * cW + spine.dorsY * sW + spine.tanY * fwdOverRLat
                             var nz = spine.latZ * cW + spine.dorsZ * sW + spine.tanZ * fwdOverRLat
                             val invNLen = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                             nx *= invNLen; ny *= invNLen; nz *= invNLen
 
+                            // The plate lies past the last joint, so the bone is straight under it.
+                            val fwd = tbl.along[tIdx] * digitLength
                             val plateLift = tbl.plateLift[tIdx]
-                            val localLat = latRad * tbl.shapedCos[tIdx]
-                            val localDors = dorsRadFlat * sp
+                            val localLat = spec.rLat * tbl.radScale[tIdx] * tbl.shapedCos[tIdx]
+                            val localDors = spec.rZ * tbl.radScale[tIdx] * tbl.shaftFlat[tIdx] * sp
 
                             val rIdx = outRowBase + c * stride
-                            restData[rIdx] = spine.cx + spine.latX * localLat + spine.dorsX * localDors + nx * plateLift
-                            restData[rIdx + 1] = spine.cy + spine.latY * localLat + spine.dorsY * localDors + ny * plateLift
-                            restData[rIdx + 2] = spine.cz + spine.latZ * localLat + spine.dorsZ * localDors + nz * plateLift
+                            restData[rIdx] = spine.cx + spine.tanX * fwd + spine.latX * localLat + spine.dorsX * localDors + nx * plateLift
+                            restData[rIdx + 1] = spine.cy + spine.tanY * fwd + spine.latY * localLat + spine.dorsY * localDors + ny * plateLift
+                            restData[rIdx + 2] = spine.cz + spine.tanZ * fwd + spine.latZ * localLat + spine.dorsZ * localDors + nz * plateLift
                             restData[rIdx + 3] = nx; restData[rIdx + 4] = ny; restData[rIdx + 5] = nz
                             restData[rIdx + 6] = tbl.vAttr[tIdx]
                             restData[rIdx + 7] = tbl.uAttr[tIdx]
@@ -1423,6 +1482,7 @@ internal object BlossomUpperBodyBuilder {
                         }
                     }
                     cache.nailValid[nailIdx] = true
+                    cache.astraNail[nailIdx] = astraHands
                     cache.lastNailFlex[nailIdx] = flex
                 }
 
@@ -1531,37 +1591,42 @@ internal object BlossomUpperBodyBuilder {
                 val latX = side * cos(spec.yawOut)
                 val latY = sin(spec.yawOut)
 
+                val (nailStart, nailEnd) = BlossomSdfBodyBuilder.toenailSpan(isHallux)
+                val toeArcHalf = (if (isHallux) 0.290f else 0.262f) * PI.toFloat()
+
                 for (r in 0 until nailRows) {
                     val v = r.toFloat() / (nailRows - 1)
-                    // Natural short broad toenails sitting flush on distal toe dorsal bed
-                    val s = if (isHallux) 0.61f + v * 0.29f else 0.665f + v * 0.225f
-
-                    // Match shared hemispherical rounded toe profile so toenails stay 100% flush with distal tips
-                    val (radScale, tipAngle) = BlossomSdfBodyBuilder.toeRadiusProfile(s, spec, isHallux)
-
-                    val along = -0.095f + s * (spec.length + 0.095f)
-                    val curlZ = spec.archLift * sin(s * PI.toFloat()) -
-                        (if (isHallux) 0.018f else 0.030f) * smoothStep(0.42f, 0.94f, s)
-                    val medialCurve = -0.022f * smoothStep(0.28f, 1.0f, s) * when (specIdx) {
-                        0 -> 0.10f
-                        1 -> 0.32f
-                        2 -> 0.58f
-                        3 -> 0.85f
-                        else -> 1.15f
-                    }
-
-                    val cx = side * spec.rootAx + fwdX * along + latX * medialCurve
-                    val cy = spec.rootY + fwdY * along + latY * medialCurve
-                    val cz = spec.rootZ + curlZ
-
                     val vCentered = v * 2f - 1f
                     // Real toenails are gently squared-oval (especially hallux) rather than narrow points
-                    val toePlateWidth = sqrt((1f - vCentered * vCentered * (if (isHallux) 0.16f else 0.24f)).coerceAtLeast(0.45f))
-                    val toeArcHalf = if (isHallux) 0.36f * PI.toFloat() else 0.30f * PI.toFloat()
+                    val toePlateWidth = sqrt((1f - vCentered * vCentered * (if (isHallux) 0.16f else 0.24f)).coerceAtLeast(0.45f)) *
+                        (1f - 0.10f * (1f - smoothStep(0f, 0.28f, v)))
 
                     for (c in 0 until nailCols) {
                         val u = c.toFloat() / (nailCols - 1)
                         val uCentered = u * 2f - 1f
+                        // Curved cuticle and a barely rounded free edge, as on the fingernails
+                        val s = nailStart + v * (nailEnd - nailStart) +
+                            BlossomSdfBodyBuilder.toenailCuticleCurve(uCentered) * (1f - v) * (1f - v) -
+                            0.012f * uCentered * uCentered * v * v
+
+                        // Match shared hemispherical rounded toe profile so toenails stay 100% flush with distal tips
+                        val (radScale, tipAngle) = BlossomSdfBodyBuilder.toeRadiusProfile(s, spec, isHallux)
+
+                        val along = -0.095f + s * (spec.length + 0.095f)
+                        val curlZ = spec.archLift * sin(s * PI.toFloat()) -
+                            (if (isHallux) 0.018f else 0.030f) * smoothStep(0.42f, 0.94f, s)
+                        val medialCurve = -0.022f * smoothStep(0.28f, 1.0f, s) * when (specIdx) {
+                            0 -> 0.10f
+                            1 -> 0.32f
+                            2 -> 0.58f
+                            3 -> 0.85f
+                            else -> 1.15f
+                        }
+
+                        val cx = side * spec.rootAx + fwdX * along + latX * medialCurve
+                        val cy = spec.rootY + fwdY * along + latY * medialCurve
+                        val cz = spec.rootZ + curlZ
+
                         val phi = (PI.toFloat() * 0.5f) - uCentered * toeArcHalf * toePlateWidth
                         val cosP = cos(phi)
                         val sinP = sin(phi)

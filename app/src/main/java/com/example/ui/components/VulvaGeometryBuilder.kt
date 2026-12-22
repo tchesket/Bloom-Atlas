@@ -2472,7 +2472,7 @@ class VulvaAnatomySceneMesh(
             val feetChanged = state.astra.feet != (footContours != null)
             if (feetChanged) {
                 if (state.astra.feet) {
-                    footContours = AstraFootContours(blossomLegSkinCache)
+                    footContours = AstraFootContours(blossomLegSkinCache, blossomBodyMesh)
                 } else {
                     footContours?.restore(blossomLegSkinCache)
                     footContours = null

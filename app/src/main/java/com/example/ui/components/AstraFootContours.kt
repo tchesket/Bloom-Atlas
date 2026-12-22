@@ -8,7 +8,7 @@ import kotlin.math.sqrt
  * Both leg solvers start from these same packed rest positions and normals.
  * Save only the forefoot and toes so a toggle can restore them even mid-pose.
  */
-internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache) {
+internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache, mesh: DynamicGlMesh) {
     private val toes = cache.toesBasePosNorm.copyOf()
     private val offsets = cache.bodyVertIndices.indices.filter { cache.bodyBasePosNorm[it * 6 + 1] < -4.74f }
     private val original = FloatArray(offsets.size * 6)
@@ -35,8 +35,10 @@ internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache) {
                 setNormal(body, i, body[i + 3] + nz * slope * dx, body[i + 4] - nz * slope, nz)
             }
             body[i + 1] += 0.036f * t * t
+            tuckForefootEdges(body, i)
             blendForefoot(body, i, t)
         }
+        smoothForefoot(cache, mesh)
 
         val data = cache.toesBasePosNorm
         val specs = BlossomSdfBodyBuilder.BLOSSOM_TOE_SPECS
@@ -52,18 +54,87 @@ internal class AstraFootContours(cache: BlossomSdfBodyBuilder.LegSkinCache) {
                 // existing toe before the nail bed. Keep web valleys distinct.
                 val t = ((0.64f - s) / 0.38f).coerceIn(0f, 1f)
                 val root = t * t * (3f - 2f * t)
+                // Close the open first rings inside the foot. The little toe's used to show at its outer edge.
+                val narrow = (if (index == 4) 0.62f else 0.42f) * (1f - ease(s / (if (index == 4) 0.40f else 0.27f)))
+                val first = (digit * rows + r) * cols * 6
+                val middle = 0.5f * (data[first] + data[first + (cols - 1) / 2 * 6])
+                val height = 0.5f * (data[first + 2] + data[first + (cols - 1) / 2 * 6 + 2])
                 for (c in 0 until cols) {
                     val i = ((digit * rows + r) * cols + c) * 6
                     val nx = data[i + 3]
                     val nz = data[i + 5]
                     val top = nz.coerceAtLeast(0f)
                     val rise = (if (index == 0) 0.023f else 0.027f) * root * (s * 5f).coerceAtMost(1f)
-                    data[i] += nx * 0.007f * root
+                    data[i] += nx * 0.007f * root + (middle - data[i]) * narrow
+                    if (index == 4) data[i + 2] += (height - data[i + 2]) * narrow
                     data[i + 2] += rise * (0.24f + 0.76f * top)
                     blendForefoot(data, i, root)
                 }
             }
         }
+    }
+
+    /**
+     * Narrow the forefoot to the sides of the big and little toes, and draw its outer front back so the
+     * two outer toes show more than their nails.
+     */
+    private fun tuckForefootEdges(body: FloatArray, i: Int) {
+        val x = abs(body[i])
+        val y = body[i + 1]
+        val side = if (body[i] < 0f) -1f else 1f
+        if (x > 2.06f) {
+            // Only a little until the toe's buried base is behind us, or that base shows along the side.
+            val narrow = 0.10f * ease((-y - 4.87f) / 0.10f) + 0.20f * ease((-y - 4.99f) / 0.10f)
+            body[i] = side * (2.06f + (x - 2.06f) * (1f - narrow))
+        } else if (x < 1.67f) {
+            body[i] = side * (1.67f - (1.67f - x) * (1f - 0.36f * ease((-y - 5.08f) / 0.19f)))
+        }
+        // The sole keeps its reach and goes on covering the toe from below.
+        val above = 0.25f + 0.75f * ease((body[i + 2] + 1.065f) / 0.07f)
+        body[i + 1] = y + 0.082f * above * ease((x - 1.94f) / 0.17f) * ease((-y - 4.92f) / 0.20f)
+    }
+
+    /** Round off the coarse facets around the ball of the foot by averaging each vertex with its neighbours. */
+    private fun smoothForefoot(cache: BlossomSdfBodyBuilder.LegSkinCache, mesh: DynamicGlMesh) {
+        val body = cache.bodyBasePosNorm
+        val slot = HashMap<Int, Int>()
+        for (vertex in offsets) slot[cache.bodyVertIndices[vertex]] = vertex
+        val rings = HashMap<Int, MutableSet<Int>>()
+        fun index(i: Int) = mesh.intIndexBuffer?.get(i) ?: (mesh.indexBuffer.get(i).toInt() and 65535)
+        for (i in 0 until mesh.indexCount step 3) {
+            val a = slot[index(i)] ?: continue
+            val b = slot[index(i + 1)] ?: continue
+            val c = slot[index(i + 2)] ?: continue
+            rings.getOrPut(a) { linkedSetOf() }.apply { add(b); add(c) }
+            rings.getOrPut(b) { linkedSetOf() }.apply { add(a); add(c) }
+            rings.getOrPut(c) { linkedSetOf() }.apply { add(a); add(b) }
+        }
+        val weight = rings.keys.associateWith { 0.62f * ease((-body[it * 6 + 1] - 4.86f) / 0.14f) }
+        val next = HashMap<Int, FloatArray>()
+        // Each inward pass is followed by a weaker outward one, so the foot loses facets but little size.
+        for (step in floatArrayOf(1f, -0.55f, 1f, -0.55f, 1f, -0.55f, 1f, -0.45f)) {
+            for ((v, ring) in rings) {
+                val w = weight.getValue(v)
+                if (w <= 0f) continue
+                // The sole has the largest facets and shows on all fours, so it gets little of its size back.
+                val pass = if (step < 0f) step * (0.15f + 0.85f * ease((body[v * 6 + 2] + 1.06f) / 0.08f)) else step
+                val mean = FloatArray(6)
+                for (n in ring) for (k in 0 until 6) mean[k] += body[n * 6 + k] / ring.size
+                next[v] = FloatArray(6) { k ->
+                    val here = body[v * 6 + k]
+                    here + (mean[k] - here) * w * (if (k < 3) pass else pass.coerceAtLeast(0f))
+                }
+            }
+            for ((v, value) in next) {
+                value.copyInto(body, v * 6)
+                setNormal(body, v * 6, value[3], value[4], value[5])
+            }
+        }
+    }
+
+    private fun ease(value: Float): Float {
+        val t = value.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun blendForefoot(data: FloatArray, i: Int, weight: Float) {
