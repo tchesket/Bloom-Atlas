@@ -11,8 +11,6 @@ internal object AllFoursPelvis {
     const val PITCH = 0.9599311f
     const val REACH = 1.445f
     const val LIFT = 0.23f
-    /** Forward shift of the buttocks and vulva (shader: the last D term in alignPelvis). */
-    const val SLIM = 0.20f
     private const val C = BlossomBodyBuilder.ALL_FOURS_FWD_Y
     private const val S = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
     private val ca = cos(PITCH)
@@ -22,8 +20,8 @@ internal object AllFoursPelvis {
     val axisY = ca*C - sa*S
     val axisZ = -sa*C - ca*S
 
-    fun mountY(y: Float, z: Float) = ca*y - sa*z - C*(REACH - SLIM) - S*LIFT
-    fun mountZ(y: Float, z: Float) = sa*y + ca*z + S*(REACH - SLIM) - C*LIFT
+    fun mountY(y: Float, z: Float) = ca*y - sa*z - C*REACH - S*LIFT
+    fun mountZ(y: Float, z: Float) = sa*y + ca*z + S*REACH - C*LIFT
 
     private fun ramp(x: Float, a: Float, b: Float): Float {
         val t = ((x-a)/(b-a)).coerceIn(0f, 1f)
@@ -80,9 +78,7 @@ internal object AllFoursPelvis {
         val medial = ramp(ax, 0.08f, 0.56f) * ramp(ax, 1.23f, 0.70f) *
             ramp(height, -0.80f, -0.12f) * ramp(height, 1.51f, 0.83f) * ramp(rear, -0.76f, 0.105f)
         val leg = (0.16f + 0.215f*ramp(height, 0.49f, -0.58f)) * ramp(ax, 0.27f, 1.17f)
-        // Placed on the rolled coordinate u so the roll and the advance compose without
-        // folding the inner thigh beside the vulva (same as the shader).
-        val frontThighAdv = ramp(u, 0.22f, 0.60f) * ramp(height, 0.15f, -0.35f) * ramp(rear, 0.48f, -0.15f)
+        val frontThighAdv = ramp(ax, 0.30f, 0.78f) * ramp(height, 0.15f, -0.35f) * ramp(rear, 0.48f, -0.15f)
         rear += (advance + medial*(arc - advance) - leg) * ramp(ax, 2.26f, 0.42f) *
             ramp(rear, -1.55f, -0.05f) * ramp(rear, 2.7f, 1.98f) *
             ramp(height, 2.15f, 0.84f) * ramp(height, -1.91f, -0.30f) * (1f - frontThighAdv)
@@ -102,10 +98,6 @@ internal object AllFoursPelvis {
         // Straighten the back of the thigh from the buttock crease to the knee.
         rear += ramp(ax, 0.30f, 0.50f) * ramp(rear, 0.0f, 1.0f) *
             (-0.18f*bell((height+0.85f)/0.35f) + 0.22f*bell((height+1.75f)/0.45f))
-        // Bring the buttocks, vulva and anus forward so the back of the hips runs almost
-        // straight into the back of the thigh. The vulva sits in the full shift, so the
-        // canal mount carries the same SLIM.
-        rear -= SLIM * ramp(height, -0.95f, 0.15f) * ramp(rear, 0.0f, 1.0f)
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
         val lateral = ax + edge*(u - ax)
         rear = d + edge*(rear - d)

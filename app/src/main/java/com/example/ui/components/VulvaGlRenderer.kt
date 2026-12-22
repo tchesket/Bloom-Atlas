@@ -3516,8 +3516,7 @@ class VulvaGlTextureView(
                 if (uAfWarp.w > 1.5) {
                     float c = cos(uAfWarp.x), s = sin(uAfWarp.x);
                     mat2 turn = mat2(c, s, -s, c);
-                    // 0.20 = AllFoursPelvis.SLIM, the forward shift the skin gets at the vulva.
-                    p.yz = turn * p.yz + mat2(-C,S,-S,-C) * vec2(uAfWarp.y - 0.20, uAfWarp.z);
+                    p.yz = turn * p.yz + mat2(-C,S,-S,-C) * uAfWarp.yz;
                     n.yz = turn * n.yz;
                     return;
                 }
@@ -3565,12 +3564,7 @@ class VulvaGlTextureView(
                 vec4 medial = afProduct(afBand(X,0.08,0.56,1.23,0.70), afWindow(H,-0.80,-0.12),
                     afWindow(H,1.51,0.83), afWindow(D,-0.76,0.105));
                 vec4 leg = afProduct(afValue(0.16)+0.215*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
-                // The front of the thigh stays put while the rest advances. Its edge is placed on the
-                // rolled coordinate U, not on X: measured on X, a neighbour that rolled less also
-                // advanced more, and the inner-thigh skin beside the vulva folded through itself (the
-                // flaps and pincers under the vulva). On U the roll and the advance compose and
-                // cannot cross. 0.22..0.60 on U is where 0.30..0.78 on X lands after the roll.
-                vec4 frontThighAdv = afProduct(afProduct(afWindow(U,0.22,0.60), afWindow(H,0.15,-0.35)), afWindow(D,0.48,-0.15));
+                vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.30,0.78), afWindow(H,0.15,-0.35)), afWindow(D,0.48,-0.15));
                 D += afProduct(afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
                     afBand(D,-1.55,-0.05,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30)), afValue(1.0)-frontThighAdv);
 
@@ -3588,13 +3582,6 @@ class VulvaGlTextureView(
                 // front of the thigh and the groin keep their shape.
                 D += afProduct(afProduct(afWindow(X,0.30,0.50), afWindow(D,0.0,1.0)),
                     -0.18*afBell(H,-0.85,0.35) + 0.22*afBell(H,-1.75,0.45));
-                // Bring the buttocks, and the vulva and anus between them, forward. From the side
-                // the back of the hips then runs almost straight from the buttock crest to the back
-                // of the thigh, as in the reference photos, instead of bulging far behind the thigh.
-                // Full above the vulva's lower edge, nothing below the buttock crease; only the back
-                // half moves, so the front of the hips and thighs keep their shape. The canal mount
-                // carries the same 0.20 (AllFoursPelvis.SLIM).
-                D -= 0.20*afProduct(afWindow(H,-0.95,0.15), afWindow(D,0.0,1.0));
                 U = X + afProduct(edge,U-X);
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);
