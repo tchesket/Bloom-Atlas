@@ -8,6 +8,7 @@ import com.example.ui.components.AllFoursPelvis
 import com.example.ui.components.AstraOptions
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomBodyBuilder
+import com.example.ui.components.BlossomButtPlugBuilder
 import com.example.ui.components.BlossomCameraProjector
 import com.example.ui.components.BlossomCanalToyBuilder
 import com.example.ui.components.BlossomLegIkRig
@@ -391,6 +392,52 @@ class BlossomAllFoursTest {
             val foot = hit(leg.ankle + leg.poseFoot.axisY * 0.86f)
             assertTrue("Side $side tucked $tucked got $foot", foot.isLowerLegFoot)
             assertTrue(foot.legExtendScreenDir.getDistance() > 0.01f)
+        }
+    }
+
+    @Test
+    fun toyGripsAreHitWhereTheyAreDrawnOnAllFours() {
+        // The plug and the canal toys go through the same warp as her body (the tucked-toe lift and
+        // the support bend), so the plug's base and a toy's outer end must be hit where they are drawn.
+        val aspect = 0.9f
+        val scene = VulvaAnatomySceneMesh()
+        for (tucked in listOf(false, true)) for (level in listOf(-1f, 0f, 1f)) {
+            val state = VulvaDeformationState(allFoursMode = true, toesTucked = tucked, supportLevel = level, showButtPlug = true,
+                canalToy = BlossomCanalToyBuilder.PENIS, canalToyInsert = BlossomCanalToyBuilder.PENIS_HOVER)
+            scene.update(state, includeLithotomyBody = true)
+            val plug = BlossomButtPlugBuilder.publishedAnchor!!
+            val toy = BlossomCanalToyBuilder.publishedAnchor!!
+            // A low rear view aimed between the two grips.
+            val cam = VulvaCamera3D(yawDeg = 0f, pitchDeg = -14f, zoom = 0.5f, targetX = 0f,
+                targetY = 0.5f * (plug.cy + toy.gripY), targetZ = 0.5f * (plug.cz + toy.gripZ), allFours = true)
+            val plain = BlossomCameraProjector(cam, aspect)
+            fun drawn(x: Float, y: Float, z: Float): Offset {
+                val p = BlossomArmIkRig.Vec3(x, y, z)
+                val q = AllFoursSupport.posed(if (tucked) AllFoursSupport.lifted(p) else p, level)
+                return plain.projectUnclamped(q.x, q.y, q.z)!!.toOffset()
+            }
+            // The centre of the screen points that hit, sampled on a grid around where the grip is drawn.
+            fun hitCentre(at: Offset, hits: (Offset) -> Boolean): Offset {
+                var n = 0
+                var sum = Offset.Zero
+                for (i in -60..60) for (j in -60..60) {
+                    val t = Offset(at.x + i * 0.004f, at.y + j * 0.004f)
+                    if (hits(t)) { n++; sum += t }
+                }
+                assertTrue("No hits near $at, tucked=$tucked, level=$level", n > 0)
+                return Offset(sum.x / n, sum.y / n)
+            }
+            val face = BlossomButtPlugBuilder.BASE_FACE_S
+            val base = drawn(plug.cx + plug.nx * face, plug.cy + plug.ny * face, plug.cz + plug.nz * face)
+            assertTrue("Plug base off screen at $base", base.x in 0f..1f && base.y in 0f..1f)
+            val plugHit = hitCentre(base) { BlossomTouchHitResolver.resolveButtPlugBaseTouch(it, cam, aspect, plug, state) != null }
+            assertTrue("Plug base hit area off by ${(plugHit - base).getDistance()}, tucked=$tucked, level=$level",
+                (plugHit - base).getDistance() < 0.004f)
+            val grip = drawn(toy.gripX, toy.gripY, toy.gripZ)
+            assertTrue("Toy grip off screen at $grip", grip.x in 0f..1f && grip.y in 0f..1f)
+            val toyHit = hitCentre(grip) { BlossomTouchHitResolver.resolveSpeculumGripTouch(it, cam, aspect, toy, state) != null }
+            assertTrue("Toy grip hit area off by ${(toyHit - grip).getDistance()}, tucked=$tucked, level=$level",
+                (toyHit - grip).getDistance() < 0.004f)
         }
     }
 

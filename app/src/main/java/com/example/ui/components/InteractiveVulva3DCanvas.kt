@@ -7562,7 +7562,7 @@ fun InteractiveVulva3DCanvas(
                                                 )
                                                 val plugTravel = if (showButtPlug) {
                                                     BlossomButtPlugBuilder.publishedAnchor?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                        BlossomTouchHitResolver.resolveButtPlugBaseTouch(rawScreen, liveCam, aspectLive, anchor, liveDeform)
                                                     }
                                                 } else {
                                                     null
@@ -7572,7 +7572,7 @@ fun InteractiveVulva3DCanvas(
                                                 ) {
                                                     // The speculum's handle end, or the vibrator's end or the tampon's string
                                                     (if (showSpeculum) BlossomSpeculumBuilder.publishedAnchor else BlossomCanalToyBuilder.publishedAnchor)?.let { anchor ->
-                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor)
+                                                        BlossomTouchHitResolver.resolveSpeculumGripTouch(rawScreen, liveCam, aspectLive, anchor, liveDeform)
                                                     }
                                                 } else {
                                                     null
