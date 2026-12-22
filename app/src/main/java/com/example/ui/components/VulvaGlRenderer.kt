@@ -5852,7 +5852,10 @@ class VulvaGlTextureView(
                     ? vec3(vBodyBindHole.x * 0.64, vBodyBindHole.y * 1.02 - 0.06, vBodyBindHole.z)
                     : vRestPos;
                 vec3 pelvicCoord = isBodyMeshBind ? bindPos : vRestPos;
-                float pelvicBindZGuard = isBodyMeshBind ? (1.0 - smoothstep(0.42, 0.68, bindPos.z)) : 1.0;
+                // Keep pelvic skin off the mons and off the lower back/outer buttocks (bind z < -0.95).
+                float pelvicBindZGuard = isBodyMeshBind
+                    ? (1.0 - smoothstep(0.42, 0.68, bindPos.z)) * smoothstep(-0.95, -0.55, bindPos.z)
+                    : 1.0;
 
                 float pelvicSkinZone = smoothstep(-1.32, -0.92, pelvicCoord.y) *
                                        (1.0 - smoothstep(0.92, 1.32, pelvicCoord.y)) *
