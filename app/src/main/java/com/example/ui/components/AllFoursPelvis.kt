@@ -155,7 +155,7 @@ internal object AllFoursPelvis {
         val contact = 0.043f * ramp(u, 0f, 0.11f) * ramp(u, 0.53f, 0.15f) *
             bell((height + 1.31f)/0.56f) * ramp(rear, -0.52f, 0.12f)
         // Round the two inside corners without moving the central mount.
-        val root = ramp(u, 0.095f, 0.26f) * ramp(u, 0.68f, 0.29f)
+        val root = ramp(u, 0.082f, 0.247f) * ramp(u, 0.68f, 0.29f)
         height -= 0.18f * root * ramp(height, -1.14f, -0.41f) * ramp(height, 0.38f, -0.045f) *
             ramp(rear, -0.55f, 0.46f) * ramp(rear, 1.63f, 1.22f)
 
@@ -163,12 +163,22 @@ internal object AllFoursPelvis {
         // thigh. Both offsets release before the planted knee.
         val trim = ramp(rear, -0.94f, 0.86f) * ramp(height, -2.04f, -1.02f)
         val waist = ramp(rear, -1.76f, -0.36f) * ramp(height, -2.55f, -0.32f)
-        val lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f))
+        var lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f))
         val inner = 0.14f * bell((height + 1.42f)/0.47f) * ramp(u, 1.0f, 0.70f)
         rear -= trim * (PROFILE_REACH - REACH + 0.14f*ramp(height, 0.77f, 1.67f)) +
             inner * ramp(rear, 0.52f, 1.18f)
         rear = d + edge*(rear - d)
         height = h + edge*(height - h)
+
+        // Match the vertex shader's inner-thigh arc at full closure.
+        // The incoming width controls how quickly it releases as the legs open.
+        val medialFit = ramp(height, -1.83f, -1.05f) * ramp(height, -0.06f, -0.47f) *
+            ramp(ax, 0.77f, 0.46f) * ramp(lateral, 0.02f, 0.15f) *
+            ramp(lateral, 0.56f, 0.25f) * ramp(rear, -0.16f, 0.40f) * ramp(rear, 1.24f, 1.0f)
+        val t = rear - 0.54f
+        val arcX = 0.192f + 0.035f*excess(-height, 0.46f, 0.26f) +
+            0.12f*t*t + 0.36f*excess(rear, 0.84f, 0.22f)
+        lateral += 0.96f * medialFit * (arcX - lateral)
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
     }
 }

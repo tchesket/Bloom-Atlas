@@ -3619,7 +3619,7 @@ class VulvaGlTextureView(
                     afWindow(U,1.54,0.94),afBand(D,-4.10,-3.04,-0.16,-1.06));
                 vec4 contact = 0.043*afProduct(afWindow(U,0.0,0.11),afWindow(U,0.53,0.15),
                     afBell(H,-1.31,0.56),afWindow(D,-0.52,0.12));
-                vec4 root = afBand(U,0.095,0.26,0.68,0.29);
+                vec4 root = afBand(U,0.082,0.247,0.68,0.29);
                 H -= 0.18*afProduct(root,afWindow(H,-1.14,-0.41),afWindow(H,0.38,-0.045),afBand(D,-0.55,0.46,1.63,1.22));
                 vec4 trim = afProduct(afWindow(D,-0.94,0.86),afWindow(H,-2.04,-1.02));
                 vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
@@ -3632,6 +3632,16 @@ class VulvaGlTextureView(
                     afProduct(inner,afWindow(D,0.52,1.18));
                 D = depth + afProduct(edge,D-depth);
                 H = height + afProduct(edge,H-height);
+
+                // The inner thigh doubles back in depth at full closure.
+                // Fit one arc across that bend, releasing toward the knee
+                // and as the original leg moves away from the center.
+                vec4 medialFit = afProduct(afBand(H,-1.83,-1.05,-0.06,-0.47),afWindow(X,0.77,0.46),
+                    afBand(U,0.02,0.15,0.56,0.25),afBand(D,-0.16,0.40,1.24,1.0));
+                vec4 t = D - afValue(0.54);
+                vec4 arcX = afValue(0.192) + 0.035*afExcess(-H,0.46,0.26) +
+                    0.12*afProduct(t,t) + 0.36*afExcess(D,0.84,0.22);
+                U += 0.96*afProduct(medialFit,arcX-U);
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);
