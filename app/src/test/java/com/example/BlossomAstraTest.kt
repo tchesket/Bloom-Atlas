@@ -105,7 +105,7 @@ class BlossomAstraTest {
             val result = snapshot(rest.copy(astra = options))
             assertEquals(changed.toSet(), result.keys.filterNot { result[it]!!.contentEquals(baseline[it]!!) }.toSet())
         }
-        checkSwitch(AstraOptions(hands = true), "palms", "hands")
+        checkSwitch(AstraOptions(hands = true), "palms", "hands", "nails")
         checkSwitch(AstraOptions(feet = true), "body", "toes")
         checkSwitch(AstraOptions(asymmetry = true), "chest")
         checkSwitch(AstraOptions(face = true), "head")
@@ -131,5 +131,28 @@ class BlossomAstraTest {
                 assertTrue("Invalid $name normal", abs(x * x + y * y + z * z - 1f) < 0.005f)
             }
         }
+    }
+
+    /** The skin swap for all fours used to overwrite the shaped soles, there and after lying back down. */
+    @Test fun footShapingSurvivesTurningOntoAllFoursAndBack() {
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val rest = VulvaDeformationState(astra = all)
+        val plain = rest.copy(astra = all.copy(feet = false))
+        fun VulvaAnatomySceneMesh.feet(state: VulvaDeformationState, picked: List<Int>? = null): Pair<List<Int>, List<Float>> {
+            update(state, includeLithotomyBody = true)
+            val data = blossomBodyMesh.vertexData
+            val vertices = picked ?: (0 until blossomBodyMesh.vertexCount).filter { data[it * stride + 1] < -4.70f }
+            return vertices to vertices.flatMap { v -> (0..5).map { data[v * stride + it] } }
+        }
+        val (vertices, shaped) = VulvaAnatomySceneMesh().feet(rest)
+        val unshaped = VulvaAnatomySceneMesh().feet(plain, vertices).second
+        val scene = VulvaAnatomySceneMesh()
+        scene.feet(rest)
+        val fours = scene.feet(rest.copy(allFoursMode = true), vertices).second
+        assertEquals("shape on all fours does not depend on how she got there",
+            VulvaAnatomySceneMesh().feet(rest.copy(allFoursMode = true), vertices).second, fours)
+        assertEquals("lying back down keeps the shaped feet", shaped, scene.feet(rest, vertices).second)
+        scene.feet(rest.copy(allFoursMode = true))
+        assertEquals("the switch still restores the plain feet", unshaped, scene.feet(plain, vertices).second)
     }
 }

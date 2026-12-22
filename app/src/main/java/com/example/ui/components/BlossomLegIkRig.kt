@@ -846,8 +846,12 @@ internal object BlossomLegIkRig {
         // A wider base puts the thighs on an outward slope. Keep the narrow end
         // of the control and solve both bone chains against the table as before.
         // Scale travel about neutral, preserving the input range and all saved presets.
+        // Narrow the neutral stance without moving either end of the control.
+        // A wider neutral splays the thighs, so the rear outline keeps widening
+        // below the buttocks.
         val travel = if (toesTucked) 1.50f else 1.20f
-        val supportedWidth = 1.56f + travel * spread * (1.14f - 0.84f * spread)
+        val q = spread / (if (spread < 0f) ALL_FOURS_MIN_LEG_SPREAD else ALL_FOURS_MAX_LEG_SPREAD)
+        val supportedWidth = 1.56f + travel * spread * (1.14f - 0.84f * spread) - 0.18f * (1f - q*q)
         val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(if (toesTucked) 0.65f else 0.74f, if (toesTucked) 2.27f else 2.13f)
         val kneeX = side * kneeAx
         // In the kneeling pose the hip rotates up with the pelvis. Place the

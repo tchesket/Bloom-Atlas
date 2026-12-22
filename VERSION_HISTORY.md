@@ -2,6 +2,33 @@
 
 > Bloom Atlas is very much a work in progress: every version below is a snapshot of ongoing work, not a finished release.
 
+## Unreleased
+
+- **Refined v84 hair (`BlossomCraniofacialV84HairBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - An under-fringe closes the V-shaped gaps above the brows, and short locks close the dark opening between fringe and temple. New locks are added last because each lock's jitter is keyed on its position in the list.
+  - Crown: the whorl's ends thin out strand by strand and slip under the hair around them; the highlight direction runs outward from the whorl instead of flipping near the top. Upper locks share one rounded shading form, so crossing locks no longer step in brightness.
+  - Lock roots start at uneven heights instead of in a straight edge. Warmer pigment: Honey Blonde no longer turns olive.
+- **Refined v84 face (`VulvaGlRenderer.kt`)**
+  - Softer, pinker blush, lighter nose-side and under-eye shading, less sheen on the nose, a neutral shadow under the fringe, brows with a soft arch and a shorter tail, fuller upper lashes, lip colour that fades sooner at the corners, and a single crease on the closed lid.
+  - The Refined baseline and Original v84 heads keep their look.
+- **Face proportions (`BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - Slimmer nose and a shorter, rounder chin, applied with the Astra face option. The nose base stays low and the lips, eyes and neck join do not move: a longer upper lip over a short chin read as a muzzle. The nostril shading follows the shape.
+- **Lower legs and back (`BlossomSdfBodyBuilder.kt`)**
+  - Calf with separate inner and outer heads behind a straighter shin, narrowing earlier to the ankle; the bump where the Achilles tendon began is gone.
+  - Shoulder blades and a softer spine line; the muscles beside the spine run down the small of the back and end above the pelvis.
+  - On all fours the back is shaded in its free shape (`BlossomMattressContact.kt`). Points the table barely touched kept their flattened normals, which hid the shoulder blades and spine and left a pucker in the small of the back.
+- **Hands (`BlossomUpperBodyBuilder.kt`, `VulvaGlRenderer.kt`), with the Astra hands option**
+  - The little finger joins the hand: the palm used to stop level with that finger's open first ring, which left a notch and a visible gap. The palm's two outer edges run straight into the index and little fingers.
+  - Knuckles are gentle swellings instead of pinched rings. Fingernails are longer than wide, with a curved cuticle and a rounded free edge that follow the finger. Nail ridges are fainter on every variant.
+- **Feet (`AstraFootContours.kt`, `BlossomSdfBodyBuilder.kt`, `BlossomUpperBodyBuilder.kt`)**
+  - With the Astra feet option: the forefoot narrows to the sides of the big and little toes, so all five toes show; the hole beside the little toe is closed; the coarse facets around the ball of the foot are averaged out.
+  - On all fours the ball of the foot rounds into the toes. Releasing the table contact used to overwrite the shaped soles there, and again after lying back down (`BlossomMattressContact.kt`, `VulvaGeometryBuilder.kt`); the shaping now goes back on after each swap.
+  - On every variant: toe roots take the foot's own tone, so no darker rings remain where they join, and toenails are narrower with a curved cuticle.
+- **Arms (`BlossomSdfBodyBuilder.kt`)**
+  - Separate deltoid, biceps and triceps forms, a softer elbow, and a forearm that is fullest below the elbow and tapers evenly to the wrist.
+
+---
+
 ## Version 112.0 (`versionCode = 112`)
 **Date:** 2026-12-12
 

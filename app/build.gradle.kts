@@ -25,6 +25,17 @@ android {
     applicationId = "com.aistudio.bloomatlas.vrmqtx"
     if (isAstra) applicationIdSuffix = ".astra"
     manifestPlaceholders["launcherLabel"] = if (isAstra) "@string/app_name_astra" else "@string/app_name"
+    // Other GitHub Actions builds from a branch that isn't main (e.g. claude) also get their
+    // own package and launcher name ("Bloom Atlas (Claude)"), so they install side by side.
+    // GITHUB_REF_NAME is only set on GitHub Actions; main, AI Studio and local builds are unchanged.
+    providers.environmentVariable("GITHUB_REF_NAME").orNull
+      ?.takeIf { it.isNotBlank() && it != "main" && !isAstra }
+      ?.let { branch ->
+        val segment = branch.lowercase().replace(Regex("[^a-z0-9_]"), "_")
+        applicationIdSuffix = "." + if (segment.first().isLetter()) segment else "b$segment"
+        manifestPlaceholders["launcherLabel"] =
+          "Bloom Atlas (${branch.replaceFirstChar { it.uppercase() }})"
+      }
     minSdk = 24
     targetSdk = 36
     versionCode = 132

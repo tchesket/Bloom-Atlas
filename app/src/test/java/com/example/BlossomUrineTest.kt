@@ -1,8 +1,10 @@
 package com.example
 
+import com.example.ui.components.AllFoursPelvis
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomUrineBuilder
 import com.example.ui.components.DynamicGlMesh
+import com.example.ui.components.FluidGround
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.VulvaRealism
@@ -51,5 +53,41 @@ class BlossomUrineTest {
         // Stopping clears it once the puddle has soaked away.
         scene.update(base, includeLithotomyBody = true)
         assertTrue(scene.blossomUrineMeshes.isEmpty())
+    }
+
+    @Test
+    fun onAllFoursTheStreamFallsBackFromHerToTheTableNeverUp() {
+        val scene = VulvaAnatomySceneMesh()
+        val s = base.copy(allFoursMode = true, urineFlow = 1f, urinePhase = 1.3f, urinePuddle = 0.5f)
+        scene.update(s, includeLithotomyBody = true)
+        val mesh = scene.blossomUrineMeshes.single()
+        val d = mesh.vertexData
+        for (k in 0 until mesh.vertexCount * st) assertTrue("finite", d[k].isFinite())
+        val rows = 56
+        val cols = 9
+        fun ring(r: Int, k: Int) = (0 until cols).sumOf { d[(r * cols + it) * st + k].toDouble() }.toFloat() / cols
+        // Height and forward as she is posed: up and forward along the table.
+        fun height(r: Int) = ring(r, 1) * BlossomBodyBuilder.ALL_FOURS_UP_Y + ring(r, 2) * BlossomBodyBuilder.ALL_FOURS_UP_Z
+        fun forward(r: Int) = ring(r, 1) * BlossomBodyBuilder.ALL_FOURS_FWD_Y + ring(r, 2) * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        // It leaves the urethral opening where it is in the pose.
+        val zRest = scene.sampleBodySurfaceZForTest(0f, VulvaAnatomySceneMesh.URETHRA_Y, s) + 0.004f
+        val o = AllFoursPelvis.surface(0f, VulvaAnatomySceneMesh.URETHRA_Y, zRest)
+        assertEquals(o[1], ring(0, 1), 0.03f)
+        assertEquals(o[2], ring(0, 2), 0.03f)
+        // It falls the whole way, every ring lower than the one before, and goes back past her knees' side.
+        for (r in 1 until rows) assertTrue("ring $r falls: ${height(r)} < ${height(r - 1)}", height(r) < height(r - 1))
+        assertTrue("it drops most of a metre: ${height(0) - height(rows - 1)}", height(0) - height(rows - 1) > 2.5f)
+        assertTrue("back, away from her head: ${forward(rows - 1)} < ${forward(0)}", forward(rows - 1) < forward(0))
+        // It lands on the table, and the puddle lies on it.
+        assertEquals(0f, FluidGround.ALL_FOURS.height(ring(rows - 1, 1), ring(rows - 1, 2)), 0.03f)
+        for (v in rows * cols until mesh.vertexCount) {
+            val h = FluidGround.ALL_FOURS.height(d[v * st + 1], d[v * st + 2])
+            assertTrue("the puddle lies on the table: $h", h in -0.001f..0.02f)
+        }
+        // Back on her back, it falls to the mattress again.
+        scene.update(s.copy(allFoursMode = false), includeLithotomyBody = true)
+        val back = scene.blossomUrineMeshes.single().vertexData
+        val last = (rows - 1) * cols * st
+        assertEquals(BlossomBodyBuilder.mattressSurfaceZ(back[last + 1]), back[last + 2], 0.05f)
     }
 }

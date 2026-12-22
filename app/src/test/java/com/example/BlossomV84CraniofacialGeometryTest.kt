@@ -2,6 +2,7 @@ package com.example
 
 import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomCraniofacialV84Builder
+import com.example.ui.components.BlossomNasalSurface
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomUpperBodyBuilder
 import com.example.ui.components.BlossomViewportSessionState
@@ -277,6 +278,14 @@ class BlossomV84CraniofacialGeometryTest {
             if (res.vertexTags[i] != BlossomCraniofacialV84Builder.TAG_NECK_STITCH && od <= 0.04f) {
                 exteriorChecked++
                 val d = abs(BlossomCraniofacialV84Builder.evalUnifiedWorldSdf(wx, wy, wz))
+                val nl = BlossomUpperBodyBuilder.v84HeadWorldToLocal(wx, wy, wz)
+                if (nl[2] > 0.7f && nl[1] in -0.31f..-0.2f &&
+                    BlossomNasalSurface.aperture(abs(nl[0]), nl[1], nl[2]) < 1.05f
+                ) {
+                    // The nostril openings are carved about 3 mm into the surface on purpose.
+                    assertTrue("Nostril floor sank too far (vertex=$i, d=$d)", d < 0.026f)
+                    continue
+                }
                 absSdfSum += d
                 if (d > maxAbsSdf) {
                     maxAbsSdf = d
