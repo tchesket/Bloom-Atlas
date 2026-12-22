@@ -374,3 +374,4 @@ class BlossomV82FacialRefinementTest {
         assertTrue("Fragment shader must guard oral cavity darkening by depth in v82", fs.contains("cavityDepthGuard"))
     }
 }
+// AI Studio sync refresh 2026-12-22

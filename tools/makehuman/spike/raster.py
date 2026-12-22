@@ -48,3 +48,4 @@ def push_pull(col, w):
     if up.shape[0] < H or up.shape[1] < W: up = np.pad(up, ((0, H - up.shape[0]), (0, W - up.shape[1]), (0, 0)), mode='edge')
     wc = np.clip(w, 0, 1)[..., None]
     return col * wc + up * (1 - wc)
+# AI Studio sync refresh 2026-12-22

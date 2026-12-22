@@ -56,3 +56,4 @@ class BlossomToyClimaxTest {
         assertTrue("climax within two minutes, got $t s", t < 120f)
     }
 }
+// AI Studio sync refresh 2026-12-22

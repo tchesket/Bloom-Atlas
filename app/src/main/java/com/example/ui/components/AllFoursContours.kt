@@ -84,3 +84,4 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
         }
     }
 }
+// AI Studio sync refresh 2026-12-22

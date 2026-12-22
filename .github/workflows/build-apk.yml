@@ -155,3 +155,4 @@ jobs:
 
       - name: Run Unit Tests
         run: ROBOLECTRIC_DEPENDENCY_DIR="$HOME/.cache/robolectric" gradle :app:testDebugUnitTest --stacktrace
+# AI Studio sync refresh 2026-12-22

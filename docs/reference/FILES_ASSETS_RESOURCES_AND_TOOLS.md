@@ -114,3 +114,4 @@ Rebuilt offline by `tools/makehuman/build_assets.py` from CC0 MakeHuman base mes
 | Path | Count | Purpose |
 | :--- | :---: | :--- |
 | `public/assets/aistudio/*` | 351 | User-uploaded device screenshots, anatomical/portrait reference frames, and debug visual captures stored in the AI Studio workspace (outside `app/` so they are not compiled into the Android APK). |
+<!-- AI Studio sync refresh 2026-12-22 -->

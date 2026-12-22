@@ -51,3 +51,4 @@ internal object AllFoursSupport {
     fun local(p: Vec3, level: Float) = turn(p, -spine(level), 1.5f, 0.2f)
     fun localDirection(v: Vec3, level: Float) = turn(v, -spine(level), 0f, 0f)
 }
+// AI Studio sync refresh 2026-12-22

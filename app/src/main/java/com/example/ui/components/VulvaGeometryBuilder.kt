@@ -7365,3 +7365,4 @@ internal fun analCreaseGlsl(): String = ANAL_FOLD_ANGLE.indices.joinToString("\n
         "t = d * max(aR, 0.12) / (${ANAL_FOLD_WIDTH[k]} * (0.55 + 0.65 * aR)); " +
         "h += ${ANAL_FOLD_DEPTH[k]} * (1.0 - smoothstep(${0.40f * ANAL_FOLD_LENGTH[k]}, ${ANAL_FOLD_LENGTH[k]}, aR)) * exp(-t * t);"
 }
+// AI Studio sync refresh 2026-12-22

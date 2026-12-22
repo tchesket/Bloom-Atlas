@@ -258,3 +258,4 @@ internal class BlossomVoiceClipPerformer(
         return render(pickAny(BlossomVoiceClipLibrary.Category.AFTER, BlossomVoiceClipLibrary.Category.SOFT), gain, 0f)
     }
 }
+// AI Studio sync refresh 2026-12-22

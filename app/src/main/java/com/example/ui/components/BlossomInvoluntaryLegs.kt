@@ -60,3 +60,4 @@ internal class BlossomInvoluntaryLegs(seed: Long) {
         const val TREMOR_GAIN = 0.008f
     }
 }
+// AI Studio sync refresh 2026-12-22

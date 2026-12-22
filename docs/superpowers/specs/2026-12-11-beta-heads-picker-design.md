@@ -183,3 +183,4 @@ behind Beta.
    of work, to be designed when stage 2 is reached.
 5. Stage 1 ships on its own first, so you can compare the three existing heads
    right away.
+<!-- AI Studio sync refresh 2026-12-22 -->

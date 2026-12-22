@@ -41,3 +41,4 @@
 - [ ] **Step 4: Run the V84, Original and HeadVariant tests.** Expected: all PASS.
 - [ ] **Step 5: Render** front, 3/4 and profile before/after; check the owner's markup points.
 - [ ] **Step 6: Commit and push**; CI green.
+<!-- AI Studio sync refresh 2026-12-22 -->

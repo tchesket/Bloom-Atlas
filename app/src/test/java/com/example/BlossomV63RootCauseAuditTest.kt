@@ -432,3 +432,4 @@ class BlossomV63RootCauseAuditTest {
         assertEquals("v63 OFF must restore v62 patch bit-identically", 0f, maxPatchDiff, 1e-6f)
     }
 }
+// AI Studio sync refresh 2026-12-22

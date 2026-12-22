@@ -240,3 +240,4 @@ data class ExternalResource(
     val url: String,
     val badge: String
 )
+// AI Studio sync refresh 2026-12-22

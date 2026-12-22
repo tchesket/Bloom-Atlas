@@ -54,3 +54,4 @@ side draws a line by the hood. Pulling up or down should resist more than pullin
 - Closed opening: the opening's width, depth, rim and inner folds follow 0.12 × the spread-driven opening.
 - If Press is off, release overshoot may not dip below closed.
 - "Build on push to claude" already exists (Bloom-Atlas-claude-APK); no workflow change.
+<!-- AI Studio sync refresh 2026-12-22 -->

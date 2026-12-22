@@ -207,3 +207,4 @@ The fragment shader is assembled from **`FRAGMENT_SHADER_PART_1A`**, **`1A2`**, 
 - **Butt plug:** press-and-hold drag controller with draw-out travel and ring dilation.
 - **Spreads:** one-hand V and two-hand self-spreads with direct re-grips (`BlossomArmIkRig.kt`).
 - **Event gestures:** `BlossomEventGestureController.kt` drives arm routines during the 136 BPM sequence and in Gesture Preview.
+<!-- AI Studio sync refresh 2026-12-22 -->

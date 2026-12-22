@@ -104,3 +104,4 @@ class BlossomButtPlugTest {
         assertValidMesh(scene.blossomButtPlugMesh!!, "butt_plug_exam_pelvis")
     }
 }
+// AI Studio sync refresh 2026-12-22

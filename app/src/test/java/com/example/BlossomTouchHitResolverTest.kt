@@ -165,3 +165,4 @@ class BlossomTouchHitResolverTest {
     private fun resolve(pt: Offset, cam: VulvaCamera3D): TouchTargetZone =
         BlossomTouchHitResolver.resolveTouchZone(pt, cam, aspect, restDeform, showFullBody = true).zone
 }
+// AI Studio sync refresh 2026-12-22

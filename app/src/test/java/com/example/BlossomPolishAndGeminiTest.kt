@@ -179,3 +179,4 @@ class BlossomPolishAndGeminiTest {
         assertTrue("Neutral sway must restore exact rest hair (< 1e-5, got $maxRestoreErr)", maxRestoreErr < 1e-5f)
     }
 }
+// AI Studio sync refresh 2026-12-22

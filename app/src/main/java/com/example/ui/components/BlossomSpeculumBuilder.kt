@@ -481,3 +481,4 @@ internal class BlossomSpeculumFlinch {
         const val PUSH_FADE_SEC = 0.45f
     }
 }
+// AI Studio sync refresh 2026-12-22

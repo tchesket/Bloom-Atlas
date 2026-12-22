@@ -86,3 +86,4 @@
 
 - [ ] Harness: `EXPV=1` = all switches; render the user's up-and-left pull and a full spread, before and after; drop anything that looks worse.
 - [ ] Push `claude`; confirm the APK build passes; self-review against Review Focus; ledger; summary with rulings.
+<!-- AI Studio sync refresh 2026-12-22 -->

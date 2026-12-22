@@ -6,3 +6,4 @@ released by the MakeHuman project under CC0 1.0 Universal (public domain dedicat
 
 skin.jpg is projected from the app owner's own reference renders. lash_alpha.png is procedural.
 Rebuild with tools/makehuman/build_assets.py.
+# AI Studio sync refresh 2026-12-22

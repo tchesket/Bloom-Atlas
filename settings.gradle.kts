@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "BloomAtlas"
 
 include(":app")
+// AI Studio sync refresh 2026-12-22

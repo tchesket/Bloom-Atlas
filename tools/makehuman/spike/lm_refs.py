@@ -17,3 +17,4 @@ for name in ['rfront','r34a','r34b','r34c','r34d','rprofile']:
     out[name]={'size':[w,h],'lm':L.tolist(),'M':np.array(res.facial_transformation_matrixes[0]).tolist()}
     print(name, w,h, len(L), 'nose tip', L[1][:2].round(1), 'eyes', L[468][:2].round(1) if len(L)>468 else '')
 json.dump(out,open('out/ref_lm.json','w'))
+# AI Studio sync refresh 2026-12-22

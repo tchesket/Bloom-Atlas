@@ -44,3 +44,4 @@ exists between the introitus and the fourchette.
 
 ### Final
 Whole-branch self-review; matched before/after renders sent to the owner.
+<!-- AI Studio sync refresh 2026-12-22 -->

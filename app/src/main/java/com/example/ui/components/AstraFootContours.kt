@@ -222,3 +222,4 @@ internal fun blendDigitNormal(data: FloatArray, i: Int, x: Float, y: Float, heig
     val nz = data[i + 5] * (1f - w) + (if (height < 0f) -w else w)
     setNormal(data, i, nx, ny, nz)
 }
+// AI Studio sync refresh 2026-12-22

@@ -51,3 +51,4 @@ def raycast(V, T, o, d):
     if not hit.any(): return None
     k = np.where(hit)[0][np.argmin(t[hit])]
     return k, np.array([1 - u[k] - v[k], u[k], v[k]])
+# AI Studio sync refresh 2026-12-22

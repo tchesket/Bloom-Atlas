@@ -68,3 +68,4 @@ Complete per-file reference for every root-level file, Gradle build/wrapper file
 | `docs/superpowers/plans/2026-12-14-experimental-vulva.md` | Implementation plan for initial experimental vulva tasks (`E0`–`E4`), glans/hood tucking, materials, and tissue follow-through. |
 | `docs/superpowers/plans/2026-12-15-vulva-realism-switches.md` | Implementation plan refactoring monolithic experimental vulva flags into `VulvaRealism` toggles, `VulvaRealismSection` UI, pull kinematics, and closed opening. |
 | `docs/superpowers/plans/2026-12-15-vulva-touch-and-detail.md` | Implementation plan for press-together negative spread bounds, 2D finger drag (`VulvaTissuePhysics`), inner-labia ruffles, and vestibule detail. |
+<!-- AI Studio sync refresh 2026-12-22 -->
