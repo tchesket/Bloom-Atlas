@@ -3625,6 +3625,9 @@ class VulvaGlTextureView(
                 vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
                 vec4 inner = 0.14*afProduct(afBell(H,-1.42,0.47),afWindow(U,1.0,0.70));
                 U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)));
+                // The tangent guide follows the original section. Moving the
+                // crest forward must not fade the guide across the mesh join.
+                float profileD = mix(depth.x, D.x, edge.x);
                 D -= afProduct(trim,afValue(profileReach-uAfWarp.y)+0.14*afWindow(H,0.77,1.67)) +
                     afProduct(inner,afWindow(D,0.52,1.18));
                 D = depth + afProduct(edge,D-depth);
@@ -3641,14 +3644,14 @@ class VulvaGlTextureView(
                 // Blend across the change in tessellation with one continuous
                 // tangent field, turning the normal up as the surface rounds
                 // over the crest. Keep the underside and inward faces intact.
-                if (U.x < 1.52 && D.x > 0.48) {
+                if (U.x < 1.52 && profileD > 0.48) {
                     float top = smoothstep(0.46,1.34,H.x);
                     float side = smoothstep(0.012,0.19,U.x);
                     // Above the mount, continue the tangent across the centerline.
                     float center = mix(smoothstep(0.0,0.07,U.x),1.0,smoothstep(0.55,0.92,H.x));
                     float fade = center * (1.0-smoothstep(0.71,1.45,U.x));
-                    float weight = fade * smoothstep(-1.46,-0.08,H.x) * smoothstep(0.56,1.21,D.x);
-                    vec2 section = vec2(max(0.05,D.x-0.64),max(0.0,H.x-0.35));
+                    float weight = fade * smoothstep(-1.46,-0.08,H.x) * smoothstep(0.56,1.21,profileD);
+                    vec2 section = vec2(max(0.05,profileD-0.64),max(0.0,H.x-0.35));
                     vec2 arcNormal = normalize(section*section);
                     vec2 normal = mix(vec2(1.0,0.36*(H.x-0.32)),arcNormal,top);
                     float slope = (U.x-0.89)*side*mix(1.10,0.88,top);
