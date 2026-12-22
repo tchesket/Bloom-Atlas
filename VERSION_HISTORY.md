@@ -2,6 +2,18 @@
 
 > Bloom Atlas is very much a work in progress: every version below is a snapshot of ongoing work, not a finished release.
 
+## Unreleased
+
+- **Refined v84 hair (`BlossomCraniofacialV84HairBuilder.kt`, `VulvaGlRenderer.kt`)**
+  - An under-fringe closes the V-shaped gaps above the brows, and short locks close the dark opening between fringe and temple. New locks are added last because each lock's jitter is keyed on its position in the list.
+  - Crown: the whorl's ends thin out strand by strand and slip under the hair around them; the highlight direction runs outward from the whorl instead of flipping near the top. Upper locks share one rounded shading form, so crossing locks no longer step in brightness.
+  - Lock roots start at uneven heights instead of in a straight edge. Warmer pigment: Honey Blonde no longer turns olive.
+- **Refined v84 face (`VulvaGlRenderer.kt`)**
+  - Softer, pinker blush, lighter nose-side and under-eye shading, less sheen on the nose, a neutral shadow under the fringe, brows with a soft arch and a shorter tail, fuller upper lashes, lip colour that fades sooner at the corners, and a single crease on the closed lid.
+  - The Refined baseline and Original v84 heads keep their look.
+
+---
+
 ## Version 112.0 (`versionCode = 112`)
 **Date:** 2026-12-12
 
