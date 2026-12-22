@@ -145,10 +145,17 @@ internal object AllFoursPelvis {
         // The original table pose flattens the middle of the back. Restore the
         // transverse curve and leave the flanks and shoulder blades free.
         val lumbar = ramp(rear, -3.86f, -0.40f)
+        // The spine groove fades out above the sacrum and toward the shoulder blades.
         val back = 0.84f + 0.46f*lumbar - (0.27f - 0.12f*lumbar)*u*u -
-            0.043f*bell(u/0.22f)
+            0.032f*bell(u/0.22f)*ramp(rear, -3.1f, -2.5f)*ramp(rear, -1.15f, -1.6f)
         height += 0.62f * (back - height) * ramp(height, 0.06f, 0.65f) *
             ramp(u, 1.54f, 0.94f) * ramp(rear, -4.10f, -3.04f) * ramp(rear, -0.16f, -1.06f)
+        // Let the lower back dip between the ribs and the pelvis, then sway the
+        // lumbar back down so the buttocks rise out of a hollow. The sway spares
+        // the belly and ends at the crest of the cheeks, so nothing behind it moves.
+        height -= 0.12f * bell((rear + 1.95f)/0.75f) * ramp(height, 0.30f, 0.80f) * ramp(u, 1.60f, 1.10f)
+        height -= 0.30f * bell((rear + 2.3f)/1.8f) * ramp(height, -0.6f, 0.3f) * ramp(u, 1.8f, 1.2f) *
+            ramp(rear, 0.05f, -1.05f)
         val edge = ramp(ax, 2.7f, 2.28f) * ramp(radius, 4.1f, 3.04f)
         // Ease the inward pressure at mid-thigh only where the two legs
         // approach each other. Keep the centerline and knee fixed.
@@ -163,7 +170,9 @@ internal object AllFoursPelvis {
         // thigh. Both offsets release before the planted knee.
         val trim = ramp(rear, -0.94f, 0.86f) * ramp(height, -2.04f, -1.02f)
         val waist = ramp(rear, -1.76f, -0.36f) * ramp(height, -2.55f, -0.32f)
-        var lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f))
+        // Also draw the waist in from the lower ribs to the hips.
+        var lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f) -
+            0.27f*ramp(rear, -3.4f, -2.2f)*ramp(rear, -0.35f, -1.45f)*ramp(u, 0.25f, 1.35f)*ramp(height, -0.90f, -0.40f))
         val inner = 0.14f * bell((height + 1.42f)/0.47f) * ramp(u, 1.0f, 0.70f)
         rear -= trim * (PROFILE_REACH - REACH + 0.14f*ramp(height, 0.77f, 1.67f)) +
             inner * ramp(rear, 0.52f, 1.18f)

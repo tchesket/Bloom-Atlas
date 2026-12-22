@@ -3637,9 +3637,12 @@ class VulvaGlTextureView(
                 // Same longitudinal and transverse curves as AllFoursPelvis.
                 vec4 lumbar = afWindow(D,-3.86,-0.40);
                 vec4 back = afValue(0.84) + 0.46*lumbar -
-                    afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) - 0.043*afBell(U,0.0,0.22);
+                    afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) -
+                    0.032*afProduct(afBell(U,0.0,0.22),afBand(D,-3.1,-2.5,-1.15,-1.6));
                 H += 0.62*afProduct(back-H,afWindow(H,0.06,0.65),
                     afWindow(U,1.54,0.94),afBand(D,-4.10,-3.04,-0.16,-1.06));
+                H -= 0.12*afProduct(afProduct(afBell(D,-1.95,0.75),afWindow(H,0.30,0.80)),afWindow(U,1.60,1.10));
+                H -= 0.30*afProduct(afBell(D,-2.3,1.8),afWindow(H,-0.6,0.3),afWindow(U,1.8,1.2),afWindow(D,0.05,-1.05));
                 vec4 contact = 0.043*afProduct(afWindow(U,0.0,0.11),afWindow(U,0.53,0.15),
                     afBell(H,-1.31,0.56),afWindow(D,-0.52,0.12));
                 vec4 root = afBand(U,0.082,0.247,0.68,0.29);
@@ -3647,7 +3650,8 @@ class VulvaGlTextureView(
                 vec4 trim = afProduct(afWindow(D,-0.94,0.86),afWindow(H,-2.04,-1.02));
                 vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
                 vec4 inner = 0.14*afProduct(afBell(H,-1.42,0.47),afWindow(U,1.0,0.70));
-                U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)));
+                U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)) -
+                    0.27*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));
                 // The tangent guide follows the original section. Moving the
                 // crest forward must not fade the guide across the mesh join.
                 float profileD = mix(depth.x, D.x, edge.x);

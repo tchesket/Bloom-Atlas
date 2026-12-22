@@ -174,7 +174,9 @@ class BlossomAllFoursTest {
         assertTrue("Dip above pelvis", spine.zipWithNext().all { (a,b) -> b >= a-0.05f })
 
         // A monotone profile can still have a shelf. Check the change in
-        // slope across the waist at the spine and on both sides of it.
+        // slope across the waist at the spine and on both sides of it. The
+        // lumbar sway bends every section evenly by about 0.02 at this step;
+        // a kink sharper than about 14 degrees still fails.
         for (offset in listOf(0f, 0.5f, 0.8f)) {
             val heights = (0..11).map { step ->
                 val depth = -3.4f + 0.2f*step
@@ -184,7 +186,7 @@ class BlossomAllFoursTest {
             }
             for (i in 1 until heights.lastIndex) {
                 val change = heights[i-1] - 2f*heights[i] + heights[i+1]
-                assertTrue("Back ridge at offset $offset, section $i", abs(change) < 0.035f)
+                assertTrue("Back ridge at offset $offset, section $i", abs(change) < 0.05f)
             }
         }
     }
@@ -737,17 +739,24 @@ class BlossomAllFoursTest {
             }
             return maxH
         }
+        // The lumbar sway leaves a hollow between the pelvis and the shoulder
+        // blades. The back must climb out of it gradually, without a step or hump.
+        val profile = (0..12).map { midlineBackH(1.20f + 0.20f*it) }
         val waistH = midlineBackH(2.60f)
-        val upperBackH = midlineBackH(3.60f)
-        val lumbarH = midlineBackH(1.20f)
+        val upperBackH = profile.last()
+        val lumbarH = profile.first()
         assertTrue(
             "Upper back should not protrude as a shelf above the waist (upper=$upperBackH, waist=$waistH)",
-            upperBackH - waistH < 0.08f
+            upperBackH - waistH < 0.30f
         )
         assertTrue(
             "Lumbar back should rise smoothly without an unloaded hump (lumbar=$lumbarH, waist=$waistH)",
-            lumbarH - waistH in 0.05f..0.22f
+            lumbarH - waistH in -0.05f..0.22f
         )
+        for (i in 1 until profile.lastIndex) {
+            assertTrue("Back step at section $i", abs(profile[i] - profile[i-1]) < 0.10f)
+            assertTrue("Back kink at section $i", abs(profile[i-1] - 2f*profile[i] + profile[i+1]) < 0.05f)
+        }
     }
 
     @Test
