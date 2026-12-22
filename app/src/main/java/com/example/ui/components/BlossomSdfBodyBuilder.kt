@@ -1311,6 +1311,21 @@ internal object BlossomSdfBodyBuilder {
     }
 
     /**
+     * Contact AO where the dorsal torso, buttocks and feet rest on the dark exam mattress in the
+     * On Back rest shape. One factor of [evaluateBodyMaterial]; [BlossomMattressContact] lifts it
+     * again in poses where nothing rests on that skin.
+     */
+    fun mattressContactAo(x: Float, y: Float, z: Float, nz: Float, betaSoftButtockTable: Boolean): Float {
+        val ax = abs(x)
+        val buttockTableZone = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
+            smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
+        } else 0f
+        val matAoSpan = 0.24f + 0.10f * buttockTableZone
+        val matContact = (1f - smoothStep(0.02f, matAoSpan, z - mattressSurfaceZ(y))) * smoothStep(0.10f, 0.72f, -nz)
+        return 1f - (0.34f - 0.05f * buttockTableZone) * matContact
+    }
+
+    /**
      * Evaluates consistent anatomical ambient occlusion and subtle skin pigment across the
      * unified SDF body so BOTH the Surface Nets mesh and the Ultra-HD vulva patch match 100%.
      */
@@ -1327,14 +1342,7 @@ internal object BlossomSdfBodyBuilder {
     ): Pair<Float, Float> {
         val ax = abs(x)
         val matZ = mattressSurfaceZ(y)
-
-        // Contact AO where dorsal torso, buttocks & feet rest on the dark clinical exam mattress
-        val buttockTableZone = if (betaSoftButtockTable && y in -1.42f..0.24f && ax < 1.72f) {
-            smoothBell(y, -1.06f, -0.08f, 0.34f) * (1f - smoothStep(1.22f, 1.72f, ax))
-        } else 0f
-        val matAoSpan = 0.24f + 0.10f * buttockTableZone
-        val matContact = (1f - smoothStep(0.02f, matAoSpan, z - matZ)) * smoothStep(0.10f, 0.72f, -nz)
-        val cushionAo = 1f - (0.34f - 0.05f * buttockTableZone) * matContact
+        val cushionAo = mattressContactAo(x, y, z, nz, betaSoftButtockTable)
 
         // Navel cavity AO & subtle pigment
         // (centred on the shader's navel opening, and lighter: the shader draws the cavity's own shade)
