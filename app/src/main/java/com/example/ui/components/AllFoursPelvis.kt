@@ -202,6 +202,13 @@ internal object AllFoursPelvis {
         // from behind. Zero on the midline, so the canal mount stays put.
         rear += 0.05f * ramp(lateral, 0.02f, 0.10f) * ramp(lateral, 0.25f, 0.12f) *
             ramp(height, -0.26f, -0.06f) * ramp(height, 0.55f, 0.05f) * ramp(rear, 0.78f, 0.96f)
+
+        // Shape the loaded side of the thigh in table coordinates, after the
+        // two meshes have met. Leave the mount and the outer silhouette alone.
+        val foldHeight = height + 0.68f - 0.19f*ramp(lateral, 0.44f, 1.50f)
+        val fold = ramp(lateral, 0.24f, 0.54f) * ramp(lateral, 1.63f, 1.03f) *
+            ramp(rear, 0.49f, 1.04f) * bell(foldHeight/0.155f)
+        rear -= (0.061f - 0.022f*open) * fold
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
     }
 }

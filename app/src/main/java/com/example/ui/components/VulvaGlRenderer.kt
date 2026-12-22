@@ -3483,6 +3483,7 @@ class VulvaGlTextureView(
             varying vec3 vNormal;
             varying vec4 vMat;
             varying float vArchAlpha;
+            varying highp float vGluteFold;
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
 
@@ -3686,6 +3687,13 @@ class VulvaGlTextureView(
                 vec4 outerLips = afProduct(afBand(U,0.02,0.10,0.25,0.12),afBand(H,-0.26,-0.06,0.55,0.05),
                     afWindow(D,0.78,0.96),afValue(1.0));
                 D += 0.05*outerLips;
+
+                // A shallow, curved gluteal fold that softens as the leg opens.
+                vec4 foldHeight = H + afValue(0.68) - 0.19*afWindow(U,0.44,1.5);
+                vec4 fold = afProduct(afProduct(afBand(U,0.24,0.54,1.63,1.03),afWindow(D,0.49,1.04)),
+                    afBell(foldHeight,0.0,0.155));
+                vGluteFold = fold.x * (1.0 - 0.36*legOpen);
+                D -= (0.061 - 0.022*legOpen)*fold;
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);
@@ -3734,6 +3742,7 @@ class VulvaGlTextureView(
             }
 
             void main() {
+                vGluteFold = 0.0;
                 vec3 pos = aPos;
                 // The headrest previously hid the rear hair behind the linen.
                 // aMat.xy contains lift and pressure falloff on the cushion only.
@@ -3936,6 +3945,7 @@ class VulvaGlTextureView(
             varying vec3 vNormal;
             varying vec4 vMat;
             varying float vArchAlpha;
+            varying highp float vGluteFold;
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
             uniform sampler2D uHeadTex;
@@ -8397,7 +8407,7 @@ ${analCreaseGlsl()}
                         float innerThighNearAo = smoothstep(-2.60, -1.60, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.42, vRestPos.y)) *
                             smoothstep(0.34, 0.68, ax) * (1.0 - smoothstep(0.06, 0.44, abs(vWorldPos.x))) *
                             smoothstep(-0.14, -0.62, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
-                        creviceSum = gluteCleftAo * 0.16 + gluteThighFoldAo * 0.14 + innerThighNearAo * 0.18;
+                        creviceSum = gluteCleftAo * 0.16 + (uAllFoursMode > 0.5 ? 0.0 : gluteThighFoldAo * 0.14) + innerThighNearAo * 0.18;
                     } else if (vRestPos.y > 2.60) {
                         float axillaCreaseAo = smoothstep(3.68, 4.06, vRestPos.y) * (1.0 - smoothstep(4.36, 4.66, vRestPos.y)) *
                             smoothstep(1.06, 1.32, ax) * (1.0 - smoothstep(1.52, 1.82, ax)) *
@@ -8411,6 +8421,8 @@ ${analCreaseGlsl()}
                     }
                     anatomicalContactAo = 1.0 - clamp(creviceSum, 0.0, 0.32);
                 }
+                // In all fours the contact shadow follows the posed fold, even across the patch seam.
+                anatomicalContactAo *= 1.0 - 0.15 * vGluteFold * (1.0 - mucosa);
                 // The SDF already supplies the shape. Ease stacked contact shadows
                 // in the throat hollow and under the jaw without brightening the face.
                 float throat = bodySkin * smoothstep(4.68, 5.20, neckY) *
