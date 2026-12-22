@@ -8,6 +8,7 @@ import com.example.ui.components.AllFoursPelvis
 import com.example.ui.components.AstraOptions
 import com.example.ui.components.BlossomArmIkRig
 import com.example.ui.components.BlossomBodyBuilder
+import com.example.ui.components.BlossomButtPlugBuilder
 import com.example.ui.components.BlossomCameraProjector
 import com.example.ui.components.BlossomCanalToyBuilder
 import com.example.ui.components.BlossomLegIkRig
@@ -62,7 +63,7 @@ class BlossomAllFoursTest {
             for (i in 0 until mesh.vertexCount) {
                 val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
                 if (v[k] <= 0f) continue
-                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2], spread, spread)
                 val depth = -c*p[1] + s*p[2]
                 // The same plane also cuts through the arms.
                 if (depth !in -1.2f..2.3f) continue
@@ -97,7 +98,7 @@ class BlossomAllFoursTest {
                 val v = mesh.vertexBuffer
                 for (i in 0 until mesh.vertexCount) {
                     val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
-                    val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                    val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2], closed, closed)
                     // Sample the inside wall, excluding the rear silhouette.
                     val depth = -c*p[1] + s*p[2]
                     if (depth !in 0.15f..0.92f) continue
@@ -112,6 +113,33 @@ class BlossomAllFoursTest {
                 assertTrue("Closed thigh cutout, tucked=$tucked: ${row.contentToString()}",
                     row.all { it.isFinite() && it > 0f } && row.max() - row.min() < 0.11f)
             }
+        }
+    }
+
+    @Test
+    fun openLegsLeaveNoChannelInFrontOfTheVulva() {
+        // The groin creases open into a V toward the vulva instead of two parallel
+        // thigh walls hanging down beside a narrow mons strip.
+        val scene = VulvaAnatomySceneMesh()
+        val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
+        val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        for (tucked in listOf(false, true)) {
+            val state = astraPose().copy(toesTucked = tucked)
+            scene.update(state, includeLithotomyBody = true)
+            val lowest = FloatArray(2) { Float.POSITIVE_INFINITY }
+            for (mesh in listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh)) {
+                val v = mesh.vertexBuffer
+                for (i in 0 until mesh.vertexCount) {
+                    val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                    val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2], state.leftLegSpread, state.rightLegSpread)
+                    val depth = -c*p[1] + s*p[2]
+                    if (abs(abs(p[0]) - 0.2f) > 0.03f || depth !in 0.42f..0.63f) continue
+                    val side = if (p[0] < 0f) 0 else 1
+                    lowest[side] = minOf(lowest[side], -s*p[1] - c*p[2])
+                }
+            }
+            assertTrue("Groin channel, tucked=$tucked: ${lowest.contentToString()}",
+                lowest.all { it.isFinite() && it > -0.85f })
         }
     }
 
@@ -174,7 +202,9 @@ class BlossomAllFoursTest {
         assertTrue("Dip above pelvis", spine.zipWithNext().all { (a,b) -> b >= a-0.05f })
 
         // A monotone profile can still have a shelf. Check the change in
-        // slope across the waist at the spine and on both sides of it.
+        // slope across the waist at the spine and on both sides of it. The
+        // lumbar sway bends every section evenly by about 0.02 at this step;
+        // a kink sharper than about 14 degrees still fails.
         for (offset in listOf(0f, 0.5f, 0.8f)) {
             val heights = (0..11).map { step ->
                 val depth = -3.4f + 0.2f*step
@@ -184,7 +214,7 @@ class BlossomAllFoursTest {
             }
             for (i in 1 until heights.lastIndex) {
                 val change = heights[i-1] - 2f*heights[i] + heights[i+1]
-                assertTrue("Back ridge at offset $offset, section $i", abs(change) < 0.035f)
+                assertTrue("Back ridge at offset $offset, section $i", abs(change) < 0.05f)
             }
         }
     }
@@ -362,6 +392,52 @@ class BlossomAllFoursTest {
             val foot = hit(leg.ankle + leg.poseFoot.axisY * 0.86f)
             assertTrue("Side $side tucked $tucked got $foot", foot.isLowerLegFoot)
             assertTrue(foot.legExtendScreenDir.getDistance() > 0.01f)
+        }
+    }
+
+    @Test
+    fun toyGripsAreHitWhereTheyAreDrawnOnAllFours() {
+        // The plug and the canal toys go through the same warp as her body (the tucked-toe lift and
+        // the support bend), so the plug's base and a toy's outer end must be hit where they are drawn.
+        val aspect = 0.9f
+        val scene = VulvaAnatomySceneMesh()
+        for (tucked in listOf(false, true)) for (level in listOf(-1f, 0f, 1f)) {
+            val state = VulvaDeformationState(allFoursMode = true, toesTucked = tucked, supportLevel = level, showButtPlug = true,
+                canalToy = BlossomCanalToyBuilder.PENIS, canalToyInsert = BlossomCanalToyBuilder.PENIS_HOVER)
+            scene.update(state, includeLithotomyBody = true)
+            val plug = BlossomButtPlugBuilder.publishedAnchor!!
+            val toy = BlossomCanalToyBuilder.publishedAnchor!!
+            // A low rear view aimed between the two grips.
+            val cam = VulvaCamera3D(yawDeg = 0f, pitchDeg = -14f, zoom = 0.5f, targetX = 0f,
+                targetY = 0.5f * (plug.cy + toy.gripY), targetZ = 0.5f * (plug.cz + toy.gripZ), allFours = true)
+            val plain = BlossomCameraProjector(cam, aspect)
+            fun drawn(x: Float, y: Float, z: Float): Offset {
+                val p = BlossomArmIkRig.Vec3(x, y, z)
+                val q = AllFoursSupport.posed(if (tucked) AllFoursSupport.lifted(p) else p, level)
+                return plain.projectUnclamped(q.x, q.y, q.z)!!.toOffset()
+            }
+            // The centre of the screen points that hit, sampled on a grid around where the grip is drawn.
+            fun hitCentre(at: Offset, hits: (Offset) -> Boolean): Offset {
+                var n = 0
+                var sum = Offset.Zero
+                for (i in -60..60) for (j in -60..60) {
+                    val t = Offset(at.x + i * 0.004f, at.y + j * 0.004f)
+                    if (hits(t)) { n++; sum += t }
+                }
+                assertTrue("No hits near $at, tucked=$tucked, level=$level", n > 0)
+                return Offset(sum.x / n, sum.y / n)
+            }
+            val face = BlossomButtPlugBuilder.BASE_FACE_S
+            val base = drawn(plug.cx + plug.nx * face, plug.cy + plug.ny * face, plug.cz + plug.nz * face)
+            assertTrue("Plug base off screen at $base", base.x in 0f..1f && base.y in 0f..1f)
+            val plugHit = hitCentre(base) { BlossomTouchHitResolver.resolveButtPlugBaseTouch(it, cam, aspect, plug, state) != null }
+            assertTrue("Plug base hit area off by ${(plugHit - base).getDistance()}, tucked=$tucked, level=$level",
+                (plugHit - base).getDistance() < 0.004f)
+            val grip = drawn(toy.gripX, toy.gripY, toy.gripZ)
+            assertTrue("Toy grip off screen at $grip", grip.x in 0f..1f && grip.y in 0f..1f)
+            val toyHit = hitCentre(grip) { BlossomTouchHitResolver.resolveSpeculumGripTouch(it, cam, aspect, toy, state) != null }
+            assertTrue("Toy grip hit area off by ${(toyHit - grip).getDistance()}, tucked=$tucked, level=$level",
+                (toyHit - grip).getDistance() < 0.004f)
         }
     }
 
@@ -737,17 +813,24 @@ class BlossomAllFoursTest {
             }
             return maxH
         }
+        // The lumbar sway leaves a hollow between the pelvis and the shoulder
+        // blades. The back must climb out of it gradually, without a step or hump.
+        val profile = (0..12).map { midlineBackH(1.20f + 0.20f*it) }
         val waistH = midlineBackH(2.60f)
-        val upperBackH = midlineBackH(3.60f)
-        val lumbarH = midlineBackH(1.20f)
+        val upperBackH = profile.last()
+        val lumbarH = profile.first()
         assertTrue(
             "Upper back should not protrude as a shelf above the waist (upper=$upperBackH, waist=$waistH)",
-            upperBackH - waistH < 0.08f
+            upperBackH - waistH < 0.30f
         )
         assertTrue(
             "Lumbar back should rise smoothly without an unloaded hump (lumbar=$lumbarH, waist=$waistH)",
-            lumbarH - waistH in 0.05f..0.22f
+            lumbarH - waistH in -0.05f..0.22f
         )
+        for (i in 1 until profile.lastIndex) {
+            assertTrue("Back step at section $i", abs(profile[i] - profile[i-1]) < 0.10f)
+            assertTrue("Back kink at section $i", abs(profile[i-1] - 2f*profile[i] + profile[i+1]) < 0.05f)
+        }
     }
 
     @Test

@@ -134,7 +134,7 @@ gradle :app:testDebugUnitTest
 
 - **CI:** `.github/workflows/build-apk.yml` runs the unit tests and builds the debug APK on pushes to `main` and `claude`, and on manual dispatch.
 - **Geometry tests:** finite coordinates, unit normals, outward CCW winding, flush seams, head variants, ear and hair clearance, and face-shape metrics. Run `:app:testDebugUnitTest` after editing any mesh builder or deformation math.
-- **Shader size:** each fragment-shader `const` string is limited to 65,535 bytes. `PART_1B` (~64.30 KB) is closest to the limit (`PART_1A` was split into `PART_1A` + `PART_1A2`); add new facial/late shading to `PART_3B` (~26.3 KB) or `PART_3D` (~35.4 KB).
+- **Shader size:** each fragment-shader `const` string is limited to 65,535 bytes. `PART_1B` (~63.4 KB) is closest to the limit (`PART_1A` was split into `PART_1A` + `PART_1A2`); add new facial/late shading to `PART_3B` (~26.3 KB) or `PART_3D` (~35.4 KB).
 
 ---
 

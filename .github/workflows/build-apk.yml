@@ -77,6 +77,16 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+      # Shows the launcher name and package in the run summary, e.g.
+      # "Bloom Atlas (Claude) (com.aistudio.bloomatlas.vrmqtx.claude)".
+      - name: Show app identity
+        continue-on-error: true
+        run: |
+          badging=$("${{ steps.sdk-dir.outputs.dir }}/build-tools/36.0.0/aapt2" dump badging app/build/outputs/apk/debug/*.apk)
+          pkg=$(grep -m1 -o "^package: name='[^']*'" <<<"$badging" | cut -d"'" -f2)
+          label=$(grep -m1 -o "^application-label:'[^']*'" <<<"$badging" | cut -d"'" -f2)
+          echo "::notice title=App identity::$label ($pkg)"
+
   unit-tests:
     name: Run Unit Tests
     runs-on: ubuntu-latest

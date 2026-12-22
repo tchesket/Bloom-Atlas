@@ -177,11 +177,12 @@ internal class BlossomCameraProjector(
      * Projects a 3D world point to unclamped normalized screen space `(0..1, 0..1)`.
      * Returns `null` if the point lies behind or on the camera near plane.
      */
-    fun projectUnclamped(wx: Float, wy: Float, wz: Float): ProjectedScreenPoint? {
+    /** [headRigid] is 1 for points on her skull or face, which lift with her head as one piece on all fours. */
+    fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f): ProjectedScreenPoint? {
         val dx = wx - eyeX
         val support = if (supportLevel != 0f || toesTucked) {
             val p = BlossomArmIkRig.Vec3(wx, wy, wz)
-            AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel)
+            AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel, headRigid)
         } else null
         val dy = (support?.y ?: wy) - eyeY
         val dz = (support?.z ?: wz) - eyeZ
@@ -218,6 +219,15 @@ internal class BlossomCameraProjector(
 internal object BlossomTouchHitResolver {
 
     /**
+     * Projects her body as it is drawn. On all fours the shader lifts her pelvis when her toes are tucked and
+     * bends her spine and neck with the support level, and the plug, speculum and canal toys go through the same
+     * warp as her body, so every touch target is projected through it too.
+     */
+    internal fun posedProjector(cam: VulvaCamera3D, aspect: Float, deform: VulvaDeformationState) =
+        BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f,
+            deform.allFoursMode && deform.toesTucked)
+
+    /**
      * When a touch lands on the butt plug's flared base, the screen-normalized displacement of the base over the
      * plug's full draw-out (for following the finger along its axis); null when it misses.
      */
@@ -225,9 +235,10 @@ internal object BlossomTouchHitResolver {
         rawScreenNorm: Offset,
         cam: VulvaCamera3D,
         aspect: Float,
-        anchor: BlossomButtPlugBuilder.ButtPlugAnchor
+        anchor: BlossomButtPlugBuilder.ButtPlugAnchor,
+        deform: VulvaDeformationState
     ): Offset? {
-        val projector = BlossomCameraProjector(cam, aspect)
+        val projector = posedProjector(cam, aspect, deform)
         val faceS = BlossomButtPlugBuilder.BASE_FACE_S
         val bx = anchor.cx + anchor.nx * faceS
         val by = anchor.cy + anchor.ny * faceS
@@ -250,9 +261,10 @@ internal object BlossomTouchHitResolver {
         rawScreenNorm: Offset,
         cam: VulvaCamera3D,
         aspect: Float,
-        anchor: BlossomSpeculumBuilder.SpeculumAnchor
+        anchor: BlossomSpeculumBuilder.SpeculumAnchor,
+        deform: VulvaDeformationState
     ): Offset? {
-        val projector = BlossomCameraProjector(cam, aspect)
+        val projector = posedProjector(cam, aspect, deform)
         val grip = projector.projectUnclamped(anchor.gripX, anchor.gripY, anchor.gripZ) ?: return null
         val rx = projector.projectRadiusX(anchor.radius, grip.depth)
         val ry = projector.projectRadiusY(anchor.radius, grip.depth)
@@ -271,8 +283,7 @@ internal object BlossomTouchHitResolver {
         deform: VulvaDeformationState,
         showFullBody: Boolean
     ): TouchHitResult {
-        val projector = BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f,
-            deform.allFoursMode && deform.toesTucked)
+        val projector = posedProjector(cam, aspect, deform)
 
         // 1. PRIORITY 1 — Snug 3D-Projected Vulva Ellipse (+ modest finger-friendly margin)
         val vulvaFrame = buildProjectedVulvaFrame(projector, deform)
@@ -496,7 +507,7 @@ internal object BlossomTouchHitResolver {
         deform: VulvaDeformationState,
         currentPose: BlossomArmPose
     ): BlossomArmPose {
-        val projector = BlossomCameraProjector(cam, aspect)
+        val projector = posedProjector(cam, aspect, deform)
         val effectiveCurrent = if (currentPose == BlossomArmPose.SPREAD_LABIA_2H) {
             BlossomArmPose.SPREAD_LABIA_1H_V
         } else {
@@ -528,7 +539,7 @@ internal object BlossomTouchHitResolver {
         val leftHalfW = 0.44f + deform.leftOuter.coerceIn(0f, 1f) * 0.16f
         val rightHalfW = 0.44f + deform.rightOuter.coerceIn(0f, 1f) * 0.16f
         fun project(x: Float, y: Float, z: Float) = if (deform.allFoursMode) {
-            projector.projectUnclamped(AllFoursPelvis.surface(x, y, z))
+            projector.projectUnclamped(AllFoursPelvis.surface(x, y, z, deform.leftLegSpread, deform.rightLegSpread))
         } else projector.projectUnclamped(x, y, z)
         val centerP = project(0f, 0.04f, 0.12f) ?: return null
         val leftP = project(-leftHalfW, 0.02f, 0.14f) ?: return null
@@ -613,7 +624,7 @@ internal object BlossomTouchHitResolver {
             headPitch = deform.headPitch,
             headRollOffset = deform.headRollOffset
         )
-        val p = projector.projectUnclamped(mouthChinWorld) ?: return false
+        val p = projector.projectUnclamped(mouthChinWorld[0], mouthChinWorld[1], mouthChinWorld[2], headRigid = 1f) ?: return false
         if (p.x !in -0.15f..1.15f || p.y !in -0.15f..1.15f) return false
         val rx = (projector.projectRadiusX(0.32f, p.depth) + 0.018f).coerceIn(0.030f, 0.24f)
         val ry = (projector.projectRadiusY(0.28f + 0.05f * openFrac, p.depth) + 0.018f).coerceIn(0.030f, 0.22f)

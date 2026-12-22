@@ -244,6 +244,7 @@ class VulvaGlTextureView(
         val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
         val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
+        val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -304,6 +305,7 @@ class VulvaGlTextureView(
         val uSpecLightDirLoc = GLES20.glGetUniformLocation(programId, "uSpecLightDir")
         val uRefinedHeadLoc = GLES20.glGetUniformLocation(programId, "uRefinedHead")
         val uPortraitDetailLoc = GLES20.glGetUniformLocation(programId, "uPortraitDetail")
+        val uNoseLiftLoc = GLES20.glGetUniformLocation(programId, "uNoseLift")
         val uHeadrestCompressionLoc = GLES20.glGetUniformLocation(programId, "uHeadrestCompression")
         val uBetaV82FlagsLoc = GLES20.glGetUniformLocation(programId, "uBetaV82Flags")
         val uMeshSurfaceFlagsLoc = GLES20.glGetUniformLocation(programId, "uMeshSurfaceFlags")
@@ -443,6 +445,7 @@ class VulvaGlTextureView(
     private val vpMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
     private val invHeadMatrix = FloatArray(16)
+    private val supportUniform = FloatArray(3)
     private val identityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
     init {
@@ -1209,8 +1212,12 @@ class VulvaGlTextureView(
             }
             if (h.uLightModeLoc >= 0) GLES20.glUniform1f(h.uLightModeLoc, lightModeVal)
             val support = if (legsMode && currentDeform.allFoursMode) currentDeform.supportLevel else 0f
-            GLES20.glUniform3f(h.uSupportLoc, AllFoursSupport.spine(support), AllFoursSupport.neck(support),
-                if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f)
+            supportUniform[0] = AllFoursSupport.spine(support)
+            supportUniform[1] = AllFoursSupport.neck(support)
+            supportUniform[2] = if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f
+            GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], 0f)
+            // The same spreads the leg rig used for this frame's mesh.
+            if (h.uAfLegsLoc >= 0) GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1327,6 +1334,11 @@ class VulvaGlTextureView(
             }
             if (h.uRefinedHeadLoc >= 0) GLES20.glUniform1f(h.uRefinedHeadLoc, if (refinedHeadBool) 1f else 0f)
             if (h.uPortraitDetailLoc >= 0) GLES20.glUniform1f(h.uPortraitDetailLoc, if (refinedHeadBool && !currentDeform.betaV84RefinedBaseline) 1f else 0f)
+            if (h.uNoseLiftLoc >= 0) GLES20.glUniform2f(
+                h.uNoseLiftLoc,
+                if (currentDeform.astra.face && refinedHeadBool && !currentDeform.betaV84RefinedBaseline) BlossomUpperBodyBuilder.NOSE_LIFT else 0f,
+                BlossomUpperBodyBuilder.V84_HEAD_CENTER_Z
+            )
             if (h.uHeadrestCompressionLoc >= 0) GLES20.glUniform1f(h.uHeadrestCompressionLoc, headrestCompressionVal)
             if (h.uVulvaExperimentalLoc >= 0) GLES20.glUniform1f(h.uVulvaExperimentalLoc, if (vr.lifelikeTissue) 1.0f else 0.0f)
             if (h.uVulvaRealism2Loc >= 0) {
@@ -1646,6 +1658,7 @@ class VulvaGlTextureView(
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
         var lastInvHeadIsHead = -1
+        var lastSupportMesh = -1
         var lastIsGlans = -1
         var lastCanalCut = -1
         var lastSurf0 = Float.NaN
@@ -1678,6 +1691,7 @@ class VulvaGlTextureView(
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
             lastInvHeadIsHead = -1
+            lastSupportMesh = -1
             lastIsGlans = -1
             lastCanalCut = -1
             lastSurf0 = Float.NaN
@@ -1773,7 +1787,8 @@ class VulvaGlTextureView(
                     !legsMode || !currentDeform.allFoursMode -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
-                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.creampieFilmMesh -> 1
                     currentDeform.supportLevel != 0f && (glMesh === mesh.blossomPalmsMesh ||
                         glMesh === mesh.blossomHandsMesh || materialType == 4f) -> 4
                     materialType != 1f && (currentDeform.supportLevel != 0f || currentDeform.toesTucked) -> 3
@@ -1898,6 +1913,15 @@ class VulvaGlTextureView(
                         0
                     )
                     lastInvHeadIsHead = invHeadInt
+                }
+                val supportMesh = when {
+                    !isHeadAnchoredMesh -> 0
+                    glMesh === mesh.blossomHeadMesh -> 2
+                    else -> 1
+                }
+                if (h.uSupportLoc >= 0 && lastSupportMesh != supportMesh) {
+                    GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], supportMesh.toFloat())
+                    lastSupportMesh = supportMesh
                 }
                 if (h.uVaginalCanalLoc >= 0 && (canalCutInt != 0 || lastCanalCut != 0)) {
                     val cut = mesh.vaginalCanalCut
@@ -2234,7 +2258,8 @@ class VulvaGlTextureView(
                 GLES20.glDisable(GLES20.GL_BLEND)
             }
             if (mesh.blossomCreampieMeshes.isNotEmpty()) {
-                // "Creampie": semen pooled at the opening and running down the perineum, thick translucent liquid.
+                // "Creampie": semen pooled at the opening and running down from it (and dripping off her on all
+                // fours), thick translucent liquid.
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
                 GLES20.glDepthMask(false)
@@ -3438,6 +3463,7 @@ class VulvaGlTextureView(
             uniform float uHeadrestCompression;
             uniform mat4 uModel;
             uniform mat4 uInvHeadMatrix;
+            uniform vec2 uNoseLift;          // lift, head centre z
             uniform float uBreathChest;
             uniform float uBreathAbdomen;
             uniform float uAllowBreathing;
@@ -3448,7 +3474,8 @@ class VulvaGlTextureView(
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
-            uniform vec3 uSupport;
+            uniform vec4 uSupport; // spine, neck, tuck lift, head-anchored mesh
+            uniform vec2 uAfLegs; // left (x < 0) and right leg spread
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3614,9 +3641,12 @@ class VulvaGlTextureView(
                 // Same longitudinal and transverse curves as AllFoursPelvis.
                 vec4 lumbar = afWindow(D,-3.86,-0.40);
                 vec4 back = afValue(0.84) + 0.46*lumbar -
-                    afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) - 0.043*afBell(U,0.0,0.22);
+                    afProduct(afValue(0.27)-0.12*lumbar,afProduct(U,U)) -
+                    0.032*afProduct(afBell(U,0.0,0.22),afBand(D,-3.1,-2.5,-1.15,-1.6));
                 H += 0.62*afProduct(back-H,afWindow(H,0.06,0.65),
                     afWindow(U,1.54,0.94),afBand(D,-4.10,-3.04,-0.16,-1.06));
+                H -= 0.12*afProduct(afProduct(afBell(D,-1.95,0.75),afWindow(H,0.30,0.80)),afWindow(U,1.60,1.10));
+                H -= 0.30*afProduct(afBell(D,-2.3,1.8),afWindow(H,-0.6,0.3),afWindow(U,1.8,1.2),afWindow(D,0.05,-1.05));
                 vec4 contact = 0.043*afProduct(afWindow(U,0.0,0.11),afWindow(U,0.53,0.15),
                     afBell(H,-1.31,0.56),afWindow(D,-0.52,0.12));
                 vec4 root = afBand(U,0.082,0.247,0.68,0.29);
@@ -3624,7 +3654,8 @@ class VulvaGlTextureView(
                 vec4 trim = afProduct(afWindow(D,-0.94,0.86),afWindow(H,-2.04,-1.02));
                 vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
                 vec4 inner = 0.14*afProduct(afBell(H,-1.42,0.47),afWindow(U,1.0,0.70));
-                U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)));
+                U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)) -
+                    0.27*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));
                 // The tangent guide follows the original section. Moving the
                 // crest forward must not fade the guide across the mesh join.
                 float profileD = mix(depth.x, D.x, edge.x);
@@ -3641,7 +3672,20 @@ class VulvaGlTextureView(
                 vec4 t = D - afValue(0.54);
                 vec4 arcX = afValue(0.171) - 0.049*afWindow(H,-0.75,-0.22) + 0.047*afExcess(-H,0.94,0.43) +
                     0.16*afProduct(t,t) + 0.40*afExcess(D,0.84,0.22);
-                U += 0.96*afProduct(medialFit,arcX-U);
+                // Closed legs hold the inner thighs to the arc. As the legs open, the
+                // walls in front of the vulva are only pushed apart, so the groin opens
+                // instead of closing into a narrow channel; behind the vulva the arc holds.
+                float legOpen = smoothstep(-0.38, -0.10, p.x < 0.0 ? uAfLegs.x : uAfLegs.y);
+                vec4 gap = arcX - U;
+                float gapR = sqrt(gap.x*gap.x + 0.0009);
+                vec4 keep = afValue(1.0) - legOpen*(afValue(1.0)-afWindow(D,0.55,0.85));
+                U += 0.96*afProduct(medialFit,afProduct(keep,gap) +
+                    0.5*afProduct(afValue(1.0)-keep,gap + vec4(gapR, gap.yzw*(gap.x/gapR))));
+                // Fill the medial face of each outer lip so it reads as a round
+                // pillow from behind. Zero on the midline, so the canal mount stays.
+                vec4 outerLips = afProduct(afBand(U,0.02,0.10,0.25,0.12),afBand(H,-0.26,-0.06,0.55,0.05),
+                    afWindow(D,0.78,0.96),afValue(1.0));
+                D += 0.05*outerLips;
                 vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
 
                 mat2 restore = mat2(-C, S, -S, -C);
@@ -3661,6 +3705,9 @@ class VulvaGlTextureView(
                     float center = mix(smoothstep(0.0,0.07,U.x),1.0,smoothstep(0.55,0.92,H.x));
                     float fade = center * (1.0-smoothstep(0.71,1.45,U.x));
                     float weight = fade * smoothstep(-1.46,-0.08,H.x) * smoothstep(0.56,1.21,profileD);
+                    // Let the outer lips keep their own shading.
+                    weight *= 1.0 - 0.85*smoothstep(0.03,0.09,U.x)*(1.0-smoothstep(0.20,0.30,U.x))*
+                        smoothstep(-0.30,-0.08,H.x)*(1.0-smoothstep(0.50,0.66,H.x));
                     vec2 section = vec2(max(0.05,profileD-0.64),max(0.0,H.x-0.35));
                     vec2 arcNormal = normalize(section*section);
                     vec2 normal = mix(vec2(1.0,0.36*(H.x-0.32)),arcNormal,top);
@@ -3674,10 +3721,11 @@ class VulvaGlTextureView(
 
             // Angle varies along the table. Apply the inverse transpose of the
             // bend Jacobian to normals so the blend regions shade continuously.
-            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width) {
+            // rigid lifts part of the ramp as one piece: 1 on her skull and face.
+            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width, float rigid) {
                 t = clamp(t, 0.0, 1.0);
-                float a = angle*t*t*(3.0-2.0*t);
-                float slope = angle*6.0*t*(1.0-t)/width;
+                float a = angle*mix(t*t*(3.0-2.0*t), 1.0, rigid);
+                float slope = angle*(1.0-rigid)*6.0*t*(1.0-t)/width;
                 vec2 v = p - pivot;
                 mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a));
                 n.x = (n.x - slope*v.x*n.y) / max(0.1, 1.0 - slope*v.y);
@@ -3795,14 +3843,34 @@ class VulvaGlTextureView(
                         n.y /= 1.0 + lift.z;
                         n.x -= lift.y*n.y;
                     }
-                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
-                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0);
+                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) {
+                        // Hair, eyes and the mouth interior turn with the skull (w 1). The v84 head
+                        // carries the rig's cervical weight (attribute w - 2), which is 0 at the neck
+                        // seam like the body; other heads (w 2) ramp up the neck from their rest height.
+                        float rigid = 0.0;
+                        if (uSupport.w > 0.5) rigid = aBodyBindHole.w > 1.5 ? clamp(aBodyBindHole.w - 2.0, 0.0, 1.0)
+                            : uSupport.w > 1.5 ? smoothstep(5.27, 5.72, (uInvHeadMatrix * vec4(aPos, 1.0)).y) : 1.0;
+                        supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9,rigid);
+                    }
+                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0,0.0);
                     pos.yz = basis*p;
                     nrm = normalize(vec3(nrm.x, basis*n));
                 }
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;
+                if (uNoseLift.x > 0.0 && vRestPos.y > 5.85 && vRestPos.y < 6.40) {
+                    // Undo BlossomUpperBodyBuilder.faceProportionShift so the nostril shading stays on the nostrils.
+                    vec3 q = vRestPos - vec3(0.0, 6.39, uNoseLift.y);
+                    float qy = (q.y * 0.99595 + q.z * 0.08988) / 1.254;
+                    float qz = (q.z * 0.99595 - q.y * 0.08988) / 1.254;
+                    float side = uNoseLift.x * (1.0 - smoothstep(0.12, 0.27, abs(q.x) / 1.254)) * smoothstep(0.60, 0.76, qz);
+                    float y0 = qy;
+                    for (int i = 0; i < 4; i++) y0 = qy - side * (1.0 - smoothstep(-0.225, -0.02, y0)) * smoothstep(-0.350, -0.262, y0);
+                    vRestPos.y -= (qy - y0) * 1.254;
+                    // The same bell narrowed her nose by 13%.
+                    vRestPos.x /= 1.0 - 0.13 * (qy - y0) / uNoseLift.x;
+                }
                 vNormal = nrm;
                 vMat = aMat;
                 vArchAlpha = aArchAlpha;
@@ -4601,7 +4669,8 @@ class VulvaGlTextureView(
                     }
                     if (uRefinedHead > 0.5) {
                         // Thin the dark tips while keeping the roots attached to the lid.
-                        lashAlpha *= 1.0 - isUpper * (0.26 + 0.61 * smoothstep(0.14, 0.94, lashT));
+                        lashAlpha *= 1.0 - isUpper * mix(0.26 + 0.61 * smoothstep(0.14, 0.94, lashT),
+                                                        0.40 * smoothstep(0.35, 1.0, lashT), uPortraitDetail);
                     }
                     if (uPortraitDetail > 0.5) {
                         // Preserve a fine lower lash line and taper the upper lashes near the tear duct.
@@ -4717,8 +4786,14 @@ class VulvaGlTextureView(
                             float edge = smoothstep(0.38, 0.98, uCentered);
                             float split = mix(edge, 1.0, smoothstep(0.82, 1.0, tLen));
                             edgeFade5 *= 1.0 - split * (0.95 - 0.90 * smoothstep(0.21, 0.79, fineSilk5));
-                            rootEase5 *= smoothstep(0.0, 0.095, tLen);
+                            // Each strand starts at its own height, so a lock's root never ends in a straight edge.
+                            float rootStart = 0.17 * (0.60 * strandF5 + 0.40 * strandM5) * (1.0 - 0.45 * bangF5);
+                            rootEase5 *= smoothstep(rootStart, rootStart + 0.085, tLen + 0.02 * (1.0 - uCentered));
                         }
+                        // Only the whorl's short locks end this high: let them thin out strand by strand.
+                        float whorlEnd = uPortraitDetail * sleek5 * (1.0 - bangF5) * smoothstep(7.02, 7.14, vRestPos.y) * smoothstep(0.22, 0.60, tLen);
+                        float whorlReach = 0.45 + 0.50 * strandF5;
+                        rootEase5 *= mix(1.0, 1.0 - smoothstep(whorlReach - 0.12, whorlReach + 0.12, tLen), whorlEnd);
                         float wispAlpha5 = clamp(edgeFade5 * rootEase5 * tipTaper5 * max(strandMask5, coreSolid5) * mix(0.84, 0.99, isVolLock), 0.0, 0.99);
 
                         // Keep the nape dense under the side layers and the front edges translucent.
@@ -4740,6 +4815,8 @@ class VulvaGlTextureView(
                         // Coherent crown apex-to-tip tangent flow for smooth horizontal studio crown halo
                         float crownFlow5 = smoothstep(6.48, 6.96, vRestPos.y);
                         vec3 partOut5 = normalize(vec3(vRestPos.x - 0.018, -0.34, vRestPos.z - 0.02) + vec3(0.001));
+                        // Refined bob: strands leave the whorl along the scalp, so the highlight direction never flips.
+                        partOut5 = normalize(mix(partOut5, vec3(vRestPos.x - 0.008, -0.03, vRestPos.z - uBetaV5Flags.z + 0.163), uPortraitDetail * sleek5));
                         vec3 baseFlow5 = normalize(mix(vec3(0.0, -1.0, 0.0), partOut5, crownFlow5 * 0.84));
                         vec3 flowRef5 = abs(dot(N, baseFlow5)) < 0.94 ? baseFlow5 : vec3(1.0, 0.0, 0.0);
                         vec3 Tw5 = normalize(flowRef5 - N * dot(flowRef5, N));
@@ -4782,6 +4859,10 @@ class VulvaGlTextureView(
                             mix(0.09 + 0.16 * smoothstep(0.28, 0.86, fineSilk5), 0.12 + 0.30 * smoothstep(0.24, 0.84, fineSilk5), isV84HairF) * keyVis5 *
                             mix(1.0, mix(smoothstep(0.18, 0.62, clumpV84), 0.80 + 0.20 * clumpV84, sleek5), isV84HairF) * mix(1.0, 0.45 + 0.55 * rootCalm5, isV84HairF), pow(sinTH1_5, 58.0) * (0.09 + 0.16 * smoothstep(0.28, 0.86, fineSilk5)) * keyVis5, uHeadOriginal);
                         float specTRT5 = mix((pow(sinTH2_5, mix(16.0, 11.0, isV84HairF)) * mix(0.20, 0.24, isV84HairF) * keyVis5 + pow(sinTH2f_5, 16.0) * 0.10) * (0.68 + 0.32 * fineSilk5), (pow(sinTH2_5, 16.0) * 0.20 * keyVis5 + pow(sinTH2f_5, 16.0) * 0.10) * (0.68 + 0.32 * fineSilk5), uHeadOriginal);
+                        // Crossing roots do not catch the crown highlight as separate bright slabs.
+                        float rootSheen = mix(1.0, mix(0.22, 1.0, smoothstep(0.08, 0.36, tLen)) * (1.0 - 0.6 * whorlEnd), uPortraitDetail * sleek5);
+                        specR5 *= rootSheen;
+                        specTRT5 *= rootSheen;
                         float transTip5 = isV84HairF * smoothstep(0.45, 1.0, tLen) * pow(clamp(1.0 - max(dot(Nw5, V), 0.0), 0.0, 1.0), 1.6) *
                             clamp(dot(-V, Lkey) * 0.5 + 0.5, 0.0, 1.0) * 0.20;
                         float halo5 = pow(clamp(1.0 - max(dot(Nw5, V), 0.0), 0.0, 1.0), 2.5) *
@@ -4801,6 +4882,9 @@ class VulvaGlTextureView(
                                 0.32 * (subClump5 - 0.5) * rootCalm5 + 0.085 * smoothstep(0.45, 0.90, tLen));
                         }
                         lit5 *= 1.0 - 0.46 * uPortraitDetail * sleek5 * inner5 * smoothstep(0.35, 0.84, tLen);
+                        lit5 *= 1.0 - 0.20 * whorlEnd;
+                        // Pigment is warm: without this the lit mid-tones of the lighter shades drift to olive.
+                        lit5 *= mix(vec3(1.0), mix(vec3(1.05, 0.985, 0.94), vec3(1.19, 0.945, 0.96), smoothstep(0.27, 0.40, uHairBase.g)), uPortraitDetail * sleek5);
                         vec3 map5 = lit5 / (lit5 + vec3(0.72));
                         map5 = pow(clamp(map5 * 1.24, 0.0, 1.0), vec3(1.01));
                         float outAlpha5 = (uArchAlphaPass > 0.5 && uArchAlphaPass < 1.5) ? 1.0 : wispAlpha5;
@@ -4972,9 +5056,7 @@ class VulvaGlTextureView(
         """
 
         private const val FRAGMENT_SHADER_PART_1B = """
-                // -----------------------------------------------------------------
                 // PASS E (v71.0): NATURAL WARM TRANSLUCENT KERATIN 3D FINGERNAILS & TOENAILS
-                // -----------------------------------------------------------------
                 if (uMaterialType > 3.5) {
                     float nailV = clamp(vMat.x, 0.0, 1.0); // 0=cuticle -> 1=free tip
                     float nailU = clamp(vMat.y, 0.0, 1.0); // 0=left fold -> 1=right fold
@@ -5008,10 +5090,10 @@ class VulvaGlTextureView(
                     float nailMicroRidge = sin(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0) * 0.5 + 0.5;
                     float ridgeSlope = cos(nailU * 96.0 + vnoise3(vRestPos * 95.0) * 2.0);
                     vec3 nailSideAxis = normalize(cross(N, abs(N.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.010 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
+                    vec3 Nnail = normalize(N + nailSideAxis * (ridgeSlope * 0.005 * (0.45 + 0.55 * uBetaRealismFlags3.w)));
                     if (uBetaRealismFlags3.w > 0.5) {
                         nailAlbedo = mix(nailAlbedo, mix(nailBed, warmIvory, 0.30), lunulaMask * 0.15);
-                        nailAlbedo *= mix(0.978, 1.022, nailMicroRidge);
+                        nailAlbedo *= mix(0.991, 1.009, nailMicroRidge);
                     }
 
                     // Living RGB subsurface-scattered nailbed lighting matching Pass A finger/toe skin warmth
@@ -5045,9 +5127,7 @@ class VulvaGlTextureView(
                     gl_FragColor = vec4(nailMapped, 1.0);
                     return;
                 }
-                // -----------------------------------------------------------------
                 // PASS D: CUSTOMIZABLE SILKY LAYERED BOB HAIR (ANISOTROPIC SILK)
-                // -----------------------------------------------------------------
                 if (uMaterialType > 2.5) {
                     float strandFlow = vMat.x;
                     float strandRib = vMat.y;
@@ -5055,19 +5135,18 @@ class VulvaGlTextureView(
                     float lockBias = vMat.w;
 
                     if (uBetaV5Flags.x > 0.5 || (uBetaV81Flags.w > 0.5 && uBetaV4FaceHair.x < 0.5)) {
-                        // v78.0 / v84.0 Seamless Silky Chestnut Crown Dome matching Pass F warm walnut-chestnut tone
                         float isV84HairC = uBetaV81Flags.w * (1.0 - uBetaV5Flags.x);
                         vec3 hp5 = vRestPos;
                         float uRad5 = strandRib + (vnoise3(vec3(strandRib * 12.0, strandFlow * 2.5, 1.7)) - 0.5) * 0.02;
                         float strandC5 = vnoise3(vec3(uRad5 * mix(52.0, 40.0, isV84HairC * (1.0 - uHeadOriginal)), strandFlow * 3.0, 2.3)) * 0.55 +
                                          vnoise3(vec3(uRad5 * mix(114.0, 86.0, isV84HairC * (1.0 - uHeadOriginal)), strandFlow * 4.5, 5.1)) * 0.45;
-                        // v84: radial strand stripes converge at the crown pole -> fade them out there (no starburst whorl)
                         float poleFadeC5 = mix(1.0, smoothstep(0.03, 0.22, strandFlow), isV84HairC);
                         strandC5 = mix(0.5, strandC5, mix(poleFadeC5, 1.0, uHeadOriginal));
                         float clumpC84 = mix(0.5, vnoise3(vec3(uRad5 * 20.0, strandFlow * 1.1, 3.9)), poleFadeC5);
                         float clumpValleyC5 = mix(1.0, mix(0.76, 1.05, smoothstep(0.22, 0.66, clumpC84)), isV84HairC);
                         float crownFlowC5 = smoothstep(6.48, 6.96, hp5.y);
                         vec3 partOutC5 = normalize(vec3(hp5.x - 0.018, -0.34, hp5.z - 0.02) + vec3(0.001));
+                        partOutC5 = normalize(mix(partOutC5, vec3(hp5.x - 0.008, -0.03, hp5.z - uBetaV5Flags.z + 0.163), uPortraitDetail));
                         vec3 baseFlowC5 = normalize(mix(vec3(0.0, -1.0, 0.0), partOutC5, crownFlowC5 * 0.84));
                         vec3 flowRefC5 = abs(dot(N, baseFlowC5)) < 0.94 ? baseFlowC5 : vec3(1.0, 0.0, 0.0);
                         vec3 Tc5 = normalize(flowRefC5 - N * dot(flowRefC5, N));
@@ -5096,6 +5175,7 @@ class VulvaGlTextureView(
                         vec3 capLit5 = albC5 * (0.24 + dKeyC5 * 0.76 + dFillC5 * 0.24) * capAo5 +
                                        mix(uHairHighlight, uHairSheen, 0.44) * specRc5 * capAo5 +
                                        uHairHighlight * specTRTc5 * 0.88 * capAo5;
+                        capLit5 *= mix(vec3(1.0), mix(vec3(1.05, 0.985, 0.94), vec3(1.19, 0.945, 0.96), smoothstep(0.27, 0.40, uHairBase.g)), uPortraitDetail);
                         vec3 capMap5 = capLit5 / (capLit5 + vec3(0.72));
                         capMap5 = pow(clamp(capMap5 * 1.24, 0.0, 1.0), vec3(1.01));
                         gl_FragColor = vec4(capMap5, 1.0);
@@ -5336,11 +5416,9 @@ class VulvaGlTextureView(
                     return;
                 }
 
-                // -----------------------------------------------------------------
                 // PASS C (v74.0): CRYSTAL-CLEAR LIFELIKE EYES (ZERO CLOUDY/BLUISH HAZE)
                 //                 Clean Warm Soft-White Sclera, True-Color Iris Stroma,
                 //                 Velvet-Black Pupil, Crisp Catchlights & Wet Tear Meniscus
-                // -----------------------------------------------------------------
                 if (uMaterialType > 1.5) {
                     float rawIrisR = vMat.x;
                     float rawAngle = vMat.y * 6.2831853;
@@ -5618,9 +5696,7 @@ class VulvaGlTextureView(
                     return;
                 }
 
-                // -----------------------------------------------------------------
                 // PASS B: SUBTLE DARK DRAPED CLINICAL EXAM CUSHION (MATTE LINEN)
-                // -----------------------------------------------------------------
                 if (uMaterialType > 0.5) {
                     float clothAo = clamp(vMat.z, 0.14, 1.0);
                     float foldShade = clamp(vMat.w, 0.0, 1.0);
@@ -5800,7 +5876,10 @@ class VulvaGlTextureView(
                     ? vec3(vBodyBindHole.x * 0.64, vBodyBindHole.y * 1.02 - 0.06, vBodyBindHole.z)
                     : vRestPos;
                 vec3 pelvicCoord = isBodyMeshBind ? bindPos : vRestPos;
-                float pelvicBindZGuard = isBodyMeshBind ? (1.0 - smoothstep(0.42, 0.68, bindPos.z)) : 1.0;
+                // Keep pelvic skin off the mons and off the lower back/outer buttocks (bind z < -0.95).
+                float pelvicBindZGuard = isBodyMeshBind
+                    ? (1.0 - smoothstep(0.42, 0.68, bindPos.z)) * smoothstep(-0.95, -0.55, bindPos.z)
+                    : 1.0;
 
                 float pelvicSkinZone = smoothstep(-1.32, -0.92, pelvicCoord.y) *
                                        (1.0 - smoothstep(0.92, 1.32, pelvicCoord.y)) *
@@ -7030,7 +7109,7 @@ ${analCreaseGlsl()}
                             float sides = smoothstep(0.30, 0.56, axC) * smoothstep(-0.62, -0.15, hlyC);
                             float fringe = smoothstep(0.105, 0.305, hlyC) * smoothstep(0.26, 0.57, hlzC);
                             float shade = max(sides, fringe) * smoothstep(-0.32, 0.23, hlzC);
-                            albedo *= 1.0 - vec3(0.33, 0.43, 0.47) * shade;
+                            albedo *= 1.0 - mix(vec3(0.33, 0.43, 0.47), vec3(0.25, 0.305, 0.325), uPortraitDetail) * shade;
                             if (uPortraitDetail > 0.5) {
                                 // Keep the break-up attached to the head. Use broad colour variation
                                 // under the fine grain, fading through the ears and into the neck.
@@ -7061,7 +7140,7 @@ ${analCreaseGlsl()}
                         if (v84Face > 0.5 && uHeadOriginal < 0.5 && hlyC > -0.62 && hlyC < 0.24 && antMaskC > 0.02) {
                             float bU = (axC - 0.270) * 0.940 + (hlyC + 0.130) * 0.342;
                             float bV = -(axC - 0.270) * 0.342 + (hlyC + 0.130) * 0.940;
-                            float blushR = exp(-sq(bU / 0.124) - sq(bV / 0.080)) * antMaskC;
+                            float blushR = exp(-sq(bU / (0.124 + 0.020 * uPortraitDetail)) - sq(bV / (0.080 + 0.022 * uPortraitDetail))) * antMaskC;
                             float noseWarmR = exp(-sq(axC / 0.072) - sq((hlyC + 0.195) / 0.058)) * antMaskC;
                             float lidTaupeR = (hlzC > 0.46)
                                 ? exp(-sq((axC - 0.262) / 0.088) - sq((hlyC - 0.098) / 0.030)) * smoothstep(0.46, 0.58, hlzC)
@@ -7076,8 +7155,8 @@ ${analCreaseGlsl()}
                             float orbitY = 0.008 * orbitU + 0.032 * orbitU * orbitU;
                             float underEyeR = exp(-sq(orbitU * 0.91) - sq((hlyC - orbitY + 0.019) / 0.036)) * antMaskC;
                             float socketR = exp(-sq((axC - 0.250) / 0.137) - sq((hlyC - 0.071) / 0.104)) * antMaskC;
-                            albedo = mix(albedo, albedo * vec3(1.085, 0.835, 0.865), blushR * (0.54 + 0.14 * uFaceExpr.y));
-                            albedo = mix(albedo, albedo * vec3(1.045, 0.885, 0.880), noseWarmR * (0.48 + 0.08 * uFaceExpr.y));
+                            albedo = mix(albedo, albedo * mix(vec3(1.085, 0.835, 0.865), vec3(1.060, 0.840, 0.920), uPortraitDetail), blushR * (0.54 + 0.14 * uFaceExpr.y));
+                            albedo = mix(albedo, albedo * vec3(1.045, 0.885, 0.880), noseWarmR * (0.48 - 0.26 * uPortraitDetail + 0.08 * uFaceExpr.y));
                             albedo = mix(albedo, albedo * vec3(0.930, 0.860, 0.850), lidTaupeR * 0.40);
                             albedo = mix(albedo, albedo * vec3(1.000, 0.820, 0.830), canthusR * 0.45);
                             albedo = mix(albedo, albedo * vec3(0.960, 0.905, 0.880), clamp(edgeR * 0.32 + hollowR * 0.10, 0.0, 0.5));
@@ -7092,14 +7171,14 @@ ${analCreaseGlsl()}
                             float tip = (uPortraitDetail < 0.999)
                                 ? exp(-sq(axC / 0.040) - sq((hlyC + 0.193) / 0.027)) * antMaskC
                                 : 0.0;
-                            albedo *= 1.0 - bridge * vec3(0.108, 0.152, 0.167) * (1.0 + 0.24 * uPortraitDetail) + tip * vec3(0.17, 0.14, 0.12) * (1.0 - uPortraitDetail);
+                            albedo *= 1.0 - bridge * vec3(0.108, 0.152, 0.167) * (1.0 - 0.52 * uPortraitDetail) + tip * vec3(0.17, 0.14, 0.12) * (1.0 - uPortraitDetail);
                             if (uPortraitDetail > 0.5) {
                                 // Continuous skin colour across the dorsum. Let the light define the tip.
                                 float pyramid = exp(-sq(axC / 0.154) - sq((hlyC + 0.120) / 0.164)) * antMaskC;
                                 float tone = (nMelanin - 0.5) * 0.06 + (nMicro - 0.5) * 0.075;
-                                albedo *= 1.0 + pyramid * (vec3(0.034, -0.045, -0.043) + 0.255 * grain + tone);
-                                albedo *= 1.0 + blushR * vec3(0.034, -0.056, -0.057) -
-                                    socketR * vec3(0.070, 0.118, 0.142) - underEyeR * vec3(0.061, 0.10, 0.097);
+                                albedo *= 1.0 + pyramid * (vec3(0.016, -0.010, -0.008) + 0.150 * grain + tone);
+                                albedo *= 1.0 + blushR * vec3(0.026, -0.046, -0.024) -
+                                    socketR * vec3(0.040, 0.066, 0.076) - underEyeR * vec3(0.018, 0.030, 0.028);
                             }
                         }
 
@@ -7137,7 +7216,7 @@ ${analCreaseGlsl()}
                             float lBotC = mix(lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.074, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC), lInnerC - mix(mix(0.062, 0.066, uBetaV82Flags.z), mix(0.058, 0.049, v84Face), v83Face) * (mix(0.20, mix(0.22, 0.16, v84Face), v83Face) + mix(0.80, mix(0.78, 0.84, v84Face), v83Face) * lowerSpanC), uHeadOriginal);
                             // Refined head: lips fade into the corners over a longer span instead of stopping
                             float refinedLipC = v84Face * (1.0 - uHeadOriginal);
-                            float spanEdgeC = 1.0 - smoothstep(mix(mix(0.86, 0.82, v84Face), 0.70, refinedLipC), mix(1.01, 1.05, refinedLipC), lipUC);
+                            float spanEdgeC = 1.0 - smoothstep(mix(mix(0.86, 0.82, v84Face), 0.70, refinedLipC) - 0.06 * uPortraitDetail, mix(1.01, 1.05, refinedLipC) - 0.09 * uPortraitDetail, lipUC);
                             // Feather the upper pigment boundary around the existing bow, retaining the lip volume.
                             float upperFeatherC = mix(0.0065, 0.0090, refinedLipC) +
                                 uPortraitDetail * (0.003 + 0.003 * smoothstep(0.18, 0.80, lipUC));
@@ -7235,7 +7314,7 @@ ${analCreaseGlsl()}
                                 float roll = (1.0 - smoothstep(-0.006, 0.017, edge)) * spanEdgeC * antMaskC * lipFrontGuard;
                                 float tint = roll * (1.0 - 0.7 * lipPixMaskC);
                                 albedo *= 1.0 - vec3(0.033, 0.116, 0.105) * tint;
-                                albedo *= 1.0 + vec3(0.06, -0.032, -0.043) * lipPixMaskC;
+                                albedo *= 1.0 + vec3(0.085, -0.075, -0.052) * lipPixMaskC;
                                 float underLip = exp(-sq((hlyC - lBotC + 0.015) / 0.022) - sq(axC / 0.112));
                                 float cupid = exp(-sq((hlyC - uTopC - 0.006) / 0.011) - sq(axC / 0.072));
                                 albedo *= 1.0 + (0.062 * cupid - vec3(0.085, 0.124, 0.124) * underLip) * antMaskC;
@@ -7306,11 +7385,14 @@ ${analCreaseGlsl()}
                             float ycB = 0.157 + 0.016 * riseB - 0.024 * fallB + 0.002 * sin(hlxC * 15.0) + browShiftYC;
                             float thB = mix(mix(0.017, 0.013, smoothstep(0.13, 0.335, axC)), 0.0045, smoothstep(0.335, 0.472, axC));
                             ycB += uPortraitDetail * (0.012 * riseB - 0.006 - 0.006 * fallB);
-                            thB += uPortraitDetail * (0.0008 - 0.001 * fallB);
+                            thB += uPortraitDetail * (0.0016 - 0.001 * fallB);
+                            // A soft arch, and a tail that ends short of the hairline.
+                            ycB += uPortraitDetail * (0.007 * exp(-sq((axC - 0.315) / 0.070)) - 0.020 * smoothstep(0.350, 0.450, axC) +
+                                0.007 * (1.0 - smoothstep(0.100, 0.220, axC)));
                             float dyB = hlyC - ycB;
                             float tB = dyB / (thB * mix(0.92, 1.14, step(0.0, dyB)));
                             float vB = exp(-tB * tB * (0.55 + 0.45 * tB * tB));
-                            float hB = smoothstep(0.090, 0.130, axC) * (1.0 - smoothstep(0.450, 0.478, axC));
+                            float hB = smoothstep(0.090, 0.130, axC) * (1.0 - smoothstep(0.450 - 0.050 * uPortraitDetail, 0.478 - 0.030 * uPortraitDetail, axC));
                             float mB = clamp(vB * hB * antMaskC, 0.0, 1.0);
                             if (mB > 0.003) {
                                 // three fixed hair directions (head: upward, body: up-outward, tail: outward-down), blended by position
@@ -7381,10 +7463,12 @@ ${analCreaseGlsl()}
                             float creaseMask84 = exp(-sq((hlyC - creaseY84) / 0.0074)) *
                                                  (1.0 - smoothstep(0.76, 0.96, abs(uNorm84))) *
                                                  smoothstep(0.46, 0.60, hlzC);
+                            // The closed lid has its own modelled fold: fade the painted open-eye crease.
+                            creaseMask84 *= 1.0 - 0.90 * uPortraitDetail * uBetaRealismPose.w;
                             float lashFrame84 = exp(-sq((hlyC - (uLidY84 + mix(0.0042, 0.0035, uHeadOriginal))) / mix(0.0062, 0.0046, uHeadOriginal))) *
                                                 (1.0 - smoothstep(0.78, 0.95, abs(uNorm84))) *
                                                 smoothstep(0.50, 0.62, hlzC);
-                            float lidFold84 = smoothstep(uLidY84 + 0.004, uLidY84 + 0.020, hlyC) * (1.0 - smoothstep(creaseY84 - 0.002, creaseY84 + 0.010, hlyC)) *
+                            float lidFold84 = (1.0 - 0.8 * uPortraitDetail * uBetaRealismPose.w) * smoothstep(uLidY84 + 0.004, uLidY84 + 0.020, hlyC) * (1.0 - smoothstep(creaseY84 - 0.002, creaseY84 + 0.010, hlyC)) *
                                               (1.0 - smoothstep(0.70, 0.96, abs(uNorm84))) * smoothstep(0.48, 0.60, hlzC);
                             float lowerTaper84 = pow(max(1.0 - uNorm84 * uNorm84, 0.0), mix(0.80, 0.84, step(0.0, uNorm84)));
                             float lowerLash84 = exp(-sq((hlyC - (0.0420 + 0.0085 * uNorm84 - (0.0370 - 0.0040 * uNorm84) * lowerTaper84 - 0.0040)) / 0.0065)) *
@@ -7425,14 +7509,16 @@ ${analCreaseGlsl()}
                         float v82NoseOn = max(uBetaV82Flags.x, v83Face);
                         if (hlyC > -0.36 && hlyC < -0.15 && axC < 0.16 && antMaskC > 0.02) {
                             if (uPortraitDetail > 0.5) {
-                                // Project into the same sloped plane as BlossomNasalSurface.sculpt.
+                                // The teardrop opening of BlossomNasalSurface.aperture: a defined edge at the rim,
+                                // with the skin just inside it lit and the vestibule darker further in.
                                 float dx = axC - 0.047;
                                 float along = 0.48 * (hlyC + 0.256) + 0.877 * (surfaceZ - 0.852);
-                                vec2 aperture = vec2((0.78 * dx - 0.626 * along) / 0.038,
-                                                     (0.626 * dx + 0.78 * along) / 0.019);
-                                float r = length(aperture);
-                                nostrilDepth = (1.0 - smoothstep(0.36, 1.02, r)) * smoothstep(0.75, 0.80, surfaceZ);
-                                float rim = exp(-sq((r - 1.18) / 0.28));
+                                float nu = (0.643 * dx - 0.766 * along) / 0.038;
+                                float nv = (0.766 * dx + 0.643 * along) / (0.020 * (1.0 + 0.3 * clamp(nu, -1.0, 1.0)));
+                                float r = length(vec2(nu, nv));
+                                nostrilDepth = (1.0 - smoothstep(0.84, 0.97, r)) * mix(0.74, 1.0, 1.0 - smoothstep(0.35, 0.85, r)) *
+                                    smoothstep(0.75, 0.80, surfaceZ);
+                                float rim = exp(-sq((r - 1.04) / 0.10));
                                 float foldX = axC - 0.115 + 0.014 * sq((hlyC + 0.225) / 0.039);
                                 float fold = exp(-sq(foldX / 0.012) - sq((hlyC + 0.226) / 0.042));
                                 float base = exp(-sq((axC - 0.062) / 0.067) - sq((hlyC + 0.273) / 0.024));
@@ -7936,7 +8022,7 @@ ${analCreaseGlsl()}
                         float rNose = exp(-sq(rHx / 0.075) - sq((rHy + 0.085) / mix(0.170, 0.095, smoothstep(0.20, 0.27, -rHy))));
                         float rChin = exp(-sq(rHx / 0.11) - sq((rHy + 0.565) / 0.055));
                         float rOil = mix(0.78, 1.12, vnoise3(vRestPos * 9.0 + vec3(0.6, 2.1, -1.3)));
-                        faceTZone = clamp((rForehead * 0.85 + rNose + rChin * mix(0.80, 0.042, uPortraitDetail)) * rFront * rOil, 0.0, 1.0);
+                        faceTZone = clamp((rForehead * 0.85 + rNose * (1.0 - 0.42 * uPortraitDetail) + rChin * mix(0.80, 0.042, uPortraitDetail)) * rFront * rOil, 0.0, 1.0);
                         cheekBoneZone = (N.z > 0.30)
                             ? exp(-sq((rHx - 0.355) / 0.085) - sq((rHy + 0.060) / 0.060)) * smoothstep(0.30, 0.80, N.z) * 0.85
                             : 0.0;

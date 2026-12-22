@@ -357,7 +357,8 @@ internal object BlossomCraniofacialV84HairBuilder {
             val seed = hash01(101 + i, 3.1f)
 
             val x0 = partX + s * 0.17f + jA * 0.014f
-            val z0 = 0.12f + 0.13f * (1f - s * s) + jA * 0.014f
+            // Refined fringe starts further back, so its feathered roots lie over the whorl instead of short of it.
+            val z0 = (if (layeredBob) 0.02f else 0.12f) + 0.13f * (1f - s * s) + jA * 0.014f
             val y0 = 0.935f - 0.045f * (x0 * x0 + z0 * z0) + jB * 0.008f
 
             // Soft natural rounded crown-to-forehead curve matching side-profile reference
@@ -730,7 +731,70 @@ internal object BlossomCraniofacialV84HairBuilder {
             }
         }
 
-        // 184 locks * 7 * 20 = 25,760 vertices (safely under GL_UNSIGNED_SHORT 65,535 with smooth shoulder drape!)
+        // ---------------------------------------------------------------------
+        // LAYER 7 (layered bob, 24 + 10 locks): an under-fringe that closes the V-shaped gaps between the outer fringe
+        // groups with finer, slightly shorter pieces, and five locks per side beneath the outer fringe that fill
+        // the opening between the fringe and the temple locks. Added last: the jitter below is keyed on list position.
+        // ---------------------------------------------------------------------
+        if (layeredBob) {
+            for (i in 0 until 24) {
+                val id = 800 + i
+                val s = (i + 0.5f) / 24f * 2f - 1f
+                val absS = abs(s)
+                val jA = hash01(id, 1.9f) - 0.5f
+                val jB = hash01(id, 5.7f) - 0.5f
+                val seed = hash01(id, 3.1f)
+                val x0 = partX + s * 0.17f
+                val z0 = 0.01f + 0.13f * (1f - s * s)
+                val x1 = s * 0.43f
+                val x2 = s * 0.515f + jA * 0.012f
+                val x3 = s * 0.555f + jB * 0.030f
+                val returnAtTemple = 0.158f * smoothStep(0.31f, 0.58f, abs(x3))
+                addLock(
+                    p0 = floatArrayOf(x0, 0.935f - 0.045f * (x0 * x0 + z0 * z0), z0),
+                    p1 = floatArrayOf(x1, 0.715f - 0.048f * s * s, 0.675f - 0.24f * x1 * x1),
+                    p2 = floatArrayOf(x2, 0.43f - 0.060f * smoothStep(0.48f, 1.0f, absS), 0.735f - 0.46f * x2 * x2),
+                    p3 = floatArrayOf(x3, 0.170f + 0.034f * jB + 0.020f * jA - 0.080f * smoothStep(0.52f, 1.0f, absS),
+                        0.725f - 0.56f * x3 * x3 - returnAtTemple),
+                    halfW = 0.046f + 0.010f * seed,
+                    depthThick = 0.012f,
+                    skullClearance = 0.018f,
+                    waveAmp = 0.006f + 0.004f * seed,
+                    wavePhase = s * 3.1f + seed * 2.1f,
+                    isVolumetric = true,
+                    layerAo = 0.82f + 0.06f * seed,
+                    seed = seed,
+                    isBang = true,
+                    clearEar = false
+                )
+            }
+            for (i in 0 until 10) {
+                val side = if (i < 5) -1f else 1f
+                val f = (i % 5) / 4f
+                val id = 840 + i
+                val seed = hash01(id, 4.4f)
+                val x0 = partX * 0.5f + side * (0.13f + 0.04f * f)
+                val z0 = 0.30f - 0.14f * f
+                addLock(
+                    p0 = floatArrayOf(x0, 0.935f - 0.045f * (x0 * x0 + z0 * z0), z0),
+                    p1 = floatArrayOf(side * (0.45f + 0.07f * f), 0.70f - 0.03f * f, 0.56f - 0.24f * f),
+                    p2 = floatArrayOf(side * (0.525f + 0.040f * f), 0.35f, 0.46f - 0.18f * f),
+                    p3 = floatArrayOf(side * (0.400f + 0.030f * f), 0.00f, 0.26f - 0.12f * f),
+                    halfW = 0.074f + 0.008f * seed,
+                    depthThick = 0.014f,
+                    skullClearance = 0.014f,
+                    waveAmp = 0.003f,
+                    wavePhase = f * 2.7f + seed * 2.1f,
+                    isVolumetric = true,
+                    layerAo = 0.84f + 0.06f * seed,
+                    seed = seed,
+                    isBang = false,
+                    clearEar = false
+                )
+            }
+        }
+
+        // Up to 256 locks * 7 * 20 = 35,840 vertices (safely under GL_UNSIGNED_SHORT 65,535)
         val wispCols = 7
         val wispRows = 20
         val vertsPerLock = wispCols * wispRows
@@ -803,7 +867,9 @@ internal object BlossomCraniofacialV84HairBuilder {
                     }
                 }
                 val rootEase = 0.72f + 0.28f * smoothStep(0.0f, 0.18f, t)
-                enforceV84HeadClearance(centers[r], clr * rootEase, lock.clearEar)
+                // Refined whorl: the ends slip under the layers around them instead of lying on top as a star.
+                val whorlTuck = if (lock.whorl && layeredBob) 1f - 0.62f * smoothStep(0.30f, 0.85f, t) else 1f
+                enforceV84HeadClearance(centers[r], clr * rootEase * whorlTuck, lock.clearEar)
                 if (!lock.isBang && centers[r][1] < -0.78f) {
                     val cWorld = BlossomUpperBodyBuilder.v84HeadLocalToWorld(centers[r][0], centers[r][1], centers[r][2])
                     pushHairOutsideUpperTorso(cWorld, clearance = lock.skullClearance * 1.15f + 0.018f, iterations = 3)
@@ -907,6 +973,16 @@ internal object BlossomCraniofacialV84HairBuilder {
                     var nz = oz + bz * bSlope
                     val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
                     nx /= nLen; ny /= nLen; nz /= nLen
+                    if (layeredBob) {
+                        // Over the skull, light neighbouring cards from one shared rounded form, so where two locks cross
+                        // the shading runs on instead of stepping along the cut.
+                        val w = 0.80f * smoothStep(-0.10f, 0.34f, vy)
+                        val ex = vx / 0.40f; val ey = (vy - 0.12f) / 0.56f; val ez = (vz + 0.06f) / 0.50f
+                        val eLen = sqrt(ex * ex + ey * ey + ez * ez).coerceAtLeast(1e-4f)
+                        nx += (ex / eLen - nx) * w; ny += (ey / eLen - ny) * w; nz += (ez / eLen - nz) * w
+                        val mLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+                        nx /= mLen; ny /= mLen; nz /= mLen
+                    }
 
                     val wPt = BlossomUpperBodyBuilder.v84HeadLocalToWorld(vx, vy, vz)
                     if (!lock.isBang && wPt[1] < 5.38f) {
