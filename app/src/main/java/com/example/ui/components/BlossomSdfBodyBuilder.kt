@@ -6472,3 +6472,4 @@ internal object BlossomSdfBodyBuilder {
         fun toTrimmedArray(): ShortArray = data.copyOf(size)
     }
 }
+// AI Studio sync refresh 2026-12-22

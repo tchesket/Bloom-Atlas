@@ -352,3 +352,4 @@ class BlossomMakeHumanHeadTest {
         assertTrue("throat/chin moved by $worst at y $worstY", worst < 0.01f)
     }
 }
+// AI Studio sync refresh 2026-12-22

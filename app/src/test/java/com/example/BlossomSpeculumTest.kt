@@ -317,3 +317,4 @@ class BlossomSpeculumTest {
         assertTrue(abs(a1.gripX - a0.gripX) < 1e-4f)
     }
 }
+// AI Studio sync refresh 2026-12-22

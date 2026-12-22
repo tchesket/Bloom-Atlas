@@ -44,3 +44,4 @@ class BlossomSkinDetailShaderTest {
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))
     }
 }
+// AI Studio sync refresh 2026-12-22

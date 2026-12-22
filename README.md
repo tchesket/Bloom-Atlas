@@ -166,3 +166,4 @@ gradle :app:testDebugUnitTest
 - **39.0–84.0 (2026-11-28 – 2026-12-09):** Talk to Blossom (OpenAI and Gemini), gluteal and thigh-pelvis rig rework, the v84 craniofacial system, Clit Rub, Butt plug and voice audio.
 
 See [`VERSION_HISTORY.md`](VERSION_HISTORY.md) for every version back to Beta v1.
+<!-- AI Studio sync refresh 2026-12-22 -->

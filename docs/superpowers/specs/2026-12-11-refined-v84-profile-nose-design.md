@@ -32,3 +32,4 @@ with `uHeadOriginal` so Original v84 renders as before. Pin the outcome with a p
 nasion dip >= 0.016 (2 mm) at eye-crease height; nasofacial angle >= 30 deg; tip >= 0.10 ahead of the
 upper lip; upper lip >= 0.024 behind the E-line; alar base half-width >= 0.126; existing profile test
 still passes (tip 0.880..0.940, lips/chin hierarchy).
+<!-- AI Studio sync refresh 2026-12-22 -->

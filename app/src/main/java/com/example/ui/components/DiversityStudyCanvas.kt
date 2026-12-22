@@ -246,3 +246,4 @@ fun DiversityStudyCanvas(
         drawPath(hoodPath, color = palette.accentLine.copy(alpha = 0.65f), style = Stroke(width = 2.0f, join = StrokeJoin.Round))
     }
 }
+// AI Studio sync refresh 2026-12-22

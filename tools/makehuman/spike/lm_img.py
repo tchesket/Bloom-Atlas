@@ -11,3 +11,4 @@ for p in sys.argv[2:]:
     if not res.face_landmarks: print(p,'no face'); continue
     out[p]=[[q.x*w,q.y*h,q.z*w] for q in res.face_landmarks[0]]; print(p,'ok')
 json.dump(out,open(sys.argv[1],'w'))
+# AI Studio sync refresh 2026-12-22

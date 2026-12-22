@@ -254,3 +254,4 @@ class BlossomEventGestureControllerTest {
         assertFalse(session.peakEpisodeActive)
     }
 }
+// AI Studio sync refresh 2026-12-22

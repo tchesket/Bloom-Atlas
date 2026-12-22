@@ -32,3 +32,4 @@ modes=spec.get('modes',['clay','tex']); W,H=700,820; o=Image.new('RGB',(W*3,H*le
 for r,mode in enumerate(modes):
     for j,(v,_) in enumerate(views): o.paste(Image.open(f'out/{tag}_{mode}_{v}.png').convert('RGB'),(j*W,r*H))
 o.resize((W*3//2,H*len(modes)//2)).save(f'out/{tag}_sheet.png'); print('sheet',f'out/{tag}_sheet.png')
+# AI Studio sync refresh 2026-12-22

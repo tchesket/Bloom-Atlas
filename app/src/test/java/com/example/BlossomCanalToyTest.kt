@@ -419,3 +419,4 @@ class BlossomCanalToyTest {
         assertTrue("lying back unchanged", (s0[2] - g0[2]) > 0.9f * sqrt((s0[1] - g0[1]) * (s0[1] - g0[1]) + (s0[2] - g0[2]) * (s0[2] - g0[2])))
     }
 }
+// AI Studio sync refresh 2026-12-22

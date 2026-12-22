@@ -40,3 +40,4 @@ and `models/` holding MediaPipe's `face_landmarker.task` and `selfie_multiclass.
 
 `design.py`, `export_fit.py`, `render_fit.py` and `render_tex.py` are the spike's design and preview
 tools (they use `web/render.js`, a headless three.js renderer).
+<!-- AI Studio sync refresh 2026-12-22 -->

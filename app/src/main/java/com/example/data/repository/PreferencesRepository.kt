@@ -130,3 +130,4 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 }
+// AI Studio sync refresh 2026-12-22

@@ -58,3 +58,4 @@ def write_obj_n(path, V, UV, F, FT, N):
         fo.write(''.join('vn %.5f %.5f %.5f\n' % tuple(n) for n in N))
         for f, t in zip(F, FT):
             fo.write('f ' + ' '.join('%d/%d/%d' % (i + 1, j + 1, i + 1) for i, j in zip(f, t)) + '\n')
+# AI Studio sync refresh 2026-12-22

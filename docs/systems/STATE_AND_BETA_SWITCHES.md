@@ -106,3 +106,4 @@ All 6 start **ON** via `AstraOptions.ALL` in `BlossomViewportSessionState`:
 - **Toggle-gated sliders** (`betaV3ContinuityStrength`, `betaV3PigmentStrength`, `betaVulvaElasticity`, `betaBreastSizeBoost`, `betaV3MucosalPinkness`, `betaRealismDynamicCreasesStrength`, etc.) retain their last configured float value when their boolean toggle is switched OFF or when `disableAllBetaToggles()` runs. Re-enabling the toggle restores the user's exact slider value.
 - **Standalone sliders** (`betaV3InnerTissueSheenStrength`, `betaV3IntroitusRoundness`, `betaV3PeakWetnessIntensity`) are reset to `0f` by `disableAllBetaToggles()`.
 - **UI reset safety:** `"All off"` sets `astra = AstraOptions()`, `vulvaRealism = VulvaRealism()`, and all Beta toggles to `false` (turning the head into `LEGACY`), verified by `BlossomExperimentalVulvaTest` and `BlossomAstraTest`.
+<!-- AI Studio sync refresh 2026-12-22 -->

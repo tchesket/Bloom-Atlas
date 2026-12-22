@@ -205,3 +205,4 @@ internal object AllFoursPelvis {
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
     }
 }
+// AI Studio sync refresh 2026-12-22

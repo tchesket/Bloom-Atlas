@@ -314,3 +314,4 @@ object WikimediaMediaRepository {
         return plain.replace(Regex("\\s+"), " ").trim()
     }
 }
+// AI Studio sync refresh 2026-12-22

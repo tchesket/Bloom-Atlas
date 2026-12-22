@@ -181,3 +181,4 @@ dependencies {
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+// AI Studio sync refresh 2026-12-22

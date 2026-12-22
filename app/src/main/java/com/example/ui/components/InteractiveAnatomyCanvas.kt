@@ -1265,3 +1265,4 @@ private fun DrawScope.drawIllustratedPelvicSide(selectedId: String) {
         drawPath(uterusSide, color = Color.White.copy(alpha = 0.14f))
     }
 }
+// AI Studio sync refresh 2026-12-22

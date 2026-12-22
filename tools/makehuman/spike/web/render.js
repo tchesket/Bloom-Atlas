@@ -9,3 +9,4 @@ const { chromium } = require('playwright'); const fs = require('fs');
   outs.forEach((d, i) => fs.writeFileSync(cfg.views[i].out, Buffer.from(d.split(',')[1], 'base64')));
   await b.close(); console.log('rendered', outs.length);
 })();
+// AI Studio sync refresh 2026-12-22

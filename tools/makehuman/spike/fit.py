@@ -58,3 +58,4 @@ top=np.argsort(-w)[:30]; print([(vars_[k][0],round(float(w[k]),2)) for k in top 
 np.save('out/fit_w.npy',w); json.dump([n for n,_ in vars_],open('out/fit_vars.json','w'))
 json.dump({v:[float(cams[v][0]),np.array(cams[v][1]).tolist(),np.array(cams[v][2]).tolist()] for v in views},open('out/fit_cams.json','w'))
 Xf=Va+np.tensordot(w,D,1); np.save('out/fit_V.npy',Xf)
+# AI Studio sync refresh 2026-12-22

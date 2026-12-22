@@ -161,3 +161,4 @@ internal fun restClosedSpread(v: Float, pressMin: Float): Float = when {
     pressMin >= 0f -> v - LABIA_REST_CLOSE
     else -> min(v - LABIA_REST_CLOSE * (1f - v / pressMin).coerceIn(0f, 1f), -LABIA_REST_CLOSE)
 }
+// AI Studio sync refresh 2026-12-22

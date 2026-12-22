@@ -12,3 +12,4 @@ for v in ['rfront','r34a','r34b','r34c','r34d','rprofile']:
     np.savez_compressed(f'out/seg_{v}.npz',face=face,hair=hair,body=body)
     vis=np.stack([hair,face,body],-1); Image.fromarray((vis*255).astype(np.uint8)).resize((280,350)).save(f'out/seg_{v}.png')
     print(v,face.shape,'face px',int((face>0.5).sum()),'hair px',int((hair>0.5).sum()))
+# AI Studio sync refresh 2026-12-22

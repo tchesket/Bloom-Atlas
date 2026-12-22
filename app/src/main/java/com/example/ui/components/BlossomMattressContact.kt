@@ -198,3 +198,4 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
         return result
     }
 }
+// AI Studio sync refresh 2026-12-22

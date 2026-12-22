@@ -102,3 +102,4 @@ np.save('out/fit_w.npy',w); Xf=Va+np.tensordot(w,D,1); np.save('out/fit_V.npy',X
 R=rotm(*pcam[:3]); camsj={v:[float(cams[v][0]),np.array(cams[v][1]).tolist(),np.array(cams[v][2]).tolist()] for v in views}
 camsj['rprofile']=[float(pcam[3]),R[:2].tolist(),[float(pcam[4]),float(pcam[5])]]
 json.dump(camsj,open('out/fit_cams.json','w'))
+# AI Studio sync refresh 2026-12-22

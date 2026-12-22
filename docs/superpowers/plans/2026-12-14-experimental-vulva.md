@@ -54,3 +54,4 @@
 
 ### Final
 - [ ] Whole-branch self-review; matched before/after render set sent to the owner.
+<!-- AI Studio sync refresh 2026-12-22 -->

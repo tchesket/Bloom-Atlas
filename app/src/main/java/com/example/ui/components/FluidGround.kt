@@ -36,3 +36,4 @@ internal class FluidGround private constructor(
         fun forPose(allFours: Boolean): FluidGround = if (allFours) ALL_FOURS else ON_BACK
     }
 }
+// AI Studio sync refresh 2026-12-22

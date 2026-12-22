@@ -156,3 +156,4 @@ class BlossomAstraTest {
         assertEquals("the switch still restores the plain feet", unshaped, scene.feet(plain, vertices).second)
     }
 }
+// AI Studio sync refresh 2026-12-22

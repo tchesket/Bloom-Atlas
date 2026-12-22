@@ -543,3 +543,4 @@ class BlossomV56SuperiorRootDiagnosticTest {
         assertEquals("Reverting v56 sliders back to v55 default must be bit-identical on patch", 0f, maxRevertPatch, 0f)
     }
 }
+// AI Studio sync refresh 2026-12-22

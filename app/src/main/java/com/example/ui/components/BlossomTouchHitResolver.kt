@@ -877,3 +877,4 @@ internal fun resolveFootDrag(delta: Offset, towardKnee: Offset, width: Float, he
     if (abs(along) < maxOf(slop * 2f, minOf(width, height) * 0.055f)) return FootDrag.Pending
     return if (along > 0f) FootDrag.Tuck else FootDrag.Release
 }
+// AI Studio sync refresh 2026-12-22

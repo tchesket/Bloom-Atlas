@@ -337,3 +337,4 @@ class BlossomBlinkControllerTest {
         assertTrue("closed outer-corner skin sinks into the eyeball (margin $worst at $worstInfo)", worst >= 0.0010f)
     }
 }
+// AI Studio sync refresh 2026-12-22

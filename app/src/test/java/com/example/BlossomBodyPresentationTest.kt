@@ -94,3 +94,4 @@ class BlossomBodyPresentationTest {
         assertTrue((left - rig.lastLeftElbowPos).len() < 1e-4f)
     }
 }
+// AI Studio sync refresh 2026-12-22

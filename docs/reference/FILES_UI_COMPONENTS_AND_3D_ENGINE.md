@@ -84,3 +84,4 @@ Complete per-file reference for all **48 files** inside `app/src/main/java/com/e
 | `DiversityStudyCanvas.kt` | 249 | Editorial anatomical illustration renderer (`DiversityStudyCanvas`) used by both the Illustrated Diversity Feed and the Spectrum Lab to draw natural contour/palette variations. |
 | `CycleWheelCanvas.kt` | 127 | Interactive circular menstrual cycle phase wheel (`CycleWheelCanvas`) drawn via Compose `Canvas` with hit-tested phase arcs. |
 | `LinkOpener.kt` | 23 | Safe Android `Intent.ACTION_VIEW` URL launcher helper (`openExternalUrl`) used by Resources and attributions. |
+<!-- AI Studio sync refresh 2026-12-22 -->
