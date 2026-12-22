@@ -9,12 +9,22 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+// Actions checks out a detached commit. Prefer the triggering ref over local HEAD
+// so a merge into main always builds the standard app.
+val buildRef = providers.environmentVariable("GITHUB_REF").orElse(
+  providers.fileContents(rootProject.layout.projectDirectory.file(".git/HEAD"))
+    .asText.map { it.trim().removePrefix("ref: ") }
+)
+val isAstra = buildRef.orNull == "refs/heads/6.3-Astra"
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "com.aistudio.bloomatlas.vrmqtx"
+    if (isAstra) applicationIdSuffix = ".astra"
+    manifestPlaceholders["launcherLabel"] = if (isAstra) "@string/app_name_astra" else "@string/app_name"
     minSdk = 24
     targetSdk = 36
     versionCode = 132
