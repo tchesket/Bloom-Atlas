@@ -183,8 +183,8 @@ class BlossomExperimentalVulvaTest {
         // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow,
         // and again for the shut slit opening, the shallower vestibule and the stronger rub, and for the seamless inner-labia
         // roots and the larger opening, for the longer outer fade of the finger pull, and for the six-switch anatomical
-        // refinement pass; re-record only for an intended change.
-        val recorded = doubleArrayOf(271717.6067256075, 282563.1909099589, 273257.3115923442, 271767.3859966072, 275501.1480806197, 273661.70484376285)
+        // refinement pass, and for the puffier outer labia on her back; re-record only for an intended change.
+        val recorded = doubleArrayOf(267987.28062853863, 280284.09664321353, 270696.7023744914, 267961.78850001405, 272080.4247913799, 270415.2250171905)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals(
@@ -1375,3 +1375,4 @@ class BlossomExperimentalVulvaTest {
     }
 }
 // AI Studio sync refresh 2026-12-22
+// AI Studio sync refresh 2 2026-12-22
