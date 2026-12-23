@@ -47,8 +47,13 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
         var shadedCount = 0
         for (v in shadeSlot.indices) {
             val i = v * stride
-            // mattressContactAo is exactly 1 above the widest contact span (0.34) or facing away.
-            if (data[i + 5] < -0.10f && data[i + 2] < BlossomSdfBodyBuilder.mattressSurfaceZ(data[i + 1]) + 0.345f) {
+            // mattressContactAo is exactly 1 above the widest contact span (0.34) or facing away, and
+            // infraglutealFoldAo outside the fold under each buttock.
+            val y = data[i + 1]
+            val underTable = data[i + 5] < -0.10f && data[i + 2] < BlossomSdfBodyBuilder.mattressSurfaceZ(y) + 0.345f
+            val inFold = data[i + 5] < 0.15f && y in BlossomSdfBodyBuilder.INFRAGLUTEAL_FOLD_Y &&
+                abs(data[i]) in BlossomSdfBodyBuilder.INFRAGLUTEAL_FOLD_AX && data[i + 2] < BlossomSdfBodyBuilder.INFRAGLUTEAL_FOLD_TOP_Z
+            if (underTable || inFold) {
                 shadeSlot[v] = shadedCount++
             }
         }
@@ -81,9 +86,11 @@ internal class BlossomMattressContact(mesh: DynamicGlMesh) {
             if (!shadowLifted) for (k in shaded.indices) shadeRest[k * 5 + 4] = data[shaded[k] * stride + 8]
             for (k in shaded.indices) {
                 val o = k * 5
+                // The table's contact shadow and the fold the buttocks make where they roll onto it: on all fours that
+                // fold's skin forms the tops of the buttocks, where its shadow ended in a line across both cheeks.
                 val table = BlossomSdfBodyBuilder.mattressContactAo(
                     shadeRest[o], shadeRest[o + 1], shadeRest[o + 2], shadeRest[o + 3], state.betaSoftButtockTable
-                )
+                ) * BlossomSdfBodyBuilder.infraglutealFoldAo(shadeRest[o], shadeRest[o + 1], shadeRest[o + 2], state.betaSoftButtockTable)
                 data[shaded[k] * stride + 8] = (shadeRest[o + 4] / table.coerceAtLeast(0.5f)).coerceIn(shadeRest[o + 4], 1f)
             }
         } else {

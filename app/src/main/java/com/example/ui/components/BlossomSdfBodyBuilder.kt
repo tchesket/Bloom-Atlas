@@ -1330,6 +1330,27 @@ internal object BlossomSdfBodyBuilder {
     }
 
     /**
+     * The soft shadow in the fold under each buttock where it rolls onto the table in the On Back rest shape (one
+     * factor of [evaluateBodyMaterial]). Like [mattressContactAo] it belongs to that pose: [BlossomMattressContact]
+     * lifts it on all fours, where that skin forms the tops of the buttocks.
+     */
+    fun infraglutealFoldAo(x: Float, y: Float, z: Float, betaSoftButtockTable: Boolean): Float {
+        val ax = abs(x)
+        if (!betaSoftButtockTable || y !in INFRAGLUTEAL_FOLD_Y || ax !in INFRAGLUTEAL_FOLD_AX || z >= INFRAGLUTEAL_FOLD_TOP_Z) return 1f
+        val foldAboveMat = smoothStep(mattressSurfaceZ(y) + 0.04f, mattressSurfaceZ(y) + 0.18f, z)
+        val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
+        return 1f - 0.13f *
+            exp(-((y - foldY) / 0.100f).let { it * it }) *
+            smoothBell(ax, 0.26f, 1.08f, 0.22f) *
+            (1f - smoothStep(-0.46f, -0.10f, z)) *
+            foldAboveMat
+    }
+
+    internal val INFRAGLUTEAL_FOLD_Y = -1.32f..-0.62f
+    internal val INFRAGLUTEAL_FOLD_AX = 0.16f..1.38f
+    internal const val INFRAGLUTEAL_FOLD_TOP_Z = -0.10f
+
+    /**
      * Evaluates consistent anatomical ambient occlusion and subtle skin pigment across the
      * unified SDF body so BOTH the Surface Nets mesh and the Ultra-HD vulva patch match 100%.
      */
@@ -1345,7 +1366,6 @@ internal object BlossomSdfBodyBuilder {
         betaPerinealProportion: Boolean = false
     ): Pair<Float, Float> {
         val ax = abs(x)
-        val matZ = mattressSurfaceZ(y)
         val cushionAo = mattressContactAo(x, y, z, nz, betaSoftButtockTable)
 
         // Navel cavity AO & subtle pigment
@@ -1363,15 +1383,7 @@ internal object BlossomSdfBodyBuilder {
         val cleftAo = 1f - 0.44f * exp(-((x / 0.11f).let { it * it })) * cleftMask
 
         // Beta 2: Subtle soft AO along the infragluteal fold under each buttock (fades smoothly outward)
-        val infraglutealAo = if (betaSoftButtockTable && y in -1.32f..-0.62f && ax in 0.16f..1.38f && z < -0.10f) {
-            val foldAboveMat = smoothStep(matZ + 0.04f, matZ + 0.18f, z)
-            val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
-            1f - 0.13f *
-                exp(-((y - foldY) / 0.100f).let { it * it }) *
-                smoothBell(ax, 0.26f, 1.08f, 0.22f) *
-                (1f - smoothStep(-0.46f, -0.10f, z)) *
-                foldAboveMat
-        } else 1f
+        val infraglutealAo = infraglutealFoldAo(x, y, z, betaSoftButtockTable)
 
         // Subtle oblique inguinal crease tint & AO
         val ingLineY = 0.36f + (ax - 0.40f) * 0.74f
