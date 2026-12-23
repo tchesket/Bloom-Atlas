@@ -1378,7 +1378,9 @@ internal object BlossomSdfBodyBuilder {
 
         // Gluteal cleft AO
         val cleftShiftY = (if (betaShortPerineum) 0.078f else 0f) + (if (betaPerinealProportion) V64_PERINEAL_EXTRA_SHIFT_Y else 0f)
-        val cleftMask = smoothStep(-0.34f + cleftShiftY, -0.82f + cleftShiftY, y) *
+        // Only in the cleft itself: full depth at the anus as before, gone just above where the cheeks meet. It used to run
+        // on up the lower back as a deep line (plainest on all fours, where that skin faces up).
+        val cleftMask = smoothStep(-0.70f + cleftShiftY, -0.86f + cleftShiftY, y) *
             (1f - smoothStep(0.05f, 0.45f, z + 0.35f))
         val cleftAo = 1f - 0.44f * exp(-((x / 0.11f).let { it * it })) * cleftMask
 

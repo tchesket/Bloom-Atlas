@@ -74,6 +74,15 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun cleftShadowStopsWhereTheCheeksMeet() {
+        // The cleft's shader shadow ran on up her lower back as a wide deep line. It stops where the cheeks meet and
+        // stays narrow (the baked shadow is checked in BlossomAllFoursSkinShadeTest).
+        assertTrue(fs.contains("float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.90, -0.70, vRestPos.y)) *"))
+        assertTrue(fs.contains("(1.0 - smoothstep(0.06, 0.34, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *"))
+        assertFalse(fs.contains("(1.0 - smoothstep(-0.76, -0.46, vRestPos.y))"))
+    }
+
+    @Test
     fun navelHasItsOwnRelief() {
         assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))

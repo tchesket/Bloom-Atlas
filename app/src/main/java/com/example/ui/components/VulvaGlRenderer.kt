@@ -8649,8 +8649,9 @@ ${analCreaseGlsl()}
                 if (mucosa < 0.999 && vRestPos.y > -2.60 && vRestPos.y < 5.14) {
                     float creviceSum = 0.0;
                     if (vRestPos.y < -0.42) {
-                        float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.46, vRestPos.y)) *
-                            (1.0 - smoothstep(0.08, 0.52, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *
+                        // Stops where the cheeks meet and stays narrow: it ran on up her lower back as a deep line.
+                        float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.90, -0.70, vRestPos.y)) *
+                            (1.0 - smoothstep(0.06, 0.34, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *
                             smoothstep(0.28, -0.28, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
                         float gluteThighFoldAo = smoothstep(-1.72, -1.32, vRestPos.y) * (1.0 - smoothstep(-1.02, -0.68, vRestPos.y)) *
                             smoothstep(0.22, 0.58, ax) * (1.0 - smoothstep(1.12, 1.48, ax)) *

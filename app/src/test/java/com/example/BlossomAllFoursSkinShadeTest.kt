@@ -49,6 +49,37 @@ class BlossomAllFoursSkinShadeTest {
     }
 
     @Test
+    fun theCleftsShadowEndsWhereHerCheeksMeet() {
+        // The cleft's shadow ran far up her back past where the cheeks meet, a deep line up her lower back (most plain on
+        // all fours, where that skin faces up). It stays in the cleft: none above bind y -0.6 on the midline, full depth
+        // at the anus.
+        val scene = VulvaAnatomySceneMesh()
+        val mesh = scene.blossomBodyMesh
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        val supine = VulvaDeformationState()
+        scene.update(supine, includeLithotomyBody = true)
+        val rest = mesh.vertexData.copyOf()
+        scene.update(supine.copy(allFoursMode = true), includeLithotomyBody = true)
+        val posed = mesh.vertexData.copyOf()
+        var above = 0
+        var darkestAbove = 1f
+        var cleft = 1f
+        for (i in rest.indices step stride) {
+            if (abs(rest[i]) > 0.06f || rest[i + 5] > -0.6f) continue
+            val y = rest[i + 1]
+            if (y in -0.58f..0.2f) {
+                above++
+                darkestAbove = minOf(darkestAbove, posed[i + 8])
+            }
+            if (y in -1.10f..-0.88f && rest[i + 2] < -0.30f) cleft = minOf(cleft, posed[i + 8])
+        }
+        val stats = "midline back vertices above the cleft=$above, darkest=$darkestAbove, cleft at the anus=$cleft"
+        println(stats)
+        assertTrue(stats, above > 10 && darkestAbove > 0.97f)
+        assertTrue("The cleft lost its shadow: $stats", cleft < 0.75f)
+    }
+
+    @Test
     fun allFoursLiftsTheFoldShadowOffTheTopsOfHerButtocks() {
         // On her back each buttock rolls onto the table in a fold with a soft shadow. On all fours that skin forms the
         // tops of the buttocks, squeezed between the cheek and the back of the thigh, and its shadow ended there in a
