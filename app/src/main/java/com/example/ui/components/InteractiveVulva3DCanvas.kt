@@ -8277,6 +8277,7 @@ fun InteractiveVulva3DCanvas(
                         surfaceColor = surfaceColor,
                         tone = tone,
                         allFours = allFoursMode && showExperimentalLegs,
+                        vulvaRealism = vulvaRealism,
                         onPinClick = { part, normX, normY ->
                             trigger3DSensory(part, normX, normY, isDrag = false)
                         }
@@ -11556,14 +11557,21 @@ private fun Blossom3DLabelsOverlay(
     surfaceColor: Color,
     tone: VulvaToneStyle,
     allFours: Boolean = false,
+    vulvaRealism: VulvaRealism = VulvaRealism.DEFAULT,
     onPinClick: (AnatomyPart, Float, Float) -> Unit
 ) {
+    // The pins sit where the vulva is drawn: moved and turned with it on all fours (and by the leg spread there),
+    // and by the on-back exam angle or all-fours placement from the Beta Lab.
     val labelDeform = VulvaDeformationState(
         leftOuter = animatables.leftOuterSpread.value,
         rightOuter = animatables.rightOuterSpread.value,
         leftInner = animatables.leftInnerOpen.value,
         rightInner = animatables.rightInnerOpen.value,
-        hoodRetract = animatables.hoodRetraction.value
+        hoodRetract = animatables.hoodRetraction.value,
+        allFoursMode = allFours,
+        leftLegSpread = animatables.leftLegSpread.value,
+        rightLegSpread = animatables.rightLegSpread.value,
+        vulvaRealism = vulvaRealism
     )
     val labelCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,
