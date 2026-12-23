@@ -17,6 +17,8 @@ import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaCamera3D
 import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.breastDragDelta
+import com.example.ui.components.BlossomUpperBodyBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -650,6 +652,35 @@ class BlossomAllFoursTest {
         assertTrue("switch off restores legacy pose", compressed.contentEquals(snapshot(legacy)))
         assertTrue("switch on is repeatable", free.contentEquals(snapshot(released)))
         assertTrue("return to On Back", original.contentEquals(snapshot(supine)))
+    }
+
+    @Test
+    fun breastDragsFollowTheFingerOnAllFours() {
+        // On all fours a breast's along-body offset no longer runs up the screen: seen from her head or her feet it runs
+        // nearly into the screen and points down it, so an upward drag moved the breast down. The drag is now split
+        // along where the offsets move the breast on screen: it never moves against the finger.
+        val deform = VulvaDeformationState(allFoursMode = true)
+        val bz = BlossomBodyBuilder.mattressSurfaceZ(BlossomUpperBodyBuilder.BREAST_CENTER_Y) + 1.48f +
+            0.24f * deform.breastSize.coerceIn(0f, 1f) + 0.12f
+        for (yaw in listOf(0f, 180f)) for (pitch in listOf(-30f, -15f, 0f)) {
+            val cam = VulvaCamera3D(yawDeg = yaw, pitchDeg = pitch, zoom = 0.30f,
+                targetY = BlossomUpperBodyBuilder.BREAST_CENTER_Y, targetZ = bz, allFours = true)
+            val projector = BlossomCameraProjector(cam, 1f, deform.supportLevel, deform.toesTucked)
+            val p = projector.projectUnclamped(-BlossomUpperBodyBuilder.BREAST_CENTER_AX, BlossomUpperBodyBuilder.BREAST_CENTER_Y, bz)!!
+            val hit = BlossomTouchHitResolver.resolveTouchZone(p.toOffset(), cam, 1f, deform, true)
+            assertEquals("yaw $yaw pitch $pitch", "LEFT_BREAST", hit.zone.name)
+            val axes = hit.breastDragAxes!!
+            for (drag in listOf(Offset(0.04f, 0f), Offset(0f, -0.04f), Offset(0f, 0.04f), Offset(-0.03f, 0.03f))) {
+                val d = breastDragDelta(axes, drag.x, drag.y, 5f)
+                val onScreenX = axes[0] * d.x + axes[2] * d.y
+                val onScreenY = axes[1] * d.x + axes[3] * d.y
+                assertTrue("yaw $yaw pitch $pitch: drag $drag moved it ($onScreenX, $onScreenY)",
+                    onScreenX * drag.x + onScreenY * drag.y >= -1e-7f)
+            }
+            // A drag across the screen moves it across her body, not along it.
+            val across = breastDragDelta(axes, 0.04f, 0f, 5f)
+            assertTrue("yaw $yaw pitch $pitch: $across", abs(across.x) > 0.15f && abs(across.y) < 0.4f * abs(across.x))
+        }
     }
 
     @Test

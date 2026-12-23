@@ -1073,6 +1073,8 @@ private data class Pointer3DTrack(
     var footDrag: FootDrag = FootDrag.Pending,
     var armDragging: Boolean = false,
     val legExtendScreenDir: Offset = Offset(0f, 1f),
+    /** Where a unit of the touched breast's drag offset moves it on screen ([TouchHitResult.breastDragAxes]). */
+    val breastDragAxes: FloatArray? = null,
     var lastSnappedArmPose: BlossomArmPose? = null,
     var headModeLocked: Boolean = false,
     var mouthHoldActive: Boolean = false,
@@ -7665,6 +7667,7 @@ fun InteractiveVulva3DCanvas(
                                                     isLowerMouthChin = hitResult.isLowerMouthChin,
                                                     isLowerLegFoot = hitResult.isLowerLegFoot,
                                                     legExtendScreenDir = hitResult.legExtendScreenDir,
+                                                    breastDragAxes = hitResult.breastDragAxes,
                                                     lastSnappedArmPose = when (zone) {
                                                         TouchTargetZone.LEFT_HAND -> sessionState.leftArmPose
                                                         TouchTargetZone.RIGHT_HAND -> sessionState.rightArmPose
@@ -7841,9 +7844,19 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_BREAST -> {
                                                         val breastGain = (1.65f / zoomScale.coerceAtLeast(0.22f)).coerceIn(2.6f, 7.5f)
-                                                        val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
-                                                        dLeftBreastX += rawDx * viewXSign * breastGain
-                                                        dLeftBreastY += -rawDy * breastGain
+                                                        val axes = existing.breastDragAxes
+                                                        if (latestAllFoursMode && axes != null) {
+                                                            // On all fours her chest is turned away from the screen's axes: split the drag along
+                                                            // where the breast's offsets move it on screen, so it follows the finger and a drag it
+                                                            // cannot follow (toward the table, seen from the side) no longer slides it sideways.
+                                                            val d = breastDragDelta(axes, rawDx, rawDy, breastGain)
+                                                            dLeftBreastX += d.x
+                                                            dLeftBreastY += d.y
+                                                        } else {
+                                                            val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            dLeftBreastX += rawDx * viewXSign * breastGain
+                                                            dLeftBreastY += -rawDy * breastGain
+                                                        }
                                                         if (hypot(rawDx, rawDy) > 0.002f) {
                                                             registerPhysiologicalStimulus(0.58f, isDragMotion = true)
                                                         }
@@ -7857,9 +7870,19 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.RIGHT_BREAST -> {
                                                         val breastGain = (1.65f / zoomScale.coerceAtLeast(0.22f)).coerceIn(2.6f, 7.5f)
-                                                        val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
-                                                        dRightBreastX += rawDx * viewXSign * breastGain
-                                                        dRightBreastY += -rawDy * breastGain
+                                                        val axes = existing.breastDragAxes
+                                                        if (latestAllFoursMode && axes != null) {
+                                                            // On all fours her chest is turned away from the screen's axes: split the drag along
+                                                            // where the breast's offsets move it on screen, so it follows the finger and a drag it
+                                                            // cannot follow (toward the table, seen from the side) no longer slides it sideways.
+                                                            val d = breastDragDelta(axes, rawDx, rawDy, breastGain)
+                                                            dRightBreastX += d.x
+                                                            dRightBreastY += d.y
+                                                        } else {
+                                                            val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            dRightBreastX += rawDx * viewXSign * breastGain
+                                                            dRightBreastY += -rawDy * breastGain
+                                                        }
                                                         if (hypot(rawDx, rawDy) > 0.002f) {
                                                             registerPhysiologicalStimulus(0.58f, isDragMotion = true)
                                                         }

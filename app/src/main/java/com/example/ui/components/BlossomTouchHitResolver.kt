@@ -69,8 +69,33 @@ internal data class TouchHitResult(
     val vulvaFrame: ProjectedVulvaFrame? = null,
     val isLowerMouthChin: Boolean = false,
     val isLowerLegFoot: Boolean = false,
-    val legExtendScreenDir: Offset = Offset(0f, 1f)
+    val legExtendScreenDir: Offset = Offset(0f, 1f),
+    /**
+     * For a breast: where one unit of its drag offset moves it on screen (x then y offset, each a screen x, y pair),
+     * so a drag can be turned into the offset that follows the finger from any camera.
+     */
+    val breastDragAxes: FloatArray? = null
 )
+
+/**
+ * Turns a screen drag on a breast into its drag offset (x, y) from the screen directions its offset axes take
+ * ([TouchHitResult.breastDragAxes]). The drag is split along those directions at the usual [gain]; an axis seen nearly
+ * end-on (it runs into the screen) takes none of it, so a drag the breast cannot follow moves it nowhere instead of
+ * sideways. With both axes seen square on this is the plain screen x/y mapping.
+ */
+internal fun breastDragDelta(axes: FloatArray, rawDx: Float, rawDy: Float, gain: Float): Offset {
+    val lx = hypot(axes[0], axes[1])
+    val ly = hypot(axes[2], axes[3])
+    val longest = maxOf(lx, ly)
+    if (longest < 1e-6f) return Offset.Zero
+    fun visible(len: Float): Float {
+        val t = ((len / longest - 0.15f) / 0.30f).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+    val du = if (lx > 1e-6f) (rawDx * axes[0] + rawDy * axes[1]) / lx * visible(lx) else 0f
+    val dv = if (ly > 1e-6f) (rawDx * axes[2] + rawDy * axes[3]) / ly * visible(ly) else 0f
+    return Offset(du * gain, dv * gain)
+}
 
 internal data class ProjectedScreenPoint(
     val x: Float,
@@ -412,12 +437,19 @@ internal object BlossomTouchHitResolver {
             worldRadius = worldBreastR
         )
         if (leftBreastDist <= 1.0f || rightBreastDist <= 1.0f) {
-            val zone = if (leftBreastDist <= rightBreastDist) {
-                TouchTargetZone.LEFT_BREAST
-            } else {
-                TouchTargetZone.RIGHT_BREAST
-            }
-            return TouchHitResult(zone = zone)
+            val isLeft = leftBreastDist <= rightBreastDist
+            val zone = if (isLeft) TouchTargetZone.LEFT_BREAST else TouchTargetZone.RIGHT_BREAST
+            // Where a unit of each drag offset moves this breast on screen (it moves 0.22 across and 0.20 along her body).
+            val bx = if (isLeft) -(BlossomUpperBodyBuilder.BREAST_CENTER_AX + supineShiftX) + deform.leftBreastX * 0.22f
+                else (BlossomUpperBodyBuilder.BREAST_CENTER_AX + supineShiftX) + deform.rightBreastX * 0.22f
+            val by = BlossomUpperBodyBuilder.BREAST_CENTER_Y + (if (isLeft) deform.leftBreastY else deform.rightBreastY) * 0.20f
+            val p0 = projector.projectUnclamped(bx, by, breastZ)
+            val px = projector.projectUnclamped(bx + 0.22f, by, breastZ)
+            val py = projector.projectUnclamped(bx, by + 0.20f, breastZ)
+            val axes = if (p0 != null && px != null && py != null) {
+                floatArrayOf(px.x - p0.x, px.y - p0.y, py.x - p0.x, py.y - p0.y)
+            } else null
+            return TouchHitResult(zone = zone, breastDragAxes = axes)
         }
 
         // 3. PRIORITY 3 — Snug 3D-Projected Head & Face Ellipse (allows persistent side-to-side face turning,
