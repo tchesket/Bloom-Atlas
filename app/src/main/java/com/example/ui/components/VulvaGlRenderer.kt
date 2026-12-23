@@ -245,6 +245,7 @@ class VulvaGlTextureView(
         val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
         val uOnBackTiltLoc = GLES20.glGetUniformLocation(programId, "uOnBackTilt")
+        val uJointLoc = GLES20.glGetUniformLocation(programId, "uJoint")
         val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
@@ -1232,10 +1233,8 @@ class VulvaGlTextureView(
             if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
             // On all fours she arches her back and tips her pelvis up; lying on her back she does not, so the
             // all-fours pelvis tips back down by that arch about her hips ([AllFoursPelvis.archOutY]).
-            // w: with the pelvis joint each point's share of the move is read from its rest (bind) position.
             if (h.uAfBackLoc >= 0) GLES20.glUniform4f(h.uAfBackLoc, if (afPlacedOnBack) AllFoursPelvis.ARCH_OUT else 0f,
-                AllFoursPelvis.ARCH_PIVOT_Y, AllFoursPelvis.ARCH_PIVOT_Z,
-                if (legsMode && OnBackTilt.pelvisJoint(currentDeform)) 1f else 0f)
+                AllFoursPelvis.ARCH_PIVOT_Y, AllFoursPelvis.ARCH_PIVOT_Z, 0f)
             // Sitting partly up on her back ([SitUpBend]): the shaders bend where she is drawn.
             if (h.uSitUpLoc >= 0) GLES20.glUniform4f(h.uSitUpLoc, if (legsMode) SitUpBend.angle(currentDeform) else 0f,
                 SitUpBend.Y0, SitUpBend.LENGTH, SitUpBend.PIVOT_Z)
@@ -1682,6 +1681,7 @@ class VulvaGlTextureView(
         var lastAllowBreath = Float.NaN
         var lastAfWarp = -1
         var lastOnBackTilt = -1
+        var lastJoint = -1
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
@@ -1716,6 +1716,7 @@ class VulvaGlTextureView(
             lastAllowBreath = Float.NaN
             lastAfWarp = -1
             lastOnBackTilt = -1
+            lastJoint = -1
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
@@ -1811,6 +1812,8 @@ class VulvaGlTextureView(
         val onBackTiltOn = legsMode && OnBackTilt.examAngle(currentDeform)
         // The Beta Lab all-fours placement on her back: the all-fours pelvis warp on the vulva, perineum and canal.
         val afOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
+        // The Beta Lab pelvis joint on her back ([PelvisJoint]): her pelvis turns as one piece toward her feet.
+        val jointOn = legsMode && OnBackTilt.pelvisJoint(currentDeform)
         // Sitting up, whatever reaches above her hips is drawn bent up with her, off its unposed bounds.
         val sitUpOn = legsMode && SitUpBend.angle(currentDeform) > 0f
 
@@ -1845,8 +1848,17 @@ class VulvaGlTextureView(
                         glMesh === mesh.creampieFilmMesh -> 1
                     else -> 0
                 }
+                // With the pelvis joint on, her pelvis turns as one piece; the canal turns rigidly with it.
+                val joint = when {
+                    !jointOn -> 0
+                    glMesh === mesh.vaginalCanalMesh -> 2
+                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.creampieFilmMesh -> 1
+                    else -> 0
+                }
                 // A deformed mesh can extend beyond its unposed bounding box.
-                if (afWarp == 0 && onBackTilt == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
+                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
                     !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)
                 ) {
                     continue
@@ -1886,6 +1898,11 @@ class VulvaGlTextureView(
                     GLES20.glUniform4f(h.uOnBackTiltLoc, OnBackTilt.ANGLE, OnBackTilt.HINGE_Y, OnBackTilt.HINGE_Z,
                         onBackTilt.toFloat())
                     lastOnBackTilt = onBackTilt
+                }
+                if (h.uJointLoc >= 0 && lastJoint != joint) {
+                    GLES20.glUniform4f(h.uJointLoc, PelvisJoint.ANGLE, PelvisJoint.PIVOT_Y, PelvisJoint.PIVOT_Z,
+                        joint.toFloat())
+                    lastJoint = joint
                 }
                 if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
                     GLES20.glUniform1f(h.uMaterialTypeLoc, materialType)
@@ -3544,6 +3561,8 @@ class VulvaGlTextureView(
             uniform float uAfTurnLight;
             // On her back with the all-fours placement: x the arch taken out (rad), yz the hip pivot it turns about.
             uniform vec4 uAfBack;
+            // Beta Lab pelvis joint on her back (PelvisJoint): angle, pivot y, pivot z, mode (1 skin, 2 rigid canal).
+            uniform vec4 uJoint;
             // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
             uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
@@ -3663,6 +3682,49 @@ class VulvaGlTextureView(
                 vec4 S = vec4(s, c*a.yzw);
                 vec4 py = afValue(hinge.x) + afProduct(C, dy) - afProduct(S, dz);
                 vec4 pz = afValue(hinge.y) + afProduct(S, dy) + afProduct(C, dz);
+                vec3 gx = vec3(1.0, py.y, pz.y);
+                vec3 gy = vec3(0.0, py.z, pz.z);
+                vec3 gz = vec3(0.0, py.w, pz.w);
+                p = vec3(p.x, py.x, pz.x);
+                n = normalize(n.x*cross(gy,gz) + n.y*cross(gz,gx) + n.z*cross(gx,gy));
+            }
+
+            // The Beta Lab pelvis joint on her back (PelvisJoint mirrors this on the CPU): her pelvis turns as one piece
+            // toward her feet about the joint's pivot. Each point turns by the angle times its share, read from where
+            // it lies at rest: her body's bind position, so posing her legs moves no skin into or out of her pelvis
+            // (the vulva patch, arch and glans are not posed and use their own). The share is 1 over her pelvis and
+            // fades out before her hips' outer side, up her lower belly and back, down her thighs and onto the table;
+            // the normal takes the turn's exact Jacobian. The canal turns rigidly by the whole angle.
+            void turnPelvisJoint(inout vec3 p, inout vec3 n) {
+                float th = uJoint.x;
+                vec2 pivot = uJoint.yz;
+                if (uJoint.w > 1.5) {
+                    float c = cos(th), s = sin(th);
+                    vec2 d = p.yz - pivot;
+                    p.yz = pivot + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+                    n.yz = vec2(c*n.y - s*n.z, s*n.y + c*n.z);
+                    vTiltA = th;
+                    return;
+                }
+                vec3 sp = p;
+                if (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
+                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);
+                vec4 X = vec4(abs(sp.x), sign(sp.x), 0.0, 0.0);
+                vec4 Y = vec4(sp.y, 0.0, 1.0, 0.0);
+                vec4 Z = vec4(sp.z, 0.0, 0.0, 1.0);
+                vec4 one = afValue(1.0);
+                vec4 w = afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85),
+                                   afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));
+                if (w.x <= 0.0) return;
+                vec4 a = th * w;
+                vTiltA = a.x;
+                float c = cos(a.x), s = sin(a.x);
+                vec4 C = vec4(c, -s*a.yzw);
+                vec4 S = vec4(s, c*a.yzw);
+                vec4 dy = vec4(p.y - pivot.x, 0.0, 1.0, 0.0);
+                vec4 dz = vec4(p.z - pivot.y, 0.0, 0.0, 1.0);
+                vec4 py = afValue(pivot.x) + afProduct(C, dy) - afProduct(S, dz);
+                vec4 pz = afValue(pivot.y) + afProduct(S, dy) + afProduct(C, dz);
                 vec3 gx = vec3(1.0, py.y, pz.y);
                 vec3 gy = vec3(0.0, py.z, pz.z);
                 vec3 gz = vec3(0.0, py.w, pz.w);
@@ -3897,13 +3959,7 @@ class VulvaGlTextureView(
                     afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));
             }
             void placePelvisOnBack(inout vec3 p, inout vec3 n) {
-                // With the pelvis joint (uAfBack.w) each point's share is read from where it lies at rest: her body's
-                // bind position, so her leg rig moves no skin into or out of her pelvis. The vulva patch, arch and
-                // glans have no bind data; they are not posed, so they keep their own position.
-                vec3 sp = p;
-                if (uAfBack.w > 0.5 && aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
-                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);
-                vec4 w = afOnBackKeep(sp);
+                vec4 w = afOnBackKeep(p);
                 if (w.x <= 0.0) return;
                 vec3 p0 = p;
                 vec3 n0 = n;
@@ -4051,6 +4107,7 @@ class VulvaGlTextureView(
                     }
                 }
                 if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
+                if (uJoint.w > 0.5) turnPelvisJoint(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;

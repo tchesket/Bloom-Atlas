@@ -5663,6 +5663,13 @@ class VulvaAnatomySceneMesh(
                     AllFoursPelvis.archOutDirZ(BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z),
                     flip = false
                 )
+            } else if (OnBackTilt.pelvisJoint(s)) {
+                // With the pelvis joint the canal stays built along its rest axis and the shader turns it rigidly
+                // with her pelvis ([PelvisJoint]); whatever sits in it follows the turned mouth and axis.
+                BlossomSpeculumBuilder.SpeculumFrame(
+                    cx, PelvisJoint.turnY(cy, z0), PelvisJoint.turnZ(cy, z0),
+                    PelvisJoint.turnDirY(dy, dz), PelvisJoint.turnDirZ(dy, dz)
+                )
             } else if (OnBackTilt.examAngle(s)) {
                 // The canal mesh stays built along its rest axis and the shader turns it rigidly with the vulva
                 // ([OnBackTilt]); whatever sits in it follows the turned mouth and axis.

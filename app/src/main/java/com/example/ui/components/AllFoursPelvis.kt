@@ -255,14 +255,8 @@ internal object AllFoursPelvis {
      * Where a rest point of the skin is on her back with the all-fours placement: [surface], tipped back down by the
      * arch ([archOutY]), kept by [onBackKeep].
      */
-    fun onBack(x: Float, y: Float, z: Float): FloatArray = onBack(x, y, z, x, y, z)
-
-    /**
-     * [onBack] for a point drawn at (x, y, z) whose rest (bind) position is ([bx], [by], [bz]): the share comes from
-     * the rest position, the move from where it is. A point her leg rig has posed keeps the share it has at rest.
-     */
-    fun onBack(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
-        val w = onBackKeep(bx, by, bz)
+    fun onBack(x: Float, y: Float, z: Float): FloatArray {
+        val w = onBackKeep(x, y, z)
         if (w <= 0f) return floatArrayOf(x, y, z)
         val q = surface(x, y, z)
         val qy = archOutY(q[1], q[2])

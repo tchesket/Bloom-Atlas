@@ -858,10 +858,19 @@ private enum class CameraAnglePreset(
         allFours: Boolean = false,
         examAngle: Boolean = false,
         allFoursPlacement: Boolean = false,
-        sitUpAngle: Float = 0f
+        sitUpAngle: Float = 0f,
+        pelvisJoint: Boolean = false
     ): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
+        }
+        if (pelvisJoint && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
+            // The pelvis joint turns her pelvis toward her feet ([PelvisJoint]): look at the vulva from her feet along
+            // that turn, aimed where it has gone. Low Angle drops a little less, onto the anus.
+            val base = resolveCamera(blossomBodyEnabled = true)
+            val t = PelvisJoint.onBack(base.targetX, base.targetY, base.targetZ)
+            val drop = if (this == LOW_ANGLE) 30f else PelvisJoint.ANGLE * (180f / PI.toFloat())
+            return base.copy(pitchDeg = base.pitchDeg - drop, targetY = t[1], targetZ = t[2])
         }
         if (allFoursPlacement && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
             // The all-fours placement on her back ([OnBackTilt.allFoursPlacement]) faces the vulva toward her feet,
@@ -2131,7 +2140,8 @@ fun InteractiveVulva3DCanvas(
         val sitUpAngle = if (legsEnabled && !allFours) SitUpBend.ANGLE * sitUp.targetValue.coerceIn(0f, 1f) else 0f
         val base = preset.resolveCamera(
             legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle,
-            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement || vulvaRealism.pelvisJoint, sitUpAngle = sitUpAngle
+            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement, sitUpAngle = sitUpAngle,
+            pelvisJoint = vulvaRealism.pelvisJoint
         ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
@@ -10735,9 +10745,9 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
             "toggle_vr_onback_all_fours_placement", realism.onBackAllFoursPlacement
         ) { realism.copy(onBackAllFoursPlacement = it) },
         VulvaRealismRow(
-            "Pelvis joint (in progress)", "One pelvis for every pose. On her back, her pelvis sits as the all-fours " +
-                "one does, and posing her legs no longer drags skin into or out of it. Work in progress; overrides " +
-                "the two switches above",
+            "Pelvis joint (in progress)", "One pelvis for every pose. On her back, her pelvis turns as one piece " +
+                "toward her feet, and posing her legs no longer drags skin into or out of it. Work in progress; " +
+                "overrides the two switches above",
             "toggle_vr_pelvis_joint", realism.pelvisJoint
         ) { realism.copy(pelvisJoint = it) }
     )

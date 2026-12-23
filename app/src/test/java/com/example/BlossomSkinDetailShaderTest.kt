@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.ui.components.BlossomSdfBodyBuilder
+import com.example.ui.components.PelvisJoint
 import com.example.ui.components.AllFoursPelvis
 import com.example.ui.components.VulvaGlTextureView
 import org.junit.Assert.assertEquals
@@ -107,6 +109,30 @@ class BlossomSkinDetailShaderTest {
         assertTrue(vs.contains("0.08*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));"))
         assertEquals(0.08f, AllFoursPelvis.WAIST_IN)
         assertFalse(vs.contains("0.27*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45)"))
+    }
+
+    @Test
+    fun withThePelvisJointHerPelvisTurnsAsOnePieceWithItsShareReadAtRest() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        assertTrue(vs.contains("uniform vec4 uJoint;"))
+        assertTrue(vs.contains("if (uJoint.w > 0.5) turnPelvisJoint(pos, nrm);"))
+        // The share is read from her body's bind position (the patch, arch and glans use their own).
+        assertTrue(vs.contains("if (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)\n" +
+            "                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);"))
+        assertEquals(0.64f, BlossomSdfBodyBuilder.PATCH_RX)
+        assertEquals(1.02f, BlossomSdfBodyBuilder.PATCH_RY)
+        assertEquals(-0.06f, BlossomSdfBodyBuilder.PATCH_CENTER_Y)
+        // The same windows as PelvisJoint.share.
+        assertTrue(vs.contains("vec4 w = afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85),\n" +
+            "                                   afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));"))
+        assertEquals(0.50f, PelvisJoint.X_FULL)
+        assertEquals(1.10f, PelvisJoint.X_NONE)
+        assertEquals(0.35f, PelvisJoint.HEAD_FULL)
+        assertEquals(1.85f, PelvisJoint.HEAD_NONE)
+        assertEquals(-2.3f, PelvisJoint.FEET_NONE)
+        assertEquals(-1.6f, PelvisJoint.FEET_FULL)
+        assertEquals(-1.20f, PelvisJoint.TABLE_NONE)
+        assertEquals(-0.70f, PelvisJoint.TABLE_FULL)
     }
 
     @Test
