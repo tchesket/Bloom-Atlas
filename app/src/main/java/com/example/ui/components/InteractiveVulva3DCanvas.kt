@@ -10728,8 +10728,8 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
             "toggle_vr_onback_exam_angle", realism.onBackExamAngle
         ) { realism.copy(onBackExamAngle = it) },
         VulvaRealismRow(
-            "All-fours placement on back", "On her back, the vulva and vaginal canal sit where the all-fours pose puts " +
-                "them: the vulva faces her feet just above the anus, and the canal runs toward her head. " +
+            "All-fours pelvis on back", "On her back, her pelvis is the all-fours one (vulva, perineum, anus, cleft and " +
+                "canal), tipped back down by the arch she has on all fours; the rest of her body stays as it lies. " +
                 "Overrides the exam angle",
             "toggle_vr_onback_all_fours_placement", realism.onBackAllFoursPlacement
         ) { realism.copy(onBackAllFoursPlacement = it) }

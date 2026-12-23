@@ -5645,13 +5645,23 @@ class VulvaAnatomySceneMesh(
         val aoDeep = 0.42f
         canalMouthRest[0] = cx; canalMouthRest[1] = cy; canalMouthRest[2] = z0
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
-            if (placed) {
-                // On her back (the all-fours placement) the table is behind her, so an item's underside already hangs
-                // toward it: no half turn.
+            if (placed && s.allFoursMode) {
                 BlossomSpeculumBuilder.SpeculumFrame(
                     cx, AllFoursPelvis.mountY(cy, z0), AllFoursPelvis.mountZ(cy, z0),
                     BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z,
-                    flip = s.allFoursMode && !spec
+                    flip = !spec
+                )
+            } else if (placed) {
+                // On her back (the all-fours placement) the canal is mounted as on all fours, then tips back down with
+                // her pelvis by the arch she has on all fours ([AllFoursPelvis.archOutY]). The table is behind her, so
+                // an item's underside already hangs toward it: no half turn.
+                val my = AllFoursPelvis.mountY(cy, z0)
+                val mz = AllFoursPelvis.mountZ(cy, z0)
+                BlossomSpeculumBuilder.SpeculumFrame(
+                    cx, AllFoursPelvis.archOutY(my, mz), AllFoursPelvis.archOutZ(my, mz),
+                    AllFoursPelvis.archOutDirY(BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z),
+                    AllFoursPelvis.archOutDirZ(BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z),
+                    flip = false
                 )
             } else if (OnBackTilt.examAngle(s)) {
                 // The canal mesh stays built along its rest axis and the shader turns it rigidly with the vulva

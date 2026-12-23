@@ -249,6 +249,7 @@ class VulvaGlTextureView(
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
         val uAfTurnLightLoc = GLES20.glGetUniformLocation(programId, "uAfTurnLight")
+        val uAfBackLoc = GLES20.glGetUniformLocation(programId, "uAfBack")
         val uSitUpLoc = GLES20.glGetUniformLocation(programId, "uSitUp")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
@@ -1229,6 +1230,10 @@ class VulvaGlTextureView(
                 else GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
             }
             if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
+            // On all fours she arches her back and tips her pelvis up; lying on her back she does not, so the
+            // all-fours pelvis tips back down by that arch about her hips ([AllFoursPelvis.archOutY]).
+            if (h.uAfBackLoc >= 0) GLES20.glUniform4f(h.uAfBackLoc, if (afPlacedOnBack) AllFoursPelvis.ARCH_OUT else 0f,
+                AllFoursPelvis.ARCH_PIVOT_Y, AllFoursPelvis.ARCH_PIVOT_Z, 0f)
             // Sitting partly up on her back ([SitUpBend]): the shaders bend where she is drawn.
             if (h.uSitUpLoc >= 0) GLES20.glUniform4f(h.uSitUpLoc, if (legsMode) SitUpBend.angle(currentDeform) else 0f,
                 SitUpBend.Y0, SitUpBend.LENGTH, SitUpBend.PIVOT_Z)
@@ -3535,6 +3540,8 @@ class VulvaGlTextureView(
             // 1 on her back with the all-fours placement (OnBackTilt.allFoursPlacement): the lights turn with the
             // pelvis warp (vTiltA), so the turned vulva keeps the light it was shaded for.
             uniform float uAfTurnLight;
+            // On her back with the all-fours placement: x the arch taken out (rad), yz the hip pivot it turns about.
+            uniform vec4 uAfBack;
             // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
             uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
@@ -3661,11 +3668,21 @@ class VulvaGlTextureView(
                 n = normalize(n.x*cross(gy,gz) + n.y*cross(gz,gx) + n.z*cross(gx,gy));
             }
 
+            // alignPelvis's Jacobian columns, and its normal before its shading touches, for placePelvisOnBack.
+            vec3 afJx;
+            vec3 afJy;
+            vec3 afJz;
+            vec3 afNRaw;
+
             void alignPelvis(inout vec3 p, inout vec3 n) {
                 // Mode 2 is the rigid canal. The skin and patch share mode 1,
                 // including at duplicated seam vertices with different normals.
                 const float C = 0.9723873;
                 const float S = 0.23337296;
+                afJx = vec3(1.0, 0.0, 0.0);
+                afJy = vec3(0.0, 1.0, 0.0);
+                afJz = vec3(0.0, 0.0, 1.0);
+                afNRaw = n;
                 if (uAfWarp.w > 1.5) {
                     float c = cos(uAfWarp.x), s = sin(uAfWarp.x);
                     mat2 turn = mat2(c, s, -s, c);
@@ -3823,6 +3840,10 @@ class VulvaGlTextureView(
                 vec3 dy = vec3(lateral.z, restore * vec2(D.z, H.z));
                 vec3 dz = vec3(lateral.w, restore * vec2(D.w, H.w));
                 n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
+                afJx = dx;
+                afJy = dy;
+                afJz = dz;
+                afNRaw = n;
                 // On her back the lights turn with the tissue: by the warp's local turn in the y-z plane (the
                 // rotation part of its Jacobian), so the rest of her body, where the warp is still, keeps its light.
                 if (uAfTurnLight > 0.5) vTiltA = atan(dy.z - dz.y, dy.y + dz.z);
@@ -3857,6 +3878,41 @@ class VulvaGlTextureView(
                 float lipShade = smoothstep(0.15,0.21,X.x)*(1.0-smoothstep(0.30,0.46,X.x))*
                     smoothstep(-0.58,-0.46,restY)*(1.0-smoothstep(0.32,0.44,restY))*smoothstep(0.25,0.55,restN.z);
                 n = normalize(n + vec3(lipShade*max(restN.x,-0.35), 0.0, 0.0));
+            }
+
+            // On her back with the all-fours placement (Beta Lab): her pelvis is the all-fours one, the same
+            // vulva, perineum, anus and cleft with the inner thighs and cheeks around them, and the rest of her
+            // body lies as it does without the switch. Of alignPelvis's move a rest point keeps the share
+            // afOnBackKeep gives it: 1 over the pelvis, none past her hips' outer side and arms, up her lower
+            // belly and back, down her thighs or on the table (AllFoursPelvis.onBackKeep mirrors it). The normal
+            // follows the blended Jacobian, plus the warp's own shading touches by the same share.
+            vec4 afOnBackKeep(vec3 p) {
+                vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
+                vec4 Y = vec4(p.y, 0.0, 1.0, 0.0);
+                vec4 Z = vec4(p.z, 0.0, 0.0, 1.0);
+                vec4 one = afValue(1.0);
+                return afProduct(one - afWindow(X, 0.95, 1.45), one - afWindow(Y, 0.55, 1.15),
+                    afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));
+            }
+            void placePelvisOnBack(inout vec3 p, inout vec3 n) {
+                vec4 w = afOnBackKeep(p);
+                if (w.x <= 0.0) return;
+                vec3 p0 = p;
+                vec3 n0 = n;
+                alignPelvis(p, n);
+                // Take the all-fours arch out: lying on her back her pelvis tips back down about her hips.
+                mat2 back = mat2(cos(uAfBack.x), -sin(uAfBack.x), sin(uAfBack.x), cos(uAfBack.x));
+                p.yz = uAfBack.yz + back*(p.yz - uAfBack.yz);
+                n.yz = back*n.yz;
+                vec3 nr = vec3(afNRaw.x, back*afNRaw.yz);
+                vec3 d = p - p0;
+                vec3 cx = vec3(1.0, 0.0, 0.0) + w.x*(vec3(afJx.x, back*afJx.yz) - vec3(1.0, 0.0, 0.0)) + d*w.y;
+                vec3 cy = vec3(0.0, 1.0, 0.0) + w.x*(vec3(afJy.x, back*afJy.yz) - vec3(0.0, 1.0, 0.0)) + d*w.z;
+                vec3 cz = vec3(0.0, 0.0, 1.0) + w.x*(vec3(afJz.x, back*afJz.yz) - vec3(0.0, 0.0, 1.0)) + d*w.w;
+                p = p0 + w.x*d;
+                vec3 nb = normalize(n0.x*cross(cy,cz) + n0.y*cross(cz,cx) + n0.z*cross(cx,cy));
+                n = normalize(nb + w.x*(n - nr));
+                vTiltA = atan(cy.z - cz.y, cy.y + cz.z);
             }
 
             // Angle varies along the table. Apply the inverse transpose of the
@@ -3971,7 +4027,21 @@ class VulvaGlTextureView(
 
                 vRestNormal = nrm;
                 vTiltA = 0.0;
-                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) alignPelvis(pos, nrm);
+                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) {
+                    // uAfTurnLight is on only for the all-fours placement on her back: her skin takes the
+                    // pelvis alone; the canal keeps its rigid mount.
+                    if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);
+                    else {
+                        alignPelvis(pos, nrm);
+                        if (uAfTurnLight > 0.5) {
+                            // The canal on her back tips back down with the pelvis around it.
+                            mat2 back = mat2(cos(uAfBack.x), -sin(uAfBack.x), sin(uAfBack.x), cos(uAfBack.x));
+                            pos.yz = uAfBack.yz + back*(pos.yz - uAfBack.yz);
+                            nrm.yz = back*nrm.yz;
+                            vTiltA -= uAfBack.x;
+                        }
+                    }
+                }
                 if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);

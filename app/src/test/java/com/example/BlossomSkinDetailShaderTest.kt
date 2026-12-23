@@ -1,6 +1,8 @@
 package com.example
 
+import com.example.ui.components.AllFoursPelvis
 import com.example.ui.components.VulvaGlTextureView
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -80,6 +82,27 @@ class BlossomSkinDetailShaderTest {
         assertTrue(fs.contains("float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.90, -0.70, vRestPos.y)) *"))
         assertTrue(fs.contains("(1.0 - smoothstep(0.06, 0.34, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *"))
         assertFalse(fs.contains("(1.0 - smoothstep(-0.76, -0.46, vRestPos.y))"))
+    }
+
+    @Test
+    fun onHerBackTheAllFoursPelvisIsKeptOverHerPelvisAndTippedBackDown() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        // The share of the all-fours move kept on her back, the same windows as AllFoursPelvis.onBackKeep.
+        assertTrue(vs.contains("return afProduct(one - afWindow(X, 0.95, 1.45), one - afWindow(Y, 0.55, 1.15),"))
+        assertTrue(vs.contains("afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));"))
+        assertEquals(0.95f, AllFoursPelvis.KEEP_X_FULL)
+        assertEquals(1.45f, AllFoursPelvis.KEEP_X_NONE)
+        assertEquals(0.55f, AllFoursPelvis.KEEP_HEAD_FULL)
+        assertEquals(1.15f, AllFoursPelvis.KEEP_HEAD_NONE)
+        assertEquals(-2.3f, AllFoursPelvis.KEEP_FEET_NONE)
+        assertEquals(-1.6f, AllFoursPelvis.KEEP_FEET_FULL)
+        assertEquals(-1.20f, AllFoursPelvis.KEEP_TABLE_NONE)
+        assertEquals(-0.70f, AllFoursPelvis.KEEP_TABLE_FULL)
+        // The skin takes the pelvis alone; the arch comes out about the hips, skin and canal alike.
+        assertTrue(vs.contains("if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);"))
+        assertTrue(vs.contains("uniform vec4 uAfBack;"))
+        assertTrue(vs.contains("p.yz = uAfBack.yz + back*(p.yz - uAfBack.yz);"))
+        assertTrue(vs.contains("pos.yz = uAfBack.yz + back*(pos.yz - uAfBack.yz);"))
     }
 
     @Test

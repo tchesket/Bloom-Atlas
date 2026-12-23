@@ -83,9 +83,11 @@ internal object OnBackTilt {
         s.vulvaRealism.onBackExamAngle && !s.vulvaRealism.onBackAllFoursPlacement && !s.allFoursMode
 
     /**
-     * Beta Lab "All-fours placement on her back": she is on her back and the vulva, perineum and canal sit where the
-     * all-fours pose puts them ([AllFoursPelvis.surface] with the legs open, and the canal on its rigid mount). The
-     * shader runs its all-fours pelvis warp on her back for this ([VulvaGlRenderer]'s `uAfWarp`).
+     * Beta Lab "All-fours placement on her back": she is on her back and her pelvis is the all-fours one: the vulva,
+     * perineum, anus and cleft, with the inner thighs and cheeks around them, sit where the all-fours pose puts them
+     * ([AllFoursPelvis.onBack]: [AllFoursPelvis.surface] with the legs open, kept only over the pelvis), and the canal
+     * is on its rigid mount. The rest of her body lies as it does without the switch. The shader runs its all-fours
+     * pelvis warp on her back for this ([VulvaGlRenderer]'s `uAfWarp`, blended by `afOnBackKeep`).
      */
     fun allFoursPlacement(s: VulvaDeformationState) = s.vulvaRealism.onBackAllFoursPlacement && !s.allFoursMode
 
@@ -104,7 +106,7 @@ internal object OnBackTilt {
      * placed as on all fours (legs open); where it was with neither.
      */
     fun surface(s: VulvaDeformationState, x: Float, y: Float, z: Float): FloatArray = when {
-        allFoursPlacement(s) -> AllFoursPelvis.surface(x, y, z)
+        allFoursPlacement(s) -> AllFoursPelvis.onBack(x, y, z)
         examAngle(s) -> surface(x, y, z)
         else -> floatArrayOf(x, y, z)
     }
