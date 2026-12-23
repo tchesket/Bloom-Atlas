@@ -3485,6 +3485,8 @@ class VulvaGlTextureView(
             varying float vArchAlpha;
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
+            // The normal before the all-fours warp, in the frame of vRestPos.
+            varying vec3 vRestNormal;
 
             float mattressZ(float y) {
                 if (y <= 0.72) return -1.14;
@@ -3550,6 +3552,8 @@ class VulvaGlTextureView(
                 vec2 q = p.yz;
                 float r = length(q);
                 if (r >= 4.1 || abs(p.x) >= 2.7) return;
+                vec3 restN = n;
+                float restY = p.y;
 
                 // AllFoursPelvis.surface with derivatives for the normal transform.
                 vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
@@ -3717,6 +3721,14 @@ class VulvaGlTextureView(
                     vec3 guide = normalize(vec3(sign(p.x)*slope, restore*normal));
                     n = normalize(mix(n,guide,mix(0.9,1.0,bridge.x)*weight*smoothstep(-0.38,0.12,dot(n,guide))));
                 }
+                // Puffy outer lips, by shading only: the pose keeps them flush with the cheeks
+                // (a raised rim would read as a gap), so give the posed normal each lip's own
+                // rest-pose sideways tilt. That follows the lip's outline, crest to fold, and
+                // leaves the slit alone. The fold's thigh side keeps only a little of its tilt,
+                // so the fold reads as a soft shadow rather than a drawn crease.
+                float lipShade = smoothstep(0.15,0.21,X.x)*(1.0-smoothstep(0.30,0.46,X.x))*
+                    smoothstep(-0.58,-0.46,restY)*(1.0-smoothstep(0.32,0.44,restY))*smoothstep(0.25,0.55,restN.z);
+                n = normalize(n + vec3(lipShade*max(restN.x,-0.35), 0.0, 0.0));
             }
 
             // Angle varies along the table. Apply the inverse transpose of the
@@ -3829,6 +3841,7 @@ class VulvaGlTextureView(
                     }
                 }
 
+                vRestNormal = nrm;
                 if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) alignPelvis(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
@@ -3938,6 +3951,8 @@ class VulvaGlTextureView(
             varying float vArchAlpha;
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
+            // The normal before the all-fours warp, in the frame of vRestPos.
+            varying vec3 vRestNormal;
             uniform sampler2D uHeadTex;
             uniform sampler2D uNoiseTex;
             uniform float uTexMode;
@@ -5938,9 +5953,10 @@ class VulvaGlTextureView(
                     float tVar = 0.5 + vnoise3(skinPos * vec3(5.0, 3.6, 5.0) + vec3(8.3, 2.6, 4.1));
                     // Follicles: separate raised papules on a jittered grid, each its own size, some with a shaved hair.
                     // Laid on the plane the skin faces (front or side) on a tilted grid, so they never run in rows
-                    // or smear into dashes down the sides of the hips.
+                    // or smear into dashes down the sides of the hips. The plane is chosen in the rest pose, where
+                    // skinPos lives: on all fours the posed vulva faces backwards, and the follicles vanished.
                     vec3 folG = vec3(0.0);
-                    vec2 pw = clamp((abs(N.zx) - 0.3) * 2.5, 0.0, 1.0);
+                    vec2 pw = clamp((abs(normalize(vRestNormal).zx) - 0.3) * 2.5, 0.0, 1.0);
                     pw /= max(1.0, pw.x + pw.y);
                     for (int pl = 0; pl < 2; pl++) {
                         float wpl = pl == 0 ? pw.x : pw.y;
