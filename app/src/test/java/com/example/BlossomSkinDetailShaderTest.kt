@@ -56,6 +56,16 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun solesAnklesAndKneesHaveTheirLandmarks() {
+        // On all fours the soles face back and the knees take her weight; both read as smooth balloons without the
+        // crease where the tucked toes bend, the ball of the foot, the arch, the hollows beside the Achilles tendon and
+        // the knee's joint line. Drawn in the bind frame so they stay on the skin.
+        assertTrue(fs.contains("float mtpD = bY - (-5.245 + 0.474 * (bAx - 1.70));"))
+        assertTrue(fs.contains("dynamicLandmarkAo *= 1.0 - achHollow * 0.28 * dynCreaseStr;"))
+        assertTrue(fs.contains("dynamicLandmarkAo *= 1.0 - jointLine * 0.16 * dynCreaseStr;"))
+    }
+
+    @Test
     fun navelHasItsOwnRelief() {
         assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))

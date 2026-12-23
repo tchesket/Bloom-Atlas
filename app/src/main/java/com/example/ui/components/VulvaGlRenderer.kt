@@ -6658,6 +6658,45 @@ class VulvaGlTextureView(
                             float ankleCrease = exp(-sq((bY + 4.62) / 0.068)) * footDorsZone;
                             dynamicLandmarkAo *= (1.0 - ankleCrease * 0.095 * dynCreaseStr);
                         }
+
+                        // 5C) Sole, heel, ankle and knee definition (mostly seen on all fours, where the soles face back and
+                        // the knees take her weight). Bind frame: the sole faces -z and the toes point to -y. Shading only,
+                        // because the bind directions are not the posed ones once the leg is turned.
+                        float soleZone = smoothstep(-0.97, -1.05, bindPos.z) * (1.0 - smoothstep(-3.84, -3.66, bY)) *
+                                         smoothstep(1.40, 1.50, bAx) * (1.0 - smoothstep(2.14, 2.26, bAx));
+                        if (soleZone > 0.01) {
+                            // Where the toes bend off the ball of the foot: deep with the toes tucked under on all fours.
+                            float tucked = uAllFoursMode > 0.5 ? 1.0 : 0.40;
+                            float mtpD = bY - (-5.245 + 0.474 * (bAx - 1.70));
+                            float mtp = exp(-sq(mtpD / (mtpD < 0.0 ? 0.050 : 0.026)));
+                            // The ball's padded edge toward the arch, the raised inner arch (it takes no weight) and the
+                            // front of the heel pad.
+                            float ballEdge = exp(-sq((bY - (-4.93 + 0.40 * (bAx - 1.70))) / 0.05));
+                            float arch = exp(-sq((bAx - 1.58) / 0.11) - sq((bY + 4.62) / 0.30));
+                            float heelEdge = exp(-sq((bY + 4.31) / 0.05)) * (1.0 - smoothstep(0.16, 0.26, abs(bAx - 1.68)));
+                            dynamicLandmarkAo *= 1.0 - soleZone * dynCreaseStr *
+                                (mtp * 0.60 * tucked + ballEdge * 0.10 + arch * 0.24 + heelEdge * 0.08);
+                        }
+                        // Hollows each side of the Achilles tendon, between it and the ankle bones, just above the heel.
+                        vec3 achA = vec3(1.735, -3.667, -0.367);
+                        vec3 achAB = vec3(1.68, -4.10, -0.96) - achA;
+                        vec3 achP = vec3(bAx, bY, bindPos.z);
+                        float achT = clamp(dot(achP - achA, achAB) / dot(achAB, achAB), 0.0, 1.0);
+                        vec3 achC = achA + achAB * achT;
+                        float achYZ = length(achP.yz - achC.yz);
+                        if (achYZ < 0.22 && achT > 0.45) {
+                            float achHollow = exp(-sq((abs(bAx - achC.x) - 0.135) / 0.045)) * (1.0 - smoothstep(0.10, 0.22, achYZ)) *
+                                              smoothstep(0.50, 0.68, achT) * (1.0 - smoothstep(0.90, 1.0, achT));
+                            dynamicLandmarkAo *= 1.0 - achHollow * 0.28 * dynCreaseStr;
+                        }
+                        // A soft groove at the knee's joint line on its inner and outer sides, below the thigh bone's end.
+                        vec3 kRel = achP - vec3(${BlossomSdfBodyBuilder.KNEE_BIND_AX}, ${BlossomSdfBodyBuilder.KNEE_BIND_Y}, ${BlossomSdfBodyBuilder.KNEE_BIND_Z});
+                        float kLen = length(kRel);
+                        if (kLen < 0.55) {
+                            float kAlong = dot(kRel, vec3(-0.0656, -0.5532, -0.8305)) - 0.07;
+                            float jointLine = exp(-sq(kAlong / 0.06)) * smoothstep(0.10, 0.20, abs(kRel.x)) * (1.0 - smoothstep(0.42, 0.55, kLen));
+                            dynamicLandmarkAo *= 1.0 - jointLine * 0.16 * dynCreaseStr;
+                        }
                     }
 
                     // 7) All fours: the soft fold where each buttock meets the back of her thigh. The hips are flexed,
