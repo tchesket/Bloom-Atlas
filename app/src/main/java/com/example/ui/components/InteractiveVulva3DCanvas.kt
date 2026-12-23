@@ -853,9 +853,23 @@ private enum class CameraAnglePreset(
     RIGHT_34("3/4 Right", 30f, 10f, 0.92f),
     LOW_ANGLE("Low Angle", 0f, -24f, 1.02f);
 
-    fun resolveCamera(blossomBodyEnabled: Boolean, allFours: Boolean = false, examAngle: Boolean = false): VulvaCamera3D {
+    fun resolveCamera(
+        blossomBodyEnabled: Boolean,
+        allFours: Boolean = false,
+        examAngle: Boolean = false,
+        allFoursPlacement: Boolean = false
+    ): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
+        }
+        if (allFoursPlacement && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
+            // The all-fours placement on her back ([OnBackTilt.allFoursPlacement]) faces the vulva toward her feet,
+            // turned by the all-fours pitch: look at it from her feet along that turn, aimed where it has gone. Low
+            // Angle drops less, so it still looks up her body.
+            val base = resolveCamera(blossomBodyEnabled = true)
+            val t = AllFoursPelvis.surface(base.targetX, base.targetY, base.targetZ)
+            val drop = if (this == LOW_ANGLE) PLACEMENT_LOW_ANGLE_DROP_DEG else AllFoursPelvis.PITCH * (180f / PI.toFloat())
+            return base.copy(pitchDeg = base.pitchDeg - drop, targetY = t[1], targetZ = t[2])
         }
         if (examAngle && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
             // The on-back exam angle turns the vulva toward her feet ([OnBackTilt]): look at it from her feet, as on
@@ -887,6 +901,11 @@ private enum class CameraAnglePreset(
             RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 17f, zoom = 0.160f, targetY = 1.05f, targetZ = -0.62f)
             LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -28f, zoom = 0.32f, targetY = -0.24f, targetZ = 0.04f)
         }
+    }
+
+    private companion object {
+        /** How much further Low Angle looks up from her feet with the all-fours placement on her back. */
+        const val PLACEMENT_LOW_ANGLE_DROP_DEG = 34f
     }
 }
 
@@ -2094,7 +2113,8 @@ fun InteractiveVulva3DCanvas(
         allFours: Boolean = allFoursMode
     ): VulvaCamera3D {
         val base = preset.resolveCamera(
-            legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle
+            legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle,
+            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement
         ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
@@ -2223,6 +2243,7 @@ fun InteractiveVulva3DCanvas(
         showExperimentalLegs,
         allFoursMode,
         vulvaRealism.onBackExamAngle,
+        vulvaRealism.onBackAllFoursPlacement,
         viewportAspect,
         viewportWidthDp,
         showBetaMenu,
@@ -10619,7 +10640,13 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
             "On-back exam angle", "On her back, the vulva faces down toward her feet and sits lower, just above the anus, " +
                 "and the vaginal canal runs up toward her lower back, as on an exam table",
             "toggle_vr_onback_exam_angle", realism.onBackExamAngle
-        ) { realism.copy(onBackExamAngle = it) }
+        ) { realism.copy(onBackExamAngle = it) },
+        VulvaRealismRow(
+            "All-fours placement on back", "On her back, the vulva and vaginal canal sit where the all-fours pose puts " +
+                "them: the vulva faces her feet just above the anus, and the canal runs toward her head. " +
+                "Overrides the exam angle",
+            "toggle_vr_onback_all_fours_placement", realism.onBackAllFoursPlacement
+        ) { realism.copy(onBackAllFoursPlacement = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {

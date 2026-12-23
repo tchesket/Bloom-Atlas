@@ -75,6 +75,37 @@ internal object OnBackTilt {
     fun turnDirY(dy: Float, dz: Float) = cosA * dy - sinA * dz
     fun turnDirZ(dy: Float, dz: Float) = sinA * dy + cosA * dz
 
-    /** Whether the turn applies: the beta is on and she is on her back. */
-    fun active(s: VulvaDeformationState) = s.vulvaRealism.onBackExamAngle && !s.allFoursMode
+    /**
+     * Whether the exam-angle turn (this object's hinge) applies: its beta is on, she is on her back, and the all-fours
+     * placement, which wins over it, is off.
+     */
+    fun examAngle(s: VulvaDeformationState) =
+        s.vulvaRealism.onBackExamAngle && !s.vulvaRealism.onBackAllFoursPlacement && !s.allFoursMode
+
+    /**
+     * Beta Lab "All-fours placement on her back": she is on her back and the vulva, perineum and canal sit where the
+     * all-fours pose puts them ([AllFoursPelvis.surface] with the legs open, and the canal on its rigid mount). The
+     * shader runs its all-fours pelvis warp on her back for this ([VulvaGlRenderer]'s `uAfWarp`).
+     */
+    fun allFoursPlacement(s: VulvaDeformationState) = s.vulvaRealism.onBackAllFoursPlacement && !s.allFoursMode
+
+    /** Whether one of the on-back betas moves the vulva and the canal. */
+    fun active(s: VulvaDeformationState) = examAngle(s) || allFoursPlacement(s)
+
+    /** Which on-back beta acts: 0 none, 1 the exam angle, 2 the all-fours placement. */
+    fun mode(s: VulvaDeformationState): Int = when {
+        allFoursPlacement(s) -> 2
+        examAngle(s) -> 1
+        else -> 0
+    }
+
+    /**
+     * Where a rest point of the skin is on her back with whichever on-back beta acts: turned by the exam angle, or
+     * placed as on all fours (legs open); where it was with neither.
+     */
+    fun surface(s: VulvaDeformationState, x: Float, y: Float, z: Float): FloatArray = when {
+        allFoursPlacement(s) -> AllFoursPelvis.surface(x, y, z)
+        examAngle(s) -> surface(x, y, z)
+        else -> floatArrayOf(x, y, z)
+    }
 }

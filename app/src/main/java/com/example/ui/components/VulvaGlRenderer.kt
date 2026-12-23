@@ -248,6 +248,7 @@ class VulvaGlTextureView(
         val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
+        val uAfTurnLightLoc = GLES20.glGetUniformLocation(programId, "uAfTurnLight")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -1219,8 +1220,14 @@ class VulvaGlTextureView(
             supportUniform[1] = AllFoursSupport.neck(support)
             supportUniform[2] = if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f
             GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], 0f)
-            // The same spreads the leg rig used for this frame's mesh.
-            if (h.uAfLegsLoc >= 0) GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
+            // The same spreads the leg rig used for this frame's mesh. On her back with the all-fours placement the
+            // pelvis warp runs with her legs open ([OnBackTilt.surface]), and the lights turn with it.
+            val afPlacedOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
+            if (h.uAfLegsLoc >= 0) {
+                if (afPlacedOnBack) GLES20.glUniform2f(h.uAfLegsLoc, 0f, 0f)
+                else GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
+            }
+            if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1790,13 +1797,22 @@ class VulvaGlTextureView(
         val useV84RefHair = currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
             !currentDeform.betaV4SculptedHair && !currentDeform.betaV5NaturalHair
         // The Beta Lab on-back exam angle ([OnBackTilt]): on her back, with her body shown.
-        val onBackTiltOn = legsMode && OnBackTilt.active(currentDeform)
+        val onBackTiltOn = legsMode && OnBackTilt.examAngle(currentDeform)
+        // The Beta Lab all-fours placement on her back: the all-fours pelvis warp on the vulva, perineum and canal.
+        val afOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
                 val glMesh = meshes[i]
                 if (glMesh.indexCount == 0) continue
                 val afWarp = when {
+                    afOnBack -> when {
+                        glMesh === mesh.vaginalCanalMesh -> 2
+                        glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                            glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                            glMesh === mesh.creampieFilmMesh -> 1
+                        else -> 0
+                    }
                     !legsMode || !currentDeform.allFoursMode -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
@@ -3510,6 +3526,9 @@ class VulvaGlTextureView(
             uniform vec4 uOnBackTiltB;
             uniform vec4 uSupport; // spine, neck, tuck lift, head-anchored mesh
             uniform vec2 uAfLegs; // left (x < 0) and right leg spread
+            // 1 on her back with the all-fours placement (OnBackTilt.allFoursPlacement): the lights turn with the
+            // pelvis warp (vTiltA), so the turned vulva keeps the light it was shaded for.
+            uniform float uAfTurnLight;
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3521,7 +3540,7 @@ class VulvaGlTextureView(
             varying vec2 vUv;
             // The normal before the all-fours warp, in the frame of vRestPos.
             varying vec3 vRestNormal;
-            // The angle the on-back exam turn gave this vertex (0 where it does not act).
+            // The angle the on-back exam turn, or the all-fours placement on her back, gave this vertex (0 where neither acts).
             varying float vTiltA;
 
             float mattressZ(float y) {
@@ -3625,6 +3644,7 @@ class VulvaGlTextureView(
                     mat2 turn = mat2(c, s, -s, c);
                     p.yz = turn * p.yz + mat2(-C,S,-S,-C) * uAfWarp.yz;
                     n.yz = turn * n.yz;
+                    if (uAfTurnLight > 0.5) vTiltA = uAfWarp.x;
                     return;
                 }
                 vec2 q = p.yz;
@@ -3776,6 +3796,9 @@ class VulvaGlTextureView(
                 vec3 dy = vec3(lateral.z, restore * vec2(D.z, H.z));
                 vec3 dz = vec3(lateral.w, restore * vec2(D.w, H.w));
                 n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
+                // On her back the lights turn with the tissue: by the warp's local turn in the y-z plane (the
+                // rotation part of its Jacobian), so the rest of her body, where the warp is still, keeps its light.
+                if (uAfTurnLight > 0.5) vTiltA = atan(dy.z - dz.y, dy.y + dz.z);
 
                 // Blend across the change in tessellation with one continuous
                 // tangent field, turning the normal up as the surface rounds
@@ -4289,9 +4312,10 @@ class VulvaGlTextureView(
                 vec3 Lkey = normalize(mix(LkeyExam, LkeySide, uLightMode));
                 vec3 Lfill = (uAllFoursMode > 0.5) ? vec3(-0.319801, -0.299814, -0.899441) : vec3(0.626167, -0.222188, 0.747360);
                 vec3 Lrim = (uAllFoursMode > 0.5) ? vec3(-0.350823, 0.621458, -0.701646) : vec3(0.428571, 0.285714, -0.857143);
-                // The on-back exam angle turns the vulva and canal toward her feet. The rig turns with them by the
-                // same angle, so they keep the light they were shaded for; otherwise the lower lips face away from
-                // the key and its red terminator band lies across them as dark purple patches.
+                // The on-back exam angle (or the all-fours placement on her back) turns the vulva and canal toward her
+                // feet. The rig turns with them by the same angle, so they keep the light they were shaded for;
+                // otherwise the lower lips face away from the key and its red terminator band lies across them as dark
+                // purple patches.
                 if (abs(vTiltA) > 0.0001) {
                     mat2 tiltR = mat2(cos(vTiltA), sin(vTiltA), -sin(vTiltA), cos(vTiltA));
                     Lkey.yz = tiltR * Lkey.yz;

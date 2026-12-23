@@ -1257,7 +1257,8 @@ class VulvaAnatomySceneMesh(
     private var lastUrinePuddle = 0f
     private var urinePuddleY = Float.NaN
     private var urineAllFours = false
-    private var urineTilt = false
+    /** The on-back beta the puddle was placed under ([OnBackTilt.mode]). */
+    private var urineTilt = 0
 
     /**
      * The "Creampie" meshes (blended, legs view only): the film on the skin, then the flight off it (the spurts, and
@@ -2415,7 +2416,7 @@ class VulvaAnatomySceneMesh(
             }
             if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle ||
                 (blossomUrineMeshes.isNotEmpty() &&
-                    (state.allFoursMode != urineAllFours || OnBackTilt.active(state) != urineTilt))
+                    (state.allFoursMode != urineAllFours || OnBackTilt.mode(state) != urineTilt))
             ) {
                 updateUrine(state)
             }
@@ -3915,7 +3916,7 @@ class VulvaAnatomySceneMesh(
             val pose: (Float, Float) -> FloatArray = if (s.allFoursMode) {
                 { y, z -> AllFoursPelvis.surface(0f, y, z) }
             } else {
-                { y, z -> OnBackTilt.surface(0f, y, z) }
+                { y, z -> OnBackTilt.surface(s, 0f, y, z) }
             }
             val seat = pose(seatY, seatZ)
             val up = pose(seatY + dy, zUp)
@@ -5376,9 +5377,9 @@ class VulvaAnatomySceneMesh(
         val allFours = s.allFoursMode
         val ground = FluidGround.forPose(allFours)
         val zRest = sampleBodySurfaceZ(0f, URETHRA_Y, s, true) + 0.004f
-        // The stream keeps its way out (toward her feet, a little up); with the exam angle on it starts from the
-        // opening where the turn has taken it.
-        val tilt = OnBackTilt.active(s)
+        // The stream keeps its way out (toward her feet, a little up); with an on-back beta on (the exam angle or the
+        // all-fours placement) it starts from the opening where that has taken it.
+        val tilt = OnBackTilt.mode(s)
         val o = toPose(0f, URETHRA_Y, zRest, s)
         if (urinePuddleY.isNaN() || allFours != urineAllFours || tilt != urineTilt) {
             // A new puddle: where the steady stream lands; it stays there until it has soaked away (or she moves).
@@ -5413,23 +5414,23 @@ class VulvaAnatomySceneMesh(
         s.allFoursMode && s.creampieAmount > 0.002f && s.creampieFront >= BlossomCreampieBuilder.DRIP_FRONT
 
     /**
-     * A finger target on the rest-shape skin where that skin is on her back: turned with the vulva when the exam angle
-     * is on. (On all fours her hands hold her up, so they do not reach these.)
+     * A finger target on the rest-shape skin where that skin is on her back: moved with the vulva when an on-back beta
+     * is on (the exam angle or the all-fours placement). (On all fours her hands hold her up, so they do not reach
+     * these.)
      */
     private fun toPose(t: BlossomArmIkRig.Vec3, s: VulvaDeformationState): BlossomArmIkRig.Vec3 {
         if (!OnBackTilt.active(s)) return t
-        val p = OnBackTilt.surface(t.x, t.y, t.z)
+        val p = OnBackTilt.surface(s, t.x, t.y, t.z)
         return BlossomArmIkRig.Vec3(p[0], p[1], p[2])
     }
 
     /**
      * A rest-shape point where it is in the pose: turned with the pelvis on all fours ([AllFoursPelvis.surface]), or
-     * with the vulva on her back when the exam angle is on ([OnBackTilt.surface]).
+     * moved with the vulva on her back when an on-back beta is on ([OnBackTilt.surface]).
      */
     private fun toPose(x: Float, y: Float, z: Float, s: VulvaDeformationState): FloatArray = when {
         s.allFoursMode -> AllFoursPelvis.surface(x, y, z, s.leftLegSpread, s.rightLegSpread)
-        OnBackTilt.active(s) -> OnBackTilt.surface(x, y, z)
-        else -> floatArrayOf(x, y, z)
+        else -> OnBackTilt.surface(s, x, y, z)
     }
 
     /**
@@ -5618,9 +5619,11 @@ class VulvaAnatomySceneMesh(
 
         // The shader rotates the canal rigidly. Build its axis in local space
         // so the posed axis matches the table and the CPU attachment frame.
+        // The all-fours placement on her back mounts it exactly as on all fours.
+        val placed = s.allFoursMode || OnBackTilt.allFoursPlacement(s)
         val inv = 1f / sqrt(1f + CANAL_UP_TILT * CANAL_UP_TILT)
-        val dy = if (s.allFoursMode) AllFoursPelvis.axisY else CANAL_UP_TILT * inv
-        val dz = if (s.allFoursMode) AllFoursPelvis.axisZ else -inv
+        val dy = if (placed) AllFoursPelvis.axisY else CANAL_UP_TILT * inv
+        val dz = if (placed) AllFoursPelvis.axisZ else -inv
         val e2y = -dz
         val e2z = dy
         val open = p.introGape
@@ -5629,13 +5632,15 @@ class VulvaAnatomySceneMesh(
         val aoDeep = 0.42f
         canalMouthRest[0] = cx; canalMouthRest[1] = cy; canalMouthRest[2] = z0
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
-            if (s.allFoursMode) {
+            if (placed) {
+                // On her back (the all-fours placement) the table is behind her, so an item's underside already hangs
+                // toward it: no half turn.
                 BlossomSpeculumBuilder.SpeculumFrame(
                     cx, AllFoursPelvis.mountY(cy, z0), AllFoursPelvis.mountZ(cy, z0),
                     BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z,
-                    flip = !spec
+                    flip = s.allFoursMode && !spec
                 )
-            } else if (OnBackTilt.active(s)) {
+            } else if (OnBackTilt.examAngle(s)) {
                 // The canal mesh stays built along its rest axis and the shader turns it rigidly with the vulva
                 // ([OnBackTilt]); whatever sits in it follows the turned mouth and axis.
                 BlossomSpeculumBuilder.SpeculumFrame(
@@ -7383,8 +7388,7 @@ class VulvaAnatomySceneMesh(
             }
             return when {
                 s.allFoursMode -> AllFoursPelvis.surface(point[0], point[1], point[2], s.leftLegSpread, s.rightLegSpread)
-                OnBackTilt.active(s) -> OnBackTilt.surface(point[0], point[1], point[2])
-                else -> point
+                else -> OnBackTilt.surface(s, point[0], point[1], point[2])
             }
         }
     }

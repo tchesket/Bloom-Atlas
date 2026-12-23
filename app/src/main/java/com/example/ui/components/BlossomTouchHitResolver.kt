@@ -300,7 +300,9 @@ internal object BlossomTouchHitResolver {
             vulvaHitDistSq = uHit * uHit + vHit * vHit
             // In side views both projected axes can become parallel. Bound the
             // hit area so the resulting strip cannot capture distant feet or arms.
-            val withinBounds = !deform.allFoursMode || relX*relX + relY*relY <=
+            // (The all-fours placement on her back turns the vulva the same way.)
+            val withinBounds = !(deform.allFoursMode || OnBackTilt.allFoursPlacement(deform)) ||
+                relX*relX + relY*relY <=
                 vulvaFrame.hitRx*vulvaFrame.hitRx + vulvaFrame.hitRy*vulvaFrame.hitRy
             if (withinBounds && vulvaHitDistSq <= 1.0f) {
                 vulvaHitCandidate = TouchHitResult(
@@ -543,7 +545,7 @@ internal object BlossomTouchHitResolver {
         fun project(x: Float, y: Float, z: Float) = when {
             deform.allFoursMode ->
                 projector.projectUnclamped(AllFoursPelvis.surface(x, y, z, deform.leftLegSpread, deform.rightLegSpread))
-            OnBackTilt.active(deform) -> projector.projectUnclamped(OnBackTilt.surface(x, y, z))
+            OnBackTilt.active(deform) -> projector.projectUnclamped(OnBackTilt.surface(deform, x, y, z))
             else -> projector.projectUnclamped(x, y, z)
         }
         val centerP = project(0f, 0.04f, 0.12f) ?: return null

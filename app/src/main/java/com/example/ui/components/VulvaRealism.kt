@@ -71,6 +71,12 @@ data class VulvaRealism(
      * at about 40° and sits lower, close above the anus, and the canal runs up toward her lower back. See [OnBackTilt].
      */
     val onBackExamAngle: Boolean = false,
+    /**
+     * Beta: on her back, the vulva, perineum and vaginal canal sit where the all-fours pose puts them ([AllFoursPelvis],
+     * legs open): the vulva faces down toward her feet, just above the anus, and the canal runs toward her head and a
+     * little toward the table. Wins over [onBackExamAngle]. See [OnBackTilt.allFoursPlacement].
+     */
+    val onBackAllFoursPlacement: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
@@ -79,7 +85,7 @@ data class VulvaRealism(
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
             legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
             seamlessInnerLabia, vestibuleDetail, smoothClitoralHood, fleshyLabialContours, organicVestibule,
-            seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle
+            seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle, onBackAllFoursPlacement
         ).count { it }
 
     companion object {
@@ -91,14 +97,17 @@ data class VulvaRealism(
             legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true, closerRest = true,
             vaginalCanal = true, shallowVestibule = true, seamlessInnerLabia = true, vestibuleDetail = true,
             smoothClitoralHood = true, fleshyLabialContours = true, organicVestibule = true,
-            seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true, onBackExamAngle = true
+            seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true, onBackExamAngle = true,
+            onBackAllFoursPlacement = true
         )
 
         /**
          * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour and
-         * the on-back exam angle.
+         * the two on-back placements (the exam angle and the all-fours placement).
          */
-        val DEFAULT = ALL.copy(smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false)
+        val DEFAULT = ALL.copy(
+            smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false, onBackAllFoursPlacement = false
+        )
     }
 }
 // AI Studio sync refresh 2026-12-22
