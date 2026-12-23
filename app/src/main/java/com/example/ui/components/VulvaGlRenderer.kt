@@ -3693,8 +3693,10 @@ class VulvaGlTextureView(
             // toward her feet about the joint's pivot. Each point turns by the angle times its share, read from where
             // it lies at rest: her body's bind position, so posing her legs moves no skin into or out of her pelvis
             // (the vulva patch, arch and glans are not posed and use their own). The share is 1 over her pelvis and
-            // fades out before her hips' outer side, up her lower belly and back, down her thighs and onto the table;
-            // the normal takes the turn's exact Jacobian. The canal turns rigidly by the whole angle.
+            // fades out before her hips' outer side, up her lower belly and back, down her upper thighs and onto the
+            // table; the table's share is read in four steps along the arc each point travels, so skin turning down
+            // toward the table slows before it overtakes the skin below. Nothing ends below the table top. The normal
+            // takes the turn's exact Jacobian. The canal turns rigidly by the whole angle.
             void turnPelvisJoint(inout vec3 p, inout vec3 n) {
                 float th = uJoint.x;
                 vec2 pivot = uJoint.yz;
@@ -3713,11 +3715,22 @@ class VulvaGlTextureView(
                 vec4 Y = vec4(sp.y, 0.0, 1.0, 0.0);
                 vec4 Z = vec4(sp.z, 0.0, 0.0, 1.0);
                 vec4 one = afValue(1.0);
-                vec4 w = afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85),
-                                   afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));
-                if (w.x <= 0.0) return;
-                vec4 a = th * w;
+                vec4 reach = afProduct(afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85)),
+                                       afWindow(Y, -1.9, -1.0));
+                if (reach.x <= 0.0) return;
+                vec4 ry = Y - afValue(pivot.x);
+                vec4 rz = Z - afValue(pivot.y);
+                vec4 a = afValue(0.0);
+                for (int k = 0; k < 4; k++) {
+                    vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);
+                    vec4 ca = vec4(cos(a.x), -sin(a.x)*a.yzw);
+                    vec4 zk = afValue(pivot.y) + afProduct(sa, ry) + afProduct(ca, rz);
+                    a += (0.25*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));
+                }
+                if (a.x <= 0.0) return;
                 vTiltA = a.x;
+                float floorZ = min(p.z, -1.14);
+                bool onTable = p.z >= -1.14;
                 float c = cos(a.x), s = sin(a.x);
                 vec4 C = vec4(c, -s*a.yzw);
                 vec4 S = vec4(s, c*a.yzw);
@@ -3725,6 +3738,8 @@ class VulvaGlTextureView(
                 vec4 dz = vec4(p.z - pivot.y, 0.0, 0.0, 1.0);
                 vec4 py = afValue(pivot.x) + afProduct(C, dy) - afProduct(S, dz);
                 vec4 pz = afValue(pivot.y) + afProduct(S, dy) + afProduct(C, dz);
+                // Lying on the table, nothing turns down through its top.
+                if (pz.x < floorZ) pz = onTable ? afValue(-1.14) : vec4(floorZ, 0.0, 0.0, 1.0);
                 vec3 gx = vec3(1.0, py.y, pz.y);
                 vec3 gy = vec3(0.0, py.z, pz.z);
                 vec3 gz = vec3(0.0, py.w, pz.w);

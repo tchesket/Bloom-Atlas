@@ -35,7 +35,7 @@ class BlossomPelvisJointTest {
 
     /** Her skin as drawn with [s]'s legs: rest (bind) and posed positions, where the joint puts it, and its triangles. */
     private class Drawn(val bind: FloatArray, val posed: FloatArray, val turned: FloatArray, val tris: IntArray,
-                        val patchPosed: FloatArray, val patchTurned: FloatArray) {
+                        val patchPosed: FloatArray, val patchTurned: FloatArray, val patchTris: IntArray) {
         val count get() = bind.size / 3
         fun moved(i: Int): Float {
             val dx = turned[3*i] - posed[3*i]; val dy = turned[3*i+1] - posed[3*i+1]; val dz = turned[3*i+2] - posed[3*i+2]
@@ -68,7 +68,9 @@ class BlossomPelvisJointTest {
             pp[3*i] = x; pp[3*i+1] = y; pp[3*i+2] = z
             pt[3*i] = q[0]; pt[3*i+1] = q[1]; pt[3*i+2] = q[2]
         }
-        return Drawn(bind, posed, turned, tris, pp, pt)
+        val pints = patch.intIndexBuffer
+        val ptris = IntArray(patch.indexCount) { j -> if (patch.usesIntIndices) pints!!.get(j) else patch.indexBuffer.get(j).toInt() and 0xFFFF }
+        return Drawn(bind, posed, turned, tris, pp, pt, ptris)
     }
 
     private fun midThigh(d: Drawn, i: Int): Boolean {
@@ -135,40 +137,55 @@ class BlossomPelvisJointTest {
 
     @Test
     fun theTurnNeverFoldsHerSkinNorPushesItThroughTheTable() {
+        val table = BlossomBodyBuilder.MATTRESS_TOP_Z
         for ((name, s) in listOf("at rest" to off) + legPoses) {
             val d = drawn(s)
-            var folds = 0
-            var through = 0
+            // With her legs flat her leg rig crushes a few triangles at the outer hip, lying on the table, from about
+            // 5 mm high to under half a millimetre before the joint touches them: which way those face is not
+            // defined, so they are left out (only with her legs flat, only on the table, and 15 at most).
             var crushed = 0
-            val t = d.tris
-            var j = 0
-            while (j + 2 < t.size) {
-                val a = t[j]; val b = t[j+1]; val c = t[j+2]
-                j += 3
-                val w = (PelvisJoint.share(d.bind[3*a], d.bind[3*a+1], d.bind[3*a+2]) +
-                    PelvisJoint.share(d.bind[3*b], d.bind[3*b+1], d.bind[3*b+2]) +
-                    PelvisJoint.share(d.bind[3*c], d.bind[3*c+1], d.bind[3*c+2])) / 3f
-                if (w <= 0.001f) continue
-                // With her legs flat her leg rig crushes a few triangles at the outer hip, on the table, from about
-                // 5 mm high to under half a millimetre before the joint touches them: which way those face is not
-                // defined, so they are left out (and counted, so this cannot hide more than that handful).
-                if (height(d.posed, a, b, c) < 0.005f) { crushed++; continue }
-                val n0 = normal(d.posed, a, b, c) ?: continue
-                val n1 = normal(d.turned, a, b, c) ?: continue
-                // Where the triangle would face had it turned rigidly by its share.
-                val ang = PelvisJoint.ANGLE * w
-                val ey = cos(ang) * n0[1] - sin(ang) * n0[2]
-                val ez = sin(ang) * n0[1] + cos(ang) * n0[2]
-                if (n1[0]*n0[0] + n1[1]*ey + n1[2]*ez < 0f) folds++
+            val body = folds(d.tris, d.bind, d.posed, d.turned) { a, b, c ->
+                val onTable = abs((d.posed[3*a+2] + d.posed[3*b+2] + d.posed[3*c+2]) / 3f - table) <= 0.02f
+                (name == "flat" && onTable && height(d.posed, a, b, c) < 0.005f).also { if (it) crushed++ }
             }
+            val patch = folds(d.patchTris, d.patchPosed, d.patchPosed, d.patchTurned) { _, _, _ -> false }
+            var through = 0
             for (i in 0 until d.count) {
-                val floor = minOf(d.posed[3*i+2], BlossomBodyBuilder.MATTRESS_TOP_Z)
-                if (d.turned[3*i+2] < floor - 0.005f) through++
+                if (d.turned[3*i+2] < minOf(d.posed[3*i+2], table) - 1e-5f) through++
             }
-            assertTrue("$name: $crushed triangles crushed by her leg rig", crushed <= 20)
-            assertEquals("$name: folded triangles", 0, folds)
+            for (k in 0 until d.patchPosed.size / 3) {
+                if (d.patchTurned[3*k+2] < minOf(d.patchPosed[3*k+2], table) - 1e-5f) through++
+            }
+            assertTrue("$name: $crushed triangles crushed by her leg rig", crushed <= 15)
+            assertEquals("$name: folded body triangles", 0, body)
+            assertEquals("$name: folded patch triangles", 0, patch)
             assertEquals("$name: skin pushed through the table", 0, through)
         }
+    }
+
+    /**
+     * Triangles of [tris] that turn inside out: each must face the way it would had it turned rigidly by its share,
+     * read at [share] (rest) positions. [skip] leaves a triangle out.
+     */
+    private fun folds(tris: IntArray, share: FloatArray, posed: FloatArray, turned: FloatArray,
+                      skip: (Int, Int, Int) -> Boolean): Int {
+        var folds = 0
+        var j = 0
+        while (j + 2 < tris.size) {
+            val a = tris[j]; val b = tris[j+1]; val c = tris[j+2]
+            j += 3
+            val w = (PelvisJoint.share(share[3*a], share[3*a+1], share[3*a+2]) +
+                PelvisJoint.share(share[3*b], share[3*b+1], share[3*b+2]) +
+                PelvisJoint.share(share[3*c], share[3*c+1], share[3*c+2])) / 3f
+            if (w <= 0.001f || skip(a, b, c)) continue
+            val n0 = normal(posed, a, b, c) ?: continue
+            val n1 = normal(turned, a, b, c) ?: continue
+            val ang = PelvisJoint.ANGLE * w
+            val ey = cos(ang) * n0[1] - sin(ang) * n0[2]
+            val ez = sin(ang) * n0[1] + cos(ang) * n0[2]
+            if (n1[0]*n0[0] + n1[1]*ey + n1[2]*ez < 0f) folds++
+        }
+        return folds
     }
 
     /** The triangle's smallest height (twice its area over its longest edge). */

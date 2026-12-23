@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.PelvisJoint
 import com.example.ui.components.AllFoursPelvis
@@ -122,17 +123,23 @@ class BlossomSkinDetailShaderTest {
         assertEquals(0.64f, BlossomSdfBodyBuilder.PATCH_RX)
         assertEquals(1.02f, BlossomSdfBodyBuilder.PATCH_RY)
         assertEquals(-0.06f, BlossomSdfBodyBuilder.PATCH_CENTER_Y)
-        // The same windows as PelvisJoint.share.
-        assertTrue(vs.contains("vec4 w = afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85),\n" +
-            "                                   afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));"))
+        // The same windows as PelvisJoint.reach and the table's share read in four steps along each point's arc.
+        assertTrue(vs.contains("vec4 reach = afProduct(afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85)),\n" +
+            "                                       afWindow(Y, -1.9, -1.0));"))
+        assertTrue(vs.contains("for (int k = 0; k < 4; k++) {"))
+        assertTrue(vs.contains("a += (0.25*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));"))
+        assertEquals(4, PelvisJoint.PATH_STEPS)
         assertEquals(0.50f, PelvisJoint.X_FULL)
         assertEquals(1.10f, PelvisJoint.X_NONE)
         assertEquals(0.35f, PelvisJoint.HEAD_FULL)
         assertEquals(1.85f, PelvisJoint.HEAD_NONE)
-        assertEquals(-2.3f, PelvisJoint.FEET_NONE)
-        assertEquals(-1.6f, PelvisJoint.FEET_FULL)
+        assertEquals(-1.9f, PelvisJoint.FEET_NONE)
+        assertEquals(-1.0f, PelvisJoint.FEET_FULL)
         assertEquals(-1.20f, PelvisJoint.TABLE_NONE)
         assertEquals(-0.70f, PelvisJoint.TABLE_FULL)
+        // Nothing turns down through the table top.
+        assertTrue(vs.contains("float floorZ = min(p.z, -1.14);"))
+        assertEquals(-1.14f, BlossomBodyBuilder.MATTRESS_TOP_Z)
     }
 
     @Test
