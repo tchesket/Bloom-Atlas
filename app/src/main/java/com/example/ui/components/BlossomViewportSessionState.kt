@@ -818,7 +818,11 @@ class BlossomViewportSessionState {
             rightArmPose = rightArmPose.wireLabel,
             clitoralEngorgement = clitoralEngorgement,
             leftLegExtended = leftLegExtend > 0.45f,
-            rightLegExtended = rightLegExtend > 0.45f
+            rightLegExtended = rightLegExtend > 0.45f,
+            allFours = allFoursMode,
+            sitUp = if (allFoursMode) 0f else sitUp.coerceIn(0f, 1f),
+            frogLegs = if (allFoursMode) 0f else frogLegs.coerceIn(0f, 1f),
+            toesTucked = allFoursMode && toesTucked
         )
     }
 }
