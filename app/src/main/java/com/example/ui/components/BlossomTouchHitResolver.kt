@@ -429,7 +429,8 @@ internal object BlossomTouchHitResolver {
             deform.leftLegExtend.coerceIn(0f, 1f) > 1e-4f ||
             deform.rightLegExtend.coerceIn(0f, 1f) > 1e-4f ||
             kotlin.math.abs(deform.leftKneeShift) > 1e-4f ||
-            kotlin.math.abs(deform.rightKneeShift) > 1e-4f
+            kotlin.math.abs(deform.rightKneeShift) > 1e-4f ||
+            (!deform.allFoursMode && deform.frogLegs > 1e-4f)
         val sharedPairSol = if (useLegIk) {
             BlossomLegIkRig.solveLegPairIk(
                 leftSpread = deform.leftLegSpread,
@@ -445,7 +446,8 @@ internal object BlossomTouchHitResolver {
                 leftExtend = deform.leftLegExtend,
                 rightExtend = deform.rightLegExtend,
                 toesTucked = deform.toesTucked,
-                allFoursMode = deform.allFoursMode
+                allFoursMode = deform.allFoursMode,
+                frog = if (deform.allFoursMode) 0f else deform.frogLegs
             )
         } else null
         val leftLegHit = evaluateLegCapsuleHit(rawScreenNorm, projector, side = -1f, deform = deform, sharedPairSol = sharedPairSol)
@@ -687,7 +689,8 @@ internal object BlossomTouchHitResolver {
             useUpperThighPivot = deform.betaRealismUpperThighPivot,
             useFullFrontThigh = deform.betaRealismFullFrontThigh,
             leftExtend = if (isLeft) extLo else deform.leftLegExtend,
-            rightExtend = if (isLeft) deform.rightLegExtend else extLo
+            rightExtend = if (isLeft) deform.rightLegExtend else extLo,
+            frog = if (deform.allFoursMode) 0f else deform.frogLegs
         )
         val pairHi = BlossomLegIkRig.solveLegPairIk(
             leftSpread = deform.leftLegSpread,
@@ -697,7 +700,8 @@ internal object BlossomTouchHitResolver {
             useUpperThighPivot = deform.betaRealismUpperThighPivot,
             useFullFrontThigh = deform.betaRealismFullFrontThigh,
             leftExtend = if (isLeft) extHi else deform.leftLegExtend,
-            rightExtend = if (isLeft) deform.rightLegExtend else extHi
+            rightExtend = if (isLeft) deform.rightLegExtend else extHi,
+            frog = if (deform.allFoursMode) 0f else deform.frogLegs
         )
         val solLo = if (isLeft) pairLo.left else pairLo.right
         val solHi = if (isLeft) pairHi.left else pairHi.right

@@ -5863,9 +5863,11 @@ internal object BlossomSdfBodyBuilder {
         useDistributedGlutealVolume: Boolean = false,
         diagDeformStage: Int = BlossomLegIkRig.DEFORM_STAGE_FINAL,
         allFoursMode: Boolean = false,
-        toesTucked: Boolean = false
+        toesTucked: Boolean = false,
+        frogLegs: Float = 0f
     ): BlossomLegIkRig.LegShadowContact {
-        if (allFoursMode || useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f || inferomedialGlutealVolumeStrength > 1e-4f) {
+        val frog = if (allFoursMode) 0f else frogLegs.coerceIn(0f, 1f)
+        if (allFoursMode || useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f || inferomedialGlutealVolumeStrength > 1e-4f || frog > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
                 leftSpread = leftLegSpread,
                 rightSpread = rightLegSpread,
@@ -5881,7 +5883,8 @@ internal object BlossomSdfBodyBuilder {
                 leftExtend = leftLegExtend,
                 rightExtend = rightLegExtend,
                 toesTucked = toesTucked,
-                allFoursMode = allFoursMode
+                allFoursMode = allFoursMode,
+                frog = frog
             )
             BlossomLegIkRig.applyTwoBoneIkLegPose(
                 bodyMesh = bodyMesh,

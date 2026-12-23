@@ -1219,6 +1219,8 @@ fun InteractiveVulva3DCanvas(
     val rightLegSpread = remember(sessionState) { Animatable(sessionState.rightLegSpread) }
     val leftLegExtend = remember(sessionState) { Animatable(sessionState.leftLegExtend) }
     val rightLegExtend = remember(sessionState) { Animatable(sessionState.rightLegExtend) }
+    // Frog-leg exam legs on her back (0 off .. 1 heels together, knees fallen open)
+    val frogLegs = remember(sessionState) { Animatable(sessionState.frogLegs) }
     val headTurn = remember(sessionState) { Animatable(sessionState.headTurn) }
     val headPitch = remember(sessionState) { Animatable(sessionState.headPitch) }
     val manualMouthOpen = remember(sessionState) { Animatable(sessionState.manualMouthOpen) }
@@ -1550,6 +1552,7 @@ fun InteractiveVulva3DCanvas(
         sessionState.rightLegSpread = rightLegSpread.value
         sessionState.leftLegExtend = leftLegExtend.value
         sessionState.rightLegExtend = rightLegExtend.value
+        sessionState.frogLegs = frogLegs.value
         sessionState.headTurn = headTurn.value
         sessionState.headPitch = headPitch.value
         sessionState.manualMouthOpen = manualMouthOpen.value
@@ -1676,6 +1679,7 @@ fun InteractiveVulva3DCanvas(
             rightLegSpread = rightLegSpread,
             leftLegExtend = leftLegExtend,
             rightLegExtend = rightLegExtend,
+            frogLegs = frogLegs,
             headTurn = headTurn,
             headPitch = headPitch,
             manualMouthOpen = manualMouthOpen,
@@ -1877,6 +1881,10 @@ fun InteractiveVulva3DCanvas(
     fun setLegExtension(leftTarget: Float? = null, rightTarget: Float? = null) {
         if (allFoursMode) return
         val extSpec = tween<Float>(durationMillis = 950, easing = FastOutSlowInEasing)
+        // Straightening a leg, or bending both back to rest, leaves frog legs
+        if ((leftTarget ?: 0f) > 0.25f || (rightTarget ?: 0f) > 0.25f || (leftTarget != null && rightTarget != null)) {
+            if (frogLegs.targetValue > 0f) coroutineScope.launch { frogLegs.animateTo(0f, tween(1100, easing = FastOutSlowInEasing)) }
+        }
         leftTarget?.let { target ->
             val clamped = target.coerceIn(0f, 1f)
             if (clamped > 0.25f) {
@@ -1892,6 +1900,21 @@ fun InteractiveVulva3DCanvas(
                 coroutineScope.launch { peakKneeShiftR.animateTo(0f, tween(340, easing = FastOutSlowInEasing)) }
             }
             coroutineScope.launch { rightLegExtend.animateTo(clamped, extSpec) }
+        }
+    }
+
+    // Frog-leg exam legs: the legs bend back to rest as the heels draw up together and the knees fall open.
+    fun setFrogLegs(on: Boolean) {
+        if (allFoursMode) return
+        val frogSpec = tween<Float>(durationMillis = 1400, easing = FastOutSlowInEasing)
+        if (on) {
+            sessionLeftFootPlanted = false
+            sessionRightFootPlanted = false
+            coroutineScope.launch { leftLegExtend.animateTo(0f, frogSpec) }
+            coroutineScope.launch { rightLegExtend.animateTo(0f, frogSpec) }
+            coroutineScope.launch { frogLegs.animateTo(1f, frogSpec) }
+        } else {
+            coroutineScope.launch { frogLegs.animateTo(0f, frogSpec) }
         }
     }
 
@@ -2025,6 +2048,7 @@ fun InteractiveVulva3DCanvas(
             coroutineScope.launch { rightLegSpread.animateTo(0f, positionalSpring) }
             coroutineScope.launch { leftLegExtend.animateTo(0f, positionalSpring) }
             coroutineScope.launch { rightLegExtend.animateTo(0f, positionalSpring) }
+            coroutineScope.launch { frogLegs.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headTurn.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headPitch.animateTo(0f, positionalSpring) }
             coroutineScope.launch { manualMouthOpen.animateTo(0f, positionalSpring) }
@@ -2160,6 +2184,7 @@ fun InteractiveVulva3DCanvas(
                 rightArmTransition.snapTo(1f)
                 leftLegExtend.snapTo(0f)
                 rightLegExtend.snapTo(0f)
+                frogLegs.snapTo(0f)
                 leftLegSpread.snapTo(clampedL)
                 rightLegSpread.snapTo(clampedR)
             }
@@ -7499,6 +7524,8 @@ fun InteractiveVulva3DCanvas(
                                                 rightKneeShift = peakKneeShiftR.value,
                                                 leftLegExtend = leftLegExtend.value,
                                                 rightLegExtend = rightLegExtend.value,
+                                                frogLegs = if (latestAllFoursMode) 0f else frogLegs.value,
+                                                vulvaRealism = latestVulvaRealism,
                                                 leftFootPlanted = sessionState.leftFootPlanted,
                                                 rightFootPlanted = sessionState.rightFootPlanted,
                                                 betaRealismHipThighSwing = sessionState.betaRealismHipThighSwing,
@@ -9023,6 +9050,7 @@ fun InteractiveVulva3DCanvas(
 
                                     val leftLegIsExtended = leftLegExtend.targetValue > 0.5f
                                     val rightLegIsExtended = rightLegExtend.targetValue > 0.5f
+                                    val frogLegsOn = frogLegs.targetValue > 0.5f
                                     Text(
                                         text = "Legs",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
@@ -9070,10 +9098,25 @@ fun InteractiveVulva3DCanvas(
                                         )
                                         MovementChoicePill(
                                             label = "Bend Legs",
-                                            selected = !leftLegIsExtended && !rightLegIsExtended,
+                                            selected = !leftLegIsExtended && !rightLegIsExtended && !frogLegsOn,
                                             tag = "movements_bend_both_legs",
                                             onClick = {
                                                 setLegExtension(leftTarget = 0f, rightTarget = 0f)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Frog Legs",
+                                            selected = frogLegsOn,
+                                            tag = "movements_frog_legs",
+                                            onClick = {
+                                                setFrogLegs(!frogLegsOn)
                                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                             },
                                             modifier = Modifier.weight(1f)
@@ -10976,6 +11019,7 @@ private class BlossomViewportAnimatables(
     val rightLegSpread: Animatable<Float, AnimationVector1D>,
     val leftLegExtend: Animatable<Float, AnimationVector1D>,
     val rightLegExtend: Animatable<Float, AnimationVector1D>,
+    val frogLegs: Animatable<Float, AnimationVector1D>,
     val headTurn: Animatable<Float, AnimationVector1D>,
     val headPitch: Animatable<Float, AnimationVector1D>,
     val manualMouthOpen: Animatable<Float, AnimationVector1D>,
@@ -11306,6 +11350,7 @@ private fun BlossomGlViewportSync(
         rightFootPlanted = sessionState.rightFootPlanted,
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
+        frogLegs = if (activeAllFours) 0f else animatables.frogLegs.value,
         showButtPlug = sessionState.showButtPlug,
         buttPlugWithdraw = if (sessionState.showButtPlug) animatables.buttPlugWithdraw.value else 0f,
         showSpeculum = sessionState.showSpeculum,

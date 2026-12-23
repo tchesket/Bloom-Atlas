@@ -109,6 +109,27 @@ internal object BlossomLegIkRig {
     internal const val ALL_FOURS_MIN_LEG_SPREAD = -0.38f
     internal const val ALL_FOURS_MAX_LEG_SPREAD = 0.55f
 
+    /*
+     * Frog-leg exam legs (`frog` 0..1, on her back): the heels draw up close together near the midline with the soles
+     * turned to face each other, the feet resting on their outer edges, and the knees fall open toward the table, the
+     * thighs turning outward in the hips as the knees bend out to the sides.
+     */
+    /** Ankle centre in frog legs: this far from the midline, this far down the table. */
+    internal const val FROG_ANKLE_X = 0.40f
+    internal const val FROG_ANKLE_Y = -3.05f
+    /** The ankle rises this much as the foot rolls onto its outer edge, so that edge rests on the cushion. */
+    internal const val FROG_ANKLE_LIFT = 0.21f
+    /** Where the knee falls toward in frog legs (the solver keeps the bone lengths). */
+    internal const val FROG_KNEE_X = 3.45f
+    internal const val FROG_KNEE_Y = -1.75f
+    internal const val FROG_KNEE_Z = 0.20f
+    /** How far the knee's bend plane may tip toward the table in frog legs (cos of ~77 degrees from upright). */
+    private const val FROG_MIN_UP_COMP = 0.22f
+    /** How far each foot rolls onto its outer edge, soles turned toward each other (~66 degrees). */
+    private const val FROG_FOOT_ROLL = 1.15f
+    /** Share of the turn that puts the femur's hinge axis into the frog knee's bend plane (see solveTwoBoneSide). */
+    internal const val FROG_FEMUR_ROLL_SHARE = 0.6f
+
     internal data class SideLegIkSolution(
         val side: Float,
         val hip: Vec3,
@@ -362,8 +383,32 @@ internal object BlossomLegIkRig {
         spread: Float,
         useUpperThighPivot: Boolean = false,
         useFullFrontThigh: Boolean = false,
-        extend: Float = 0f
+        extend: Float = 0f,
+        frog: Float = 0f
     ): Vec3 {
+        val f = smoothStep(0f, 1f, frog)
+        if (f > 1e-5f) {
+            // Frog legs: the heels come up together; spreading the legs moves the feet a little apart.
+            val base = computeSweepAnkleTarget(side, spread, useUpperThighPivot, useFullFrontThigh, extend, 0f)
+            val frogX = side * (FROG_ANKLE_X + 0.30f * max(0f, spread))
+            val frogY = FROG_ANKLE_Y + 0.25f * max(0f, spread)
+            val target = Vec3(
+                base.x + (frogX - base.x) * f,
+                base.y + (frogY - base.y) * f,
+                base.z + (ANKLE_Z + FROG_ANKLE_LIFT - base.z) * f
+            )
+            val hip = when {
+                useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
+                useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
+                else -> Vec3(side * HIP_AX, HIP_Y, HIP_Z)
+            }
+            val femurLen = when {
+                useFullFrontThigh -> FEMUR_LENGTH_FULL
+                useUpperThighPivot -> FEMUR_LENGTH_UPPER
+                else -> FEMUR_LENGTH
+            }
+            return clampReachAnkle(hip, target, femurLen, extend)
+        }
         val clampedSpread = spread.coerceIn(BlossomSdfBodyBuilder.PEAK_MIN_LEG_SPREAD, 1.0f)
         val ext = extend.coerceIn(0f, 1f)
         if (abs(clampedSpread) < 1e-5f && ext < 1e-5f) {
@@ -439,7 +484,8 @@ internal object BlossomLegIkRig {
         tracker: PlantedHeelTracker?,
         useUpperThighPivot: Boolean = false,
         useFullFrontThigh: Boolean = false,
-        extend: Float = 0f
+        extend: Float = 0f,
+        frog: Float = 0f
     ): Vec3 {
         val ext = extend.coerceIn(0f, 1f)
         val hip = when {
@@ -452,7 +498,7 @@ internal object BlossomLegIkRig {
             useUpperThighPivot -> FEMUR_LENGTH_UPPER
             else -> FEMUR_LENGTH
         }
-        val rawSweep = computeSweepAnkleTarget(side, spread, useUpperThighPivot, useFullFrontThigh, ext)
+        val rawSweep = computeSweepAnkleTarget(side, spread, useUpperThighPivot, useFullFrontThigh, ext, frog)
         if (tracker == null) return rawSweep
 
         val isLeft = side < 0f
@@ -584,9 +630,23 @@ internal object BlossomLegIkRig {
         hip: Vec3,
         ankle: Vec3,
         isRest: Boolean,
-        extend: Float = 0f
+        extend: Float = 0f,
+        frog: Float = 0f
     ): OrthoFrame {
         val ext = extend.coerceIn(0f, 1f)
+        if (frog > 1e-4f && !isRest) {
+            // Frog legs: the foot keeps pointing down the table and rolls onto its outer edge, sole turned inward.
+            val flat = buildFootFrame(side, hip, ankle, isRest = false, extend = ext, frog = 0f)
+            val restDir = Vec3(side * 0.14f, -0.99f, 0f).normalized()
+            val ay = (flat.axisY * (1f - frog) + restDir * frog).normalized()
+            val up0 = flat.axisZ
+            val ax0 = ay.cross(up0).normalized()
+            val lateral = ax0 * -side
+            val roll = FROG_FOOT_ROLL * frog
+            val tilted = up0 * cos(roll) + lateral * sin(roll)
+            val az = (tilted - ay * tilted.dot(ay)).normalized()
+            return OrthoFrame(ankle, ay.cross(az).normalized(), ay, az)
+        }
         // Rest foot longitudinal heading in XY from ankle toward forefoot (~slightly outward-angled)
         val restDirX = side * 0.14f
         val restDirY = -0.99f
@@ -629,8 +689,19 @@ internal object BlossomLegIkRig {
         kneeShift: Float,
         tremor: Float,
         useUpperThighPivot: Boolean = false,
-        useFullFrontThigh: Boolean = false
+        useFullFrontThigh: Boolean = false,
+        frog: Float = 0f
     ): Vec3 {
+        val f = smoothStep(0f, 1f, frog)
+        if (f > 1e-5f) {
+            // Frog legs: the knee falls out toward the table; a squeeze or tremor still brings it up and in.
+            val base = computeDesiredKneeTarget(side, spread, kneeShift, tremor, useUpperThighPivot, useFullFrontThigh, 0f)
+            val ks = kneeShift.coerceIn(-1.15f, 1.0f)
+            val tr = tremor.coerceIn(-0.45f, 0.45f)
+            val fx = side * (FROG_KNEE_X + 0.35f * spread + 0.9f * ks + 0.19f * tr)
+            val fz = FROG_KNEE_Z - 0.10f * spread - 0.55f * min(0f, ks)
+            return Vec3(base.x + (fx - base.x) * f, base.y + (FROG_KNEE_Y - base.y) * f, base.z + (fz - base.z) * f)
+        }
         val clampedSpread = spread.coerceIn(BlossomSdfBodyBuilder.PEAK_MIN_LEG_SPREAD, 1.0f)
         val clampedKs = kneeShift.coerceIn(-1.15f, 1.0f)
         val clampedTremor = tremor.coerceIn(-0.45f, 0.45f)
@@ -682,9 +753,11 @@ internal object BlossomLegIkRig {
         contactDirToOther: Vec3 = Vec3(-side, 0f, 0f),
         useUpperThighPivot: Boolean = false,
         useFullFrontThigh: Boolean = false,
-        extend: Float = 0f
+        extend: Float = 0f,
+        frog: Float = 0f
     ): SideLegIkSolution {
         val ext = extend.coerceIn(0f, 1f)
+        val f = smoothStep(0f, 1f, frog)
         val hip = when {
             useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
             useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
@@ -750,8 +823,9 @@ internal object BlossomLegIkRig {
             val upStabilize = 0.03f + 0.55f * smoothStep(0.15f, 0.95f, ext)
             pole = (pole.normalized() + upPerp * upStabilize).normalized()
             val upComp = pole.dot(upPerp)
-            // Limit knee bend plane tilt to <= 62 degrees from vertical sagittal plane (cos(62°) ≈ 0.47)
-            val minUpComp = 0.47f + 0.42f * smoothStep(0.20f, 0.95f, ext)
+            // Limit knee bend plane tilt to <= 62 degrees from vertical sagittal plane (cos(62°) ≈ 0.47);
+            // frog legs let the knees fall much further open
+            val minUpComp = (0.47f + 0.42f * smoothStep(0.20f, 0.95f, ext)) * (1f - f) + FROG_MIN_UP_COMP * f
             if (upComp < minUpComp) {
                 val latPart = (pole - upPerp * upComp).normalized()
                 val latWeight = sqrt(max(0f, 1f - minUpComp * minUpComp))
@@ -764,12 +838,17 @@ internal object BlossomLegIkRig {
         // Exact minimal-twist shortest-arc parallel transport for the femur ball-and-socket hip swing
         // (zero projection counter-roll on the anterior thigh & zero corkscrew twist at the groin),
         // and smooth knee-plane blended parallel transport for the tibia hinge!
-        val poseFemur = parallelTransportFrame(hip, restFemur, posedKnee - hip)
+        val femurTransported = parallelTransportFrame(hip, restFemur, posedKnee - hip)
+        // Frog legs: the thigh also turns outward on its own axis, so the knee's hinge moves toward the bend plane the
+        // knee has fallen into (the knee bends, it does not fold sideways). Only part of the turn: the skin behind the
+        // hip turns with the thigh, and the whole turn drags it inward against the buttock into a sharp crease.
+        val poseFemur = if (f > 1e-4f) rollFrameToward(femurTransported, poseBendPlane, f * FROG_FEMUR_ROLL_SHARE) else femurTransported
         val shinTransported = parallelTransportFrame(posedKnee, restShin, safeAnkle - posedKnee)
-        val shinUpHint = (shinTransported.axisZ * 0.55f + poseBendPlane * 0.45f).normalized()
+        val shinPlaneShare = 0.45f + 0.55f * f
+        val shinUpHint = (shinTransported.axisZ * (1f - shinPlaneShare) + poseBendPlane * shinPlaneShare).normalized()
         val poseShin = buildBoneFrame(posedKnee, safeAnkle - posedKnee, shinUpHint)
         val footUnmoved = (safeAnkle - restAnkle).len() < 1e-5f && ext < 1e-4f
-        val poseFoot = if (footUnmoved) restFoot else buildFootFrame(side, hip, safeAnkle, isRest = false, extend = ext)
+        val poseFoot = if (footUnmoved) restFoot else buildFootFrame(side, hip, safeAnkle, isRest = false, extend = ext, frog = f)
 
         // Heel contact tracks the exact solved foot frame mapped from rest heel contact point
         val heelLocal = restFoot.worldToLocalPoint(side * HEEL_AX, HEEL_Y, HEEL_Z)
@@ -800,6 +879,23 @@ internal object BlossomLegIkRig {
         val hk = knee - hip
         val perp = hk - ha * hk.dot(ha)
         return if (perp.len() > 1e-4f) perp.normalized() else Vec3(0f, 0f, 1f)
+    }
+
+    /**
+     * Turns [frame] about its bone axis by [share] of the angle that brings its `axisZ` into the plane of the bone and
+     * [planeUp] (a bend-plane direction).
+     */
+    private fun rollFrameToward(frame: OrthoFrame, planeUp: Vec3, share: Float): OrthoFrame {
+        val axis = frame.axisY
+        val want = planeUp - axis * planeUp.dot(axis)
+        if (want.len() < 1e-5f) return frame
+        val w = want.normalized()
+        val have = frame.axisZ
+        val ang = atan2(have.cross(w).dot(axis), have.dot(w).coerceIn(-1f, 1f)) * share
+        val c = cos(ang)
+        val s = sin(ang)
+        val nz = (have * c + axis.cross(have) * s).normalized()
+        return OrthoFrame(frame.origin, axis.cross(nz).normalized(), axis, nz)
     }
 
     /**
@@ -942,7 +1038,8 @@ internal object BlossomLegIkRig {
         leftExtend: Float = 0f,
         rightExtend: Float = 0f,
         allFoursMode: Boolean = false,
-        toesTucked: Boolean = false
+        toesTucked: Boolean = false,
+        frog: Float = 0f
     ): LegPairIkSolution {
         if (allFoursMode) {
             // The short legacy supine pivot reaches the table only at neutral.
@@ -969,8 +1066,9 @@ internal object BlossomLegIkRig {
         }
         val stationR = if (useFullFrontThigh) CONTACT_STATION_RADIUS_FULL_FRONT else CONTACT_STATION_RADIUS
         val maxSoftCompress = if (useFullFrontThigh) MAX_SOFT_COMPRESS_FULL_FRONT else MAX_SOFT_COMPRESS_PER_LEG
-        val leftAnkle = resolveAnkleWithPlantTracker(-1f, leftSpread, leftFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh, leftExt)
-        val rightAnkle = resolveAnkleWithPlantTracker(+1f, rightSpread, rightFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh, rightExt)
+        val frogAmt = frog.coerceIn(0f, 1f)
+        val leftAnkle = resolveAnkleWithPlantTracker(-1f, leftSpread, leftFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh, leftExt, frogAmt)
+        val rightAnkle = resolveAnkleWithPlantTracker(+1f, rightSpread, rightFootPlanted, heelTracker, effectiveUpper, useFullFrontThigh, rightExt, frogAmt)
         if (heelTracker != null) heelTracker.initialized = true
 
         val leftIsRest = abs(leftSpread) < 1e-4f && abs(leftKneeShift) < 1e-4f && abs(leftTremor) < 1e-4f &&
@@ -990,8 +1088,8 @@ internal object BlossomLegIkRig {
         // Attenuate knee-shift pulses gently as a leg straightens so extended legs stay naturally straight
         val effLeftKs = leftKneeShift * (1f - 0.72f * smoothStep(0.10f, 0.75f, leftExt))
         val effRightKs = rightKneeShift * (1f - 0.72f * smoothStep(0.10f, 0.75f, rightExt))
-        var leftTarget = computeDesiredKneeTarget(-1f, leftSpread, effLeftKs, leftTremor, effectiveUpper, useFullFrontThigh)
-        var rightTarget = computeDesiredKneeTarget(+1f, rightSpread, effRightKs, rightTremor, effectiveUpper, useFullFrontThigh)
+        var leftTarget = computeDesiredKneeTarget(-1f, leftSpread, effLeftKs, leftTremor, effectiveUpper, useFullFrontThigh, frogAmt)
+        var rightTarget = computeDesiredKneeTarget(+1f, rightSpread, effRightKs, rightTremor, effectiveUpper, useFullFrontThigh, frogAmt)
 
         // Last-resort midline safeguard: prevents a single hyper-adducted leg from crossing way past
         // the opposite hip when the other leg is wide open, without flattening at x = 0!
@@ -1007,8 +1105,8 @@ internal object BlossomLegIkRig {
         val rightPushShare = 1f - leftPushShare
 
         val keepSideRest = effectiveUpper || useFullFrontThigh
-        var lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = keepSideRest && leftIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = leftExt)
-        var rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = keepSideRest && rightIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = rightExt)
+        var lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = keepSideRest && leftIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = leftExt, frog = frogAmt)
+        var rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = keepSideRest && rightIsRest, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = rightExt, frog = frogAmt)
 
         // Two lightweight relaxation passes against the actual opposing posed femur proxies
         repeat(2) {
@@ -1061,8 +1159,8 @@ internal object BlossomLegIkRig {
                 val pushVec = Vec3(pushDirX * step, pushDirY * step * 0.35f, pushDirZ * step * 0.25f)
                 leftTarget = leftTarget - pushVec * leftPushShare
                 rightTarget = rightTarget + pushVec * rightPushShare
-                lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = leftExt)
-                rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = rightExt)
+                lSol = solveTwoBoneSide(-1f, leftAnkle, leftTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = leftExt, frog = frogAmt)
+                rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = rightExt, frog = frogAmt)
             }
         }
 

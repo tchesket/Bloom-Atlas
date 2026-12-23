@@ -42,6 +42,7 @@ class BlossomViewportSessionState {
     var rightLegSpread: Float = 0f
     var leftLegExtend: Float = 0f
     var rightLegExtend: Float = 0f
+    var frogLegs: Float = 0f
     var headTurn: Float = 0f
     var headPitch: Float = 0f
     var manualMouthOpen: Float = 0f

@@ -294,6 +294,8 @@ data class VulvaDeformationState(
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
     val leftLegExtend: Float = 0f,
     val rightLegExtend: Float = 0f,
+    // Frog-leg exam legs on her back (0 = off, 1 = heels drawn up together near the midline, knees fallen open)
+    val frogLegs: Float = 0f,
     // 3D butt plug accessory toggle (default false so baseline scene & tests stay bit-identical)
     val showButtPlug: Boolean = false,
     // How far the plug is drawn out (0 = seated at the neck, 1 = widest bulb in the ring); press-and-hold drag
@@ -579,6 +581,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedRightFootPlanted: Boolean? = null
     private var lastAppliedLeftLegExtend = Float.NaN
     private var lastAppliedRightLegExtend = Float.NaN
+    private var lastAppliedFrogLegs = Float.NaN
     internal val blossomLegHeelTracker = BlossomLegIkRig.PlantedHeelTracker()
     @Volatile
     internal var legShadowContact: BlossomLegIkRig.LegShadowContact = BlossomLegIkRig.defaultRestLegShadowContact()
@@ -2557,7 +2560,8 @@ class VulvaAnatomySceneMesh(
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
-                state.rightLegExtend != lastAppliedRightLegExtend
+                state.rightLegExtend != lastAppliedRightLegExtend ||
+                state.frogLegs != lastAppliedFrogLegs
             val legsChanged = state.toesTucked != lastToesTucked || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
@@ -2581,6 +2585,7 @@ class VulvaAnatomySceneMesh(
                     abs(state.rightLegTremor) < 1e-4f &&
                     abs(state.leftLegExtend) < 1e-4f &&
                     abs(state.rightLegExtend) < 1e-4f &&
+                    abs(state.frogLegs) < 1e-4f &&
                     !state.leftFootPlanted &&
                     !state.rightFootPlanted
                 if (hipThighSwingChanged || legsAtExactRest) {
@@ -2638,7 +2643,8 @@ class VulvaAnatomySceneMesh(
                     useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
                     diagDeformStage = effDiagDeformStage,
                     toesTucked = state.toesTucked,
-                    allFoursMode = state.allFoursMode
+                    allFoursMode = state.allFoursMode,
+                    frogLegs = state.frogLegs
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f
@@ -2761,6 +2767,7 @@ class VulvaAnatomySceneMesh(
                 lastAppliedRightFootPlanted = state.rightFootPlanted
                 lastAppliedLeftLegExtend = state.leftLegExtend
                 lastAppliedRightLegExtend = state.rightLegExtend
+                lastAppliedFrogLegs = state.frogLegs
                 lastAppliedLeftGluteX = state.leftGluteX
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
@@ -2785,7 +2792,8 @@ class VulvaAnatomySceneMesh(
                         leftExtend = state.leftLegExtend,
                         rightExtend = state.rightLegExtend,
                         toesTucked = state.toesTucked,
-                        allFoursMode = state.allFoursMode
+                        allFoursMode = state.allFoursMode,
+                        frog = state.frogLegs
                     )
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -3192,7 +3200,8 @@ class VulvaAnatomySceneMesh(
                             leftExtend = state.leftLegExtend,
                             rightExtend = state.rightLegExtend,
                             toesTucked = state.toesTucked,
-                            allFoursMode = state.allFoursMode
+                            allFoursMode = state.allFoursMode,
+                            frog = state.frogLegs
                         )
                     } else {
                         null
