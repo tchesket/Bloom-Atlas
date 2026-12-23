@@ -5610,7 +5610,8 @@ fun InteractiveVulva3DCanvas(
             (if (betaLife2LivingWarmth) 1 else 0) +
             (if (betaLife2ShowHeartRate) 1 else 0) +
             activeVisualRealismCount
-        val displayedVulvaBetaCount = if (showExtraBetaOptions) activeVulvaBetaCount else 0
+        // The vulva realism switches stay in the Beta Lab with Extra Beta Options off, so they count either way.
+        val displayedVulvaBetaCount = if (showExtraBetaOptions) activeVulvaBetaCount else vulvaRealism.enabledCount
         val displayedLifelikeBetaCount = if (showExtraBetaOptions) activeLifelikeBetaCount else 0
         val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
             activeLifelike2BetaCount
@@ -5621,7 +5622,7 @@ fun InteractiveVulva3DCanvas(
             displayedVulvaBetaCount + displayedLifelikeBetaCount +
                 displayedLifelike2BetaCount + sessionState.astra.activeCount
         } else {
-            if (betaLife2ShowHeartRate) 1 else 0
+            (if (betaLife2ShowHeartRate) 1 else 0) + vulvaRealism.enabledCount
         }
 
         // Floating Hamburger Button anchored top-right over the 3D viewport (48dp touch target)
@@ -5864,6 +5865,38 @@ fun InteractiveVulva3DCanvas(
                                     betaLife2ShowHeartRate = !betaLife2ShowHeartRate
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            // The vulva realism switches (on-back exam angle and unified placement among them) and the
+                            // head picker are always here; the older experiments stay behind Settings -> Extra Beta Options.
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Heads",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            HeadVariantPicker(
+                                selected = headVariantFor(
+                                    betaV84CraniofacialSdf,
+                                    betaV83AnatomicalFaceSculpt,
+                                    betaV84Original,
+                                    betaMakeHumanHead,
+                                    betaV84RefinedBaseline
+                                ),
+                                onSelect = { v ->
+                                    sessionState.selectHeadVariant(v)
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                modifier = Modifier.padding(vertical = 4.dp)
                             )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
