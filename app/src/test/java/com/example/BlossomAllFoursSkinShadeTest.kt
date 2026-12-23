@@ -11,6 +11,7 @@ import org.junit.Test
 import kotlin.math.abs
 
 class BlossomAllFoursSkinShadeTest {
+    private val FOLD_TURN_LIMIT_DEG = 32f
 
     @Test
     fun allFoursLiftsTheTableShadowOffHerBackAndKeepsTheCreases() {
@@ -46,6 +47,41 @@ class BlossomAllFoursSkinShadeTest {
         }
         scene.update(supine, includeLithotomyBody = true)
         assertTrue("Return to On Back restores the table shadow", rest.contentEquals(mesh.vertexData))
+    }
+
+    @Test
+    fun allFoursSoftensTheSqueezedFoldAtTheTopsOfTheButtocks() {
+        // On all fours the fold under each buttock is squeezed between the cheek and the back of the thigh, and its
+        // surface kinks: the light broke there in a line across the tops of both cheeks. Its normals now turn smoothly.
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(VulvaDeformationState(allFoursMode = true), includeLithotomyBody = true)
+        val mesh = scene.blossomBodyMesh
+        val d = mesh.vertexData
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val bind = scene.blossomBodyBindHoleData
+        val n = mesh.vertexCount
+        val inBand = BooleanArray(n) { v ->
+            bind[v * 4 + 2] > -1.85f &&
+                VulvaAnatomySceneMesh.foldBandWeight(bind[v * 4] * 0.64f, bind[v * 4 + 1] * 1.02f - 0.06f, bind[v * 4 + 2]) > 0.6f
+        }
+        val worst = FloatArray(n)
+        fun idx(i: Int) = if (mesh.usesIntIndices) mesh.intIndexBuffer!!.get(i) else mesh.indexBuffer.get(i).toInt() and 0xFFFF
+        fun turn(a: Int, b: Int) {
+            if (!inBand[a]) return
+            val dot = d[a * st + 3] * d[b * st + 3] + d[a * st + 4] * d[b * st + 4] + d[a * st + 5] * d[b * st + 5]
+            worst[a] = maxOf(worst[a], Math.toDegrees(kotlin.math.acos(dot.coerceIn(-1f, 1f).toDouble())).toFloat())
+        }
+        var t = 0
+        while (t + 2 < mesh.indexCount) {
+            val a = idx(t); val b = idx(t + 1); val c = idx(t + 2)
+            t += 3
+            turn(a, b); turn(a, c); turn(b, a); turn(b, c); turn(c, a); turn(c, b)
+        }
+        val turns = (0 until n).filter { inBand[it] }.map { worst[it] }.sorted()
+        val p95 = turns[(turns.size * 0.95f).toInt().coerceAtMost(turns.size - 1)]
+        val stats = "fold band vertices=${turns.size}, largest turn to a neighbour: 95th percentile=$p95 deg, max=${turns.last()} deg"
+        println(stats)
+        assertTrue(stats, turns.size > 50 && p95 < FOLD_TURN_LIMIT_DEG)
     }
 
     @Test

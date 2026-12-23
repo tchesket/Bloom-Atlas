@@ -2720,6 +2720,9 @@ class VulvaAnatomySceneMesh(
                         useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume
                     )
                 }
+                if (state.allFoursMode && effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL) {
+                    smoothAllFoursFoldNormals()
+                }
                 // v51.0–v66.0 Authoritative post-body barycentric Seam D reconstruction (skipped in intermediate stage isolation)
                 if (state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f) {
                     if (effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL) {
@@ -6810,6 +6813,82 @@ class VulvaAnatomySceneMesh(
         rebuildArchCoreAndSkirtIndices(archAlphaChanged)
     }
 
+    // All fours: the fold under each buttock (where it rolls onto the table on her back) is squeezed between the cheek
+    // and the back of the thigh, and its posed surface kinks there: a line across the tops of both cheeks, and a lump
+    // at the top of the cleft. Its normals are smoothed over three rings of neighbours, so the light turns across it;
+    // the shape itself is unchanged. The band is found once in the bind frame and stays on the skin.
+    private val FOLD_BAND_SMOOTH_PASSES = 3
+    private var foldBandVerts: IntArray? = null
+    private var foldBandWeights = FloatArray(0)
+    private var foldBandNbrStart = IntArray(0)
+    private var foldBandNbrs = IntArray(0)
+    private var foldBandScratch = FloatArray(0)
+
+    private fun buildFoldBand() {
+        val mesh = blossomBodyMesh
+        val bind = blossomBodyBindHoleData
+        val n = mesh.vertexCount
+        val weight = FloatArray(n)
+        for (v in 0 until n) {
+            val bz = bind[v * 4 + 2]
+            if (bz <= -1.85f) continue
+            weight[v] = foldBandWeight(bind[v * 4] * 0.64f, bind[v * 4 + 1] * 1.02f - 0.06f, bz)
+        }
+        val inBand = (0 until n).filter { weight[it] > 0.01f }.toIntArray()
+        val slot = IntArray(n) { -1 }
+        inBand.forEachIndexed { k, v -> slot[v] = k }
+        val nbrSets = Array(inBand.size) { LinkedHashSet<Int>(8) }
+        val ints = mesh.intIndexBuffer
+        fun index(i: Int): Int = if (mesh.usesIntIndices) ints!!.get(i) else mesh.indexBuffer.get(i).toInt() and 0xFFFF
+        var t = 0
+        while (t + 2 < mesh.indexCount) {
+            val a = index(t); val b = index(t + 1); val c = index(t + 2)
+            t += 3
+            for ((p, q, r) in arrayOf(Triple(a, b, c), Triple(b, c, a), Triple(c, a, b))) {
+                val k = slot[p]
+                if (k >= 0) { nbrSets[k].add(q); nbrSets[k].add(r) }
+            }
+        }
+        val start = IntArray(inBand.size + 1)
+        for (k in inBand.indices) start[k + 1] = start[k] + nbrSets[k].size
+        val nbrs = IntArray(start[inBand.size])
+        for (k in inBand.indices) nbrSets[k].forEachIndexed { j, u -> nbrs[start[k] + j] = u }
+        foldBandWeights = FloatArray(inBand.size) { weight[inBand[it]] }
+        foldBandNbrStart = start
+        foldBandNbrs = nbrs
+        foldBandScratch = FloatArray(inBand.size * 3)
+        foldBandVerts = inBand
+    }
+
+    private fun smoothAllFoursFoldNormals() {
+        val verts = foldBandVerts ?: run { buildFoldBand(); foldBandVerts!! }
+        if (verts.isEmpty()) return
+        val d = blossomBodyMesh.vertexData
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val out = foldBandScratch
+        repeat(FOLD_BAND_SMOOTH_PASSES) {
+            for (k in verts.indices) {
+                val o = verts[k] * st
+                var sx = d[o + 3]; var sy = d[o + 4]; var sz = d[o + 5]
+                for (j in foldBandNbrStart[k] until foldBandNbrStart[k + 1]) {
+                    val q = foldBandNbrs[j] * st
+                    sx += d[q + 3]; sy += d[q + 4]; sz += d[q + 5]
+                }
+                val sl = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-6f)
+                val w = foldBandWeights[k] * 0.85f
+                val mx = d[o + 3] + (sx / sl - d[o + 3]) * w
+                val my = d[o + 4] + (sy / sl - d[o + 4]) * w
+                val mz = d[o + 5] + (sz / sl - d[o + 5]) * w
+                val ml = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-6f)
+                out[k * 3] = mx / ml; out[k * 3 + 1] = my / ml; out[k * 3 + 2] = mz / ml
+            }
+            for (k in verts.indices) {
+                val o = verts[k] * st
+                d[o + 3] = out[k * 3]; d[o + 4] = out[k * 3 + 1]; d[o + 5] = out[k * 3 + 2]
+            }
+        }
+    }
+
     private fun matchArchSkirtNormals(data: FloatArray, s: VulvaDeformationState, includeLithotomy: Boolean) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val eps = 0.012f
@@ -7383,6 +7462,20 @@ class VulvaAnatomySceneMesh(
         }
         private val CONTACT_LEFT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 3.8f + 0.55f)
         private val CONTACT_RIGHT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 4.3f - 1.15f)
+
+        /**
+         * How much of the squeezed fold band at the tops of the buttocks on all fours a body vertex at bind position
+         * (x, y, z) is: the dorsal skin where each buttock rolls onto the table on her back, off the cleft's groove.
+         */
+        internal fun foldBandWeight(x: Float, y: Float, z: Float): Float {
+            fun ss(e0: Float, e1: Float, v: Float): Float {
+                val t = ((v - e0) / (e1 - e0)).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
+            }
+            val ax = abs(x)
+            return ss(-1.38f, -1.22f, y) * (1f - ss(-0.94f, -0.80f, y)) *
+                (1f - ss(-0.55f, -0.38f, z)) * ss(0.07f, 0.16f, ax) * (1f - ss(1.20f, 1.42f, ax))
+        }
 
         fun computeLandmark3D(partId: String, s: VulvaDeformationState): FloatArray {
             val point = when (partId) {
