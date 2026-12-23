@@ -6660,6 +6660,27 @@ class VulvaGlTextureView(
                         }
                     }
 
+                    // 7) All fours: the soft fold where each buttock meets the back of her thigh. The hips are flexed,
+                    // so the skin there is carried far from its bind pose (and stretched near the vulva): the fold is
+                    // drawn on the posed surface instead. It stays with the pelvis, runs from beside the labia out and
+                    // up across the back of each thigh, and fades before her side.
+                    if (uAllFoursMode > 0.5 && vWorldPos.y < -0.80 && N.y < -0.30) {
+                        float fAx = abs(vWorldPos.x);
+                        // Deepest beside the vulva, shallower out toward her side, where the flexed hip stretches it flat.
+                        float fW = smoothstep(0.24, 0.36, fAx) * (1.0 - smoothstep(1.00, 1.32, fAx)) * smoothstep(-0.30, -0.70, N.y) *
+                                   mix(1.0, 0.40, smoothstep(0.45, 1.15, fAx));
+                        if (fW > 0.01) {
+                            float fD = vWorldPos.z - (0.0747 - 0.0912 * fAx - 0.2446 * fAx * fAx);
+                            // Narrow on the buttock's side, softer where the thigh comes out of the fold.
+                            float fS = fD < 0.0 ? 0.045 : 0.11;
+                            float fold = exp(-sq(fD / fS)) * fW;
+                            vec3 fDir = normalize(vec3(sign(vWorldPos.x) * (0.0912 + 0.4892 * fAx), 0.0, 1.0));
+                            // Both sides tip into the fold: the buttock's lower edge turns under, the thigh rises out of it.
+                            microGrad += (fDir - N * dot(fDir, N)) * (-fD / fS * fold * 0.18 * dynCreaseStr);
+                            dynamicLandmarkAo *= 1.0 - fold * 0.32 * dynCreaseStr;
+                        }
+                    }
+
                     // 6) Keep the elbow fold attached to the posed arm.
                     if (N.z > 0.10) {
                         vec2 elbow = mix(vec2(abs(vWorldPos.x) - 1.98, vWorldPos.y - 2.38),

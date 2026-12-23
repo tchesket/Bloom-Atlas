@@ -48,6 +48,14 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun allFoursDrawsASoftFoldUnderEachButtock() {
+        // On all fours the back of each thigh ran straight up into the buttock, so the rear read as two columns. A soft
+        // fold is drawn on the posed surface from beside the labia out across the back of each thigh, shading only.
+        assertTrue(fs.contains("float fD = vWorldPos.z - (0.0747 - 0.0912 * fAx - 0.2446 * fAx * fAx);"))
+        assertTrue(fs.contains("dynamicLandmarkAo *= 1.0 - fold * 0.32 * dynCreaseStr;"))
+    }
+
+    @Test
     fun navelHasItsOwnRelief() {
         assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))
