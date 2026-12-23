@@ -77,6 +77,13 @@ data class VulvaRealism(
      * little toward the table. Wins over [onBackExamAngle]. See [OnBackTilt.allFoursPlacement].
      */
     val onBackAllFoursPlacement: Boolean = false,
+    /**
+     * Beta (pelvis joint, in progress): one pelvis for every pose. On her back the vulva, perineum, anus and canal sit
+     * as the all-fours pelvis does, and each point's share of that move is read from where it lies at rest (its bind
+     * position), so a leg pose never drags skin into or out of it. Wins over [onBackExamAngle] and
+     * [onBackAllFoursPlacement]. See [OnBackTilt.pelvisJoint].
+     */
+    val pelvisJoint: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
@@ -85,7 +92,8 @@ data class VulvaRealism(
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
             legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
             seamlessInnerLabia, vestibuleDetail, smoothClitoralHood, fleshyLabialContours, organicVestibule,
-            seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle, onBackAllFoursPlacement
+            seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle, onBackAllFoursPlacement,
+            pelvisJoint
         ).count { it }
 
     companion object {
@@ -98,15 +106,16 @@ data class VulvaRealism(
             vaginalCanal = true, shallowVestibule = true, seamlessInnerLabia = true, vestibuleDetail = true,
             smoothClitoralHood = true, fleshyLabialContours = true, organicVestibule = true,
             seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true, onBackExamAngle = true,
-            onBackAllFoursPlacement = true
+            onBackAllFoursPlacement = true, pelvisJoint = true
         )
 
         /**
-         * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour and
-         * the two on-back placements (the exam angle and the all-fours placement).
+         * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour, the
+         * two on-back placements (the exam angle and the all-fours placement) and the pelvis joint.
          */
         val DEFAULT = ALL.copy(
-            smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false, onBackAllFoursPlacement = false
+            smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false, onBackAllFoursPlacement = false,
+            pelvisJoint = false
         )
     }
 }

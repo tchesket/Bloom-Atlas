@@ -2131,7 +2131,7 @@ fun InteractiveVulva3DCanvas(
         val sitUpAngle = if (legsEnabled && !allFours) SitUpBend.ANGLE * sitUp.targetValue.coerceIn(0f, 1f) else 0f
         val base = preset.resolveCamera(
             legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle,
-            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement, sitUpAngle = sitUpAngle
+            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement || vulvaRealism.pelvisJoint, sitUpAngle = sitUpAngle
         ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
@@ -2262,6 +2262,7 @@ fun InteractiveVulva3DCanvas(
         allFoursMode,
         vulvaRealism.onBackExamAngle,
         vulvaRealism.onBackAllFoursPlacement,
+        vulvaRealism.pelvisJoint,
         sitUp.targetValue,
         viewportAspect,
         viewportWidthDp,
@@ -10732,7 +10733,13 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
                 "canal), tipped back down by the arch she has on all fours; the rest of her body stays as it lies. " +
                 "Overrides the exam angle",
             "toggle_vr_onback_all_fours_placement", realism.onBackAllFoursPlacement
-        ) { realism.copy(onBackAllFoursPlacement = it) }
+        ) { realism.copy(onBackAllFoursPlacement = it) },
+        VulvaRealismRow(
+            "Pelvis joint (in progress)", "One pelvis for every pose. On her back, her pelvis sits as the all-fours " +
+                "one does, and posing her legs no longer drags skin into or out of it. Work in progress; overrides " +
+                "the two switches above",
+            "toggle_vr_pelvis_joint", realism.pelvisJoint
+        ) { realism.copy(pelvisJoint = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {

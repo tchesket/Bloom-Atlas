@@ -80,7 +80,8 @@ internal object OnBackTilt {
      * placement, which wins over it, is off.
      */
     fun examAngle(s: VulvaDeformationState) =
-        s.vulvaRealism.onBackExamAngle && !s.vulvaRealism.onBackAllFoursPlacement && !s.allFoursMode
+        s.vulvaRealism.onBackExamAngle && !s.vulvaRealism.onBackAllFoursPlacement && !s.vulvaRealism.pelvisJoint &&
+            !s.allFoursMode
 
     /**
      * Beta Lab "All-fours placement on her back": she is on her back and her pelvis is the all-fours one: the vulva,
@@ -89,13 +90,23 @@ internal object OnBackTilt {
      * is on its rigid mount. The rest of her body lies as it does without the switch. The shader runs its all-fours
      * pelvis warp on her back for this ([VulvaGlRenderer]'s `uAfWarp`, blended by `afOnBackKeep`).
      */
-    fun allFoursPlacement(s: VulvaDeformationState) = s.vulvaRealism.onBackAllFoursPlacement && !s.allFoursMode
+    fun allFoursPlacement(s: VulvaDeformationState) =
+        (s.vulvaRealism.onBackAllFoursPlacement || s.vulvaRealism.pelvisJoint) && !s.allFoursMode
+
+    /**
+     * Beta Lab "Pelvis joint" (in progress) on her back: one pelvis for every pose. For now it places her pelvis as
+     * [allFoursPlacement] does, with each point's share of the move read from where it lies at rest
+     * ([AllFoursPelvis.onBack] with a bind position): the shader reads it from the bind attribute, so posing her legs
+     * moves no skin into or out of it.
+     */
+    fun pelvisJoint(s: VulvaDeformationState) = s.vulvaRealism.pelvisJoint && !s.allFoursMode
 
     /** Whether one of the on-back betas moves the vulva and the canal. */
     fun active(s: VulvaDeformationState) = examAngle(s) || allFoursPlacement(s)
 
-    /** Which on-back beta acts: 0 none, 1 the exam angle, 2 the all-fours placement. */
+    /** Which on-back beta acts: 0 none, 1 the exam angle, 2 the all-fours placement, 3 the pelvis joint. */
     fun mode(s: VulvaDeformationState): Int = when {
+        pelvisJoint(s) -> 3
         allFoursPlacement(s) -> 2
         examAngle(s) -> 1
         else -> 0
@@ -110,4 +121,12 @@ internal object OnBackTilt {
         examAngle(s) -> surface(x, y, z)
         else -> floatArrayOf(x, y, z)
     }
+
+    /**
+     * [surface] for a point of her skin drawn at (x, y, z) whose rest (bind) position is ([bx], [by], [bz]), as the
+     * shader places it: with the [pelvisJoint] its share of the move is read from the rest position, so her leg rig
+     * moves no skin into or out of her pelvis; otherwise as [surface] at (x, y, z).
+     */
+    fun surface(s: VulvaDeformationState, x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray =
+        if (pelvisJoint(s)) AllFoursPelvis.onBack(x, y, z, bx, by, bz) else surface(s, x, y, z)
 }

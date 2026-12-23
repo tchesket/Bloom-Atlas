@@ -42,11 +42,11 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(28, VulvaRealism.ALL.enabledCount)
+        assertEquals(29, VulvaRealism.ALL.enabledCount)
         assertEquals(
             VulvaRealism.ALL.copy(
                 smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false,
-                onBackAllFoursPlacement = false
+                onBackAllFoursPlacement = false, pelvisJoint = false
             ),
             VulvaRealism.DEFAULT
         )

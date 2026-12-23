@@ -1232,8 +1232,10 @@ class VulvaGlTextureView(
             if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
             // On all fours she arches her back and tips her pelvis up; lying on her back she does not, so the
             // all-fours pelvis tips back down by that arch about her hips ([AllFoursPelvis.archOutY]).
+            // w: with the pelvis joint each point's share of the move is read from its rest (bind) position.
             if (h.uAfBackLoc >= 0) GLES20.glUniform4f(h.uAfBackLoc, if (afPlacedOnBack) AllFoursPelvis.ARCH_OUT else 0f,
-                AllFoursPelvis.ARCH_PIVOT_Y, AllFoursPelvis.ARCH_PIVOT_Z, 0f)
+                AllFoursPelvis.ARCH_PIVOT_Y, AllFoursPelvis.ARCH_PIVOT_Z,
+                if (legsMode && OnBackTilt.pelvisJoint(currentDeform)) 1f else 0f)
             // Sitting partly up on her back ([SitUpBend]): the shaders bend where she is drawn.
             if (h.uSitUpLoc >= 0) GLES20.glUniform4f(h.uSitUpLoc, if (legsMode) SitUpBend.angle(currentDeform) else 0f,
                 SitUpBend.Y0, SitUpBend.LENGTH, SitUpBend.PIVOT_Z)
@@ -3895,7 +3897,13 @@ class VulvaGlTextureView(
                     afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));
             }
             void placePelvisOnBack(inout vec3 p, inout vec3 n) {
-                vec4 w = afOnBackKeep(p);
+                // With the pelvis joint (uAfBack.w) each point's share is read from where it lies at rest: her body's
+                // bind position, so her leg rig moves no skin into or out of her pelvis. The vulva patch, arch and
+                // glans have no bind data; they are not posed, so they keep their own position.
+                vec3 sp = p;
+                if (uAfBack.w > 0.5 && aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
+                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);
+                vec4 w = afOnBackKeep(sp);
                 if (w.x <= 0.0) return;
                 vec3 p0 = p;
                 vec3 n0 = n;
