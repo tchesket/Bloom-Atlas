@@ -610,10 +610,14 @@ internal object BlossomSdfBodyBuilder {
 
         // ---------------------------------------------------------------------
         // 3 & 4. TWO-BONE SCULPTED LEGS + ANATOMICAL SCULPTED FEET
-        // Exact lower-bound skip: for y > 0.68f, dFullLimb >= y - 0.671f.
-        // Whenever y - 0.671f >= dPelvis + 0.4201f, smin(dPelvis, dFullLimb, 0.42f) === dPelvis bit-identically!
+        // Exact lower-bound skip: above the hip no leg reaches higher than the top of the femur's sphere at the hip
+        // pivot (HIP_PIVOT_Y + 0.72 = 0.98, with margin for its bulges: [LEG_SKIP_TOP_Y]), so for y > 0.68f,
+        // dFullLimb >= y - LEG_SKIP_TOP_Y. Whenever y - LEG_SKIP_TOP_Y >= dPelvis + 0.4201f,
+        // smin(dPelvis, dFullLimb, 0.42f) === dPelvis bit-identically! (The bound was once y - 0.671f; the thigh has
+        // since grown past it, and skipping it from there left a 2 mm step round the front of each hip at y = 1.09,
+        // whose seam vertices took normals pointing up her body: four dark dots on each hip.)
         // ---------------------------------------------------------------------
-        var dBody = if (y > 0.68f && (y - 0.671f) >= dPelvis + 0.4201f) {
+        var dBody = if (y > 0.68f && (y - LEG_SKIP_TOP_Y) >= dPelvis + 0.4201f) {
             dPelvis
         } else {
             val kx = KNEE_BIND_AX; val ky = KNEE_BIND_Y; val kz = KNEE_BIND_Z
@@ -3704,6 +3708,8 @@ internal object BlossomSdfBodyBuilder {
     const val HIP_PIVOT_AX = 1.12f
     const val HIP_PIVOT_Y = 0.26f
     const val HIP_PIVOT_Z = -0.22f
+    /** No leg reaches higher than this (the femur's sphere at the hip pivot tops out at 0.98): the body SDF's leg skip. */
+    private const val LEG_SKIP_TOP_Y = 1.10f
 
     // v46.0 Beta ("Natural upper-thigh hip pivot"): anatomical hip-socket pivot positioned directly
     // behind the oblique inguinal crease / hip-bone junction so legs swing from the real hip-bone
