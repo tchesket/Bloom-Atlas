@@ -1985,7 +1985,10 @@ internal object BlossomUpperBodyBuilder {
             val nySizeTerm = 0.006f + 0.014f * sizeNorm
             val pzShiftCoeff = medialGather * 0.06f - abs(sx) * 0.025f
             val supineLatBase = side * (0.006f + 0.076f * effSupineLatMob)
-            val lowerGravBase = -(0.018f + 0.026f * sizeNorm)
+            // The lower pole's drag along her body: toward her feet on her back (the table's slope), but toward her
+            // head on all fours, where her chest is lower than her hips and gravity runs a little up her body
+            // (ALL_FOURS_UP has y = -0.233) while the breasts hang to the table.
+            val lowerGravBase = if (allFours) 0.010f + 0.024f * sizeNorm else -(0.018f + 0.026f * sizeNorm)
             val upperSlopeGain = 0.08f + 0.05f * effSupineLatMob
             val medialSupineGain = 0.14f * effSupineLatMob * (1f - armSqueeze)
             val lowerPlushGain = 0.04f + 0.07f * sizeNorm

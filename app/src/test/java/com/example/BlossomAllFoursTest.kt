@@ -653,6 +653,36 @@ class BlossomAllFoursTest {
     }
 
     @Test
+    fun breastsSettleTowardHerHeadOnAllFours() {
+        // On all fours her chest is lower than her hips, so gravity runs a little up her body (ALL_FOURS_UP has y = -0.233):
+        // the breasts hang to the table and settle toward her head, not toward her feet as they do on her back. Measured on
+        // the hanging part of each breast (weighted by its lift), which moved under 1.5 mm toward her head before the fix.
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        fun hangingY(allFours: Boolean, size: Float): Float {
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(VulvaDeformationState(allFoursMode = allFours, breastSize = size), includeLithotomyBody = true)
+            val mesh = scene.blossomBreastsMesh
+            val data = mesh.vertexData
+            val half = mesh.vertexCount / 2
+            var minZ = Float.MAX_VALUE
+            for (v in 0 until half) minZ = minOf(minZ, data[v * stride + 2])
+            var weight = 0.0
+            var weightedY = 0.0
+            for (v in 0 until half) {
+                val lift = (data[v * stride + 2] - minZ).toDouble()
+                val w = lift * lift * lift
+                weight += w
+                weightedY += w * data[v * stride + 1]
+            }
+            return (weightedY / weight).toFloat()
+        }
+        for (size in floatArrayOf(0.2f, 0.5f, 0.9f)) {
+            val shift = hangingY(true, size) - hangingY(false, size)
+            assertTrue("size $size: on all fours the breasts settle ${"%.4f".format(shift)} toward her head", shift > 0.018f)
+        }
+    }
+
+    @Test
     fun allFoursSingleBreastDragDoesNotAccumulateOrGrowGeometry() {
         val scene = VulvaAnatomySceneMesh()
         val baseAllFours = VulvaDeformationState(allFoursMode = true)

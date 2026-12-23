@@ -39,6 +39,15 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun vulvaSkinMeetsTheBodyWithoutALighterPatchOnAllFours() {
+        // On all fours the vulva's skin and the body round it shaded as two different skins, so a lighter, pinker
+        // rectangle stood out round the vulva and anus. The pelvic zone fades out inside the patch's edge there, and
+        // the patch's own skin takes the body's skin shading.
+        assertTrue(fs.contains("pelvicSkinZone *= 1.0 - smoothstep(0.62, 0.86, length(patchE));"))
+        assertTrue(fs.contains("isBodyMeshBind ? 0.0 : uMeshSurfaceFlags.z * (1.0 - uIsGlansMesh));"))
+    }
+
+    @Test
     fun navelHasItsOwnRelief() {
         assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))

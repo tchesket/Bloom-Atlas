@@ -6065,12 +6065,24 @@ class VulvaGlTextureView(
                                        (1.0 - smoothstep(0.92, 1.32, pelvicCoord.y)) *
                                        (1.0 - smoothstep(0.68, 1.08, abs(pelvicCoord.x))) *
                                        pelvicBindZGuard * (1.0 - mucosa) * uMeshSurfaceFlags.z;
+                if (uAllFoursMode > 0.5) {
+                    // On all fours the leg rig carries the skin round the vulva far from its bind pose, so the body
+                    // (bind frame) and the vulva patch (rest frame) disagree about this zone where they meet: its
+                    // tone and follicles stopped dead at the patch's edge, a lighter rectangle round the vulva and
+                    // anus. Fade it out inside the patch's edge instead (the patch's rim lies at 0.88..1.0 of its
+                    // ellipse here), and keep it off the body round it, so both sides meet at none.
+                    vec2 patchE = isBodyMeshBind ? vBodyBindHole.xy : vec2(vRestPos.x / 0.64, (vRestPos.y + 0.06) / 1.02);
+                    pelvicSkinZone *= 1.0 - smoothstep(0.62, 0.86, length(patchE));
+                }
 
                 // The stitch has weight one on both sides. The rig tapers it
                 // to zero on the rigid jaw, so facial paint keeps its own coordinates.
                 float cervicalSkin = uMeshSurfaceFlags.w * max(vBodyBindHole.w, 0.0);
+                // The vulva's own skin (the patch round it) shades as the body's skin does outside the pelvic zone,
+                // so it does not stand out lighter and pinker where it meets the body (its mucosa never does).
                 float bodySurface = (1.0 - uMeshSurfaceFlags.x) *
-                    max(uMeshSurfaceFlags.y, 1.0 - uMeshSurfaceFlags.z);
+                    max(max(uMeshSurfaceFlags.y, 1.0 - uMeshSurfaceFlags.z),
+                        isBodyMeshBind ? 0.0 : uMeshSurfaceFlags.z * (1.0 - uIsGlansMesh));
                 float bodySkin = uPortraitDetail * (bodySurface + cervicalSkin) *
                     (1.0 - pelvicSkinZone) * (1.0 - smoothstep(0.01, 0.10, mucosa));
                 vec3 skinPos = mix(vRestPos, bindPos, bodySkin);
