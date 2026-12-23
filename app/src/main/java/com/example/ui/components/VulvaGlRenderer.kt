@@ -249,6 +249,7 @@ class VulvaGlTextureView(
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
         val uAfTurnLightLoc = GLES20.glGetUniformLocation(programId, "uAfTurnLight")
+        val uSitUpLoc = GLES20.glGetUniformLocation(programId, "uSitUp")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -1228,6 +1229,9 @@ class VulvaGlTextureView(
                 else GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
             }
             if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
+            // Sitting partly up on her back ([SitUpBend]): the shaders bend where she is drawn.
+            if (h.uSitUpLoc >= 0) GLES20.glUniform4f(h.uSitUpLoc, if (legsMode) SitUpBend.angle(currentDeform) else 0f,
+                SitUpBend.Y0, SitUpBend.LENGTH, SitUpBend.PIVOT_Z)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1800,6 +1804,8 @@ class VulvaGlTextureView(
         val onBackTiltOn = legsMode && OnBackTilt.examAngle(currentDeform)
         // The Beta Lab all-fours placement on her back: the all-fours pelvis warp on the vulva, perineum and canal.
         val afOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
+        // Sitting up, whatever reaches above her hips is drawn bent up with her, off its unposed bounds.
+        val sitUpOn = legsMode && SitUpBend.angle(currentDeform) > 0f
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
@@ -1833,7 +1839,7 @@ class VulvaGlTextureView(
                     else -> 0
                 }
                 // A deformed mesh can extend beyond its unposed bounding box.
-                if (afWarp == 0 && onBackTilt == 0 &&
+                if (afWarp == 0 && onBackTilt == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
                     !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)
                 ) {
                     continue
@@ -3529,6 +3535,8 @@ class VulvaGlTextureView(
             // 1 on her back with the all-fours placement (OnBackTilt.allFoursPlacement): the lights turn with the
             // pelvis warp (vTiltA), so the turned vulva keeps the light it was shaded for.
             uniform float uAfTurnLight;
+            // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
+            uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3542,6 +3550,25 @@ class VulvaGlTextureView(
             varying vec3 vRestNormal;
             // The angle the on-back exam turn, or the all-fours placement on her back, gave this vertex (0 where neither acts).
             varying float vTiltA;
+
+            // Sitting partly up (SitUpBend.bend): above uSitUp.y her body bends up along an arc of length uSitUp.z
+            // about a line at height uSitUp.w, by uSitUp.x in all; past the arc it turns as one piece. Only where she
+            // is drawn bends: she is shaded in her unbent frame.
+            vec3 sitUpBend(vec3 p) {
+                float s = p.y - uSitUp.y;
+                if (uSitUp.x <= 0.0 || s <= 0.0) return p;
+                float sa = min(s, uSitUp.z);
+                float phi = uSitUp.x * sa / uSitUp.z;
+                float e = s - sa;
+                float h = p.z - uSitUp.w;
+                float c = cos(phi);
+                float sn = sin(phi);
+                float hf = 0.5 * phi;
+                // The neutral line runs round a circle: sa sinc(phi) across, sa (1 - cos phi) / phi up.
+                float sincPhi = phi > 1e-4 ? sn / phi : 1.0;
+                float sincHf = hf > 1e-4 ? sin(hf) / hf : 1.0;
+                return vec3(p.x, uSitUp.y + sa * sincPhi - h * sn + e * c, uSitUp.w + sa * sin(hf) * sincHf + h * c + e * sn);
+            }
 
             float mattressZ(float y) {
                 if (y <= 0.72) return -1.14;
@@ -3999,7 +4026,7 @@ class VulvaGlTextureView(
                     vBodyBindHole = vec4(2.0, 2.0, -2.0, cervical);
                 }
                 vUv = aUv;
-                gl_Position = uMvp * vec4(pos, 1.0);
+                gl_Position = uMvp * vec4(sitUpBend(pos), 1.0);
             }
         """
 
@@ -4064,6 +4091,8 @@ class VulvaGlTextureView(
             uniform vec3 uTexSkinMean;
 
             uniform vec3 uCamPos;
+            // Sitting partly up on her back (the vertex shader's sitUpBend): angle, start, length, neutral line.
+            uniform vec4 uSitUp;
             uniform float uPixelSlope;
             uniform vec3 uLeftWristPos, uRightWristPos;
             uniform vec3 uLeftElbowPos, uRightElbowPos;
@@ -4299,12 +4328,33 @@ class VulvaGlTextureView(
             }
             #endif
 
+            // Where the camera is as seen from point p's unbent frame. Sitting up, the vertex shader bends where she
+            // is drawn (sitUpBend) while she is shaded unbent, so the view turns back by the bend's turn there: her
+            // view vector and her distance from the camera stay true.
+            vec3 sitUpEye(vec3 p) {
+                float s = p.y - uSitUp.y;
+                if (uSitUp.x <= 0.0 || s <= 0.0) return uCamPos;
+                float sa = min(s, uSitUp.z);
+                float phi = uSitUp.x * sa / uSitUp.z;
+                float e = s - sa;
+                float h = p.z - uSitUp.w;
+                float c = cos(phi);
+                float sn = sin(phi);
+                float hf = 0.5 * phi;
+                float sincPhi = phi > 1e-4 ? sn / phi : 1.0;
+                float sincHf = hf > 1e-4 ? sin(hf) / hf : 1.0;
+                vec3 q = vec3(p.x, uSitUp.y + sa * sincPhi - h * sn + e * c, uSitUp.w + sa * sin(hf) * sincHf + h * c + e * sn);
+                vec3 d = uCamPos - q;
+                return p + vec3(d.x, c * d.y + sn * d.z, -sn * d.y + c * d.z);
+            }
+
             void main() {
                 vec3 N = normalize(vNormal);
                 if (!gl_FrontFacing) {
                     N = -N;
                 }
-                vec3 V = normalize(uCamPos - vWorldPos);
+                vec3 sitEye = sitUpEye(vWorldPos);
+                vec3 V = normalize(sitEye - vWorldPos);
 
                 // Shared Studio 3-Point Lighting Rig (pre-normalized unit vectors save 4 inversqrt/fragment)
                 vec3 LkeyExam = (uAllFoursMode > 0.5) ? vec3(0.259161, -0.777482, 0.573356) : vec3(-0.339983, 0.539973, 0.769962);
@@ -6241,7 +6291,7 @@ class VulvaGlTextureView(
                 float bumpGain = (mix(0.142, 0.052, mucosa) + pigment * 0.044 + pelvicSkinZone * 0.042) * (1.0 - faceVelvet * 0.36);
                 vec3 tanGrad = rawGrad - N * dot(rawGrad, N);
                 vec3 microGrad = tanGrad * (bumpGain / eps * 0.0058);
-                float camDist = length(uCamPos - vWorldPos);
+                float camDist = length(sitEye - vWorldPos);
                 // v71.0 Fine portrait dermal pore & cheek micro-grain relief in close-up facial views
                 // (prevents CGI-smooth forehead/cheeks while keeping pores super delicate & natural!)
                 if (isHeadRegion > 0.01 && mucosa < 0.22 && camDist < 5.0) {

@@ -89,7 +89,9 @@ internal class BlossomCameraProjector(
     cam: VulvaCamera3D,
     aspect: Float,
     private val supportLevel: Float = 0f,
-    private val toesTucked: Boolean = false
+    private val toesTucked: Boolean = false,
+    /** How far she sits up on her back ([SitUpBend.angle]): points are bent with her before they are projected. */
+    private val sitUpAngle: Float = 0f
 ) {
     private val safeAspect = aspect.coerceAtLeast(0.1f)
     private val fov = cam.fovDeg.coerceIn(VulvaGlTextureView.MIN_FOV_DEG, VulvaGlTextureView.MAX_FOV_DEG)
@@ -178,14 +180,19 @@ internal class BlossomCameraProjector(
      * Returns `null` if the point lies behind or on the camera near plane.
      */
     /** [headRigid] is 1 for points on her skull or face, which lift with her head as one piece on all fours. */
+    private val sitUpScratch = FloatArray(3)
+
     fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f): ProjectedScreenPoint? {
         val dx = wx - eyeX
         val support = if (supportLevel != 0f || toesTucked) {
             val p = BlossomArmIkRig.Vec3(wx, wy, wz)
             AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel, headRigid)
         } else null
-        val dy = (support?.y ?: wy) - eyeY
-        val dz = (support?.z ?: wz) - eyeZ
+        // Sitting up, the renderer draws everything above her hips bent up with her ([SitUpBend]).
+        val bent = sitUpAngle > 0f && support == null && wy > SitUpBend.Y0
+        if (bent) SitUpBend.bend(wx, wy, wz, sitUpAngle, sitUpScratch)
+        val dy = (if (bent) sitUpScratch[1] else support?.y ?: wy) - eyeY
+        val dz = (if (bent) sitUpScratch[2] else support?.z ?: wz) - eyeZ
 
         val depth = dx * fwdX + dy * fwdY + dz * fwdZ
         if (depth <= 0.12f) return null
@@ -225,7 +232,7 @@ internal object BlossomTouchHitResolver {
      */
     internal fun posedProjector(cam: VulvaCamera3D, aspect: Float, deform: VulvaDeformationState) =
         BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f,
-            deform.allFoursMode && deform.toesTucked)
+            deform.allFoursMode && deform.toesTucked, SitUpBend.angle(deform))
 
     /**
      * When a touch lands on the butt plug's flared base, the screen-normalized displacement of the base over the

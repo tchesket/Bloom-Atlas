@@ -43,6 +43,8 @@ class BlossomViewportSessionState {
     var leftLegExtend: Float = 0f
     var rightLegExtend: Float = 0f
     var frogLegs: Float = 0f
+    // On her back, how far she sits partly up (0 flat .. 1 the full 40°): [SitUpBend]
+    var sitUp: Float = 0f
     var headTurn: Float = 0f
     var headPitch: Float = 0f
     var manualMouthOpen: Float = 0f

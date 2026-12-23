@@ -296,6 +296,9 @@ data class VulvaDeformationState(
     val rightLegExtend: Float = 0f,
     // Frog-leg exam legs on her back (0 = off, 1 = heels drawn up together near the midline, knees fallen open)
     val frogLegs: Float = 0f,
+    // On her back, how far she sits partly up (0 flat, 1 the full 40°), like an exam table's raised backrest:
+    // [SitUpBend]. Ignored on all fours.
+    val sitUp: Float = 0f,
     // 3D butt plug accessory toggle (default false so baseline scene & tests stay bit-identical)
     val showButtPlug: Boolean = false,
     // How far the plug is drawn out (0 = seated at the neck, 1 = widest bulb in the ring); press-and-hold drag
@@ -612,6 +615,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedArmRightBreastY = Float.NaN
     private var lastAppliedArmHeadTurn = Float.NaN
     private var lastAppliedArmHeadPitch = Float.NaN
+    private var lastAppliedArmSitUpAngle = 0f
     private var lastAppliedArmHeadRoll = Float.NaN
     private var lastAppliedClitoralRubAngleRad = Float.NaN
     private var lastAppliedClitoralRubRadiusScale = Float.NaN
@@ -2878,7 +2882,10 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
+            // Sitting up ([SitUpBend]): the arms are posed in her upper body's frame and written pre-bent.
+            val armSitUpAngle = if (includeLithotomyBody) SitUpBend.angle(state) else 0f
             val armPoseNeedsUpdate = state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+                armSitUpAngle != lastAppliedArmSitUpAngle ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -2953,7 +2960,8 @@ class VulvaAnatomySceneMesh(
                         rightContactTarget = rightContact,
                         useJointVolumePreservation = state.betaRealismJointVolumePreservation,
                         supportLevel = state.supportLevel,
-                        allFoursMode = state.allFoursMode
+                        allFoursMode = state.allFoursMode,
+                        sitUpAngle = armSitUpAngle
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -3018,11 +3026,13 @@ class VulvaAnatomySceneMesh(
                         rightFromPose = state.rightArmFromPose,
                         rightTransition = state.rightArmTransition,
                         supportLevel = state.supportLevel,
-                        allFoursMode = state.allFoursMode
+                        allFoursMode = state.allFoursMode,
+                        sitUpAngle = armSitUpAngle
                     )
                 }
                 bodyMeshDirty = true
                 nailsMeshDirty = true
+                lastAppliedArmSitUpAngle = armSitUpAngle
                 lastAppliedSelfSpreadPose = state.selfSpreadPose
                 lastAppliedLeftArmPose = state.leftArmPose
                 lastAppliedLeftArmProgress = state.leftArmProgress

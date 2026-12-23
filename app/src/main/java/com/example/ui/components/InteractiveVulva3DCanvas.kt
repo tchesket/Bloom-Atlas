@@ -857,7 +857,8 @@ private enum class CameraAnglePreset(
         blossomBodyEnabled: Boolean,
         allFours: Boolean = false,
         examAngle: Boolean = false,
-        allFoursPlacement: Boolean = false
+        allFoursPlacement: Boolean = false,
+        sitUpAngle: Float = 0f
     ): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
@@ -891,7 +892,8 @@ private enum class CameraAnglePreset(
                 LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -36f, zoom = 0.62f, targetY = -0.08f, targetZ = 0.20f, allFours = true)
             }
         }
-        return when (this) {
+        // Sitting up ([SitUpBend]), the views of her upper body move with her; those of her vulva and legs stay.
+        return SitUpBend.follow(when (this) {
             EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = 5f, zoom = 1.02f, targetY = 0.02f, targetZ = 0.08f)
             FULL_LEGS -> VulvaCamera3D(yawDeg = 0f, pitchDeg = 13f, zoom = 0.140f, targetY = 1.05f, targetZ = -0.62f)
             UPPER_BODY -> VulvaCamera3D(yawDeg = 0f, pitchDeg = 6f, zoom = 0.37f, targetY = 4.54f, targetZ = -0.82f)
@@ -900,7 +902,7 @@ private enum class CameraAnglePreset(
             LEFT_34 -> VulvaCamera3D(yawDeg = -46f, pitchDeg = 17f, zoom = 0.160f, targetY = 1.05f, targetZ = -0.62f)
             RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 17f, zoom = 0.160f, targetY = 1.05f, targetZ = -0.62f)
             LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -28f, zoom = 0.32f, targetY = -0.24f, targetZ = 0.04f)
-        }
+        }, sitUpAngle)
     }
 
     private companion object {
@@ -1240,6 +1242,8 @@ fun InteractiveVulva3DCanvas(
     val rightLegExtend = remember(sessionState) { Animatable(sessionState.rightLegExtend) }
     // Frog-leg exam legs on her back (0 off .. 1 heels together, knees fallen open)
     val frogLegs = remember(sessionState) { Animatable(sessionState.frogLegs) }
+    // Sitting partly up on her back (0 flat .. 1 the full 40°, like an exam table's raised backrest): [SitUpBend]
+    val sitUp = remember(sessionState) { Animatable(sessionState.sitUp) }
     val headTurn = remember(sessionState) { Animatable(sessionState.headTurn) }
     val headPitch = remember(sessionState) { Animatable(sessionState.headPitch) }
     val manualMouthOpen = remember(sessionState) { Animatable(sessionState.manualMouthOpen) }
@@ -1572,6 +1576,7 @@ fun InteractiveVulva3DCanvas(
         sessionState.leftLegExtend = leftLegExtend.value
         sessionState.rightLegExtend = rightLegExtend.value
         sessionState.frogLegs = frogLegs.value
+        sessionState.sitUp = sitUp.value
         sessionState.headTurn = headTurn.value
         sessionState.headPitch = headPitch.value
         sessionState.manualMouthOpen = manualMouthOpen.value
@@ -1699,6 +1704,7 @@ fun InteractiveVulva3DCanvas(
             leftLegExtend = leftLegExtend,
             rightLegExtend = rightLegExtend,
             frogLegs = frogLegs,
+            sitUp = sitUp,
             headTurn = headTurn,
             headPitch = headPitch,
             manualMouthOpen = manualMouthOpen,
@@ -1937,6 +1943,12 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Sitting partly up on her back, like an exam table's backrest rising under her ([SitUpBend]).
+    fun setSitUp(on: Boolean) {
+        if (allFoursMode) return
+        coroutineScope.launch { sitUp.animateTo(if (on) 1f else 0f, tween(1600, easing = FastOutSlowInEasing)) }
+    }
+
     fun registerPhysiologicalStimulus(level: Float, isDragMotion: Boolean = false) {
         val clamped = level.coerceIn(0f, 1f)
         val nowMs = System.currentTimeMillis()
@@ -2068,6 +2080,7 @@ fun InteractiveVulva3DCanvas(
             coroutineScope.launch { leftLegExtend.animateTo(0f, positionalSpring) }
             coroutineScope.launch { rightLegExtend.animateTo(0f, positionalSpring) }
             coroutineScope.launch { frogLegs.animateTo(0f, positionalSpring) }
+            coroutineScope.launch { sitUp.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headTurn.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headPitch.animateTo(0f, positionalSpring) }
             coroutineScope.launch { manualMouthOpen.animateTo(0f, positionalSpring) }
@@ -2112,15 +2125,17 @@ fun InteractiveVulva3DCanvas(
         legsEnabled: Boolean = showExperimentalLegs,
         allFours: Boolean = allFoursMode
     ): VulvaCamera3D {
+        // Where she will be once a sit-up under way has finished, so the camera moves with her.
+        val sitUpAngle = if (legsEnabled && !allFours) SitUpBend.ANGLE * sitUp.targetValue.coerceIn(0f, 1f) else 0f
         val base = preset.resolveCamera(
             legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle,
-            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement
+            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement, sitUpAngle = sitUpAngle
         ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
         return if (legsEnabled && !allFours && (preset == CameraAnglePreset.FULL_LEGS ||
                 preset == CameraAnglePreset.LEFT_34 || preset == CameraAnglePreset.RIGHT_34)) {
-            frameBlossomFullBody(base, viewportAspect, panelOpen && viewportWidthDp < 720f, talkAlphaEnabled)
+            frameBlossomFullBody(base, viewportAspect, panelOpen && viewportWidthDp < 720f, talkAlphaEnabled, sitUpAngle)
         } else {
             computeResponsiveCameraFraming(
                 base = base,
@@ -2205,6 +2220,7 @@ fun InteractiveVulva3DCanvas(
                 leftLegExtend.snapTo(0f)
                 rightLegExtend.snapTo(0f)
                 frogLegs.snapTo(0f)
+                sitUp.snapTo(0f)
                 leftLegSpread.snapTo(clampedL)
                 rightLegSpread.snapTo(clampedR)
             }
@@ -2244,6 +2260,7 @@ fun InteractiveVulva3DCanvas(
         allFoursMode,
         vulvaRealism.onBackExamAngle,
         vulvaRealism.onBackAllFoursPlacement,
+        sitUp.targetValue,
         viewportAspect,
         viewportWidthDp,
         showBetaMenu,
@@ -7546,6 +7563,7 @@ fun InteractiveVulva3DCanvas(
                                                 leftLegExtend = leftLegExtend.value,
                                                 rightLegExtend = rightLegExtend.value,
                                                 frogLegs = if (latestAllFoursMode) 0f else frogLegs.value,
+                                                sitUp = if (latestAllFoursMode) 0f else sitUp.value,
                                                 vulvaRealism = latestVulvaRealism,
                                                 leftFootPlanted = sessionState.leftFootPlanted,
                                                 rightFootPlanted = sessionState.rightFootPlanted,
@@ -9072,6 +9090,7 @@ fun InteractiveVulva3DCanvas(
                                     val leftLegIsExtended = leftLegExtend.targetValue > 0.5f
                                     val rightLegIsExtended = rightLegExtend.targetValue > 0.5f
                                     val frogLegsOn = frogLegs.targetValue > 0.5f
+                                    val sitUpOn = sitUp.targetValue > 0.5f
                                     Text(
                                         text = "Legs",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
@@ -9138,6 +9157,16 @@ fun InteractiveVulva3DCanvas(
                                             tag = "movements_frog_legs",
                                             onClick = {
                                                 setFrogLegs(!frogLegsOn)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = if (sitUpOn) "Lie Back" else "Sit Up",
+                                            selected = sitUpOn,
+                                            tag = "movements_sit_up",
+                                            onClick = {
+                                                setSitUp(!sitUpOn)
                                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                             },
                                             modifier = Modifier.weight(1f)
@@ -11047,6 +11076,7 @@ private class BlossomViewportAnimatables(
     val leftLegExtend: Animatable<Float, AnimationVector1D>,
     val rightLegExtend: Animatable<Float, AnimationVector1D>,
     val frogLegs: Animatable<Float, AnimationVector1D>,
+    val sitUp: Animatable<Float, AnimationVector1D>,
     val headTurn: Animatable<Float, AnimationVector1D>,
     val headPitch: Animatable<Float, AnimationVector1D>,
     val manualMouthOpen: Animatable<Float, AnimationVector1D>,
@@ -11378,6 +11408,7 @@ private fun BlossomGlViewportSync(
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
         frogLegs = if (activeAllFours) 0f else animatables.frogLegs.value,
+        sitUp = if (activeAllFours) 0f else animatables.sitUp.value,
         showButtPlug = sessionState.showButtPlug,
         buttPlugWithdraw = if (sessionState.showButtPlug) animatables.buttPlugWithdraw.value else 0f,
         showSpeculum = sessionState.showSpeculum,

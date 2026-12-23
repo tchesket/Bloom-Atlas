@@ -2477,7 +2477,8 @@ internal object BlossomArmIkRig {
         useJointVolumePreservation: Boolean = false,
         astraHands: Boolean = false,
         supportLevel: Float = 0f,
-        allFoursMode: Boolean = false
+        allFoursMode: Boolean = false,
+        sitUpAngle: Float = 0f
     ) {
         val leftSol = if (allFoursMode) {
             solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel)
@@ -2489,19 +2490,21 @@ internal object BlossomArmIkRig {
         } else {
             solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
         }
+        val sitUp = if (allFoursMode) 0f else sitUpAngle
         applySolvedArmAndHandPose(
             bodyMesh = bodyMesh,
             palmsMesh = palmsMesh,
             handsMesh = handsMesh,
             nailsMesh = nailsMesh,
             cache = cache,
-            leftSol = leftSol,
-            rightSol = rightSol,
+            leftSol = retargetForSitUp(leftSol, sitUp),
+            rightSol = retargetForSitUp(rightSol, sitUp),
             relaxedHands = relaxedHands,
             astraHands = astraHands,
             commitBody = commitBody,
             commitNails = commitNails,
-            useJointVolumePreservation = useJointVolumePreservation
+            useJointVolumePreservation = useJointVolumePreservation,
+            sitUpAngle = sitUp
         )
     }
 
@@ -2535,7 +2538,8 @@ internal object BlossomArmIkRig {
         rightTransition: Float = 1f,
         astraHands: Boolean = false,
         supportLevel: Float = 0f,
-        allFoursMode: Boolean = false
+        allFoursMode: Boolean = false,
+        sitUpAngle: Float = 0f
     ) {
         if (allFoursMode) {
             val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel)
@@ -2596,14 +2600,134 @@ internal object BlossomArmIkRig {
             handsMesh = handsMesh,
             nailsMesh = nailsMesh,
             cache = cache,
-            leftSol = leftSol,
-            rightSol = rightSol,
+            leftSol = retargetForSitUp(leftSol, sitUpAngle),
+            rightSol = retargetForSitUp(rightSol, sitUpAngle),
             relaxedHands = relaxedHands,
             astraHands = astraHands,
             commitBody = commitBody,
             commitNails = commitNails,
-            useJointVolumePreservation = useJointVolumePreservation
+            useJointVolumePreservation = useJointVolumePreservation,
+            sitUpAngle = sitUpAngle
         )
+    }
+
+    /**
+     * Sitting up ([SitUpBend]): poses one arm in her upper body's frame, which the bend turns up rigidly. The shoulder
+     * goes up with her upper body. The hand stays where it was posed, carried by the bend at its knuckles: a hand on
+     * her chest or face turns up with her, one at her vulva or resting on the table stays put. The elbow bends to
+     * join them, so the arm keeps straight bones instead of curling round her belly with the bend.
+     */
+    internal fun retargetForSitUp(sol: SideArmIkSolution, angle: Float): SideArmIkSolution {
+        if (angle <= 0f || sol.isAllFours) return sol
+        val knuckles = sol.poseHand.localToWorldPoint(0f, SIT_UP_HAND_ANCHOR, 0f)
+        val q = FloatArray(3)
+        SitUpBend.bend(knuckles.x, knuckles.y, knuckles.z, angle, q)
+        SitUpBend.upperInverse(q[0], q[1], q[2], angle, q)
+        val anchor = Vec3(q[0], q[1], q[2])
+        // The hand's turn in the upper body's frame: back by however much less the bend turned it than her chest.
+        val turn = SitUpBend.turnAt(knuckles.y, angle) - angle
+        val c = cos(turn)
+        val sn = sin(turn)
+        fun turned(v: Vec3) = Vec3(v.x, c * v.y - sn * v.z, sn * v.y + c * v.z)
+        fun carried(p: Vec3) = anchor + turned(p - knuckles)
+
+        val shoulder = sol.shoulder
+        val upperLen = (sol.elbow - shoulder).len()
+        val foreLen = (sol.wrist - sol.elbow).len()
+        var wrist = carried(sol.wrist)
+        var handOrigin = carried(sol.poseHand.origin)
+        val reach = wrist - shoulder
+        val reachLen = reach.len().coerceAtLeast(1e-5f)
+        val maxReach = (upperLen + foreLen) * 0.999f
+        var clamped = reachLen.coerceIn(abs(upperLen - foreLen) + 0.05f, maxReach)
+        if (abs(clamped - reachLen) > 1e-6f) {
+            // Out of reach as her shoulder rises: a hand below the bend (on the table, or at her vulva) slides toward
+            // her head where it is drawn, keeping its height, so a resting hand stays on the table; otherwise (or if
+            // sliding cannot bring it in) it is drawn straight in toward the shoulder.
+            val slid = if (reachLen > maxReach && knuckles.y <= SitUpBend.Y0) slideIntoReach(wrist, shoulder, maxReach, angle) else null
+            val moved = slid ?: (shoulder + reach * (clamped / reachLen))
+            handOrigin = handOrigin + (moved - wrist)
+            wrist = moved
+            clamped = (wrist - shoulder).len().coerceAtLeast(1e-5f)
+        }
+        val dir = (wrist - shoulder) * (1f / clamped)
+        // The elbow keeps pointing the way it did, square to the new line from the shoulder to the wrist.
+        val oldDir = (sol.wrist - shoulder).normalized()
+        val oldOffset = (sol.elbow - shoulder) - oldDir * (sol.elbow - shoulder).dot(oldDir)
+        var pole = oldOffset - dir * oldOffset.dot(dir)
+        if (pole.len() < 1e-4f) {
+            val fallback = Vec3(sol.side * 0.85f, 0f, -0.52f)
+            pole = fallback - dir * fallback.dot(dir)
+        }
+        pole = pole.normalized()
+        val a = (upperLen * upperLen - foreLen * foreLen + clamped * clamped) / (2f * clamped)
+        val h = sqrt((upperLen * upperLen - a * a).coerceAtLeast(0f))
+        val elbow = shoulder + dir * a + pole * h
+
+        val ph = sol.poseHand
+        return sol.copy(
+            elbow = elbow,
+            wrist = wrist,
+            poseUpper = swingFrame(sol.poseUpper, sol.elbow - shoulder, elbow - shoulder, shoulder),
+            poseForearm = swingFrame(sol.poseForearm, sol.wrist - sol.elbow, wrist - elbow, elbow),
+            poseHand = OrthoFrame(handOrigin, turned(ph.axisX), turned(ph.axisY), turned(ph.axisZ)),
+            isActivePose = true
+        )
+    }
+
+    /**
+     * Where a wrist the sit-up has carried out of reach slides to, in her upper body's frame: along the drawn world's
+     * y (toward her head), at its drawn height, until it is [reach] from the shoulder; null when no slide can do it.
+     * The upper body's frame is drawn rigidly turned ([SitUpBend.upper]), so distances are the same in both frames.
+     */
+    private fun slideIntoReach(wrist: Vec3, shoulder: Vec3, reach: Float, angle: Float): Vec3? {
+        val q = FloatArray(3)
+        SitUpBend.upper(wrist.x, wrist.y, wrist.z, angle, q)
+        val w = Vec3(q[0], q[1], q[2])
+        SitUpBend.upper(shoulder.x, shoulder.y, shoulder.z, angle, q)
+        val d = w - Vec3(q[0], q[1], q[2])
+        val disc = d.y * d.y - (d.dot(d) - reach * reach)
+        if (disc < 0f) return null
+        val t = -d.y - sqrt(disc)
+        if (t < 0f) return null
+        SitUpBend.upperInverse(w.x, w.y + t, w.z, angle, q)
+        return Vec3(q[0], q[1], q[2])
+    }
+
+    /** How far along the hand from the wrist its knuckles are: where the sit-up carries the hand from. */
+    private val SIT_UP_HAND_ANCHOR: Float = dist3(WRIST_AX, WRIST_Y, WRIST_Z, PALM_TIP_AX, PALM_TIP_Y, PALM_TIP_Z)
+
+    /** [frame] swung by the least turn that takes direction [from] onto [to], with its origin at [origin]. */
+    private fun swingFrame(frame: OrthoFrame, from: Vec3, to: Vec3, origin: Vec3): OrthoFrame {
+        val a = from.normalized()
+        val b = to.normalized()
+        val axis = a.cross(b)
+        val sn = axis.len()
+        val c = a.dot(b).coerceIn(-1f, 1f)
+        if (sn < 1e-6f) return frame.copy(origin = origin)
+        val k = axis * (1f / sn)
+        fun rot(v: Vec3): Vec3 = v * c + k.cross(v) * sn + k * (k.dot(v) * (1f - c))
+        return OrthoFrame(origin, rot(frame.axisX), rot(frame.axisY), rot(frame.axisZ))
+    }
+
+    /** A point the arm rig posed in her upper body's frame, in the rest frame the renderer bends ([SitUpBend]). */
+    private fun sitUpRest(p: Vec3, angle: Float): Vec3 {
+        if (angle <= 0f) return p
+        val q = FloatArray(3)
+        SitUpBend.upper(p.x, p.y, p.z, angle, q)
+        SitUpBend.unbend(q[0], q[1], q[2], angle, q)
+        return Vec3(q[0], q[1], q[2])
+    }
+
+    /** Rewrites a whole hand mesh's vertices, posed in her upper body's frame, into the rest frame the renderer bends. */
+    private fun sitUpRestMesh(mesh: DynamicGlMesh, angle: Float, tmp: FloatArray) {
+        val data = mesh.vertexData
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        for (v in 0 until mesh.vertexCount) {
+            val o = v * stride
+            SitUpBend.armToRest(data[o], data[o + 1], data[o + 2], data[o + 3], data[o + 4], data[o + 5], angle, tmp)
+            for (i in 0 until 6) data[o + i] = tmp[i]
+        }
     }
 
     private fun applySolvedArmAndHandPose(
@@ -2618,15 +2742,16 @@ internal object BlossomArmIkRig {
         commitBody: Boolean,
         commitNails: Boolean,
         useJointVolumePreservation: Boolean = false,
-        astraHands: Boolean = false
+        astraHands: Boolean = false,
+        sitUpAngle: Float = 0f
     ) {
 
-        cache.lastLeftElbowPos = leftSol.elbow
-        cache.lastRightElbowPos = rightSol.elbow
-        cache.lastLeftWristPos = leftSol.wrist
-        cache.lastRightWristPos = rightSol.wrist
-        cache.lastLeftPalmPos = leftSol.poseHand.localToWorldPoint(0f, 0.34f, 0f)
-        cache.lastRightPalmPos = rightSol.poseHand.localToWorldPoint(0f, 0.34f, 0f)
+        cache.lastLeftElbowPos = sitUpRest(leftSol.elbow, sitUpAngle)
+        cache.lastRightElbowPos = sitUpRest(rightSol.elbow, sitUpAngle)
+        cache.lastLeftWristPos = sitUpRest(leftSol.wrist, sitUpAngle)
+        cache.lastRightWristPos = sitUpRest(rightSol.wrist, sitUpAngle)
+        cache.lastLeftPalmPos = sitUpRest(leftSol.poseHand.localToWorldPoint(0f, 0.34f, 0f), sitUpAngle)
+        cache.lastRightPalmPos = sitUpRest(rightSol.poseHand.localToWorldPoint(0f, 0.34f, 0f), sitUpAngle)
 
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val bData = bodyMesh.vertexData
@@ -2980,6 +3105,23 @@ internal object BlossomArmIkRig {
                 smoothStep(ARMPIT_RELAX_FROM_SWING, ARMPIT_RELAX_FULL_SWING, acos(sol.restUpper.axisY.dot(sol.poseUpper.axisY).coerceIn(-1f, 1f)))
             relaxArmpits(pit, bData, swingOf(leftSol), swingOf(rightSol))
         }
+        val sitUpTmp = FloatArray(6)
+        if (sitUpAngle > 0f) {
+            // Sitting up: the arm was posed in her upper body's frame; write it where the renderer's bend will carry
+            // it rigidly with her chest (the torso's own share stays in the rest frame the bend acts on).
+            for (k in bIdx.indices) {
+                val wArm = 1f - wT[k]
+                if (wArm <= 1e-4f) continue
+                val o = bIdx[k] * stride
+                SitUpBend.armToRest(bData[o], bData[o + 1], bData[o + 2], bData[o + 3], bData[o + 4], bData[o + 5], sitUpAngle, sitUpTmp)
+                for (i in 0 until 3) bData[o + i] += (sitUpTmp[i] - bData[o + i]) * wArm
+                val nx = bData[o + 3] + (sitUpTmp[3] - bData[o + 3]) * wArm
+                val ny = bData[o + 4] + (sitUpTmp[4] - bData[o + 4]) * wArm
+                val nz = bData[o + 5] + (sitUpTmp[5] - bData[o + 5]) * wArm
+                val inv = 1f / sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+                bData[o + 3] = nx * inv; bData[o + 4] = ny * inv; bData[o + 5] = nz * inv
+            }
+        }
         if (commitBody) {
             bodyMesh.commitVertices()
         }
@@ -3001,6 +3143,14 @@ internal object BlossomArmIkRig {
             astraHands = astraHands,
             commitNails = commitNails
         )
+        if (sitUpAngle > 0f) {
+            sitUpRestMesh(palmsMesh, sitUpAngle, sitUpTmp)
+            palmsMesh.commitVertices()
+            sitUpRestMesh(handsMesh, sitUpAngle, sitUpTmp)
+            handsMesh.commitVertices()
+            sitUpRestMesh(nailsMesh, sitUpAngle, sitUpTmp)
+            if (commitNails) nailsMesh.commitVertices()
+        }
     }
 
     /**
