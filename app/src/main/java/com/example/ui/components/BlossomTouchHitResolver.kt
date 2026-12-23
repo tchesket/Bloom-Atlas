@@ -538,9 +538,12 @@ internal object BlossomTouchHitResolver {
     ): ProjectedVulvaFrame? {
         val leftHalfW = 0.44f + deform.leftOuter.coerceIn(0f, 1f) * 0.16f
         val rightHalfW = 0.44f + deform.rightOuter.coerceIn(0f, 1f) * 0.16f
-        fun project(x: Float, y: Float, z: Float) = if (deform.allFoursMode) {
-            projector.projectUnclamped(AllFoursPelvis.surface(x, y, z, deform.leftLegSpread, deform.rightLegSpread))
-        } else projector.projectUnclamped(x, y, z)
+        fun project(x: Float, y: Float, z: Float) = when {
+            deform.allFoursMode ->
+                projector.projectUnclamped(AllFoursPelvis.surface(x, y, z, deform.leftLegSpread, deform.rightLegSpread))
+            OnBackTilt.active(deform) -> projector.projectUnclamped(OnBackTilt.surface(x, y, z))
+            else -> projector.projectUnclamped(x, y, z)
+        }
         val centerP = project(0f, 0.04f, 0.12f) ?: return null
         val leftP = project(-leftHalfW, 0.02f, 0.14f) ?: return null
         val rightP = project(rightHalfW, 0.02f, 0.14f) ?: return null

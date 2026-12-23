@@ -66,6 +66,11 @@ data class VulvaRealism(
     val naturalPubicHair: Boolean = false,
     /** Refined pelvic shading and bounded specular highlights preserving skin microtexture and pigmentation. */
     val refinedVulvaShading: Boolean = false,
+    /**
+     * Beta: on her back, the vulva and the vaginal canal sit as on an exam table: the vulva faces down toward her feet
+     * at about 40° and sits lower, close above the anus, and the canal runs up toward her lower back. See [OnBackTilt].
+     */
+    val onBackExamAngle: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
@@ -74,7 +79,7 @@ data class VulvaRealism(
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
             legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
             seamlessInnerLabia, vestibuleDetail, smoothClitoralHood, fleshyLabialContours, organicVestibule,
-            seamlessTransitions, naturalPubicHair, refinedVulvaShading
+            seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle
         ).count { it }
 
     companion object {
@@ -86,11 +91,14 @@ data class VulvaRealism(
             legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true, closerRest = true,
             vaginalCanal = true, shallowVestibule = true, seamlessInnerLabia = true, vestibuleDetail = true,
             smoothClitoralHood = true, fleshyLabialContours = true, organicVestibule = true,
-            seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true
+            seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true, onBackExamAngle = true
         )
 
-        /** What the app starts with: every switch on except the smoother inner labia and organic vestibule contour. */
-        val DEFAULT = ALL.copy(smoothInnerLabia = false, organicVestibule = false)
+        /**
+         * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour and
+         * the on-back exam angle.
+         */
+        val DEFAULT = ALL.copy(smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false)
     }
 }
 // AI Studio sync refresh 2026-12-22

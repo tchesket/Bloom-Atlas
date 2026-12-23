@@ -42,8 +42,11 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(26, VulvaRealism.ALL.enabledCount)
-        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false, organicVestibule = false), VulvaRealism.DEFAULT)
+        assertEquals(27, VulvaRealism.ALL.enabledCount)
+        assertEquals(
+            VulvaRealism.ALL.copy(smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false),
+            VulvaRealism.DEFAULT
+        )
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
@@ -1338,6 +1341,21 @@ class BlossomExperimentalVulvaTest {
         }
         assertTrue("basal glans AO tapers ($baseAo < $tipAo)", baseAo < tipAo)
         assertTrue("basal glans wetness tapers ($baseWet < $tipWet)", baseWet < tipWet)
+    }
+
+    @Test
+    fun theOnBackExamAngleTurnsTheSkinAndTheCanalInTheVertexShader() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        assertTrue(vs.contains("void tiltOnBack(inout vec3 p, inout vec3 n)"))
+        assertTrue(vs.contains("if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);"))
+        // After the all-fours warp (which is off on her back), before the world transform.
+        assertTrue(vs.indexOf("tiltOnBack(pos, nrm);") > vs.indexOf("alignPelvis(pos, nrm);"))
+        assertTrue(vs.indexOf("tiltOnBack(pos, nrm);") < vs.indexOf("vec4 worldPos = uModel * vec4(pos, 1.0);"))
+        // The light rig turns with the skin by the angle each vertex turned, so the turned vulva keeps its shading.
+        assertTrue(vs.indexOf("vTiltA = 0.0;") in 0 until vs.indexOf("tiltOnBack(pos, nrm);"))
+        val fs = VulvaGlTextureView.FRAGMENT_SHADER
+        assertTrue(fs.contains("varying float vTiltA;"))
+        for (light in listOf("Lkey", "Lfill", "Lrim")) assertTrue(light, fs.contains("$light.yz = tiltR * $light.yz;"))
     }
 
     @Test

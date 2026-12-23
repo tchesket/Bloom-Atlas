@@ -244,6 +244,9 @@ class VulvaGlTextureView(
         val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
         val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
+        val uOnBackTiltLoc = GLES20.glGetUniformLocation(programId, "uOnBackTilt")
+        val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
+        val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
@@ -1351,6 +1354,12 @@ class VulvaGlTextureView(
                 )
             }
             if (h.uVestDetailLoc >= 0) GLES20.glUniform1f(h.uVestDetailLoc, if (vr.vestibuleDetail) 1f else 0f)
+            if (h.uOnBackTiltALoc >= 0) {
+                GLES20.glUniform4f(h.uOnBackTiltALoc, OnBackTilt.X_FULL, OnBackTilt.X_NONE, OnBackTilt.R_FULL, OnBackTilt.R_NONE)
+            }
+            if (h.uOnBackTiltBLoc >= 0) {
+                GLES20.glUniform4f(h.uOnBackTiltBLoc, OnBackTilt.FRONT_FULL, OnBackTilt.FRONT_NONE, OnBackTilt.Z_NONE, OnBackTilt.Z_FULL)
+            }
             if (h.uVulvaRefineLoc >= 0) {
                 GLES20.glUniform4f(
                     h.uVulvaRefineLoc,
@@ -1654,6 +1663,7 @@ class VulvaGlTextureView(
         var lastAllowPubic = -1
         var lastAllowBreath = Float.NaN
         var lastAfWarp = -1
+        var lastOnBackTilt = -1
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
@@ -1687,6 +1697,7 @@ class VulvaGlTextureView(
             lastAllowPubic = -1
             lastAllowBreath = Float.NaN
             lastAfWarp = -1
+            lastOnBackTilt = -1
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
@@ -1778,6 +1789,8 @@ class VulvaGlTextureView(
             diagModeNow == BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS
         val useV84RefHair = currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
             !currentDeform.betaV4SculptedHair && !currentDeform.betaV5NaturalHair
+        // The Beta Lab on-back exam angle ([OnBackTilt]): on her back, with her body shown.
+        val onBackTiltOn = legsMode && OnBackTilt.active(currentDeform)
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
@@ -1794,8 +1807,19 @@ class VulvaGlTextureView(
                     materialType != 1f && (currentDeform.supportLevel != 0f || currentDeform.toesTucked) -> 3
                     else -> 0
                 }
+                // On her back with the exam angle on, the vulva, perineum and canal turn toward her feet.
+                val onBackTilt = when {
+                    !onBackTiltOn -> 0
+                    glMesh === mesh.vaginalCanalMesh -> 2
+                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.creampieFilmMesh -> 1
+                    else -> 0
+                }
                 // A deformed mesh can extend beyond its unposed bounding box.
-                if (afWarp == 0 && !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
+                if (afWarp == 0 && onBackTilt == 0 &&
+                    !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)
+                ) {
                     continue
                 }
 
@@ -1828,6 +1852,11 @@ class VulvaGlTextureView(
                     GLES20.glUniform4f(h.uAfWarpLoc, AllFoursPelvis.PITCH, AllFoursPelvis.REACH,
                         AllFoursPelvis.LIFT, afWarp.toFloat())
                     lastAfWarp = afWarp
+                }
+                if (h.uOnBackTiltLoc >= 0 && lastOnBackTilt != onBackTilt) {
+                    GLES20.glUniform4f(h.uOnBackTiltLoc, OnBackTilt.ANGLE, OnBackTilt.HINGE_Y, OnBackTilt.HINGE_Z,
+                        onBackTilt.toFloat())
+                    lastOnBackTilt = onBackTilt
                 }
                 if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
                     GLES20.glUniform1f(h.uMaterialTypeLoc, materialType)
@@ -3450,7 +3479,7 @@ class VulvaGlTextureView(
             return ((cheekFlush + earFlush + chestFlush) * (1f - mucosa.coerceIn(0f, 1f))).coerceIn(0f, 1f)
         }
 
-        private const val VERTEX_SHADER = """
+        internal const val VERTEX_SHADER = """
             attribute vec3 aPos;
             attribute vec3 aNormal;
             attribute vec4 aMat;
@@ -3474,6 +3503,11 @@ class VulvaGlTextureView(
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
+            // On-back exam angle (OnBackTilt): angle, hinge y, hinge z, mode (1 skin, 2 rigid canal);
+            // x full/none, r full/none; front full/none, z none/full.
+            uniform vec4 uOnBackTilt;
+            uniform vec4 uOnBackTiltA;
+            uniform vec4 uOnBackTiltB;
             uniform vec4 uSupport; // spine, neck, tuck lift, head-anchored mesh
             uniform vec2 uAfLegs; // left (x < 0) and right leg spread
             uniform float uShoulderRelaxR;
@@ -3487,6 +3521,8 @@ class VulvaGlTextureView(
             varying vec2 vUv;
             // The normal before the all-fours warp, in the frame of vRestPos.
             varying vec3 vRestNormal;
+            // The angle the on-back exam turn gave this vertex (0 where it does not act).
+            varying float vTiltA;
 
             float mattressZ(float y) {
                 if (y <= 0.72) return -1.14;
@@ -3535,6 +3571,48 @@ class VulvaGlTextureView(
             }
             vec4 afBand(vec4 v, float a, float b, float c, float d) {
                 return afProduct(afWindow(v,a,b), afWindow(v,c,d));
+            }
+
+            // On her back, turns the vulva, perineum and canal toward her feet about the
+            // hinge in front of the vulva (OnBackTilt mirrors this on the CPU). The skin
+            // turns by the angle times a weight that is 1 over the vulva and the vaginal
+            // opening and falls off toward the thighs, the mons, the buttocks and the table;
+            // the canal turns rigidly by the whole angle.
+            void tiltOnBack(inout vec3 p, inout vec3 n) {
+                float th = uOnBackTilt.x;
+                vec2 hinge = uOnBackTilt.yz;
+                if (uOnBackTilt.w > 1.5) {
+                    float c = cos(th), s = sin(th);
+                    vec2 d = p.yz - hinge;
+                    p.yz = hinge + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+                    n.yz = vec2(c*n.y - s*n.z, s*n.y + c*n.z);
+                    vTiltA = th;
+                    return;
+                }
+                vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
+                vec4 Z = vec4(p.z, 0.0, 0.0, 1.0);
+                vec4 dy = vec4(p.y - hinge.x, 0.0, 1.0, 0.0);
+                vec4 dz = vec4(p.z - hinge.y, 0.0, 0.0, 1.0);
+                float r = max(length(vec2(dy.x, dz.x)), 1e-5);
+                vec4 R = vec4(r, (dy.x*dy.yzw + dz.x*dz.yzw)/r);
+                vec4 one = afValue(1.0);
+                vec4 w = afProduct(one - afWindow(X, uOnBackTiltA.x, uOnBackTiltA.y),
+                                   one - afWindow(dy, uOnBackTiltB.x, uOnBackTiltB.y),
+                                   one - afWindow(R, uOnBackTiltA.z, uOnBackTiltA.w),
+                                   afWindow(Z, uOnBackTiltB.z, uOnBackTiltB.w));
+                if (w.x <= 0.0) return;
+                vec4 a = th * w;
+                vTiltA = a.x;
+                float c = cos(a.x), s = sin(a.x);
+                vec4 C = vec4(c, -s*a.yzw);
+                vec4 S = vec4(s, c*a.yzw);
+                vec4 py = afValue(hinge.x) + afProduct(C, dy) - afProduct(S, dz);
+                vec4 pz = afValue(hinge.y) + afProduct(S, dy) + afProduct(C, dz);
+                vec3 gx = vec3(1.0, py.y, pz.y);
+                vec3 gy = vec3(0.0, py.z, pz.z);
+                vec3 gz = vec3(0.0, py.w, pz.w);
+                p = vec3(p.x, py.x, pz.x);
+                n = normalize(n.x*cross(gy,gz) + n.y*cross(gz,gx) + n.z*cross(gx,gy));
             }
 
             void alignPelvis(inout vec3 p, inout vec3 n) {
@@ -3842,7 +3920,9 @@ class VulvaGlTextureView(
                 }
 
                 vRestNormal = nrm;
+                vTiltA = 0.0;
                 if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) alignPelvis(pos, nrm);
+                if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;
@@ -3953,6 +4033,8 @@ class VulvaGlTextureView(
             varying vec2 vUv;
             // The normal before the all-fours warp, in the frame of vRestPos.
             varying vec3 vRestNormal;
+            // The angle the on-back exam turn gave this vertex (0 where it does not act).
+            varying float vTiltA;
             uniform sampler2D uHeadTex;
             uniform sampler2D uNoiseTex;
             uniform float uTexMode;
@@ -4207,6 +4289,15 @@ class VulvaGlTextureView(
                 vec3 Lkey = normalize(mix(LkeyExam, LkeySide, uLightMode));
                 vec3 Lfill = (uAllFoursMode > 0.5) ? vec3(-0.319801, -0.299814, -0.899441) : vec3(0.626167, -0.222188, 0.747360);
                 vec3 Lrim = (uAllFoursMode > 0.5) ? vec3(-0.350823, 0.621458, -0.701646) : vec3(0.428571, 0.285714, -0.857143);
+                // The on-back exam angle turns the vulva and canal toward her feet. The rig turns with them by the
+                // same angle, so they keep the light they were shaded for; otherwise the lower lips face away from
+                // the key and its red terminator band lies across them as dark purple patches.
+                if (abs(vTiltA) > 0.0001) {
+                    mat2 tiltR = mat2(cos(vTiltA), sin(vTiltA), -sin(vTiltA), cos(vTiltA));
+                    Lkey.yz = tiltR * Lkey.yz;
+                    Lfill.yz = tiltR * Lfill.yz;
+                    Lrim.yz = tiltR * Lrim.yz;
+                }
 
                 #ifndef SHADER_OPAQUE_SKIN
                         if (uMaterialType > 10.5 && uMaterialType < 11.5) {

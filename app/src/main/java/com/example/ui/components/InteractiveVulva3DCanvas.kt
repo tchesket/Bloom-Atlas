@@ -853,9 +853,17 @@ private enum class CameraAnglePreset(
     RIGHT_34("3/4 Right", 30f, 10f, 0.92f),
     LOW_ANGLE("Low Angle", 0f, -24f, 1.02f);
 
-    fun resolveCamera(blossomBodyEnabled: Boolean, allFours: Boolean = false): VulvaCamera3D {
+    fun resolveCamera(blossomBodyEnabled: Boolean, allFours: Boolean = false, examAngle: Boolean = false): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
+        }
+        if (examAngle && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
+            // The on-back exam angle turns the vulva toward her feet ([OnBackTilt]): look at it from her feet, as on
+            // an exam table, aimed where the turn has taken it. Low Angle drops a little less, onto the anus.
+            val base = resolveCamera(blossomBodyEnabled = true, allFours = false, examAngle = false)
+            val t = OnBackTilt.surface(base.targetX, base.targetY, base.targetZ)
+            val drop = if (this == LOW_ANGLE) 30f else OnBackTilt.ANGLE * (180f / PI.toFloat())
+            return base.copy(pitchDeg = base.pitchDeg - drop, targetY = t[1], targetZ = t[2])
         }
         if (allFours) {
             return when (this) {
@@ -2061,7 +2069,9 @@ fun InteractiveVulva3DCanvas(
         legsEnabled: Boolean = showExperimentalLegs,
         allFours: Boolean = allFoursMode
     ): VulvaCamera3D {
-        val base = preset.resolveCamera(legsEnabled, allFours = allFours && legsEnabled).copy(fovDeg = cameraFovDeg)
+        val base = preset.resolveCamera(
+            legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle
+        ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
         return if (legsEnabled && !allFours && (preset == CameraAnglePreset.FULL_LEGS ||
@@ -2187,6 +2197,7 @@ fun InteractiveVulva3DCanvas(
         hasManualCameraAdjustment,
         showExperimentalLegs,
         allFoursMode,
+        vulvaRealism.onBackExamAngle,
         viewportAspect,
         viewportWidthDp,
         showBetaMenu,
@@ -10560,7 +10571,12 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
         VulvaRealismRow(
             "Refined vulva shading", "Softens harsh specular glints and shadow transitions while keeping skin microtexture and pigmentation",
             "toggle_vr_refined_vulva_shading", realism.refinedVulvaShading
-        ) { realism.copy(refinedVulvaShading = it) }
+        ) { realism.copy(refinedVulvaShading = it) },
+        VulvaRealismRow(
+            "On-back exam angle", "On her back, the vulva faces down toward her feet and sits lower, just above the anus, " +
+                "and the vaginal canal runs up toward her lower back, as on an exam table",
+            "toggle_vr_onback_exam_angle", realism.onBackExamAngle
+        ) { realism.copy(onBackExamAngle = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {
