@@ -6319,9 +6319,13 @@ class VulvaGlTextureView(
                     vec3 fTan = fRaw - N * dot(fRaw, N);
                     microGrad += fTan * (0.145 * fTzone * closeFadeF);
                 }
-                // v71.0 Close-up dermal micro-pore & fine skin-grain cross-hatch relief across body, hands & feet
-                if (isHeadRegion < 0.99 && mucosa < 0.16 && pelvicSkinZone < 0.85 && camDist < 5.4 && resolved > 0.0) {
-                    float closeFadeB = resolved * (1.0 - smoothstep(3.6, 5.4, camDist)) * (1.0 - isHeadRegion) * (1.0 - smoothstep(0.04, 0.16, mucosa));
+                // v71.0 Close-up dermal micro-pore & fine skin-grain cross-hatch relief across body, hands & feet.
+                // On all fours her back and buttocks face the usual rear views from further away than that, and read as
+                // airbrushed: keep their grain out to there (the pixel-footprint fade in resolved still stops aliasing).
+                float grainFar = (uAllFoursMode > 0.5 && isBodyMeshBind) ? smoothstep(-0.30, -0.70, bindPos.z) : 0.0;
+                float grainEnd = mix(5.4, 8.4, grainFar);
+                if (isHeadRegion < 0.99 && mucosa < 0.16 && pelvicSkinZone < 0.85 && camDist < grainEnd && resolved > 0.0) {
+                    float closeFadeB = resolved * (1.0 - smoothstep(mix(3.6, 5.8, grainFar), grainEnd, camDist)) * (1.0 - isHeadRegion) * (1.0 - smoothstep(0.04, 0.16, mucosa));
                     float bEps = 0.0024;
                     vec3 bP = isBodyMeshBind ? bindPos : vRestPos;
                     float bC = bodyGrain(bP);
@@ -6677,6 +6681,10 @@ class VulvaGlTextureView(
                             dynamicLandmarkAo *= 1.0 - soleZone * dynCreaseStr *
                                 (mtp * 0.60 * tucked + ballEdge * 0.10 + arch * 0.24 + heelEdge * 0.08);
                         }
+                        // The two dimples low on her back over the pelvis, either side of the top of the cleft (they face the
+                        // table on her back and show on all fours).
+                        float venus = exp(-sq((bAx - 0.38) / 0.095) - sq((bY + 0.12) / 0.115)) * smoothstep(-0.95, -1.08, bindPos.z);
+                        dynamicLandmarkAo *= 1.0 - venus * 0.18 * dynCreaseStr;
                         // Hollows each side of the Achilles tendon, between it and the ankle bones, just above the heel.
                         vec3 achA = vec3(1.735, -3.667, -0.367);
                         vec3 achAB = vec3(1.68, -4.10, -0.96) - achA;

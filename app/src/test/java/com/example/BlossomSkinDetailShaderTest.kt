@@ -66,6 +66,14 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun allFoursBackAndButtocksKeepTheirSkinGrainAndDimples() {
+        // On all fours the usual rear views sit further away than the fine skin grain reached, so her back and buttocks
+        // read as airbrushed: the grain reaches further on that skin there. The two dimples low on her back show too.
+        assertTrue(fs.contains("float grainEnd = mix(5.4, 8.4, grainFar);"))
+        assertTrue(fs.contains("dynamicLandmarkAo *= 1.0 - venus * 0.18 * dynCreaseStr;"))
+    }
+
+    @Test
     fun navelHasItsOwnRelief() {
         assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))
