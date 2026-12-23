@@ -43,6 +43,9 @@ internal object AllFoursPelvis {
     fun archOutDirY(dy: Float, dz: Float) = archC*dy + archS*dz
     fun archOutDirZ(dy: Float, dz: Float) = -archS*dy + archC*dz
 
+    /** How far the waist is drawn in on all fours, at its narrowest (the shader's alignPelvis repeats it). */
+    const val WAIST_IN = 0.08f
+
     const val KEEP_X_FULL = 0.95f
     const val KEEP_X_NONE = 1.45f
     const val KEEP_HEAD_FULL = 0.55f
@@ -202,9 +205,10 @@ internal object AllFoursPelvis {
         // thigh. Both offsets release before the planted knee.
         val trim = ramp(rear, -0.94f, 0.86f) * ramp(height, -2.04f, -1.02f)
         val waist = ramp(rear, -1.76f, -0.36f) * ramp(height, -2.55f, -0.32f)
-        // Also draw the waist in from the lower ribs to the hips.
+        // Also draw the waist in a little from the lower ribs to the hips. On her back the table spreads her waist
+        // slightly; off it, it is about as wide as before (more than this reads as a pinched, alien waist).
         var lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f) -
-            0.27f*ramp(rear, -3.4f, -2.2f)*ramp(rear, -0.35f, -1.45f)*ramp(u, 0.25f, 1.35f)*ramp(height, -0.90f, -0.40f))
+            WAIST_IN*ramp(rear, -3.4f, -2.2f)*ramp(rear, -0.35f, -1.45f)*ramp(u, 0.25f, 1.35f)*ramp(height, -0.90f, -0.40f))
         val inner = 0.14f * bell((height + 1.42f)/0.47f) * ramp(u, 1.0f, 0.70f)
         rear -= trim * (PROFILE_REACH - REACH + 0.14f*ramp(height, 0.77f, 1.67f)) +
             inner * ramp(rear, 0.52f, 1.18f)

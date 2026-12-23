@@ -103,6 +103,10 @@ class BlossomSkinDetailShaderTest {
         assertTrue(vs.contains("uniform vec4 uAfBack;"))
         assertTrue(vs.contains("p.yz = uAfBack.yz + back*(p.yz - uAfBack.yz);"))
         assertTrue(vs.contains("pos.yz = uAfBack.yz + back*(pos.yz - uAfBack.yz);"))
+        // On all fours the waist is drawn in only a little, as AllFoursPelvis.WAIST_IN.
+        assertTrue(vs.contains("0.08*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));"))
+        assertEquals(0.08f, AllFoursPelvis.WAIST_IN)
+        assertFalse(vs.contains("0.27*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45)"))
     }
 
     @Test

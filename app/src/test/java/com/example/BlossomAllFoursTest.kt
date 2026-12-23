@@ -207,17 +207,76 @@ class BlossomAllFoursTest {
         // slope across the waist at the spine and on both sides of it. The
         // lumbar sway bends every section evenly by about 0.02 at this step;
         // a kink sharper than about 14 degrees still fails.
-        for (offset in listOf(0f, 0.5f, 0.8f)) {
-            val heights = (0..11).map { step ->
-                val depth = -3.4f + 0.2f*step
-                points.asSequence()
-                    .filter { abs(abs(it.x)-offset) < 0.10f && abs(it.depth-depth) < 0.08f }
-                    .maxOf { it.height }
+        // The back's profile at a set distance from the spine, sliced from the posed surface itself: at each depth,
+        // the highest point where the plane x = const crosses a posed triangle. (The highest vertex in a strip jumps
+        // between mesh rows whenever the waist changes width, which reads as a ridge that is not on the surface.)
+        val posed = listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh).map { mesh ->
+            val v = mesh.vertexBuffer
+            val q = FloatArray(mesh.vertexCount * 3)
+            for (i in 0 until mesh.vertexCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                q[i*3] = p[0]; q[i*3+1] = -c*p[1]+s*p[2]; q[i*3+2] = -s*p[1]-c*p[2]
             }
+            mesh to q
+        }
+        fun backHeight(x: Float, depth: Float): Float {
+            var best = Float.NEGATIVE_INFINITY
+            for ((mesh, q) in posed) {
+                val ints = mesh.intIndexBuffer
+                fun index(j: Int) = if (mesh.usesIntIndices) ints!!.get(j) else mesh.indexBuffer.get(j).toInt() and 0xFFFF
+                var t = 0
+                while (t + 2 < mesh.indexCount) {
+                    val ids = intArrayOf(index(t), index(t+1), index(t+2))
+                    t += 3
+                    var n = 0
+                    var d0 = 0f; var h0 = 0f; var d1 = 0f; var h1 = 0f
+                    for (e in 0 until 3) {
+                        val a = ids[e]; val b = ids[(e+1)%3]
+                        val xa = q[a*3]; val xb = q[b*3]
+                        if ((xa - x)*(xb - x) < 0f) {
+                            val u = (x - xa)/(xb - xa)
+                            val d = q[a*3+1] + u*(q[b*3+1] - q[a*3+1])
+                            val h = q[a*3+2] + u*(q[b*3+2] - q[a*3+2])
+                            if (n == 0) { d0 = d; h0 = h } else { d1 = d; h1 = h }
+                            n++
+                        }
+                    }
+                    if (n == 2 && d1 != d0 && depth >= minOf(d0, d1) && depth <= maxOf(d0, d1)) {
+                        best = maxOf(best, h0 + (depth - d0)/(d1 - d0)*(h1 - h0))
+                    }
+                }
+            }
+            return best
+        }
+        for (x in listOf(0.02f, 0.5f, -0.5f, 0.8f, -0.8f)) {
+            val heights = (0..11).map { step -> backHeight(x, -3.4f + 0.2f*step) }
             for (i in 1 until heights.lastIndex) {
                 val change = heights[i-1] - 2f*heights[i] + heights[i+1]
-                assertTrue("Back ridge at offset $offset, section $i", abs(change) < 0.05f)
+                assertTrue("Back ridge at x $x, section $i: $change", abs(change) < 0.05f)
             }
+        }
+    }
+
+    @Test
+    fun allFoursKeepsHerWaistCloseToItsWidthOnHerBack() {
+        // Off the table her waist is about as wide as when she lies on it (the table spreads it a little). Drawn in
+        // much further it read as a pinched, alien waist between her ribs and her hips.
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(astraPose(), includeLithotomyBody = true)
+        val skin = scene.blossomBodyMesh
+        val v = skin.vertexBuffer
+        for (y0 in floatArrayOf(1.6f, 2.0f, 2.5f)) {
+            var rest = 0f
+            var fours = 0f
+            for (i in 0 until skin.vertexCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                if (abs(v[k]) >= 1.5f || abs(v[k+1] - y0) >= 0.1f) continue
+                rest = maxOf(rest, abs(v[k]))
+                fours = maxOf(fours, abs(AllFoursPelvis.surface(v[k], v[k+1], v[k+2])[0]))
+            }
+            assertTrue("waist at rest y $y0: $fours on all fours vs $rest on her back", fours >= 0.92f * rest)
+            assertTrue("still a little narrower off the table at rest y $y0", fours < rest)
         }
     }
 

@@ -3801,7 +3801,7 @@ class VulvaGlTextureView(
                 vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
                 vec4 inner = 0.14*afProduct(afBell(H,-1.42,0.47),afWindow(U,1.0,0.70));
                 U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)) -
-                    0.27*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));
+                    0.08*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));
                 // The tangent guide follows the original section. Moving the
                 // crest forward must not fade the guide across the mesh join.
                 float profileD = mix(depth.x, D.x, edge.x);
