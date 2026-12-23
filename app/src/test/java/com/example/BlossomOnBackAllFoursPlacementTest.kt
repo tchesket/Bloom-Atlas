@@ -71,7 +71,7 @@ class BlossomOnBackAllFoursPlacementTest {
         // Over her pelvis the skin is where all fours puts it with her legs open, tipped back down about her hips.
         val pelvis = listOf(
             floatArrayOf(0f, 0.04f, 0.12f), floatArrayOf(0.2f, -0.3f, 0.05f), floatArrayOf(0f, -0.72f, 0.02f),
-            floatArrayOf(-0.6f, 0.5f, 0.2f), floatArrayOf(0.9f, -0.4f, -0.5f)
+            floatArrayOf(-0.45f, 0.5f, 0.2f), floatArrayOf(0.45f, -0.4f, -0.5f)
         )
         for (p in pelvis) {
             assertEquals(1f, AllFoursPelvis.onBackKeep(p[0], p[1], p[2]), 0f)
@@ -80,11 +80,12 @@ class BlossomOnBackAllFoursPlacementTest {
             assertArrayEquals(OnBackTilt.surface(p[0], p[1], p[2]), OnBackTilt.surface(exam, p[0], p[1], p[2]), 0f)
             assertArrayEquals(p, OnBackTilt.surface(off, p[0], p[1], p[2]), 0f)
         }
-        // Her arm at her side, her waist, the outside of her hip and her thigh toward the knee stay exactly where they
-        // lie without the switch (the all-fours shape alone moved them by 2 to 5 cm: wider arms, a pinched waist).
+        // Her arm at her side, her waist, the outside of her hip, her inner thigh and her thigh toward the knee stay
+        // exactly where they lie without the switch (the all-fours shape alone moved them by 2 to 5 cm: wider arms, a
+        // pinched waist, ridges down her inner thighs).
         val still = listOf(
             floatArrayOf(2.0f, 0.2f, -0.6f), floatArrayOf(0.9f, 2.2f, 0.1f), floatArrayOf(1.6f, -0.3f, -0.3f),
-            floatArrayOf(1.2f, -2.6f, 0.9f), floatArrayOf(-2.1f, -1.0f, -0.7f)
+            floatArrayOf(1.2f, -2.6f, 0.9f), floatArrayOf(-2.1f, -1.0f, -0.7f), floatArrayOf(1.15f, -1.2f, 0.3f)
         )
         for (p in still) assertArrayEquals(p, OnBackTilt.surface(on, p[0], p[1], p[2]), 0f)
         // Where her buttocks rest on the table they keep almost all of their rest shape.

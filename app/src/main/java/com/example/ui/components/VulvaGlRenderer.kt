@@ -3891,7 +3891,7 @@ class VulvaGlTextureView(
                 vec4 Y = vec4(p.y, 0.0, 1.0, 0.0);
                 vec4 Z = vec4(p.z, 0.0, 0.0, 1.0);
                 vec4 one = afValue(1.0);
-                return afProduct(one - afWindow(X, 0.95, 1.45), one - afWindow(Y, 0.55, 1.15),
+                return afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.55, 1.15),
                     afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));
             }
             void placePelvisOnBack(inout vec3 p, inout vec3 n) {

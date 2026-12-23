@@ -88,10 +88,10 @@ class BlossomSkinDetailShaderTest {
     fun onHerBackTheAllFoursPelvisIsKeptOverHerPelvisAndTippedBackDown() {
         val vs = VulvaGlTextureView.VERTEX_SHADER
         // The share of the all-fours move kept on her back, the same windows as AllFoursPelvis.onBackKeep.
-        assertTrue(vs.contains("return afProduct(one - afWindow(X, 0.95, 1.45), one - afWindow(Y, 0.55, 1.15),"))
+        assertTrue(vs.contains("return afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.55, 1.15),"))
         assertTrue(vs.contains("afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));"))
-        assertEquals(0.95f, AllFoursPelvis.KEEP_X_FULL)
-        assertEquals(1.45f, AllFoursPelvis.KEEP_X_NONE)
+        assertEquals(0.50f, AllFoursPelvis.KEEP_X_FULL)
+        assertEquals(1.10f, AllFoursPelvis.KEEP_X_NONE)
         assertEquals(0.55f, AllFoursPelvis.KEEP_HEAD_FULL)
         assertEquals(1.15f, AllFoursPelvis.KEEP_HEAD_NONE)
         assertEquals(-2.3f, AllFoursPelvis.KEEP_FEET_NONE)

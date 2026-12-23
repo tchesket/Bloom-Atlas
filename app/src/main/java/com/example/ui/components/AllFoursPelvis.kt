@@ -46,8 +46,10 @@ internal object AllFoursPelvis {
     /** How far the waist is drawn in on all fours, at its narrowest (the shader's alignPelvis repeats it). */
     const val WAIST_IN = 0.08f
 
-    const val KEEP_X_FULL = 0.95f
-    const val KEEP_X_NONE = 1.45f
+    // Full over the vulva and outer lips only: further out the all-fours inner-thigh contour (shaped for kneeling)
+    // read as ridges down her thighs.
+    const val KEEP_X_FULL = 0.50f
+    const val KEEP_X_NONE = 1.10f
     const val KEEP_HEAD_FULL = 0.55f
     const val KEEP_HEAD_NONE = 1.15f
     const val KEEP_FEET_NONE = -2.3f
