@@ -28,6 +28,15 @@ internal object PelvisJoint {
     const val PIVOT_Y = -0.82f + 0.92f * T
     const val PIVOT_Z = -0.94f + 1.14f * T
 
+    /**
+     * The joint's one hip centre (per side, at +-[HIP_AX]): her leg rig swings the thighs about it (the full-front-thigh
+     * hip), and the joint's pelvis carries it, so the hip the legs hang from and the hip the pelvis turns with are the
+     * same point. The skinning pivot ([BlossomSdfBodyBuilder.HIP_PIVOT_Y]) is a separate thing and stays.
+     */
+    const val HIP_AX = BlossomSdfBodyBuilder.HIP_FULL_FRONT_AX
+    const val HIP_Y = BlossomSdfBodyBuilder.HIP_FULL_FRONT_Y
+    const val HIP_Z = BlossomSdfBodyBuilder.HIP_FULL_FRONT_Z
+
     /** Full share within [X_FULL] of the midline, none past [X_NONE]. */
     const val X_FULL = 0.50f
     const val X_NONE = 1.10f

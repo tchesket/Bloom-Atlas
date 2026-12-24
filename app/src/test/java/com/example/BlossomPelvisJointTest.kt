@@ -218,6 +218,24 @@ class BlossomPelvisJointTest {
         }
     }
 
+    @Test
+    fun theJointHasOneHipAndLeavesHerLegsOnHerBackAsTheyAre() {
+        // One hip centre: the one her leg rig swings the thighs about (full-front thigh, the app's default).
+        assertEquals(0.94f, PelvisJoint.HIP_AX, 1e-6f)
+        assertEquals(0.72f, PelvisJoint.HIP_Y, 1e-6f)
+        assertEquals(-0.20f, PelvisJoint.HIP_Z, 1e-6f)
+        assertEquals(com.example.ui.components.BlossomLegIkRig.HIP_FULL_AX, PelvisJoint.HIP_AX, 0f)
+        assertEquals(com.example.ui.components.BlossomLegIkRig.HIP_FULL_Y, PelvisJoint.HIP_Y, 0f)
+        assertEquals(com.example.ui.components.BlossomLegIkRig.HIP_FULL_Z, PelvisJoint.HIP_Z, 0f)
+        // On her back the joint only turns what is drawn: her leg rig poses her legs exactly as without it.
+        for ((name, s) in listOf("at rest" to off) + legPoses) {
+            val a = VulvaAnatomySceneMesh().also { it.update(s, includeLithotomyBody = true) }.blossomBodyMesh
+            val b = VulvaAnatomySceneMesh().also { it.update(joint(s), includeLithotomyBody = true) }.blossomBodyMesh
+            assertEquals(a.vertexCount, b.vertexCount)
+            for (i in 0 until a.vertexCount * st) assertEquals("$name: leg pose unchanged", a.vertexData[i], b.vertexData[i], 0f)
+        }
+    }
+
     /** The triangle's smallest height (twice its area over its longest edge). */
     private fun height(v: FloatArray, a: Int, b: Int, c: Int): Float {
         fun len(i: Int, k: Int): Float {
