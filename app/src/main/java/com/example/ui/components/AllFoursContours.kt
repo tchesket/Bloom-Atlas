@@ -24,16 +24,10 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
         return t * t * (3f - 2f * t)
     }
 
-    /**
-     * With [pelvisJoint] her legs are posed in her pelvis's frame ([PelvisJoint]): the knee clamp and the thigh
-     * smoothing use the table carried back into that frame; the back keeps the all-fours basis.
-     */
-    fun smoothUpload(pelvisJoint: Boolean = false) {
+    fun smoothUpload() {
         val data = mesh.vertexBuffer
         val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
         val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
-        val cj = if (pelvisJoint) PelvisJoint.tableFwdY else c
-        val sj = if (pelvisJoint) -PelvisJoint.tableFwdZ else s
         for (v in 0 until mesh.vertexCount) {
             for (j in 0..5) scratch[v * 6 + j] = data[v * stride + j]
         }
@@ -42,26 +36,16 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
             val ax = abs(scratch[i])
             val d = -c * scratch[i+1] + s * scratch[i+2]
             val h = -s * scratch[i+1] - c * scratch[i+2]
-            val dj = -cj * scratch[i+1] + sj * scratch[i+2]
-            val hj = -sj * scratch[i+1] - cj * scratch[i+2]
             // Final contour relief can displace a grounded knee past the pad.
             // The arms use their own tilted support plane in torso coordinates.
-            if (dj > -0.5f && hj < -3f) {
-                if (pelvisJoint) {
-                    val p = floatArrayOf(scratch[i+1], scratch[i+2])
-                    PelvisJoint.keepAboveTable(p, 0, 1, 0.004f)
-                    if (p[0] != scratch[i+1] || p[1] != scratch[i+2]) {
-                        data.put(v * stride + 1, p[0]); data.put(v * stride + 2, p[1])
-                    }
-                } else {
-                    val limit = BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1]) - 0.004f
-                    if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
-                }
+            if (d > -0.5f && h < -3f) {
+                val limit = BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1]) - 0.004f
+                if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
             }
-            val window = ramp((2.6f - ax) * 2f)
-            val back = ramp((h - 0.38f) * 2f) * ramp((d + 3.8f) * 1.5f) * ramp((h + 2.65f) * 2f) * ramp((2.6f - d) * 2f)
-            val thigh = ramp((ax - 0.46f) * 4f) * ramp((dj + 1.9f) * 2f) * ramp((hj + 2.65f) * 2f) * ramp((2.6f - dj) * 2f)
-            val w = maxOf(back, thigh) * window
+            val back = ramp((h - 0.38f) * 2f) * ramp((d + 3.8f) * 1.5f)
+            val thigh = ramp((ax - 0.46f) * 4f) * ramp((d + 1.9f) * 2f)
+            val w = maxOf(back, thigh) * ramp((2.6f - ax) * 2f) *
+                ramp((h + 2.65f) * 2f) * ramp((2.6f - d) * 2f)
             val count = starts[v+1] - starts[v]
             if (w == 0f || count < 3) continue
             var nx = 0f

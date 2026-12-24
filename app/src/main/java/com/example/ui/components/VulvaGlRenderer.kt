@@ -246,7 +246,7 @@ class VulvaGlTextureView(
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
         val uOnBackTiltLoc = GLES20.glGetUniformLocation(programId, "uOnBackTilt")
         val uJointLoc = GLES20.glGetUniformLocation(programId, "uJoint")
-        val uJointArchLoc = GLES20.glGetUniformLocation(programId, "uJointArch")
+        val uAfTrunkLoc = GLES20.glGetUniformLocation(programId, "uAfTrunk")
         val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
@@ -1232,6 +1232,9 @@ class VulvaGlTextureView(
                 else GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
             }
             if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
+            // The pelvis joint on all fours: the approved pelvis and legs, her trunk bent along its length.
+            if (h.uAfTrunkLoc >= 0) GLES20.glUniform1f(h.uAfTrunkLoc,
+                if (legsMode && currentDeform.allFoursMode && currentDeform.vulvaRealism.pelvisJoint) 1f else 0f)
             // On all fours she arches her back and tips her pelvis up; lying on her back she does not, so the
             // all-fours pelvis tips back down by that arch about her hips ([AllFoursPelvis.archOutY]).
             if (h.uAfBackLoc >= 0) GLES20.glUniform4f(h.uAfBackLoc, if (afPlacedOnBack) AllFoursPelvis.ARCH_OUT else 0f,
@@ -1239,7 +1242,6 @@ class VulvaGlTextureView(
             // Sitting partly up on her back ([SitUpBend]): the shaders bend where she is drawn.
             if (h.uSitUpLoc >= 0) GLES20.glUniform4f(h.uSitUpLoc, if (legsMode) SitUpBend.angle(currentDeform) else 0f,
                 SitUpBend.Y0, SitUpBend.LENGTH, SitUpBend.PIVOT_Z)
-
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
@@ -1684,7 +1686,6 @@ class VulvaGlTextureView(
         var lastAfWarp = -1
         var lastOnBackTilt = -1
         var lastJoint = -1
-        var lastJointArch = -1
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
@@ -1720,7 +1721,6 @@ class VulvaGlTextureView(
             lastAfWarp = -1
             lastOnBackTilt = -1
             lastJoint = -1
-            lastJointArch = -1
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
@@ -1816,9 +1816,8 @@ class VulvaGlTextureView(
         val onBackTiltOn = legsMode && OnBackTilt.examAngle(currentDeform)
         // The Beta Lab all-fours placement on her back: the all-fours pelvis warp on the vulva, perineum and canal.
         val afOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
-        // The Beta Lab pelvis joint ([PelvisJoint]): her pelvis turns as one piece; on all fours her back arches too.
+        // The Beta Lab pelvis joint on her back ([PelvisJoint]): her pelvis turns as one piece toward her feet.
         val jointOn = legsMode && OnBackTilt.pelvisJoint(currentDeform)
-        val jointAllFours = legsMode && currentDeform.allFoursMode && currentDeform.vulvaRealism.pelvisJoint
         // Sitting up, whatever reaches above her hips is drawn bent up with her, off its unposed bounds.
         val sitUpOn = legsMode && SitUpBend.angle(currentDeform) > 0f
 
@@ -1855,16 +1854,15 @@ class VulvaGlTextureView(
                 }
                 // With the pelvis joint on, her pelvis turns as one piece; the canal turns rigidly with it.
                 val joint = when {
-                    !jointOn && !jointAllFours -> 0
+                    !jointOn -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
                         glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
-                        glMesh === mesh.creampieFilmMesh -> if (jointAllFours) 3 else 1
+                        glMesh === mesh.creampieFilmMesh -> 1
                     else -> 0
                 }
                 // A deformed mesh can extend beyond its unposed bounding box.
-                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && !jointAllFours &&
-                    !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
+                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
                     !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)
                 ) {
                     continue
@@ -1909,18 +1907,6 @@ class VulvaGlTextureView(
                     GLES20.glUniform4f(h.uJointLoc, PelvisJoint.ANGLE, PelvisJoint.PIVOT_Y, PelvisJoint.PIVOT_Z,
                         joint.toFloat())
                     lastJoint = joint
-                }
-                // On all fours with the joint her back arches ([PelvisJoint.arch]): whatever is held in her rest frame
-                // arches with her. The table, and what the CPU already places in the arched pose (the plug, the canal
-                // toys, the speculum, the urine stream and the creampie in flight), do not.
-                val jointArch = if (jointAllFours && when (materialType) {
-                        1f, 8f, 10f, 11f, 12f -> false
-                        13f -> glMesh === mesh.creampieFilmMesh
-                        else -> true
-                    }) 1 else 0
-                if (h.uJointArchLoc >= 0 && lastJointArch != jointArch) {
-                    GLES20.glUniform1f(h.uJointArchLoc, if (jointArch == 1) PelvisJoint.ARCH else 0f)
-                    lastJointArch = jointArch
                 }
                 if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
                     GLES20.glUniform1f(h.uMaterialTypeLoc, materialType)
@@ -3579,11 +3565,10 @@ class VulvaGlTextureView(
             uniform float uAfTurnLight;
             // On her back with the all-fours placement: x the arch taken out (rad), yz the hip pivot it turns about.
             uniform vec4 uAfBack;
-            // Beta Lab pelvis joint (PelvisJoint): angle, pivot y, pivot z, mode (1 skin on her back, 2 rigid canal,
-            // 3 skin on all fours).
+            // Beta Lab pelvis joint on her back (PelvisJoint): angle, pivot y, pivot z, mode (1 skin, 2 rigid canal).
             uniform vec4 uJoint;
-            // Beta Lab pelvis joint on all fours: how far her back arches (PelvisJoint.ARCH), 0 off.
-            uniform float uJointArch;
+            // Beta Lab pelvis joint on all fours: 1 blends her trunk toward her spine bent along its length.
+            uniform float uAfTrunk;
             // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
             uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
@@ -3605,7 +3590,7 @@ class VulvaGlTextureView(
             // is drawn bends: she is shaded in her unbent frame.
             vec3 sitUpBend(vec3 p) {
                 float s = p.y - uSitUp.y;
-                if (abs(uSitUp.x) < 1e-6 || s <= 0.0) return p;
+                if (uSitUp.x <= 0.0 || s <= 0.0) return p;
                 float sa = min(s, uSitUp.z);
                 float phi = uSitUp.x * sa / uSitUp.z;
                 float e = s - sa;
@@ -3614,38 +3599,9 @@ class VulvaGlTextureView(
                 float sn = sin(phi);
                 float hf = 0.5 * phi;
                 // The neutral line runs round a circle: sa sinc(phi) across, sa (1 - cos phi) / phi up.
-                float sincPhi = abs(phi) > 1e-4 ? sn / phi : 1.0;
-                float sincHf = abs(hf) > 1e-4 ? sin(hf) / hf : 1.0;
+                float sincPhi = phi > 1e-4 ? sn / phi : 1.0;
+                float sincHf = hf > 1e-4 ? sin(hf) / hf : 1.0;
                 return vec3(p.x, uSitUp.y + sa * sincPhi - h * sn + e * c, uSitUp.w + sa * sin(hf) * sincHf + h * c + e * sn);
-            }
-
-            // Beta Lab pelvis joint on all fours (PelvisJoint.arch mirrors this): her back arches. Everything below her
-            // waist turns up as one piece along the sit-up's arc bent the other way, by uJointArch; her chest's turn
-            // is backed out, so her chest, arms and head stay where they are. A point takes its place along the arc
-            // from where it rests (her legs stay with her pelvis however they are posed), except that what is posed
-            // up by her chest (her arms) rides with her chest.
-            void archJoint(inout vec3 p, inout vec3 n) {
-                float by = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5) ? aBodyBindHole.y * 1.02 - 0.06 : p.y;
-                float ay = p.y > 3.0 ? p.y : min(p.y, by);
-                float th = uJointArch;
-                float sa = clamp(ay - uSitUp.y, 0.0, uSitUp.z);
-                float phi = th * sa / uSitUp.z;
-                float e = p.y - uSitUp.y - sa;
-                float h = p.z - uSitUp.w;
-                float c = cos(phi), sn = sin(phi), hf = 0.5 * phi;
-                float sincPhi = abs(phi) > 1e-4 ? sn / phi : 1.0;
-                float sincHf = abs(hf) > 1e-4 ? sin(hf) / hf : 1.0;
-                float y1 = uSitUp.y + sa * sincPhi - h * sn + e * c;
-                float z1 = uSitUp.w + sa * sin(hf) * sincHf + h * c + e * sn;
-                float ct = cos(th), st = sin(th), ht = 0.5 * th;
-                float sincT = abs(th) > 1e-4 ? st / th : 1.0;
-                float sincHt = abs(ht) > 1e-4 ? sin(ht) / ht : 1.0;
-                float ey = y1 - (uSitUp.y + uSitUp.z * sincT);
-                float ez = z1 - (uSitUp.w + uSitUp.z * sin(ht) * sincHt);
-                p.y = uSitUp.y + uSitUp.z + ct * ey + st * ez;
-                p.z = uSitUp.w - st * ey + ct * ez;
-                float r = phi - th;
-                n.yz = vec2(cos(r) * n.y - sin(r) * n.z, sin(r) * n.y + cos(r) * n.z);
             }
 
             float mattressZ(float y) {
@@ -3750,7 +3706,7 @@ class VulvaGlTextureView(
             void turnPelvisJoint(inout vec3 p, inout vec3 n) {
                 float th = uJoint.x;
                 vec2 pivot = uJoint.yz;
-                if (uJoint.w > 1.5 && uJoint.w < 2.5) {
+                if (uJoint.w > 1.5) {
                     float c = cos(th), s = sin(th);
                     vec2 d = p.yz - pivot;
                     p.yz = pivot + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
@@ -3782,8 +3738,7 @@ class VulvaGlTextureView(
                 }
                 if (a.x <= 0.0) return;
                 vTiltA = a.x;
-                // Lying on her back (mode 1) nothing turns down through the table top; on all fours no table is there.
-                float floorZ = uJoint.w < 1.5 ? min(p.z, -1.14) : -1e6;
+                float floorZ = min(p.z, -1.14);
                 bool onTable = p.z >= -1.14;
                 float c = cos(a.x), s = sin(a.x);
                 vec4 C = vec4(c, -s*a.yzw);
@@ -4048,6 +4003,64 @@ class VulvaGlTextureView(
                 vTiltA = atan(cy.z - cz.y, cy.y + cz.z);
             }
 
+            // One Gauss-Legendre step of the spine's integral (PelvisJoint.spine): from t up to her chest.
+            void trunkStep(float x, float wgt, float t, float hf, inout vec2 c) {
+                float u = t + hf * (x + 1.0);
+                float r = -0.5235988 * (u * u * (3.0 - 2.0 * u) - 1.0);
+                c -= 1.92 * hf * wgt * vec2(cos(r), sin(r));
+            }
+
+            // Beta Lab pelvis joint on all fours (PelvisJoint.allFoursTrunk mirrors this): her pelvis and legs stay
+            // exactly as the approved all-fours shape (alignPelvis); her trunk is blended toward her spine bent along
+            // its length (30 degrees from her chest to her waist, the spine keeping its length); her chest, arms and
+            // head stay where they are. The blend is read from where a point rests (her body's bind position). The
+            // normal takes the blend's exact Jacobian; the approved shading touches stay where the approved shape does.
+            void trunkBlend(inout vec3 p, inout vec3 n) {
+                if (p.y > 3.0) return;
+                vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
+                    ? vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z) : p;
+                vec3 p0 = p;
+                vec3 n0 = n;
+                alignPelvis(p, n);
+                vec2 g = pelvicRamp(b.z, -0.7, 0.7);
+                vec2 s1 = pelvicRamp(b.y, -0.29, 2.72);
+                vec2 s2 = pelvicRamp(b.y, 0.05, 2.73);
+                float w = (1.0 - g.x) * s1.x + g.x * s2.x;
+                if (w <= 0.0) return;
+                float wy = (1.0 - g.x) * s1.y + g.x * s2.y;
+                float wz = g.y * (s2.x - s1.x);
+                float tt = (min(p0.y, b.y) - 1.08) / 1.92;
+                float t = clamp(tt, 0.0, 1.0);
+                float e = p0.y - 1.08 - t * 1.92;
+                float h = p0.z + 0.25;
+                float hf = 0.5 * (1.0 - t);
+                vec2 c = vec2(3.0, -0.25);
+                trunkStep(-0.9324695, 0.1713245, t, hf, c);
+                trunkStep(-0.6612094, 0.3607616, t, hf, c);
+                trunkStep(-0.2386192, 0.4679139, t, hf, c);
+                trunkStep(0.2386192, 0.4679139, t, hf, c);
+                trunkStep(0.6612094, 0.3607616, t, hf, c);
+                trunkStep(0.9324695, 0.1713245, t, hf, c);
+                float r = -0.5235988 * (t * t * (3.0 - 2.0 * t) - 1.0);
+                float cr = cos(r), sr = sin(r);
+                vec3 a = vec3(p0.x, c.x + cr * e - sr * h, c.y + sr * e + cr * h);
+                // The bent spine's Jacobian, the point and its rest position moving together.
+                vec3 ax = vec3(1.0, 0.0, 0.0);
+                vec3 ay = vec3(0.0, cr, sr);
+                vec3 az = vec3(0.0, -sr, cr);
+                if (tt > 0.0 && tt < 1.0) {
+                    float dr = -0.5235988 * 6.0 * t * (1.0 - t) / 1.92;
+                    ay += dr * vec3(0.0, -sr * e - cr * h, cr * e - sr * h);
+                }
+                vec3 d = a - p;
+                vec3 jx = (1.0 - w) * afJx + w * ax;
+                vec3 jy = (1.0 - w) * afJy + w * ay + d * wy;
+                vec3 jz = (1.0 - w) * afJz + w * az + d * wz;
+                vec3 nb = normalize(n0.x * cross(jy, jz) + n0.y * cross(jz, jx) + n0.z * cross(jx, jy));
+                n = normalize(nb + (1.0 - w) * (n - afNRaw));
+                p += w * d;
+            }
+
             // Angle varies along the table. Apply the inverse transpose of the
             // bend Jacobian to normals so the blend regions shade continuously.
             // rigid lifts part of the ramp as one piece: 1 on her skull and face.
@@ -4160,12 +4173,11 @@ class VulvaGlTextureView(
 
                 vRestNormal = nrm;
                 vTiltA = 0.0;
-                // With the pelvis joint on all fours its own pelvis replaces the all-fours pelvis warp (the support
-                // bends below still run).
-                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5 && uJoint.w < 0.5) {
+                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) {
                     // uAfTurnLight is on only for the all-fours placement on her back: her skin takes the
                     // pelvis alone; the canal keeps its rigid mount.
                     if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);
+                    else if (uAfTrunk > 0.5 && uAfWarp.w < 1.5) trunkBlend(pos, nrm);
                     else {
                         alignPelvis(pos, nrm);
                         if (uAfTurnLight > 0.5) {
@@ -4205,7 +4217,6 @@ class VulvaGlTextureView(
                     pos.yz = basis*p;
                     nrm = normalize(vec3(nrm.x, basis*n));
                 }
-                if (uJointArch != 0.0) archJoint(pos, nrm);
                 vec4 worldPos = uModel * vec4(pos, 1.0);
                 vWorldPos = worldPos.xyz;
                 vRestPos = (uModel * (uInvHeadMatrix * vec4(aPos, 1.0))).xyz;

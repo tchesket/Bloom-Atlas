@@ -44,16 +44,10 @@ internal object SitUpBend {
     private fun sinc(x: Double): Double = if (abs(x) < 1e-4) 1.0 - x * x / 6.0 else sin(x) / x
 
     /** Where the rest point (x, [y], [z]) is drawn when she sits up by [angle]: written to [out] as x, y, z. */
-    fun bend(x: Float, y: Float, z: Float, angle: Float, out: FloatArray) = bendAt(x, y, z, y, angle, out)
-
-    /**
-     * [bend] with the point's place along the arc read at height [arcY] instead of its own y: the point is carried with
-     * the arc's frame there. A negative [angle] bends the other way (her back arching on all fours, [PelvisJoint]).
-     */
-    fun bendAt(x: Float, y: Float, z: Float, arcY: Float, angle: Float, out: FloatArray) {
+    fun bend(x: Float, y: Float, z: Float, angle: Float, out: FloatArray) {
         out[0] = x
-        val s = (arcY - Y0).toDouble()
-        if (abs(angle) < 1e-6f || s <= 0.0) {
+        val s = (y - Y0).toDouble()
+        if (angle <= 0f || s <= 0.0) {
             out[1] = y; out[2] = z
             return
         }
@@ -61,7 +55,7 @@ internal object SitUpBend {
         val l = LENGTH.toDouble()
         val sa = if (s < l) s else l
         val phi = th * sa / l
-        val e = (y - Y0).toDouble() - sa
+        val e = s - sa
         val h = (z - PIVOT_Z).toDouble()
         val c = cos(phi)
         val sn = sin(phi)
@@ -79,7 +73,7 @@ internal object SitUpBend {
      */
     fun upper(x: Float, y: Float, z: Float, angle: Float, out: FloatArray) {
         out[0] = x
-        if (abs(angle) < 1e-6f) {
+        if (angle <= 0f) {
             out[1] = y; out[2] = z
             return
         }
@@ -94,7 +88,7 @@ internal object SitUpBend {
         out[2] = (PIVOT_Z + l * sin(half) * sinc(half) + h * c + e * sn).toFloat()
     }
 
-    /** The rest point that [bend] draws at (x, [qy], [qz]), written to [out]. For a sit-up (a positive angle) only. */
+    /** The rest point that [bend] draws at (x, [qy], [qz]), written to [out]. */
     fun unbend(x: Float, qy: Float, qz: Float, angle: Float, out: FloatArray) {
         out[0] = x
         if (angle <= 0f || qy <= Y0) {
@@ -149,7 +143,7 @@ internal object SitUpBend {
     /** The rest point [upper] carries to where the bend draws (x, [qy], [qz]): the inverse of [upper]. */
     fun upperInverse(x: Float, qy: Float, qz: Float, angle: Float, out: FloatArray) {
         out[0] = x
-        if (abs(angle) < 1e-6f) {
+        if (angle <= 0f) {
             out[1] = qy; out[2] = qz
             return
         }

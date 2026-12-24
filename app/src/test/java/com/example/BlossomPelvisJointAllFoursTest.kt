@@ -13,159 +13,250 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
-import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Beta Lab "Pelvis joint" on all fours ([PelvisJoint.allFours]): her pelvis turns as on her back (no table under it
- * here), then her back arches: everything below her waist turns up as one piece along the sit-up's arc bent the other
- * way ([PelvisJoint.ARCH]); her chest, arms and head stay where they are.
+ * Beta Lab "Pelvis joint" on all fours ([PelvisJoint.allFoursTrunk]): her pelvis and legs stay exactly as the approved
+ * all-fours shape ([AllFoursPelvis.surface]); only her trunk changes, blended toward her spine bent along its length;
+ * her chest, arms and head stay where they are.
  */
 class BlossomPelvisJointAllFoursTest {
 
-    private val off = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
-    private fun joint(s: VulvaDeformationState) = s.copy(vulvaRealism = s.vulvaRealism.copy(pelvisJoint = true))
+    private val af = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true), allFoursMode = true)
+    private val poses = listOf(
+        "narrow" to af.copy(leftLegSpread = -0.38f, rightLegSpread = -0.38f),
+        "neutral" to af,
+        "wide" to af.copy(leftLegSpread = 0.55f, rightLegSpread = 0.55f),
+        "tucked toes" to af.copy(toesTucked = true)
+    )
 
-    /** Her body on all fours: rest (bind) and posed positions, her pelvis turned (N), then arched too (P after N). */
-    private class Posed(val bind: FloatArray, val posed: FloatArray, val turned: FloatArray, val arched: FloatArray) {
+    /** One mesh on all fours: rest (bind) and posed positions, the approved shape and the joint's, and its triangles. */
+    private class Drawn(val bind: FloatArray, val posed: FloatArray, val approved: FloatArray, val joint: FloatArray,
+                        val tris: IntArray) {
         val count get() = bind.size / 3
-        fun moved(i: Int): Float {
-            val dx = arched[3*i] - turned[3*i]; val dy = arched[3*i+1] - turned[3*i+1]; val dz = arched[3*i+2] - turned[3*i+2]
+        fun gap(i: Int): Float {
+            val dx = joint[3*i] - approved[3*i]; val dy = joint[3*i+1] - approved[3*i+1]; val dz = joint[3*i+2] - approved[3*i+2]
             return sqrt(dx*dx + dy*dy + dz*dz)
         }
     }
 
-    private fun posed(s: VulvaDeformationState): Posed {
+    private fun drawn(s: VulvaDeformationState): Pair<Drawn, Drawn> {
         val scene = VulvaAnatomySceneMesh()
-        scene.update(joint(s).copy(allFoursMode = true), includeLithotomyBody = true)
-        val body = scene.blossomBodyMesh
+        scene.update(s, includeLithotomyBody = true)
         val hole = scene.blossomBodyBindHoleData
-        val n = body.vertexCount
-        val bind = FloatArray(3*n); val p = FloatArray(3*n); val q = FloatArray(3*n); val r = FloatArray(3*n)
-        for (i in 0 until n) {
-            val bx = hole[4*i] * BlossomSdfBodyBuilder.PATCH_RX
-            val by = hole[4*i+1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y
-            val bz = hole[4*i+2]
-            val x = body.vertexData[i*st]; val y = body.vertexData[i*st+1]; val z = body.vertexData[i*st+2]
-            val nOnly = nTurn(x, y, z, bx, by, bz)
-            val arched = PelvisJoint.arch(nOnly[0], nOnly[1], nOnly[2], PelvisJoint.archAt(nOnly[1], by))
-            assertArrayEquals(arched, PelvisJoint.allFours(x, y, z, bx, by, bz), 1e-5f)
-            bind[3*i] = bx; bind[3*i+1] = by; bind[3*i+2] = bz
-            p[3*i] = x; p[3*i+1] = y; p[3*i+2] = z
-            for (k in 0..2) { q[3*i+k] = nOnly[k]; r[3*i+k] = arched[k] }
-        }
-        return Posed(bind, p, q, r)
-    }
-
-    /** The joint's pelvis turn with no table under her (on all fours). */
-    private fun nTurn(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
-        val a = PelvisJoint.angle(bx, by, bz)
-        if (a <= 0f) return floatArrayOf(x, y, z)
-        val c = kotlin.math.cos(a); val s = kotlin.math.sin(a)
-        val dy = y - PelvisJoint.PIVOT_Y; val dz = z - PelvisJoint.PIVOT_Z
-        return floatArrayOf(x, PelvisJoint.PIVOT_Y + c*dy - s*dz, PelvisJoint.PIVOT_Z + s*dy + c*dz)
-    }
-
-    @Test
-    fun herBackArchesFifteenDegreesAndOnlyBelowHerWaistMoves() {
-        assertEquals(-15.0, Math.toDegrees(PelvisJoint.ARCH.toDouble()), 1e-4)
-        // Her chest and anything posed up by it stay put.
-        for (pt in listOf(floatArrayOf(0f, 4.0f, 0f), floatArrayOf(1.2f, 3.6f, -0.5f), floatArrayOf(0f, 5.5f, 0.3f))) {
-            assertArrayEquals(pt, PelvisJoint.arch(pt[0], pt[1], pt[2], pt[1]), 1e-5f)
-        }
-        // Below the arc her body turns as one piece by 15 degrees, up toward her chest's side.
-        val a = PelvisJoint.arch(0f, 0.30f, 0.10f, 0.30f)
-        val b = PelvisJoint.arch(0f, -0.78f, -0.42f, -0.78f)
-        val before = atan2(0.10 - (-0.42), 0.30 - (-0.78))
-        val after = atan2((a[2] - b[2]).toDouble(), (a[1] - b[1]).toDouble())
-        assertEquals(15.0, Math.toDegrees(after - before), 1e-3)
-        // Her legs keep the lower body's frame however high they are posed: a knee posed at height 1.1 that rests at
-        // -3 moves exactly as a point below the arc does.
-        val knee = PelvisJoint.arch(1f, 1.1f, 3.7f, PelvisJoint.archAt(1.1f, -3f))
-        val belowArc = PelvisJoint.arch(1f, 1.1f, 3.7f, 0f)
-        assertArrayEquals(belowArc, knee, 1e-6f)
-    }
-
-    @Test
-    fun theArchAloneBarelyStretchesHerBellyOrSquashesHerBack() {
-        // Stage 3's gate: the arch on its own (after the pelvis turn) stretches her belly at most 1.15x and squashes
-        // her back to no less than 0.85x along her midline.
-        val d = posed(off)
-        val belly = midlineStretch(d, front = true)
-        val back = midlineStretch(d, front = false)
-        assertTrue("belly stretch ${belly.second}", belly.second <= 1.15f)
-        assertTrue("back squash ${back.first}", back.first >= 0.85f)
-    }
-
-    /** Over windows of 0.2 along her midline (rest y -0.5 to 3.6): the smallest and largest ratio of arched to turned length. */
-    private fun midlineStretch(d: Posed, front: Boolean): Pair<Float, Float> {
-        val bins = HashMap<Int, Int>()
-        for (i in 0 until d.count) {
-            val x = abs(d.turned[3*i]); val z = d.turned[3*i+2]
-            if (x >= 0.06f || (front && z <= -0.45f) || (!front && z >= -0.75f)) continue
-            val b = floor((d.turned[3*i+1] + 0.6f) / 0.05f).toInt()
-            val cur = bins[b]
-            if (cur == null || (front && z > d.turned[3*cur+2]) || (!front && z < d.turned[3*cur+2])) bins[b] = i
-        }
-        val keys = bins.keys.sorted()
-        var lo = Float.MAX_VALUE; var hi = 0f
-        fun seg(a: FloatArray, i: Int, j: Int): Float {
-            val dy = a[3*j+1] - a[3*i+1]; val dz = a[3*j+2] - a[3*i+2]
-            return sqrt(dy*dy + dz*dz)
-        }
-        for (w in 0 until keys.size - 4) {
-            val y0 = keys[w] * 0.05f - 0.6f
-            if (y0 < -0.5f || y0 > 3.6f) continue
-            var lt = 0f; var la = 0f
-            for (k in w until w + 4) {
-                val i = bins[keys[k]]!!; val j = bins[keys[k+1]]!!
-                lt += seg(d.turned, i, j); la += seg(d.arched, i, j)
+        fun of(mesh: DynamicGlMesh, body: Boolean): Drawn {
+            val n = mesh.vertexCount
+            val b = FloatArray(3*n); val p = FloatArray(3*n); val o = FloatArray(3*n); val j = FloatArray(3*n)
+            for (i in 0 until n) {
+                val x = mesh.vertexData[i*st]; val y = mesh.vertexData[i*st+1]; val z = mesh.vertexData[i*st+2]
+                val bx = if (body) hole[4*i] * BlossomSdfBodyBuilder.PATCH_RX else x
+                val by = if (body) hole[4*i+1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y else y
+                val bz = if (body) hole[4*i+2] else z
+                val a = AllFoursPelvis.surface(x, y, z, s.leftLegSpread, s.rightLegSpread)
+                val t = PelvisJoint.allFoursTrunk(x, y, z, bx, by, bz, s.leftLegSpread, s.rightLegSpread)
+                for (k in 0..2) {
+                    b[3*i+k] = floatArrayOf(bx, by, bz)[k]; p[3*i+k] = floatArrayOf(x, y, z)[k]; o[3*i+k] = a[k]; j[3*i+k] = t[k]
+                }
             }
-            if (lt < 1e-4f) continue
-            lo = min(lo, la / lt); hi = max(hi, la / lt)
+            val ints = mesh.intIndexBuffer
+            val tris = IntArray(mesh.indexCount) { k -> if (mesh.usesIntIndices) ints!!.get(k) else mesh.indexBuffer.get(k).toInt() and 0xFFFF }
+            return Drawn(b, p, o, j, tris)
         }
-        return Pair(lo, hi)
+        return Pair(of(scene.blossomBodyMesh, true), of(scene.blossomVulvaPatchMesh, false))
     }
 
     @Test
-    fun herChestArmsAndHeadStayPutOnAllFours() {
-        val d = posed(off)
-        var arms = 0
+    fun withTheSwitchOffAllFoursIsTheApprovedShape() {
+        val off = af.copy(vulvaRealism = VulvaRealism.DEFAULT, leftLegSpread = 0.3f, rightLegSpread = -0.1f)
+        for (pt in listOf(floatArrayOf(0f, -0.21f, -0.10f), floatArrayOf(0.4f, 1.5f, -0.9f), floatArrayOf(0f, 2.5f, 0.6f))) {
+            assertArrayEquals(AllFoursPelvis.surface(pt[0], pt[1], pt[2], 0.3f, -0.1f),
+                PelvisJoint.allFoursSurface(off, pt[0], pt[1], pt[2]), 0f)
+        }
+    }
+
+    @Test
+    fun herPelvisAndLegsStayAsApprovedAndHerChestArmsAndHeadStayPut() {
+        for ((name, s) in poses) {
+            val body = drawn(s).first
+            var legs = 0; var below = 0f; var chest = 0
+            for (i in 0 until body.count) {
+                val by = body.bind[3*i+1]
+                val posedFar = abs(body.posed[3*i+1] - by) + abs(body.posed[3*i+2] - body.bind[3*i+2]) > 0.1f
+                if (by < -0.29f && posedFar) {
+                    legs++
+                    assertEquals("$name: leg vertex $i is the approved one", 0f, body.gap(i), 0f)
+                }
+                if (by < 0f) below = max(below, body.gap(i))
+                if (body.posed[3*i+1] > PelvisJoint.TRUNK_CHEST_Y) {
+                    chest++
+                    for (k in 0..2) assertEquals("$name: chest, arm or head vertex $i stays", body.posed[3*i+k], body.joint[3*i+k], 0f)
+                }
+            }
+            assertTrue("$name: legs checked ($legs)", legs > 1000)
+            assertTrue("$name: chest, arms and head checked ($chest)", chest > 1000)
+            assertTrue("$name: skin below rest height 0 moves $below from the approved shape", below <= 0.03f)
+        }
+    }
+
+    @Test
+    fun herSpineKeepsItsLengthAndHerChestStaysPut() {
+        // Points on the spine (offset 0 from it) spaced along it stay that far apart, measured along the bent curve.
+        val n = 96
+        var length = 0f
+        var prev = FloatArray(3).also { PelvisJoint.spine(0f, PelvisJoint.TRUNK_Y0, PelvisJoint.TRUNK_PIVOT_Z, PelvisJoint.TRUNK_Y0, it) }
+        for (k in 1..n) {
+            val y = PelvisJoint.TRUNK_Y0 + PelvisJoint.TRUNK_LENGTH * k / n
+            val q = FloatArray(3).also { PelvisJoint.spine(0f, y, PelvisJoint.TRUNK_PIVOT_Z, y, it) }
+            length += sqrt((q[1] - prev[1]) * (q[1] - prev[1]) + (q[2] - prev[2]) * (q[2] - prev[2]))
+            prev = q
+        }
+        assertEquals(PelvisJoint.TRUNK_LENGTH, length, 2e-3f)
+        val top = FloatArray(3).also { PelvisJoint.spine(0.3f, 3.4f, -0.6f, 3.4f, it) }
+        assertArrayEquals(floatArrayOf(0.3f, 3.4f, -0.6f), top, 1e-5f)
+        assertEquals(-30.0, Math.toDegrees(PelvisJoint.TRUNK_TURN.toDouble()), 1e-4)
+    }
+
+    @Test
+    fun herBackIsLessSquashedAndHerBellyNoMoreStretchedThanApproved() {
+        val body = drawn(af).first
+        val edges = floatArrayOf(0.35f, 0.92f, 1.49f, 2.06f, 2.63f, 3.2f)
+        val backA = bands(body, body.approved, false, edges); val backJ = bands(body, body.joint, false, edges)
+        val bellyA = bands(body, body.approved, true, edges); val bellyJ = bands(body, body.joint, true, edges)
+        assertTrue("back worst ${backJ.min()} (approved ${backA.min()})", backJ.min() >= 0.55f && backJ.min() > backA.min())
+        assertTrue("belly worst ${bellyJ.max()} (approved ${bellyA.max()})", bellyJ.max() <= bellyA.max() + 0.1f)
+    }
+
+    /** Along her midline (rest |x| < 0.06), per band of rest height: drawn length over rest length. */
+    private fun bands(d: Drawn, drawnAt: FloatArray, front: Boolean, edges: FloatArray): FloatArray {
+        val pick = HashMap<Int, Int>()
         for (i in 0 until d.count) {
-            // Past the arc's top (3.25): her chest and head, and her arms, which all fours poses up by her chest.
-            if (d.posed[3*i+1] <= 3.26f) continue
-            if (d.bind[3*i+1] < 3.0f) arms++
-            assertEquals("chest, arm or head vertex $i stays put", 0f, d.moved(i), 1e-5f)
+            val x = abs(d.bind[3*i]); val z = d.bind[3*i+2]
+            if (x >= 0.06f || (front && z <= -0.45f) || (!front && z >= -0.75f)) continue
+            val b = floor(d.bind[3*i+1] / 0.05f).toInt()
+            val cur = pick[b]
+            if (cur == null || (front && z > d.bind[3*cur+2]) || (!front && z < d.bind[3*cur+2])) pick[b] = i
         }
-        assertTrue("her arms were checked ($arms vertices rest below her chest)", arms > 100)
+        val keys = pick.keys.sorted()
+        val rest = FloatArray(edges.size - 1); val drawn = FloatArray(edges.size - 1)
+        for (k in 0 until keys.size - 1) {
+            val i = pick[keys[k]]!!; val j = pick[keys[k+1]]!!
+            val mid = 0.5f * (d.bind[3*i+1] + d.bind[3*j+1])
+            val band = (0 until edges.size - 1).firstOrNull { mid >= edges[it] && mid < edges[it+1] } ?: continue
+            fun len(a: FloatArray) = sqrt((a[3*j+1] - a[3*i+1]).let { it*it } + (a[3*j+2] - a[3*i+2]).let { it*it })
+            rest[band] += len(d.bind); drawn[band] += len(drawnAt)
+        }
+        return FloatArray(rest.size) { drawn[it] / rest[it] }
     }
 
     @Test
-    fun whatSitsInTheCanalTurnsAndArchesWithHerPelvis() {
+    fun theVulvaPatchStaysOnHerSkinAndNothingTurnsOver() {
+        for ((name, s) in poses) {
+            val (body, patch) = drawn(s)
+            var worst = 0f; var seam = 0
+            val cell = 0.01f
+            fun key(x: Float, y: Float, z: Float) =
+                (floor(x/cell).toLong() * 73856093L) xor (floor(y/cell).toLong() * 19349663L) xor (floor(z/cell).toLong() * 83492791L)
+            val grid = HashMap<Long, MutableList<Int>>()
+            for (i in 0 until body.count) grid.getOrPut(key(body.posed[3*i], body.posed[3*i+1], body.posed[3*i+2])) { mutableListOf() }.add(i)
+            for (k in 0 until patch.count) {
+                var best = -1; var bd = 0.004f
+                for (gx in -1..1) for (gy in -1..1) for (gz in -1..1) {
+                    val list = grid[key(patch.posed[3*k] + gx*cell, patch.posed[3*k+1] + gy*cell, patch.posed[3*k+2] + gz*cell)] ?: continue
+                    for (i in list) {
+                        val dx = body.posed[3*i] - patch.posed[3*k]
+                        val dy = body.posed[3*i+1] - patch.posed[3*k+1]; val dz = body.posed[3*i+2] - patch.posed[3*k+2]
+                        val dd = sqrt(dx*dx + dy*dy + dz*dz)
+                        if (dd < bd) { bd = dd; best = i }
+                    }
+                }
+                if (best < 0) continue
+                seam++
+                fun sep(a: FloatArray, b: FloatArray): Float {
+                    val dx = a[3*k] - b[3*best]; val dy = a[3*k+1] - b[3*best+1]; val dz = a[3*k+2] - b[3*best+2]
+                    return sqrt(dx*dx + dy*dy + dz*dz)
+                }
+                worst = max(worst, sep(patch.joint, body.joint) - sep(patch.approved, body.approved))
+            }
+            assertTrue("$name: the seam was checked ($seam)", seam > 20)
+            assertTrue("$name: the seam opens $worst more than approved", worst < 0.001f)
+            for (d in listOf(body, patch)) {
+                var flips = 0
+                var j = 0
+                while (j + 2 < d.tris.size) {
+                    val a = d.tris[j]; val b = d.tris[j+1]; val c = d.tris[j+2]
+                    j += 3
+                    val na = normal(d.approved, a, b, c) ?: continue
+                    val nj = normal(d.joint, a, b, c) ?: continue
+                    if (na[0]*nj[0] + na[1]*nj[1] + na[2]*nj[2] < 0f) flips++
+                }
+                assertEquals("$name: triangles turned over against the approved shape", 0, flips)
+            }
+        }
+    }
+
+    private fun normal(v: FloatArray, a: Int, b: Int, c: Int): FloatArray? {
+        val ux = v[3*b] - v[3*a]; val uy = v[3*b+1] - v[3*a+1]; val uz = v[3*b+2] - v[3*a+2]
+        val wx = v[3*c] - v[3*a]; val wy = v[3*c+1] - v[3*a+1]; val wz = v[3*c+2] - v[3*a+2]
+        val nx = uy*wz - uz*wy; val ny = uz*wx - ux*wz; val nz = ux*wy - uy*wx
+        val l = sqrt(nx*nx + ny*ny + nz*nz)
+        return if (l < 1e-9f) null else floatArrayOf(nx/l, ny/l, nz/l)
+    }
+
+    @Test
+    fun theShadersNormalMathsMatchesFiniteDifferences() {
+        // The vertex shader turns the normal by the bent spine's analytic Jacobian, the point and its rest position
+        // moving together; check those columns, and the blend's gradient, against finite differences.
+        val h = 1e-3f
+        for (pt in listOf(floatArrayOf(0.2f, 1.6f, -0.9f, 1.7f), floatArrayOf(-0.4f, 2.4f, 0.5f, 2.2f),
+                          floatArrayOf(0.1f, 0.4f, -0.8f, 0.4f), floatArrayOf(0.6f, 3.4f, 0.2f, 2.9f))) {
+            val (x, y, z, by) = pt.toList()
+            val t0 = (min(y, by) - PelvisJoint.TRUNK_Y0) / PelvisJoint.TRUNK_LENGTH
+            val t = t0.coerceIn(0f, 1f)
+            val e = y - PelvisJoint.TRUNK_Y0 - t * PelvisJoint.TRUNK_LENGTH
+            val hz = z - PelvisJoint.TRUNK_PIVOT_Z
+            val r = PelvisJoint.TRUNK_TURN * (t*t*(3f - 2f*t) - 1f)
+            var ay = floatArrayOf(cos(r), sin(r))
+            if (t0 > 0f && t0 < 1f) {
+                val dr = PelvisJoint.TRUNK_TURN * 6f * t * (1f - t) / PelvisJoint.TRUNK_LENGTH
+                ay = floatArrayOf(ay[0] + dr * (-sin(r) * e - cos(r) * hz), ay[1] + dr * (cos(r) * e - sin(r) * hz))
+            }
+            val az = floatArrayOf(-sin(r), cos(r))
+            val plus = FloatArray(3).also { PelvisJoint.spine(x, y + h, z, by + h, it) }
+            val minus = FloatArray(3).also { PelvisJoint.spine(x, y - h, z, by - h, it) }
+            assertEquals((plus[1] - minus[1]) / (2*h), ay[0], 2e-3f)
+            assertEquals((plus[2] - minus[2]) / (2*h), ay[1], 2e-3f)
+            val zp = FloatArray(3).also { PelvisJoint.spine(x, y, z + h, by, it) }
+            val zm = FloatArray(3).also { PelvisJoint.spine(x, y, z - h, by, it) }
+            assertEquals((zp[1] - zm[1]) / (2*h), az[0], 2e-3f)
+            assertEquals((zp[2] - zm[2]) / (2*h), az[1], 2e-3f)
+            // The blend's gradient, as the shader builds it from the smoothstep slopes.
+            val bz = z
+            fun ss(v: Float, a: Float, b: Float): Pair<Float, Float> {
+                val u = ((v - a) / (b - a)).coerceIn(0f, 1f)
+                return Pair(u*u*(3f - 2f*u), 6f*u*(1f - u)/(b - a))
+            }
+            val g = ss(bz, -0.7f, 0.7f); val s1 = ss(by, -0.29f, 2.72f); val s2 = ss(by, 0.05f, 2.73f)
+            assertEquals((1f - g.first)*s1.first + g.first*s2.first, PelvisJoint.trunkShare(by, bz), 1e-6f)
+            val wy = (1f - g.first)*s1.second + g.first*s2.second
+            val wz = g.second*(s2.first - s1.first)
+            assertEquals((PelvisJoint.trunkShare(by + h, bz) - PelvisJoint.trunkShare(by - h, bz)) / (2*h), wy, 2e-3f)
+            assertEquals((PelvisJoint.trunkShare(by, bz + h) - PelvisJoint.trunkShare(by, bz - h)) / (2*h), wz, 2e-3f)
+        }
+    }
+
+    @Test
+    fun theCanalKeepsItsApprovedMount() {
         val scene = VulvaAnatomySceneMesh()
-        scene.update(off.copy(showSpeculum = true, speculumInsert = 0.6f), includeLithotomyBody = true)
-        val rest = BlossomSpeculumBuilder.publishedAnchor!!
-        scene.update(joint(off).copy(allFoursMode = true, showSpeculum = true, speculumInsert = 0.6f), includeLithotomyBody = true)
-        val a = BlossomSpeculumBuilder.publishedAnchor!!
-        val g = PelvisJoint.arch(rest.gripX, PelvisJoint.turnY(rest.gripY, rest.gripZ), PelvisJoint.turnZ(rest.gripY, rest.gripZ), 0f)
-        assertEquals(g[0], a.gripX, 1e-4f)
-        assertEquals(g[1], a.gripY, 2e-3f)
-        assertEquals(g[2], a.gripZ, 2e-3f)
-        val ty = PelvisJoint.turnDirY(rest.axisY, rest.axisZ); val tz = PelvisJoint.turnDirZ(rest.axisY, rest.axisZ)
-        assertEquals(PelvisJoint.archDirY(ty, tz), a.axisY, 1e-3f)
-        assertEquals(PelvisJoint.archDirZ(ty, tz), a.axisZ, 1e-3f)
-    }
-
-    @Test
-    fun itemsLabelsAndTouchFollowTheJointOnAllFoursOnlyWhenItIsOn() {
-        val af = off.copy(allFoursMode = true, leftLegSpread = 0.2f, rightLegSpread = 0.1f)
-        for (pt in listOf(floatArrayOf(0f, -0.21f, -0.10f), floatArrayOf(0f, -0.64f, 0.04f), floatArrayOf(0.2f, 0.02f, 0.22f))) {
-            assertArrayEquals(AllFoursPelvis.surface(pt[0], pt[1], pt[2], 0.2f, 0.1f), PelvisJoint.allFoursSurface(af, pt[0], pt[1], pt[2]), 0f)
-            assertArrayEquals(PelvisJoint.allFours(pt[0], pt[1], pt[2]), PelvisJoint.allFoursSurface(joint(af), pt[0], pt[1], pt[2]), 0f)
-        }
+        scene.update(af.copy(vulvaRealism = VulvaRealism.DEFAULT, showSpeculum = true, speculumInsert = 0.6f), includeLithotomyBody = true)
+        val approved = BlossomSpeculumBuilder.publishedAnchor!!
+        scene.update(af.copy(showSpeculum = true, speculumInsert = 0.6f), includeLithotomyBody = true)
+        val joint = BlossomSpeculumBuilder.publishedAnchor!!
+        assertEquals(approved, joint)
     }
 }

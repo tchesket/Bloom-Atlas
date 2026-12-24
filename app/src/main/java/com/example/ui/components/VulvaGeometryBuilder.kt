@@ -3927,7 +3927,7 @@ class VulvaAnatomySceneMesh(
         var seatZ = baseZ + 0.012f
         if (includeLithotomy && (s.allFoursMode || OnBackTilt.active(s))) {
             val pose: (Float, Float) -> FloatArray = if (s.allFoursMode && s.vulvaRealism.pelvisJoint) {
-                { y, z -> PelvisJoint.allFours(0f, y, z) }
+                { y, z -> PelvisJoint.allFoursTrunk(0f, y, z, 0f, y, z) }
             } else if (s.allFoursMode) {
                 { y, z -> AllFoursPelvis.surface(0f, y, z) }
             } else {
@@ -5635,10 +5635,7 @@ class VulvaAnatomySceneMesh(
         // The shader rotates the canal rigidly. Build its axis in local space
         // so the posed axis matches the table and the CPU attachment frame.
         // The all-fours placement on her back mounts it exactly as on all fours.
-        // With the pelvis joint on all fours the canal stays built along its rest axis and turns rigidly with her
-        // pelvis, then arches with it ([PelvisJoint]).
-        val jointAllFours = s.allFoursMode && s.vulvaRealism.pelvisJoint
-        val placed = (s.allFoursMode && !jointAllFours) || OnBackTilt.allFoursPlacement(s)
+        val placed = s.allFoursMode || OnBackTilt.allFoursPlacement(s)
         val inv = 1f / sqrt(1f + CANAL_UP_TILT * CANAL_UP_TILT)
         val dy = if (placed) AllFoursPelvis.axisY else CANAL_UP_TILT * inv
         val dz = if (placed) AllFoursPelvis.axisZ else -inv
@@ -5650,16 +5647,7 @@ class VulvaAnatomySceneMesh(
         val aoDeep = 0.42f
         canalMouthRest[0] = cx; canalMouthRest[1] = cy; canalMouthRest[2] = z0
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
-            if (jointAllFours) {
-                val ty = PelvisJoint.turnY(cy, z0)
-                val tz = PelvisJoint.turnZ(cy, z0)
-                val m = PelvisJoint.arch(cx, ty, tz, ty)
-                val ay = PelvisJoint.turnDirY(dy, dz)
-                val az = PelvisJoint.turnDirZ(dy, dz)
-                BlossomSpeculumBuilder.SpeculumFrame(
-                    cx, m[1], m[2], PelvisJoint.archDirY(ay, az), PelvisJoint.archDirZ(ay, az), flip = !spec
-                )
-            } else if (placed && s.allFoursMode) {
+            if (placed && s.allFoursMode) {
                 BlossomSpeculumBuilder.SpeculumFrame(
                     cx, AllFoursPelvis.mountY(cy, z0), AllFoursPelvis.mountZ(cy, z0),
                     BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z,

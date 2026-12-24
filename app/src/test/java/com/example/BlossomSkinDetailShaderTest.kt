@@ -145,26 +145,34 @@ class BlossomSkinDetailShaderTest {
         assertEquals(-1.0f, PelvisJoint.FEET_FULL)
         assertEquals(-1.20f, PelvisJoint.TABLE_NONE)
         assertEquals(-0.70f, PelvisJoint.TABLE_FULL)
-        // Lying on her back nothing turns down through the table top.
-        assertTrue(vs.contains("float floorZ = uJoint.w < 1.5 ? min(p.z, -1.14) : -1e6;"))
+        // Nothing turns down through the table top.
+        assertTrue(vs.contains("float floorZ = min(p.z, -1.14);"))
         assertEquals(-1.14f, BlossomBodyBuilder.MATTRESS_TOP_Z)
     }
 
     @Test
-    fun onAllFoursThePelvisJointTurnsHerPelvisThenArchesHerBack() {
+    fun onAllFoursThePelvisJointBlendsOnlyHerTrunk() {
         val vs = VulvaGlTextureView.VERTEX_SHADER
-        // Its pelvis replaces the all-fours pelvis warp, which skips meshes the joint takes.
-        assertTrue(vs.contains("if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5 && uJoint.w < 0.5) {"))
-        // Mode 3 is her skin on all fours: no table under her pelvis.
-        assertTrue(vs.contains("float floorZ = uJoint.w < 1.5 ? min(p.z, -1.14) : -1e6;"))
-        // The arch: the sit-up's arc bent the other way, the chest's turn backed out, arms riding with the chest.
-        assertTrue(vs.contains("uniform float uJointArch;"))
-        assertTrue(vs.contains("if (uJointArch != 0.0) archJoint(pos, nrm);"))
-        assertTrue(vs.contains("float ay = p.y > 3.0 ? p.y : min(p.y, by);"))
-        assertEquals(3.0f, PelvisJoint.ARCH_CHEST_Y)
-        assertTrue(vs.contains("p.y = uSitUp.y + uSitUp.z + ct * ey + st * ez;"))
-        // The sit-up's own bend works for either sign.
-        assertTrue(vs.contains("if (abs(uSitUp.x) < 1e-6 || s <= 0.0) return p;"))
+        // With the switch on, her skin on all fours takes the trunk blend in place of the approved shape alone;
+        // the canal keeps the approved mount.
+        assertTrue(vs.contains("uniform float uAfTrunk;"))
+        assertTrue(vs.contains("else if (uAfTrunk > 0.5 && uAfWarp.w < 1.5) trunkBlend(pos, nrm);"))
+        // Chest, arms and head stay; the approved shape underneath; the blend as PelvisJoint.trunkShare.
+        assertTrue(vs.contains("if (p.y > 3.0) return;"))
+        assertEquals(3.0f, PelvisJoint.TRUNK_CHEST_Y)
+        assertTrue(vs.contains("alignPelvis(p, n);\n                vec2 g = pelvicRamp(b.z, -0.7, 0.7);"))
+        assertTrue(vs.contains("vec2 s1 = pelvicRamp(b.y, -0.29, 2.72);"))
+        assertTrue(vs.contains("vec2 s2 = pelvicRamp(b.y, 0.05, 2.73);"))
+        // The spine as PelvisJoint.spine.
+        assertTrue(vs.contains("float tt = (min(p0.y, b.y) - 1.08) / 1.92;"))
+        assertTrue(vs.contains("float r = -0.5235988 * (t * t * (3.0 - 2.0 * t) - 1.0);"))
+        assertTrue(vs.contains("vec2 c = vec2(3.0, -0.25);"))
+        assertEquals(-0.5235988f, PelvisJoint.TRUNK_TURN)
+        assertEquals(1.08f, PelvisJoint.TRUNK_Y0)
+        assertEquals(1.92f, PelvisJoint.TRUNK_LENGTH)
+        assertEquals(-0.25f, PelvisJoint.TRUNK_PIVOT_Z)
+        assertTrue(vs.contains("trunkStep(-0.9324695, 0.1713245, t, hf, c);"))
+        assertTrue(vs.contains("trunkStep(0.2386192, 0.4679139, t, hf, c);"))
     }
 
     @Test
