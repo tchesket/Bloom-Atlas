@@ -182,14 +182,13 @@ internal object PelvisJoint {
     }
 
     /**
-     * Free pose ([FreeLegPose]): one blend for the whole body, by [u] (her [FreeLegPose.blend]), between the joint on
-     * her back ([onBack]) and her trunk on all fours ([allFoursTrunk], both spreads 0), both from the same point drawn
-     * at (x, y, z) and resting at ([bx], [by], [bz]). The vertex shader mirrors this.
+     * Free pose ([FreeLegPose]): one blend for the whole body, by [u] (her [FreeLegPose.blend]), between where a point
+     * is drawn at (x, y, z) and her trunk on all fours ([allFoursTrunk], both spreads 0) from that point resting at
+     * ([bx], [by], [bz]). The vertex shader mirrors this.
      */
     fun freePose(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float, u: Float): FloatArray {
-        val a = onBack(x, y, z, bx, by, bz)
         val b = allFoursTrunk(x, y, z, bx, by, bz, 0f, 0f)
-        return floatArrayOf(a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]))
+        return floatArrayOf(x + u * (b[0] - x), y + u * (b[1] - y), z + u * (b[2] - z))
     }
 
     /**

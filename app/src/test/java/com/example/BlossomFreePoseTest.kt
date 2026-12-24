@@ -1,6 +1,6 @@
 package com.example
 
-import com.example.ui.components.AllFoursPelvis
+import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomLegIkRig
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.DynamicGlMesh
@@ -103,8 +103,8 @@ class BlossomFreePoseTest {
         assertEquals(1f, p.lift, 1e-6f)
         assertEquals(0f, FreeLegPose(30f, 30f, 7f, 69f).blend, 0f)
         assertEquals(1f, FreeLegPose(82f, 82f, 7f, 69f).blend, 0f)
-        // The mix of the two shapes from one point and rest point.
-        val a = PelvisJoint.onBack(0.3f, -0.4f, -0.2f, 0.3f, -0.4f, -0.2f)
+        // The mix of where the point is drawn and her trunk on all fours, from one point and rest point.
+        val a = floatArrayOf(0.3f, -0.4f, -0.2f)
         val b = PelvisJoint.allFoursTrunk(0.3f, -0.4f, -0.2f, 0.3f, -0.4f, -0.2f)
         val m = PelvisJoint.freePose(0.3f, -0.4f, -0.2f, 0.3f, -0.4f, -0.2f, 0.25f)
         for (k in 0..2) assertEquals(a[k] + 0.25f * (b[k] - a[k]), m[k], 1e-6f)
@@ -122,8 +122,11 @@ class BlossomFreePoseTest {
         assertTrue("above the knee she is $worst from the approved all fours", worst <= 0.06f)
     }
 
-    /** Edges of her body at rest within |x| < 1.75, y -2.2 to 3.2: creases (over 30 degrees, 15 more than at rest) and sharp ones (over 70, 30 more). */
-    private fun creases(sh: Shot): IntArray {
+    /**
+     * Edges of her body with both ends at rest within |x| < [xMax] and y [y0] to [y1]: creases (over 30 degrees, 15 more
+     * than at rest) and sharp ones (over 70, 30 more).
+     */
+    private fun creases(sh: Shot, y0: Float = -2.2f, y1: Float = 3.2f, xMax: Float = 1.75f): IntArray {
         val t = sh.tris
         val edges = HashMap<Long, IntArray>()
         var f = 0
@@ -152,8 +155,8 @@ class BlossomFreePoseTest {
         var crease = 0; var sharp = 0
         for (e in edges.values) {
             if (e[1] < 0) continue
-            val mx = 0.5f * (sh.rest[3*e[2]] + sh.rest[3*e[3]]); val my = 0.5f * (sh.rest[3*e[2]+1] + sh.rest[3*e[3]+1])
-            if (abs(mx) >= 1.75f || my < -2.2f || my > 3.2f) continue
+            fun inside(v: Int) = abs(sh.rest[3*v]) < xMax && sh.rest[3*v+1] >= y0 && sh.rest[3*v+1] <= y1
+            if (!inside(e[2]) || !inside(e[3])) continue
             val atRest = angle(sh.rest, e) ?: continue
             val now = angle(sh.drawn, e) ?: continue
             if (now > 30.0 && now - atRest > 15.0) crease++
@@ -162,26 +165,77 @@ class BlossomFreePoseTest {
         return intArrayOf(crease, sharp)
     }
 
+    /** 5.6's count plus 10%: 2 where it is 0 or 1 (none where a sharp count is 0). */
+    private fun ceiling(n: Int, sharp: Boolean) = when {
+        sharp && n == 0 -> 0
+        n <= 1 -> 2
+        else -> floor(n * 1.1f).toInt()
+    }
+
     @Test
     fun creasesStayUnderTheMeasuredCeilings() {
-        // 5.6's counts plus 10%. The rise near 82 degrees comes from the approved all-fours shape (364 / 73 itself).
+        // Hips and trunk (|x| < 1.75, y -2.2 to 3.2 at rest) and ankles (y -4.7 to -3.4), outward 7 and knee 69 unless
+        // given. The rise near 82 degrees comes from the approved all-fours shape (364/73 and 117/31 itself).
         val cases = listOf(
-            Triple("hips 30", free(30f, 30f, 7f, 69f), intArrayOf(24, 2)),
-            Triple("hips 43", free(43f, 43f, 7f, 69f), intArrayOf(36, 0)),
-            Triple("hips 56", free(56f, 56f, 7f, 69f), intArrayOf(81, 5)),
-            Triple("hips 69", free(69f, 69f, 7f, 69f), intArrayOf(225, 42)),
-            Triple("hips 82", free(82f, 82f, 7f, 69f), intArrayOf(369, 78)),
-            Triple("left 0, right 90", free(0f, 90f, 10f, 80f), intArrayOf(124, 1))
+            Triple("hips 0", free(0f, 0f, 7f, 69f), intArrayOf(40, 0, 1, 0)),
+            Triple("hips 15", free(15f, 15f, 7f, 69f), intArrayOf(5, 0, 1, 0)),
+            Triple("hips 30", free(30f, 30f, 7f, 69f), intArrayOf(1, 0, 1, 0)),
+            Triple("hips 45", free(45f, 45f, 7f, 69f), intArrayOf(0, 0, 1, 0)),
+            Triple("hips 56", free(56f, 56f, 7f, 69f), intArrayOf(23, 0, 1, 0)),
+            Triple("hips 70", free(70f, 70f, 7f, 69f), intArrayOf(194, 33, 1, 0)),
+            Triple("hips 82", free(82f, 82f, 7f, 69f), intArrayOf(369, 78, 41, 17)),
+            Triple("hips 90", free(90f, 90f, 7f, 69f), intArrayOf(367, 79, 42, 17)),
+            Triple("left 0, right 90, outward 10, knee 80", free(0f, 90f, 10f, 80f), intArrayOf(110, 0, 1, 0)),
+            Triple("hips 0, outward 2, knee 5", free(0f, 0f, 2f, 5f), intArrayOf(85, 1, 1, 0))
         )
         val report = StringBuilder()
         var ok = true
-        for ((name, s, ceiling) in cases) {
-            val c = creases(shot(s))
-            val maxCrease = floor(ceiling[0] * 1.1f).toInt(); val maxSharp = floor(ceiling[1] * 1.1f).toInt()
-            report.append("$name: ${c[0]} creases (at most $maxCrease), ${c[1]} sharp (at most $maxSharp). ")
-            if (c[0] > maxCrease || c[1] > maxSharp) ok = false
+        for ((name, s, c) in cases) {
+            val sh = shot(s)
+            val trunk = creases(sh)
+            val ankles = creases(sh, -4.7f, -3.4f, Float.MAX_VALUE)
+            val lim = intArrayOf(ceiling(c[0], false), ceiling(c[1], true), ceiling(c[2], false), ceiling(c[3], true))
+            report.append("$name: hips and trunk ${trunk[0]}/${trunk[1]} (at most ${lim[0]}/${lim[1]}), " +
+                "ankles ${ankles[0]}/${ankles[1]} (at most ${lim[2]}/${lim[3]}). ")
+            if (trunk[0] > lim[0] || trunk[1] > lim[1] || ankles[0] > lim[2] || ankles[1] > lim[3]) ok = false
         }
         assertTrue(report.toString(), ok)
+    }
+
+    @Test
+    fun noLegToeOrToenailCrossesTheTable() {
+        // Over a grid of all four sliders: her legs (below her waist at rest), toes and toenails as drawn stay on the
+        // near side of the all-fours table.
+        val report = StringBuilder()
+        var crossings = 0
+        for (left in listOf(0f, 45f, 90f)) for (right in listOf(0f, 45f, 90f)) for (out in listOf(2f, 45f)) for (knee in listOf(0f, 45f, 90f)) {
+            val s = free(left, right, out, knee)
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(s, includeLithotomyBody = true)
+            val u = FreeLegPose.of(s)!!.blend
+            val body = scene.blossomBodyMesh
+            val hole = scene.blossomBodyBindHoleData
+            var worst = -1f
+            for (i in 0 until body.vertexCount) {
+                val by = hole[4*i+1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y
+                if (by > 0.6f) continue
+                val bx = hole[4*i] * BlossomSdfBodyBuilder.PATCH_RX; val bz = hole[4*i+2]
+                val q = PelvisJoint.freePose(body.vertexBuffer.get(i*st), body.vertexBuffer.get(i*st+1),
+                    body.vertexBuffer.get(i*st+2), bx, by, bz, u)
+                worst = max(worst, q[2] - BlossomBodyBuilder.allFoursTableSurfaceZ(q[1]))
+            }
+            for (m in listOf(scene.blossomToesMesh) + scene.blossomNailMeshes) {
+                for (i in 0 until m.vertexCount) {
+                    val y = m.vertexBuffer.get(i*st+1); val z = m.vertexBuffer.get(i*st+2)
+                    worst = max(worst, z - BlossomBodyBuilder.allFoursTableSurfaceZ(y))
+                }
+            }
+            if (worst > 0f) {
+                crossings++
+                report.append(String.format("hips %.0f/%.0f outward %.0f knee %.0f: %.4f past the table. ", left, right, out, knee, worst))
+            }
+        }
+        assertEquals(report.toString(), 0, crossings)
     }
 
     @Test
@@ -219,7 +273,7 @@ class BlossomFreePoseTest {
     @Test
     fun skinAboveTheKneeMovesAtMostPointZeroEightPerDegreeOfHipBend() {
         var worst = 0f
-        for (h in listOf(0f, 30f, 56f, 82f, 109f)) {
+        for (h in listOf(0f, 30f, 56f, 82f, 89f)) {
             val a = shot(free(h, h, 7f, 69f))
             val b = shot(free(h + 1f, h + 1f, 7f, 69f))
             for (i in 0 until a.rest.size / 3) {

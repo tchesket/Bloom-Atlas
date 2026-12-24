@@ -8,9 +8,11 @@ import kotlin.math.sqrt
 /**
  * Beta Lab "Free pose" (in progress): her legs posed by joint angles instead of a named position. On all fours with the
  * pelvis joint on ([VulvaRealism.freePose], [VulvaRealism.pelvisJoint]), the leg rig runs its all-fours path with both
- * spreads 0 but takes its hip, knee and ankle from these angles ([knee], [ankle], [hip]); her body's shape is one blend
- * for the whole body between the pelvis joint on her back and her trunk on all fours ([blend],
- * [PelvisJoint.freePose]). Angles in degrees: each hip bends 0-110, both legs turn outward 2-45, both knees bend 0-90.
+ * spreads 0 but takes its hip, knee and ankle from these angles ([knee], [ankle], [hip]), bending the hip less and the
+ * knee more where needed to keep the knee and ankle clear of the table, and turns each foot down from relaxed only as
+ * far as its toes need to clear it; her body's shape is one blend for the whole body between where her skin is drawn
+ * and her trunk on all fours ([blend], [PelvisJoint.freePose]). Angles in degrees: each hip bends 0-90, both legs turn
+ * outward 2-45, both knees bend 0-90.
  */
 data class FreeLegPose(
     val leftHipDeg: Float = 82f,
@@ -38,16 +40,19 @@ data class FreeLegPose(
     internal fun hip(restHip: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 =
         restHip + BlossomArmIkRig.Vec3(0f, -0.06f, -0.26f) * lift
 
-    /** The knee: from the hip, turned outward and bent toward her front, [femurLength] away. */
-    internal fun knee(side: Float, hip: BlossomArmIkRig.Vec3, femurLength: Float): BlossomArmIkRig.Vec3 {
-        val bend = rad(if (side < 0f) leftHipDeg else rightHipDeg)
+    /** [side]'s hip bend on its slider. */
+    fun hipDeg(side: Float) = if (side < 0f) leftHipDeg else rightHipDeg
+
+    /** The knee: from the hip, turned outward and bent toward her front by [hipDeg], [femurLength] away. */
+    internal fun knee(side: Float, hip: BlossomArmIkRig.Vec3, femurLength: Float, hipDeg: Float): BlossomArmIkRig.Vec3 {
+        val bend = rad(hipDeg)
         val out = rad(outwardDeg)
         return hip + BlossomArmIkRig.Vec3(side * sin(out), -cos(out) * cos(bend), cos(out) * sin(bend)) * femurLength
     }
 
-    /** The ankle: from the knee, the shin bent back by the knee angle, [shinLength] away. */
-    internal fun ankle(side: Float, knee: BlossomArmIkRig.Vec3, shinLength: Float): BlossomArmIkRig.Vec3 {
-        val a = rad(if (side < 0f) leftHipDeg else rightHipDeg) - rad(kneeDeg)
+    /** The ankle: from the knee, the shin bent back by [kneeDeg] from the thigh's [hipDeg], [shinLength] away. */
+    internal fun ankle(side: Float, knee: BlossomArmIkRig.Vec3, shinLength: Float, hipDeg: Float, kneeDeg: Float): BlossomArmIkRig.Vec3 {
+        val a = rad(hipDeg) - rad(kneeDeg)
         val dx = -side * 0.09f
         val dy = -cos(a)
         val dz = sin(a)
@@ -56,7 +61,15 @@ data class FreeLegPose(
     }
 
     companion object {
-        const val HIP_MAX = 110f
+        const val HIP_MAX = 90f
+        /** Least clearance of the knee above the all-fours table, along its up direction ([BlossomLegIkRig]). */
+        const val KNEE_CLEAR = 0.35f
+        /** Least clearance of the ankle above the table, along its up direction. */
+        const val ANKLE_CLEAR = 0.25f
+        /** The knee may bend this far (degrees) to keep the ankle clear of the table. */
+        const val KNEE_LIMIT = 150f
+        /** Least height of the toes above the table (along z), turning the foot down from relaxed if needed. */
+        const val TOE_CLEAR = 0.12f
         const val OUTWARD_MIN = 2f
         const val OUTWARD_MAX = 45f
         const val KNEE_MAX = 90f

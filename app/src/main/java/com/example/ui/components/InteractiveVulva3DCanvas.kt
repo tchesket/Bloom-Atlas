@@ -7675,7 +7675,8 @@ fun InteractiveVulva3DCanvas(
                                                 creampiePhase = creampiePhase.floatValue,
                                                 penisSpurtT = penisSpurtT.floatValue,
                                                 showBra = showBra,
-                                                toesTucked = latestAllFoursMode && sessionState.toesTucked,
+                                                toesTucked = latestAllFoursMode && sessionState.toesTucked &&
+                                                    !(latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose),
                                                 supportLevel = if (latestAllFoursMode) sessionState.supportLevel else 0f,
                                                 allFoursMode = latestAllFoursMode && latestShowFullBody
                                             ).also { cachedLiveDeform = it }
@@ -10776,7 +10777,8 @@ private fun VulvaRealismSection(
         VulvaRealismRow(
             "Free pose (in progress)", "On all fours, with the pelvis joint on: her legs posed by joint angles instead " +
                 "of the position's name (each hip's bend, how far both legs turn outward, both knees' bend), her body " +
-                "one shape between lying on her back and kneeling on all fours. No table contact for her legs yet",
+                "one shape between where her legs put her skin and kneeling on all fours. Her knees, ankles and toes " +
+                "stay clear of the table (the hip bends less or the knee more if needed); \"toes tucked\" is ignored",
             "toggle_vr_free_pose", realism.freePose
         ) { realism.copy(freePose = it) }
     )
@@ -11590,7 +11592,7 @@ private fun BlossomGlViewportSync(
         creampiePhase = animatables.creampiePhase.floatValue,
         penisSpurtT = animatables.penisSpurtT.floatValue,
         showBra = sessionState.showBra,
-        toesTucked = activeAllFours && sessionState.toesTucked,
+        toesTucked = activeAllFours && sessionState.toesTucked && !freePoseActive,
         supportLevel = if (activeAllFours) sessionState.supportLevel else 0f,
         allFoursMode = activeAllFours
     )

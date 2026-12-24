@@ -181,11 +181,11 @@ class BlossomSkinDetailShaderTest {
     @Test
     fun inAFreePoseHerBodyIsOneBlendOfTheTwoShapes() {
         val vs = VulvaGlTextureView.VERTEX_SHADER
-        // PelvisJoint.freePose: the joint on her back and her trunk on all fours from the same point, mixed by
-        // uFreePose (off: -1), the normals the same way; the later turn on her back is skipped in a free pose.
+        // PelvisJoint.freePose: where the point is drawn and her trunk on all fours, from the same point, mixed by
+        // uFreePose (off: -1), the normals the same way; no turn on her back, so the shading tilt blends from 0.
         assertTrue(vs.contains("uniform float uFreePose;"))
         assertTrue(vs.contains("if (uFreePose >= 0.0) {"))
-        assertTrue(vs.contains("turnPelvisJoint(pb, nb);"))
+        assertTrue(vs.contains("vTiltA *= uFreePose;"))
         assertTrue(vs.contains("if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);\n                        else alignPelvis(pos, nrm);"))
         assertTrue(vs.contains("pos = mix(pb, pos, uFreePose);"))
         assertTrue(vs.contains("nrm = normalize(mix(nb, nrm, uFreePose));"))
