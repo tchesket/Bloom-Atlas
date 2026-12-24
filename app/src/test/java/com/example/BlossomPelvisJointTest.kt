@@ -188,6 +188,36 @@ class BlossomPelvisJointTest {
         return folds
     }
 
+    @Test
+    fun theFrontOfHerUpperThighsBarelyTiltsInEveryLegPose() {
+        // The turn's side fade once ran straight down the front of each thigh as a hard line (skin tilted 20-38
+        // degrees, then stopped). The thigh front now stays out of the turn, handed over up the inner thigh wall.
+        for ((name, s) in listOf("at rest" to off) + legPoses) {
+            val d = drawn(s)
+            val tilts = ArrayList<Float>()
+            val t = d.tris
+            var j = 0
+            while (j + 2 < t.size) {
+                val a = t[j]; val b = t[j+1]; val c = t[j+2]
+                j += 3
+                val cx = abs(d.bind[3*a] + d.bind[3*b] + d.bind[3*c]) / 3f
+                val cy = (d.bind[3*a+1] + d.bind[3*b+1] + d.bind[3*c+1]) / 3f
+                val cz = (d.bind[3*a+2] + d.bind[3*b+2] + d.bind[3*c+2]) / 3f
+                if (cx < 0.72f || cx > 1.6f || cy < -2.1f || cy > 0.3f || cz <= 0.3f) continue
+                val nb = normal(d.bind, a, b, c) ?: continue
+                if (nb[2] <= 0.5f) continue  // facing front (up, lying on her back)
+                val n0 = normal(d.posed, a, b, c) ?: continue
+                val n1 = normal(d.turned, a, b, c) ?: continue
+                val dot = (n0[0]*n1[0] + n0[1]*n1[1] + n0[2]*n1[2]).coerceIn(-1f, 1f)
+                tilts.add(Math.toDegrees(kotlin.math.acos(dot).toDouble()).toFloat())
+            }
+            tilts.sort()
+            assertTrue("$name: the thigh front was checked (${tilts.size} triangles)", tilts.size > 200)
+            val p99 = tilts[(0.99 * (tilts.size - 1)).toInt()]
+            assertTrue("$name: the front of her upper thighs tilts $p99 degrees (99th percentile)", p99 <= 10f)
+        }
+    }
+
     /** The triangle's smallest height (twice its area over its longest edge). */
     private fun height(v: FloatArray, a: Int, b: Int, c: Int): Float {
         fun len(i: Int, k: Int): Float {

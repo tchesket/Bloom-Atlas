@@ -3715,8 +3715,11 @@ class VulvaGlTextureView(
                 vec4 Y = vec4(sp.y, 0.0, 1.0, 0.0);
                 vec4 Z = vec4(sp.z, 0.0, 0.0, 1.0);
                 vec4 one = afValue(1.0);
-                vec4 reach = afProduct(afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85)),
-                                       afWindow(Y, -1.9, -1.0));
+                // The front of her thighs stays out of the turn, handed over up the inner thigh wall.
+                vec4 side = afProduct(one - afWindow(X, 0.50, 1.10),
+                                      one - afProduct(afProduct(afWindow(X, 0.35, 0.65), afWindow(Z, -0.1, 0.9)),
+                                                      one - afWindow(Y, 0.6, 1.6)));
+                vec4 reach = afProduct(afProduct(side, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -1.9, -1.0));
                 if (reach.x <= 0.0) return;
                 vec4 ry = Y - afValue(pivot.x);
                 vec4 rz = Z - afValue(pivot.y);

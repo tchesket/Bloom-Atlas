@@ -124,8 +124,16 @@ class BlossomSkinDetailShaderTest {
         assertEquals(1.02f, BlossomSdfBodyBuilder.PATCH_RY)
         assertEquals(-0.06f, BlossomSdfBodyBuilder.PATCH_CENTER_Y)
         // The same windows as PelvisJoint.reach and the table's share read in four steps along each point's arc.
-        assertTrue(vs.contains("vec4 reach = afProduct(afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.35, 1.85)),\n" +
-            "                                       afWindow(Y, -1.9, -1.0));"))
+        assertTrue(vs.contains("vec4 side = afProduct(one - afWindow(X, 0.50, 1.10),\n" +
+            "                                      one - afProduct(afProduct(afWindow(X, 0.35, 0.65), afWindow(Z, -0.1, 0.9)),\n" +
+            "                                                      one - afWindow(Y, 0.6, 1.6)));"))
+        assertTrue(vs.contains("vec4 reach = afProduct(afProduct(side, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -1.9, -1.0));"))
+        assertEquals(0.35f, PelvisJoint.THIGH_X_NONE)
+        assertEquals(0.65f, PelvisJoint.THIGH_X_FULL)
+        assertEquals(-0.10f, PelvisJoint.THIGH_Z_NONE)
+        assertEquals(0.90f, PelvisJoint.THIGH_Z_FULL)
+        assertEquals(0.60f, PelvisJoint.THIGH_UP_FULL)
+        assertEquals(1.60f, PelvisJoint.THIGH_UP_NONE)
         assertTrue(vs.contains("for (int k = 0; k < 4; k++) {"))
         assertTrue(vs.contains("a += (0.25*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));"))
         assertEquals(4, PelvisJoint.PATH_STEPS)

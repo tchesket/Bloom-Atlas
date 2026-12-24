@@ -40,6 +40,18 @@ internal object PelvisJoint {
     /** None below [TABLE_NONE], full above [TABLE_FULL], along each point's arc: the turn fades onto the table. */
     const val TABLE_NONE = -1.20f
     const val TABLE_FULL = -0.70f
+    /**
+     * The front of her thighs stays out of the turn, handed over up the inner thigh wall: none of the hold within
+     * [THIGH_X_NONE] of the midline (the pelvis core turns whole), all of it past [THIGH_X_FULL]; none at the back
+     * ([THIGH_Z_NONE]), all of it on the front ([THIGH_Z_FULL]); and only below her groin ([THIGH_UP_FULL], gone by
+     * [THIGH_UP_NONE]). Without it the turn's side fade ran straight down the front of each thigh as a hard line.
+     */
+    const val THIGH_X_NONE = 0.35f
+    const val THIGH_X_FULL = 0.65f
+    const val THIGH_Z_NONE = -0.10f
+    const val THIGH_Z_FULL = 0.90f
+    const val THIGH_UP_FULL = 0.60f
+    const val THIGH_UP_NONE = 1.60f
     /** Steps along each point's arc for the table's share. */
     const val PATH_STEPS = 4
 
@@ -52,8 +64,12 @@ internal object PelvisJoint {
     }
 
     /** The share of the turn a point resting at (x, y, z) has before the table: her sides, belly, back and thighs. */
-    fun reach(x: Float, y: Float, z: Float): Float =
-        (1f - ramp(abs(x), X_FULL, X_NONE)) * (1f - ramp(y, HEAD_FULL, HEAD_NONE)) * ramp(y, FEET_NONE, FEET_FULL)
+    fun reach(x: Float, y: Float, z: Float): Float {
+        val thigh = ramp(abs(x), THIGH_X_NONE, THIGH_X_FULL) * ramp(z, THIGH_Z_NONE, THIGH_Z_FULL) *
+            (1f - ramp(y, THIGH_UP_FULL, THIGH_UP_NONE))
+        return (1f - ramp(abs(x), X_FULL, X_NONE)) * (1f - thigh) * (1f - ramp(y, HEAD_FULL, HEAD_NONE)) *
+            ramp(y, FEET_NONE, FEET_FULL)
+    }
 
     /**
      * How far (radians) a point resting at (x, y, z) turns: [reach] times the table's share, read in [PATH_STEPS] steps
