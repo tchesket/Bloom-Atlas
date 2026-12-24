@@ -139,6 +139,42 @@ internal object PelvisJoint {
         return out
     }
 
+    /**
+     * The table under her on all fours, carried back into her pelvis's frame (before the arch), where her leg rig
+     * poses her legs: its up and forward directions are the table's turned by [ARCH], and [tableHeight] is how far a
+     * point there is above the table (along up), so a leg posed against this plane lands on the table once arched.
+     */
+    val tableUpY = cos(ARCH) * BlossomBodyBuilder.ALL_FOURS_UP_Y - sin(ARCH) * BlossomBodyBuilder.ALL_FOURS_UP_Z
+    val tableUpZ = sin(ARCH) * BlossomBodyBuilder.ALL_FOURS_UP_Y + cos(ARCH) * BlossomBodyBuilder.ALL_FOURS_UP_Z
+    val tableFwdY = cos(ARCH) * BlossomBodyBuilder.ALL_FOURS_FWD_Y - sin(ARCH) * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+    val tableFwdZ = sin(ARCH) * BlossomBodyBuilder.ALL_FOURS_FWD_Y + cos(ARCH) * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+    private val tableLevel: Float = FloatArray(3).let {
+        // A point on the table, carried back through the arch's lower-body turn (the inverse of upperInverse).
+        SitUpBend.upper(0f, 0.72f, BlossomBodyBuilder.allFoursTableSurfaceZ(0.72f), ARCH, it)
+        tableUpY * it[1] + tableUpZ * it[2]
+    }
+
+    /** How far the point (y, z) in her pelvis's frame is above the table (along [tableUpY], [tableUpZ]). */
+    fun tableHeight(y: Float, z: Float): Float = tableUpY * y + tableUpZ * z - tableLevel
+
+    /**
+     * Keeps the point at [p] ([iy], [iz] its y and z) at least [padZ] above the table in her pelvis's frame; [padZ] is
+     * measured as the all-fours table clamps measure theirs, along z.
+     */
+    fun keepAboveTable(p: FloatArray, iy: Int, iz: Int, padZ: Float) {
+        val pad = padZ * -BlossomBodyBuilder.ALL_FOURS_UP_Z
+        val h = tableHeight(p[iy], p[iz])
+        if (h < pad) {
+            p[iy] += tableUpY * (pad - h)
+            p[iz] += tableUpZ * (pad - h)
+        }
+    }
+
+    /** A point carried by the arch's lower-body turn (below the arc: her pelvis and legs). */
+    fun archLower(x: Float, y: Float, z: Float): FloatArray = FloatArray(3).also {
+        SitUpBend.upperInverse(x, y, z, ARCH, it)
+    }
+
     /** A direction in the y-z plane carried with her pelvis by the arch (everything below the arc turns by -[ARCH]). */
     fun archDirY(dy: Float, dz: Float) = cos(-ARCH) * dy - sin(-ARCH) * dz
     fun archDirZ(dy: Float, dz: Float) = sin(-ARCH) * dy + cos(-ARCH) * dz
