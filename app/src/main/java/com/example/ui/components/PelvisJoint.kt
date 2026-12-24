@@ -182,12 +182,25 @@ internal object PelvisJoint {
     }
 
     /**
-     * Where a rest point is drawn on all fours (items, fluids, landmarks, touch targets): with the joint as
-     * [allFoursTrunk], else the approved all-fours shape ([AllFoursPelvis.surface]).
+     * Free pose ([FreeLegPose]): one blend for the whole body, by [u] (her [FreeLegPose.blend]), between the joint on
+     * her back ([onBack]) and her trunk on all fours ([allFoursTrunk], both spreads 0), both from the same point drawn
+     * at (x, y, z) and resting at ([bx], [by], [bz]). The vertex shader mirrors this.
      */
-    fun allFoursSurface(s: VulvaDeformationState, x: Float, y: Float, z: Float): FloatArray =
-        if (s.vulvaRealism.pelvisJoint) allFoursTrunk(x, y, z, x, y, z, s.leftLegSpread, s.rightLegSpread)
+    fun freePose(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float, u: Float): FloatArray {
+        val a = onBack(x, y, z, bx, by, bz)
+        val b = allFoursTrunk(x, y, z, bx, by, bz, 0f, 0f)
+        return floatArrayOf(a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2]))
+    }
+
+    /**
+     * Where a rest point is drawn on all fours (items, fluids, landmarks, touch targets): in a free pose as
+     * [freePose], with the joint as [allFoursTrunk], else the approved all-fours shape ([AllFoursPelvis.surface]).
+     */
+    fun allFoursSurface(s: VulvaDeformationState, x: Float, y: Float, z: Float): FloatArray {
+        FreeLegPose.of(s)?.let { return freePose(x, y, z, x, y, z, it.blend) }
+        return if (s.vulvaRealism.pelvisJoint) allFoursTrunk(x, y, z, x, y, z, s.leftLegSpread, s.rightLegSpread)
         else AllFoursPelvis.surface(x, y, z, s.leftLegSpread, s.rightLegSpread)
+    }
 
     /** [onBack] for a point at rest (not posed by her leg rig): items, fluids, landmarks and touch targets. */
     fun onBack(x: Float, y: Float, z: Float): FloatArray = onBack(x, y, z, x, y, z)

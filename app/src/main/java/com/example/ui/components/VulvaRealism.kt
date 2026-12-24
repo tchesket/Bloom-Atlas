@@ -86,6 +86,12 @@ data class VulvaRealism(
      * [PelvisJoint].
      */
     val pelvisJoint: Boolean = false,
+    /**
+     * Beta (free pose, in progress; needs [pelvisJoint], on all fours): her legs posed by joint angles
+     * ([VulvaDeformationState.freeLegPose]) instead of the position's name, her body one blend between the pelvis joint
+     * on her back and her trunk on all fours. See [FreeLegPose].
+     */
+    val freePose: Boolean = false,
 ) {
     /** How many switches are on. */
     val enabledCount: Int
@@ -95,11 +101,11 @@ data class VulvaRealism(
             legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
             seamlessInnerLabia, vestibuleDetail, smoothClitoralHood, fleshyLabialContours, organicVestibule,
             seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle, onBackAllFoursPlacement,
-            pelvisJoint
+            pelvisJoint, freePose
         ).count { it }
 
     companion object {
-        /** Every switch on. */
+        /** Every switch on, except the free pose ([freePose]), which changes her pose rather than her look. */
         val ALL = VulvaRealism(
             hoodedClitoris = true, lifelikeTissue = true, spreadKeepsAnatomy = true, followThrough = true,
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
@@ -113,7 +119,8 @@ data class VulvaRealism(
 
         /**
          * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour, the
-         * two on-back placements (the exam angle and the all-fours placement) and the pelvis joint.
+         * two on-back placements (the exam angle and the all-fours placement) and the pelvis joint (the free pose is
+         * off too).
          */
         val DEFAULT = ALL.copy(
             smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false, onBackAllFoursPlacement = false,

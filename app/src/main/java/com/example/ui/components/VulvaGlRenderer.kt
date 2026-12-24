@@ -247,6 +247,7 @@ class VulvaGlTextureView(
         val uOnBackTiltLoc = GLES20.glGetUniformLocation(programId, "uOnBackTilt")
         val uJointLoc = GLES20.glGetUniformLocation(programId, "uJoint")
         val uAfTrunkLoc = GLES20.glGetUniformLocation(programId, "uAfTrunk")
+        val uFreePoseLoc = GLES20.glGetUniformLocation(programId, "uFreePose")
         val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
@@ -1229,8 +1230,12 @@ class VulvaGlTextureView(
             // The same spreads the leg rig used for this frame's mesh. On her back with the all-fours placement the
             // pelvis warp runs with her legs open ([OnBackTilt.surface]), and the lights turn with it.
             val afPlacedOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
+            // Beta Lab free pose ([FreeLegPose]): her body one blend between the joint on her back and her trunk on all
+            // fours, by its share (-1: off).
+            val freePose = if (legsMode) FreeLegPose.of(currentDeform) else null
+            if (h.uFreePoseLoc >= 0) GLES20.glUniform1f(h.uFreePoseLoc, freePose?.blend ?: -1f)
             if (h.uAfLegsLoc >= 0) {
-                if (afPlacedOnBack) GLES20.glUniform2f(h.uAfLegsLoc, 0f, 0f)
+                if (afPlacedOnBack || freePose != null) GLES20.glUniform2f(h.uAfLegsLoc, 0f, 0f)
                 else GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
             }
             if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
@@ -1836,6 +1841,8 @@ class VulvaGlTextureView(
         val afOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
         // The Beta Lab pelvis joint on her back ([PelvisJoint]): her pelvis turns as one piece toward her feet.
         val jointOn = legsMode && OnBackTilt.pelvisJoint(currentDeform)
+        // In a free pose the pelvis joint's turn on her back is one of the two shapes the shader mixes.
+        val freePoseOn = legsMode && FreeLegPose.of(currentDeform) != null
         // Sitting up, whatever reaches above her hips is drawn bent up with her, off its unposed bounds.
         val sitUpOn = legsMode && SitUpBend.angle(currentDeform) > 0f
 
@@ -1872,7 +1879,7 @@ class VulvaGlTextureView(
                 }
                 // With the pelvis joint on, her pelvis turns as one piece; the canal turns rigidly with it.
                 val joint = when {
-                    !jointOn -> 0
+                    !jointOn && !freePoseOn -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
                         glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
@@ -3603,6 +3610,7 @@ class VulvaGlTextureView(
             uniform vec4 uJoint;
             // Beta Lab pelvis joint on all fours: 1 blends her trunk toward her spine bent along its length.
             uniform float uAfTrunk;
+            uniform float uFreePose;
             // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
             uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
@@ -4215,7 +4223,22 @@ class VulvaGlTextureView(
                 if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) {
                     // uAfTurnLight is on only for the all-fours placement on her back: her skin takes the
                     // pelvis alone; the canal keeps its rigid mount.
-                    if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);
+                    if (uFreePose >= 0.0) {
+                        // Beta Lab free pose (PelvisJoint.freePose mirrors this): one blend for the whole body, by
+                        // uFreePose, between the joint on her back and her trunk on all fours, both from the same
+                        // point and rest point; the normals blend the same way. The canal mixes its two mounts.
+                        vec3 pb = pos;
+                        vec3 nb = nrm;
+                        turnPelvisJoint(pb, nb);
+                        float tiltB = vTiltA;
+                        vTiltA = 0.0;
+                        if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);
+                        else alignPelvis(pos, nrm);
+                        pos = mix(pb, pos, uFreePose);
+                        nrm = normalize(mix(nb, nrm, uFreePose));
+                        vTiltA = mix(tiltB, vTiltA, uFreePose);
+                    }
+                    else if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);
                     else if (uAfTrunk > 0.5 && uAfWarp.w < 1.5) trunkBlend(pos, nrm);
                     else {
                         alignPelvis(pos, nrm);
@@ -4229,7 +4252,7 @@ class VulvaGlTextureView(
                     }
                 }
                 if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
-                if (uJoint.w > 0.5) turnPelvisJoint(pos, nrm);
+                if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;

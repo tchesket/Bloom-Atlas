@@ -859,7 +859,8 @@ private enum class CameraAnglePreset(
         examAngle: Boolean = false,
         allFoursPlacement: Boolean = false,
         sitUpAngle: Float = 0f,
-        pelvisJoint: Boolean = false
+        pelvisJoint: Boolean = false,
+        freeBlend: Float = -1f
     ): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
@@ -895,7 +896,9 @@ private enum class CameraAnglePreset(
             val vy = AllFoursPelvis.mountY(-0.12f, 0.05f)
             val vz = AllFoursPelvis.mountZ(-0.12f, 0.05f)
             val shift = if (!pelvisJoint) floatArrayOf(0f, 0f, 0f) else {
-                val t = PelvisJoint.allFoursTrunk(0f, -0.12f, 0.05f, 0f, -0.12f, 0.05f)
+                // In a free pose, moved as much as the free pose's blend moves the skin there ([PelvisJoint.freePose]).
+                val t = if (freeBlend >= 0f) PelvisJoint.freePose(0f, -0.12f, 0.05f, 0f, -0.12f, 0.05f, freeBlend)
+                else PelvisJoint.allFoursTrunk(0f, -0.12f, 0.05f, 0f, -0.12f, 0.05f)
                 val o = AllFoursPelvis.surface(0f, -0.12f, 0.05f)
                 floatArrayOf(t[0] - o[0], t[1] - o[1], t[2] - o[2])
             }
@@ -1426,6 +1429,7 @@ fun InteractiveVulva3DCanvas(
     var showMovementsMenu by sessionState.showMovementsMenuState
     var eyesHeldClosed by sessionState.eyesHeldClosedState
     var allFoursMode by sessionState.allFoursModeState
+    var freeLegPose by sessionState.freeLegPoseState
 
     // Live Blossom appearance customization: Hair color (default Chestnut Brown), Eye color (default Ocean Blue), Breast size (default Medium), Pubic hair (default Natural 0.45)
     var hairStyleIndex by sessionState.hairStyleIndexState
@@ -2150,7 +2154,8 @@ fun InteractiveVulva3DCanvas(
         val base = preset.resolveCamera(
             legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle,
             allFoursPlacement = vulvaRealism.onBackAllFoursPlacement, sitUpAngle = sitUpAngle,
-            pelvisJoint = vulvaRealism.pelvisJoint
+            pelvisJoint = vulvaRealism.pelvisJoint,
+            freeBlend = if (vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.blend else -1f
         ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
@@ -5892,7 +5897,8 @@ fun InteractiveVulva3DCanvas(
                             )
                             // The vulva realism switches (on-back exam angle and unified placement among them) and the
                             // head picker are always here; the older experiments stay behind Settings -> Extra Beta Options.
-                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) },
+                                freeLegPose = freeLegPose, onFreeLegPose = { freeLegPose = it })
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -5951,7 +5957,8 @@ fun InteractiveVulva3DCanvas(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         } else if (betaMenuTab == 0) {
-                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) },
+                                freeLegPose = freeLegPose, onFreeLegPose = { freeLegPose = it })
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -7611,13 +7618,14 @@ fun InteractiveVulva3DCanvas(
                                                 rightBreastY = rightBreastY.value,
                                                 breastSize = breastSize,
                                                 betaBreastSizeBoost = latestBetaBreastSizeBoost,
-                                                leftLegSpread = leftLegSpread.value,
-                                                rightLegSpread = rightLegSpread.value,
+                                                leftLegSpread = if (latestAllFoursMode && latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose) 0f else leftLegSpread.value,
+                                                rightLegSpread = if (latestAllFoursMode && latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose) 0f else rightLegSpread.value,
                                                 leftKneeShift = peakKneeShiftL.value,
                                                 rightKneeShift = peakKneeShiftR.value,
                                                 leftLegExtend = leftLegExtend.value,
                                                 rightLegExtend = rightLegExtend.value,
                                                 frogLegs = if (latestAllFoursMode) 0f else frogLegs.value,
+                                                freeLegPose = sessionState.freeLegPose,
                                                 sitUp = if (latestAllFoursMode) 0f else sitUp.value,
                                                 vulvaRealism = latestVulvaRealism,
                                                 leftFootPlanted = sessionState.leftFootPlanted,
@@ -10627,7 +10635,12 @@ private class VulvaRealismRow(
 
 /** Beta Lab "Vulva realism": one switch per change, so each can be tried and kept on its own. Starts on [VulvaRealism.DEFAULT]. */
 @Composable
-private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) -> Unit) {
+private fun VulvaRealismSection(
+    realism: VulvaRealism,
+    onChange: (VulvaRealism) -> Unit,
+    freeLegPose: FreeLegPose = FreeLegPose(),
+    onFreeLegPose: (FreeLegPose) -> Unit = {}
+) {
     Text(
         text = "Vulva realism",
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -10759,7 +10772,13 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
                 "and legs stay as they are and only her trunk changes: her spine bends along its length. Work in " +
                 "progress; overrides the two switches above",
             "toggle_vr_pelvis_joint", realism.pelvisJoint
-        ) { realism.copy(pelvisJoint = it) }
+        ) { realism.copy(pelvisJoint = it) },
+        VulvaRealismRow(
+            "Free pose (in progress)", "On all fours, with the pelvis joint on: her legs posed by joint angles instead " +
+                "of the position's name (each hip's bend, how far both legs turn outward, both knees' bend), her body " +
+                "one shape between lying on her back and kneeling on all fours. No table contact for her legs yet",
+            "toggle_vr_free_pose", realism.freePose
+        ) { realism.copy(freePose = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {
@@ -10775,6 +10794,60 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
             tag = row.tag,
             compact = true,
             onToggle = { onChange(row.with(!row.checked)) }
+        )
+    }
+    if (realism.freePose) {
+        if (!realism.pelvisJoint) {
+            Text(
+                text = "Free pose needs the pelvis joint on",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+            )
+        }
+        FreePoseSlider("Left hip bend", freeLegPose.leftHipDeg, 0f, FreeLegPose.HIP_MAX, "slider_free_left_hip") {
+            onFreeLegPose(freeLegPose.copy(leftHipDeg = it))
+        }
+        FreePoseSlider("Right hip bend", freeLegPose.rightHipDeg, 0f, FreeLegPose.HIP_MAX, "slider_free_right_hip") {
+            onFreeLegPose(freeLegPose.copy(rightHipDeg = it))
+        }
+        FreePoseSlider("Outward (both legs)", freeLegPose.outwardDeg, FreeLegPose.OUTWARD_MIN, FreeLegPose.OUTWARD_MAX,
+            "slider_free_outward") { onFreeLegPose(freeLegPose.copy(outwardDeg = it)) }
+        FreePoseSlider("Knee bend (both legs)", freeLegPose.kneeDeg, 0f, FreeLegPose.KNEE_MAX, "slider_free_knee") {
+            onFreeLegPose(freeLegPose.copy(kneeDeg = it))
+        }
+    }
+}
+
+/** One Beta Lab free pose angle, in degrees. */
+@Composable
+private fun FreePoseSlider(label: String, value: Float, min: Float, max: Float, tag: String, onChange: (Float) -> Unit) {
+    Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "${value.roundToInt()}°",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = value.coerceIn(min, max),
+            onValueChange = onChange,
+            valueRange = min..max,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(tag)
+                .semantics { contentDescription = "$label, ${value.roundToInt()} degrees" }
         )
     }
 }
@@ -11286,6 +11359,8 @@ private fun BlossomGlViewportSync(
         BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
     }
     val activeAllFours = sessionState.allFoursMode && sessionState.showExperimentalLegs
+    // Beta Lab free pose: on all fours with the pelvis joint, her legs by joint angles, both spreads 0.
+    val freePoseActive = activeAllFours && sessionState.vulvaRealism.pelvisJoint && sessionState.vulvaRealism.freePose
     val effectiveLegMin = if (activeAllFours) BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD else activeLegMinSpread
     val effectiveLegMax = if (activeAllFours) BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD else 1f
     // When 2-bone IK leg rig is active, route tremor separately into knee target BEFORE contact constraints
@@ -11336,8 +11411,8 @@ private fun BlossomGlViewportSync(
         rightBreastX = animatables.rightBreastX.value,
         rightBreastY = animatables.rightBreastY.value,
         breastSize = sessionState.breastSize,
-        leftLegSpread = effectiveLeftLegSpread,
-        rightLegSpread = effectiveRightLegSpread,
+        leftLegSpread = if (freePoseActive) 0f else effectiveLeftLegSpread,
+        rightLegSpread = if (freePoseActive) 0f else effectiveRightLegSpread,
         selfSpreadPose = animatables.selfSpreadPose.value,
         headTurn = (
             animatables.headTurn.value + animatables.idleHeadTurn.value +
@@ -11492,6 +11567,7 @@ private fun BlossomGlViewportSync(
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
         frogLegs = if (activeAllFours) 0f else animatables.frogLegs.value,
+        freeLegPose = sessionState.freeLegPose,
         sitUp = if (activeAllFours) 0f else animatables.sitUp.value,
         showButtPlug = sessionState.showButtPlug,
         buttPlugWithdraw = if (sessionState.showButtPlug) animatables.buttPlugWithdraw.value else 0f,

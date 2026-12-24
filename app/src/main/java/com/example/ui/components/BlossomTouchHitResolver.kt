@@ -488,7 +488,8 @@ internal object BlossomTouchHitResolver {
                 rightExtend = deform.rightLegExtend,
                 toesTucked = deform.toesTucked,
                 allFoursMode = deform.allFoursMode,
-                frog = if (deform.allFoursMode) 0f else deform.frogLegs
+                frog = if (deform.allFoursMode) 0f else deform.frogLegs,
+                freePose = FreeLegPose.of(deform)
             )
         } else null
         val leftLegHit = evaluateLegCapsuleHit(rawScreenNorm, projector, side = -1f, deform = deform, sharedPairSol = sharedPairSol)
@@ -730,7 +731,8 @@ internal object BlossomTouchHitResolver {
             useFullFrontThigh = deform.betaRealismFullFrontThigh,
             leftExtend = if (isLeft) extLo else deform.leftLegExtend,
             rightExtend = if (isLeft) deform.rightLegExtend else extLo,
-            frog = if (deform.allFoursMode) 0f else deform.frogLegs
+            frog = if (deform.allFoursMode) 0f else deform.frogLegs,
+                freePose = FreeLegPose.of(deform)
         )
         val pairHi = BlossomLegIkRig.solveLegPairIk(
             leftSpread = deform.leftLegSpread,
@@ -741,7 +743,8 @@ internal object BlossomTouchHitResolver {
             useFullFrontThigh = deform.betaRealismFullFrontThigh,
             leftExtend = if (isLeft) extHi else deform.leftLegExtend,
             rightExtend = if (isLeft) deform.rightLegExtend else extHi,
-            frog = if (deform.allFoursMode) 0f else deform.frogLegs
+            frog = if (deform.allFoursMode) 0f else deform.frogLegs,
+                freePose = FreeLegPose.of(deform)
         )
         val solLo = if (isLeft) pairLo.left else pairLo.right
         val solHi = if (isLeft) pairHi.left else pairHi.right

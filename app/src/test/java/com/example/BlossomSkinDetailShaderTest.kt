@@ -116,7 +116,7 @@ class BlossomSkinDetailShaderTest {
     fun withThePelvisJointHerPelvisTurnsAsOnePieceWithItsShareReadAtRest() {
         val vs = VulvaGlTextureView.VERTEX_SHADER
         assertTrue(vs.contains("uniform vec4 uJoint;"))
-        assertTrue(vs.contains("if (uJoint.w > 0.5) turnPelvisJoint(pos, nrm);"))
+        assertTrue(vs.contains("if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);"))
         // The share is read from her body's bind position (the patch, arch and glans use their own).
         assertTrue(vs.contains("if (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)\n" +
             "                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);"))
@@ -176,6 +176,19 @@ class BlossomSkinDetailShaderTest {
         assertEquals(-0.25f, PelvisJoint.TRUNK_PIVOT_Z)
         assertTrue(vs.contains("trunkStep(-0.9324695, 0.1713245, t, hf, c);"))
         assertTrue(vs.contains("trunkStep(0.2386192, 0.4679139, t, hf, c);"))
+    }
+
+    @Test
+    fun inAFreePoseHerBodyIsOneBlendOfTheTwoShapes() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        // PelvisJoint.freePose: the joint on her back and her trunk on all fours from the same point, mixed by
+        // uFreePose (off: -1), the normals the same way; the later turn on her back is skipped in a free pose.
+        assertTrue(vs.contains("uniform float uFreePose;"))
+        assertTrue(vs.contains("if (uFreePose >= 0.0) {"))
+        assertTrue(vs.contains("turnPelvisJoint(pb, nb);"))
+        assertTrue(vs.contains("if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);\n                        else alignPelvis(pos, nrm);"))
+        assertTrue(vs.contains("pos = mix(pb, pos, uFreePose);"))
+        assertTrue(vs.contains("nrm = normalize(mix(nb, nrm, uFreePose));"))
     }
 
     @Test

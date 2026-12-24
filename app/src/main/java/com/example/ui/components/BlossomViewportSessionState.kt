@@ -118,6 +118,9 @@ class BlossomViewportSessionState {
     var supportLevel by mutableStateOf(0f)
     internal val allFoursModeState = mutableStateOf(false)
     var allFoursMode: Boolean by allFoursModeState
+    /** Beta Lab free pose ([FreeLegPose]): her hip, outward and knee angles, used with [VulvaRealism.freePose]. */
+    internal val freeLegPoseState = mutableStateOf(FreeLegPose())
+    var freeLegPose: FreeLegPose by freeLegPoseState
     var breathPhase: Float = 0f
 
     // --- Physiology & heart-rate continuity ---

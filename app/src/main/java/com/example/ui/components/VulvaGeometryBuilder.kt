@@ -296,6 +296,9 @@ data class VulvaDeformationState(
     val rightLegExtend: Float = 0f,
     // Frog-leg exam legs on her back (0 = off, 1 = heels drawn up together near the midline, knees fallen open)
     val frogLegs: Float = 0f,
+    // Beta Lab free pose ([FreeLegPose]): her legs by joint angles, used only on all fours with the pelvis joint and the
+    // free pose switch on ([FreeLegPose.of]).
+    val freeLegPose: FreeLegPose = FreeLegPose(),
     // On her back, how far she sits partly up (0 flat, 1 the full 40°), like an exam table's raised backrest:
     // [SitUpBend]. Ignored on all fours.
     val sitUp: Float = 0f,
@@ -596,6 +599,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedLeftLegExtend = Float.NaN
     private var lastAppliedRightLegExtend = Float.NaN
     private var lastAppliedFrogLegs = Float.NaN
+    private var lastAppliedFreePose: FreeLegPose? = null
     internal val blossomLegHeelTracker = BlossomLegIkRig.PlantedHeelTracker()
     @Volatile
     internal var legShadowContact: BlossomLegIkRig.LegShadowContact = BlossomLegIkRig.defaultRestLegShadowContact()
@@ -2578,7 +2582,8 @@ class VulvaAnatomySceneMesh(
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend ||
-                state.frogLegs != lastAppliedFrogLegs
+                state.frogLegs != lastAppliedFrogLegs ||
+                FreeLegPose.of(state) != lastAppliedFreePose
             val legsChanged = state.toesTucked != lastToesTucked || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
@@ -2661,7 +2666,8 @@ class VulvaAnatomySceneMesh(
                     diagDeformStage = effDiagDeformStage,
                     toesTucked = state.toesTucked,
                     allFoursMode = state.allFoursMode,
-                    frogLegs = state.frogLegs
+                    frogLegs = state.frogLegs,
+                    freePose = FreeLegPose.of(state)
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f
@@ -2788,6 +2794,7 @@ class VulvaAnatomySceneMesh(
                 lastAppliedLeftLegExtend = state.leftLegExtend
                 lastAppliedRightLegExtend = state.rightLegExtend
                 lastAppliedFrogLegs = state.frogLegs
+                lastAppliedFreePose = FreeLegPose.of(state)
                 lastAppliedLeftGluteX = state.leftGluteX
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
@@ -2813,7 +2820,8 @@ class VulvaAnatomySceneMesh(
                         rightExtend = state.rightLegExtend,
                         toesTucked = state.toesTucked,
                         allFoursMode = state.allFoursMode,
-                        frog = state.frogLegs
+                        frog = state.frogLegs,
+                        freePose = FreeLegPose.of(state)
                     )
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -3227,7 +3235,8 @@ class VulvaAnatomySceneMesh(
                             rightExtend = state.rightLegExtend,
                             toesTucked = state.toesTucked,
                             allFoursMode = state.allFoursMode,
-                            frog = state.frogLegs
+                            frog = state.frogLegs,
+                            freePose = FreeLegPose.of(state)
                         )
                     } else {
                         null
@@ -3313,7 +3322,7 @@ class VulvaAnatomySceneMesh(
                     shoulderPass != null -> shoulderPass.commit(blossomBodyMesh)
                     else -> blossomBodyMesh.commitVertices()
                 }
-                if (state.allFoursMode) supportContours.smoothUpload()
+                if (state.allFoursMode) supportContours.smoothUpload(tableClamp = FreeLegPose.of(state) == null)
                 lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }
@@ -3938,7 +3947,10 @@ class VulvaAnatomySceneMesh(
         var seatY = anusY + gluteShiftY
         var seatZ = baseZ + 0.012f
         if (includeLithotomy && (s.allFoursMode || OnBackTilt.active(s))) {
-            val pose: (Float, Float) -> FloatArray = if (s.allFoursMode && s.vulvaRealism.pelvisJoint) {
+            val free = FreeLegPose.of(s)
+            val pose: (Float, Float) -> FloatArray = if (free != null) {
+                { y, z -> PelvisJoint.freePose(0f, y, z, 0f, y, z, free.blend) }
+            } else if (s.allFoursMode && s.vulvaRealism.pelvisJoint) {
                 { y, z -> PelvisJoint.allFoursTrunk(0f, y, z, 0f, y, z) }
             } else if (s.allFoursMode) {
                 { y, z -> AllFoursPelvis.surface(0f, y, z) }
@@ -5693,8 +5705,21 @@ class VulvaAnatomySceneMesh(
         val deepY = 0.011f + 0.060f * open
         val aoDeep = 0.42f
         canalMouthRest[0] = cx; canalMouthRest[1] = cy; canalMouthRest[2] = z0
+        val freeCanal = FreeLegPose.of(s)
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
-            if (placed && s.allFoursMode) {
+            if (freeCanal != null) {
+                // Free pose: the canal's mouth and axis mixed, as the shader mixes the canal, between where the joint
+                // on her back turns it and its all-fours mount ([PelvisJoint.freePose]).
+                val u = freeCanal.blend
+                val my = AllFoursPelvis.mountY(cy, z0); val mz = AllFoursPelvis.mountZ(cy, z0)
+                val oy = PelvisJoint.turnY(cy, z0); val oz = PelvisJoint.turnZ(cy, z0)
+                var ay = PelvisJoint.turnDirY(dy, dz) + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Y - PelvisJoint.turnDirY(dy, dz))
+                var az = PelvisJoint.turnDirZ(dy, dz) + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Z - PelvisJoint.turnDirZ(dy, dz))
+                val al = sqrt(ay * ay + az * az).coerceAtLeast(1e-5f)
+                ay /= al; az /= al
+                BlossomSpeculumBuilder.SpeculumFrame(cx, oy + u * (my - oy), oz + u * (mz - oz), ay, az,
+                    flip = !spec && u >= 0.5f)
+            } else if (placed && s.allFoursMode) {
                 BlossomSpeculumBuilder.SpeculumFrame(
                     cx, AllFoursPelvis.mountY(cy, z0), AllFoursPelvis.mountZ(cy, z0),
                     BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z,
