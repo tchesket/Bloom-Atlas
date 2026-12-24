@@ -99,17 +99,69 @@ internal object PelvisJoint {
     fun share(x: Float, y: Float, z: Float): Float = angle(x, y, z) / ANGLE
 
     /** Where a point of her skin drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis has turned. */
-    fun onBack(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
+    fun onBack(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray =
+        turn(x, y, z, bx, by, bz, table = true)
+
+    /** The turn about the pivot; lying on the [table], nothing ends below its top. */
+    private fun turn(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float, table: Boolean): FloatArray {
         val a = angle(bx, by, bz)
         if (a <= 0f) return floatArrayOf(x, y, z)
         val c = cos(a)
         val s = sin(a)
         val dy = y - PIVOT_Y
         val dz = z - PIVOT_Z
-        // Lying on the table, nothing turns down through its top.
-        val tz = maxOf(PIVOT_Z + s * dy + c * dz, minOf(z, BlossomBodyBuilder.MATTRESS_TOP_Z))
-        return floatArrayOf(x, PIVOT_Y + c * dy - s * dz, tz)
+        val tz = PIVOT_Z + s * dy + c * dz
+        return floatArrayOf(x, PIVOT_Y + c * dy - s * dz,
+            if (table) maxOf(tz, minOf(z, BlossomBodyBuilder.MATTRESS_TOP_Z)) else tz)
     }
+
+    /**
+     * On all fours her back arches: everything below her waist turns up as one piece along [SitUpBend]'s arc bent the
+     * other way, by this angle (15°); her chest, arms and head stay where they are.
+     */
+    const val ARCH = -0.2617994f
+
+    /** Posed above this height a point rides with her chest: her arms on all fours. */
+    const val ARCH_CHEST_Y = 3.0f
+
+    /**
+     * The height along the arc a point drawn at height [y] and resting at height [by] takes in the arch: her arms by
+     * where they are posed (up by her chest), everything else by the lower of the two, so her legs stay with her pelvis
+     * however they are posed.
+     */
+    fun archAt(y: Float, by: Float): Float = if (y > ARCH_CHEST_Y) y else minOf(y, by)
+
+    /** Where a point drawn at (x, y, z) is once her back arches, its place along the arc read at [arcY]. */
+    fun arch(x: Float, y: Float, z: Float, arcY: Float): FloatArray {
+        val out = FloatArray(3)
+        SitUpBend.bendAt(x, y, z, arcY, ARCH, out)
+        SitUpBend.upperInverse(out[0], out[1], out[2], ARCH, out)
+        return out
+    }
+
+    /** A direction in the y-z plane carried with her pelvis by the arch (everything below the arc turns by -[ARCH]). */
+    fun archDirY(dy: Float, dz: Float) = cos(-ARCH) * dy - sin(-ARCH) * dz
+    fun archDirZ(dy: Float, dz: Float) = sin(-ARCH) * dy + cos(-ARCH) * dz
+
+    /**
+     * On all fours with the joint: where a point of her skin drawn at (x, y, z), resting at ([bx], [by], [bz]), is: her
+     * pelvis turned (no table under her pelvis here), then her back arched.
+     */
+    fun allFours(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
+        val q = turn(x, y, z, bx, by, bz, table = false)
+        return arch(q[0], q[1], q[2], archAt(q[1], by))
+    }
+
+    /** [allFours] for a point at rest: items, fluids, landmarks and touch targets. */
+    fun allFours(x: Float, y: Float, z: Float): FloatArray = allFours(x, y, z, x, y, z)
+
+    /**
+     * Where a rest point is drawn on all fours: through the joint when it is on, else the all-fours pelvis
+     * ([AllFoursPelvis.surface], with her leg spreads).
+     */
+    fun allFoursSurface(s: VulvaDeformationState, x: Float, y: Float, z: Float): FloatArray =
+        if (s.vulvaRealism.pelvisJoint) allFours(x, y, z)
+        else AllFoursPelvis.surface(x, y, z, s.leftLegSpread, s.rightLegSpread)
 
     /** [onBack] for a point at rest (not posed by her leg rig): items, fluids, landmarks and touch targets. */
     fun onBack(x: Float, y: Float, z: Float): FloatArray = onBack(x, y, z, x, y, z)

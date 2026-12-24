@@ -151,6 +151,23 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun onAllFoursThePelvisJointTurnsHerPelvisThenArchesHerBack() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        // Its pelvis replaces the all-fours pelvis warp, which skips meshes the joint takes.
+        assertTrue(vs.contains("if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5 && uJoint.w < 0.5) {"))
+        // Mode 3 is her skin on all fours: no table under her pelvis.
+        assertTrue(vs.contains("float floorZ = uJoint.w < 1.5 ? min(p.z, -1.14) : -1e6;"))
+        // The arch: the sit-up's arc bent the other way, the chest's turn backed out, arms riding with the chest.
+        assertTrue(vs.contains("uniform float uJointArch;"))
+        assertTrue(vs.contains("if (uJointArch != 0.0) archJoint(pos, nrm);"))
+        assertTrue(vs.contains("float ay = p.y > 3.0 ? p.y : min(p.y, by);"))
+        assertEquals(3.0f, PelvisJoint.ARCH_CHEST_Y)
+        assertTrue(vs.contains("p.y = uSitUp.y + uSitUp.z + ct * ey + st * ez;"))
+        // The sit-up's own bend works for either sign.
+        assertTrue(vs.contains("if (abs(uSitUp.x) < 1e-6 || s <= 0.0) return p;"))
+    }
+
+    @Test
     fun navelHasItsOwnRelief() {
         assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))

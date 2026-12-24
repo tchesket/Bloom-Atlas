@@ -582,8 +582,7 @@ internal object BlossomTouchHitResolver {
         val leftHalfW = 0.44f + deform.leftOuter.coerceIn(0f, 1f) * 0.16f
         val rightHalfW = 0.44f + deform.rightOuter.coerceIn(0f, 1f) * 0.16f
         fun project(x: Float, y: Float, z: Float) = when {
-            deform.allFoursMode ->
-                projector.projectUnclamped(AllFoursPelvis.surface(x, y, z, deform.leftLegSpread, deform.rightLegSpread))
+            deform.allFoursMode -> projector.projectUnclamped(PelvisJoint.allFoursSurface(deform, x, y, z))
             OnBackTilt.active(deform) -> projector.projectUnclamped(OnBackTilt.surface(deform, x, y, z))
             else -> projector.projectUnclamped(x, y, z)
         }

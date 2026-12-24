@@ -890,12 +890,16 @@ private enum class CameraAnglePreset(
             return base.copy(pitchDeg = base.pitchDeg - drop, targetY = t[1], targetZ = t[2])
         }
         if (allFours) {
+            // The vulva on all fours: where the all-fours pelvis mounts it, or with the pelvis joint where the joint
+            // turns and arches it ([PelvisJoint.allFours]).
+            val vulva = if (pelvisJoint) PelvisJoint.allFours(0f, -0.12f, 0.05f)
+                else floatArrayOf(0f, AllFoursPelvis.mountY(-0.12f, 0.05f), AllFoursPelvis.mountZ(-0.12f, 0.05f))
             return when (this) {
-                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 0.88f, targetY = AllFoursPelvis.mountY(-0.12f, 0.05f), targetZ = AllFoursPelvis.mountZ(-0.12f, 0.05f), allFours = true)
+                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 0.88f, targetY = vulva[1], targetZ = vulva[2], allFours = true)
                 FULL_LEGS -> VulvaCamera3D(yawDeg = -34f, pitchDeg = 12f, zoom = 0.165f, targetY = 1.95f, targetZ = 0.85f, allFours = true)
                 UPPER_BODY -> VulvaCamera3D(yawDeg = -88f, pitchDeg = 6f, zoom = 0.185f, targetY = 2.20f, targetZ = 0.90f, allFours = true)
                 FACE_CLOSE -> VulvaCamera3D(yawDeg = 166f, pitchDeg = -4f, zoom = 0.72f, targetY = 6.35f, targetZ = -0.60f, allFours = true)
-                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 1.48f, targetY = AllFoursPelvis.mountY(-0.12f, 0.05f), targetZ = AllFoursPelvis.mountZ(-0.12f, 0.05f), allFours = true)
+                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 1.48f, targetY = vulva[1], targetZ = vulva[2], allFours = true)
                 LEFT_34 -> VulvaCamera3D(yawDeg = -46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -36f, zoom = 0.62f, targetY = -0.08f, targetZ = 0.20f, allFours = true)
@@ -10746,7 +10750,8 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
         ) { realism.copy(onBackAllFoursPlacement = it) },
         VulvaRealismRow(
             "Pelvis joint (in progress)", "One pelvis for every pose. On her back, her pelvis turns as one piece " +
-                "toward her feet, and posing her legs no longer drags skin into or out of it. Work in progress; " +
+                "toward her feet, and posing her legs no longer drags skin into or out of it. On all fours her back " +
+                "arches instead of the all-fours pelvis (her knees do not reach the table yet). Work in progress; " +
                 "overrides the two switches above",
             "toggle_vr_pelvis_joint", realism.pelvisJoint
         ) { realism.copy(pelvisJoint = it) }

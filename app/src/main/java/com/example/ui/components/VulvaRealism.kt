@@ -80,8 +80,9 @@ data class VulvaRealism(
     /**
      * Beta (pelvis joint, in progress): one pelvis for every pose. On her back her pelvis (the vulva, perineum, anus,
      * cleft and canal) turns as one piece toward her feet, and each point's share of the turn is read from where it
-     * lies at rest (its bind position), so a leg pose never drags skin into or out of it. Wins over
-     * [onBackExamAngle] and [onBackAllFoursPlacement]. See [PelvisJoint].
+     * lies at rest (its bind position), so a leg pose never drags skin into or out of it. On all fours it replaces the
+     * all-fours pelvis: the same turn, then her back arches ([PelvisJoint.allFours]). Wins over [onBackExamAngle] and
+     * [onBackAllFoursPlacement]. See [PelvisJoint].
      */
     val pelvisJoint: Boolean = false,
 ) {
