@@ -183,8 +183,8 @@ class BlossomSkinDetailShaderTest {
         val vs = VulvaGlTextureView.VERTEX_SHADER
         // On her back the joint reads the patch's rest position (w = -3) as it does the body's bind position.
         assertTrue(vs.contains("if (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)\n                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);"))
-        // On all fours the patch keeps reading where it is drawn, and its shading reads the default as before.
-        assertTrue(vs.contains("vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5 && aBodyBindHole.w > -1.5)"))
+        // On all fours the trunk blend reads it the same way; the patch's shading reads the default as before.
+        assertTrue(vs.contains("vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)\n                    ? vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z) : p;"))
         assertTrue(vs.contains("if (aBodyBindHole.w < -1.5) vBodyBindHole = vec4(2.0, 2.0, -2.0, 0.0);"))
     }
 

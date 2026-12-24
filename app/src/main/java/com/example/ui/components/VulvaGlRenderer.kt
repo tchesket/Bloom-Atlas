@@ -2107,8 +2107,8 @@ class VulvaGlTextureView(
                     glMesh.uvData == null && mesh.blossomHeadRigCache.headCervicalRotWeights.size == glMesh.vertexCount
                 val patchBind = if (legsMode && glMesh === mesh.blossomVulvaPatchMesh) mesh.blossomVulvaPatchBindBuffer else null
                 if (patchBind != null) {
-                    // The vulva patch reads where it rests (w = -3 marks it), so the pelvis joint turns it as the
-                    // body beside it turns; its shading and all fours read it as before.
+                    // The vulva patch reads where it rests (w = -3 marks it), so the pelvis joint turns it, on her
+                    // back and on all fours, as the body beside it turns; its shading reads the default as before.
                     ensureVulvaPatchBindBuffer(patchBind)
                     GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.vulvaPatchBindVboId)
                     if (bodyBindAttribState != 1) {
@@ -4051,12 +4051,12 @@ class VulvaGlTextureView(
             // Beta Lab pelvis joint on all fours (PelvisJoint.allFoursTrunk mirrors this): her pelvis and legs stay
             // exactly as the approved all-fours shape (alignPelvis); her trunk is blended toward her spine bent along
             // its length (30 degrees from her chest to her waist, the spine keeping its length); her chest, arms and
-            // head stay where they are. The blend is read from where a point rests (her body's bind position). The
-            // normal takes the blend's exact Jacobian; the approved shading touches stay where the approved shape does.
+            // head stay where they are. The blend is read from where a point rests (her body's bind position, or the
+            // vulva patch's rest position, w = -3), so the patch and the body beside it blend alike. The normal takes
+            // the blend's exact Jacobian; the approved shading touches stay where the approved shape does.
             void trunkBlend(inout vec3 p, inout vec3 n) {
                 if (p.y > 3.0) return;
-                // On all fours the patch keeps reading its posed position (w = -3 marks it), as approved.
-                vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5 && aBodyBindHole.w > -1.5)
+                vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
                     ? vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z) : p;
                 vec3 p0 = p;
                 vec3 n0 = n;
