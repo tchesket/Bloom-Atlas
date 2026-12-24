@@ -3736,8 +3736,9 @@ class VulvaGlTextureView(
             // position the same way (w = -3 marks it), and the seam between them stays closed; the arch and glans
             // are not posed and use their own position. The share is 1 over her pelvis and
             // fades out before her hips' outer side, up her lower belly and back, down her upper thighs and onto the
-            // table; the table's share is read in four steps along the arc each point travels, so skin turning down
-            // toward the table slows before it overtakes the skin below. Nothing ends below the table top. The normal
+            // table; the table's share is read in four steps along the arc each point travels from where it is drawn,
+            // so skin turning down toward the table slows before it overtakes the skin below. Nothing ends below the
+            // table top. The normal
             // takes the turn's exact Jacobian. The canal turns rigidly by the whole angle.
             void turnPelvisJoint(inout vec3 p, inout vec3 n) {
                 float th = uJoint.x;
@@ -3763,8 +3764,9 @@ class VulvaGlTextureView(
                                                       one - afWindow(Y, 0.6, 1.6)));
                 vec4 reach = afProduct(afProduct(side, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -1.9, -1.0));
                 if (reach.x <= 0.0) return;
-                vec4 ry = Y - afValue(pivot.x);
-                vec4 rz = Z - afValue(pivot.y);
+                // The table's share is read along the arc from where the point is drawn.
+                vec4 ry = vec4(p.y - pivot.x, 0.0, 1.0, 0.0);
+                vec4 rz = vec4(p.z - pivot.y, 0.0, 0.0, 1.0);
                 vec4 a = afValue(0.0);
                 for (int k = 0; k < 4; k++) {
                     vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);

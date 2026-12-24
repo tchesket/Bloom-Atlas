@@ -134,6 +134,9 @@ class BlossomSkinDetailShaderTest {
         assertEquals(0.90f, PelvisJoint.THIGH_Z_FULL)
         assertEquals(0.60f, PelvisJoint.THIGH_UP_FULL)
         assertEquals(1.60f, PelvisJoint.THIGH_UP_NONE)
+        // The table's share is read along the arc from where the point is drawn (PelvisJoint.angle's py, pz).
+        assertTrue(vs.contains("vec4 ry = vec4(p.y - pivot.x, 0.0, 1.0, 0.0);"))
+        assertTrue(vs.contains("vec4 rz = vec4(p.z - pivot.y, 0.0, 0.0, 1.0);"))
         assertTrue(vs.contains("for (int k = 0; k < 4; k++) {"))
         assertTrue(vs.contains("a += (0.25*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));"))
         assertEquals(4, PelvisJoint.PATH_STEPS)

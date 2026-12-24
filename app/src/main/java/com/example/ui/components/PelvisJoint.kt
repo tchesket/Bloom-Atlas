@@ -7,15 +7,16 @@ import kotlin.math.sin
 /**
  * Beta Lab "Pelvis joint" (in progress, [OnBackTilt.pelvisJoint]) on her back: her pelvis turns as one piece toward
  * her feet by [ANGLE] about the pivot ([PIVOT_Y], [PIVOT_Z]), in place of the all-fours pelvis. Each point of her skin
- * turns about that one pivot by its own angle ([angle]), read from where it lies at rest (her body's bind position), so
- * posing her legs moves no skin into or out of her pelvis. Her leg rig moves the vulva patch too (with the full-front
+ * turns about that one pivot by its own angle ([angle]): how much of her pelvis it is ([reach]) is read from where it
+ * lies at rest (her body's bind position), so posing her legs moves no skin into or out of her pelvis; the table's
+ * share is read along its arc from where it is drawn. Her leg rig moves the vulva patch too (with the full-front
  * thigh, the app's default), so the patch reads its rest position the same way
  * ([VulvaAnatomySceneMesh.blossomVulvaPatchBindData]): the patch and the body beside it turn alike and the seam stays
  * closed. The angle is the whole [ANGLE] over her pelvis (the vulva,
  * perineum, anus and cleft, with the inner thighs and cheeks around them) and fades out before her hips' outer side,
  * up her lower belly and back, down her upper thighs and onto the table. The table's share is read along the arc each
- * point travels, so skin turning down toward the table slows before it can overtake the skin below it (no fold under
- * her buttocks); nothing ends below the table top. The vaginal canal turns rigidly by the whole angle. The vertex
+ * point travels from where it is drawn, so skin turning down toward the table slows before it can overtake the skin
+ * below it (no fold under her buttocks); nothing ends below the table top. The vaginal canal turns rigidly by the whole angle. The vertex
  * shader mirrors this (turnPelvisJoint).
  */
 internal object PelvisJoint {
@@ -84,29 +85,31 @@ internal object PelvisJoint {
     }
 
     /**
-     * How far (radians) a point resting at (x, y, z) turns: [reach] times the table's share, read in [PATH_STEPS] steps
-     * along the arc the point travels about the pivot.
+     * How far (radians) a point resting at (x, y, z) and drawn at heights ([py], [pz]) turns: [reach], read where it
+     * rests, times the table's share, read in [PATH_STEPS] steps along the arc the point travels about the pivot from
+     * where it is drawn (her leg rig moves the skin under her buttocks against the table: read at rest, the table's
+     * share let some of it turn down through skin beside it). A point at rest passes its rest heights as both.
      */
-    fun angle(x: Float, y: Float, z: Float): Float {
+    fun angle(x: Float, y: Float, z: Float, py: Float = y, pz: Float = z): Float {
         val reach = reach(x, y, z)
         if (reach <= 0f) return 0f
         var a = 0f
         repeat(PATH_STEPS) {
-            val zz = PIVOT_Z + sin(a) * (y - PIVOT_Y) + cos(a) * (z - PIVOT_Z)
+            val zz = PIVOT_Z + sin(a) * (py - PIVOT_Y) + cos(a) * (pz - PIVOT_Z)
             a += ANGLE / PATH_STEPS * reach * ramp(zz, TABLE_NONE, TABLE_FULL)
         }
         return a
     }
 
-    /** How much of [ANGLE] a point turns by, 0..1, from where it lies at rest. */
-    fun share(x: Float, y: Float, z: Float): Float = angle(x, y, z) / ANGLE
+    /** How much of [ANGLE] a point turns by, 0..1, resting at (x, y, z) and drawn at heights ([py], [pz]). */
+    fun share(x: Float, y: Float, z: Float, py: Float = y, pz: Float = z): Float = angle(x, y, z, py, pz) / ANGLE
 
     /**
      * Where a point of her skin drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis has turned. The
      * rest position is her body's bind position, or for the vulva patch the leg rig's rest snapshot of it.
      */
     fun onBack(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
-        val a = angle(bx, by, bz)
+        val a = angle(bx, by, bz, y, z)
         if (a <= 0f) return floatArrayOf(x, y, z)
         val c = cos(a)
         val s = sin(a)
