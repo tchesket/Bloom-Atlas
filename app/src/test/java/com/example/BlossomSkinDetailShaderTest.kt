@@ -145,8 +145,8 @@ class BlossomSkinDetailShaderTest {
         assertEquals(-1.0f, PelvisJoint.FEET_FULL)
         assertEquals(-1.20f, PelvisJoint.TABLE_NONE)
         assertEquals(-0.70f, PelvisJoint.TABLE_FULL)
-        // Nothing turns down through the table top.
-        assertTrue(vs.contains("float floorZ = min(p.z, -1.14);"))
+        // Lying on her back nothing turns down through the table top.
+        assertTrue(vs.contains("float floorZ = uJoint.w < 1.5 ? min(p.z, -1.14) : -1e6;"))
         assertEquals(-1.14f, BlossomBodyBuilder.MATTRESS_TOP_Z)
     }
 
