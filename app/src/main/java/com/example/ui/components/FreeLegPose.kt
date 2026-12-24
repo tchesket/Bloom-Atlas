@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -22,9 +21,8 @@ data class FreeLegPose(
 ) {
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
-    /** How far both hips lift with the pelvis, 0..1: from the higher hip bend, none at 30 degrees, all of it by 82. */
-    val lift: Float
-        get() = ((max(leftHipDeg, rightHipDeg) - 30f) / 52f).coerceIn(0f, 1f)
+    /** How far [side]'s hip lifts with the pelvis, 0..1: from that side's hip bend, none at 30 degrees, all of it by 82. */
+    fun lift(side: Float): Float = ((hipDeg(side) - 30f) / 52f).coerceIn(0f, 1f)
 
     /** One leg's share of the all-fours shape: smooth, none at 30 degrees of hip bend, all of it by 82. */
     fun legBlend(hipDeg: Float): Float {
@@ -36,9 +34,9 @@ data class FreeLegPose(
     val blend: Float
         get() = 0.5f * (legBlend(leftHipDeg) + legBlend(rightHipDeg))
 
-    /** The hip for [side] (-1 left, +1 right) from its rest point: lifted with the pelvis by [lift]. */
-    internal fun hip(restHip: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 =
-        restHip + BlossomArmIkRig.Vec3(0f, -0.06f, -0.26f) * lift
+    /** The hip for [side] (-1 left, +1 right) from its rest point: lifted with the pelvis by that side's [lift]. */
+    internal fun hip(side: Float, restHip: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 =
+        restHip + BlossomArmIkRig.Vec3(0f, -0.06f, -0.26f) * lift(side)
 
     /** [side]'s hip bend on its slider. */
     fun hipDeg(side: Float) = if (side < 0f) leftHipDeg else rightHipDeg

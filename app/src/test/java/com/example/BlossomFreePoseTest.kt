@@ -34,7 +34,7 @@ class BlossomFreePoseTest {
 
     /** Her body and patch as drawn: rest positions, drawn positions (the GPU's upload, then the shader's shape), triangles. */
     private class Shot(val rest: FloatArray, val drawn: FloatArray, val tris: IntArray, val patchRest: FloatArray,
-                       val patchDrawn: FloatArray, val upload: FloatArray)
+                       val patchDrawn: FloatArray, val upload: FloatArray, val restNz: FloatArray)
 
     private fun shot(s: VulvaDeformationState): Shot {
         val scene = VulvaAnatomySceneMesh()
@@ -69,7 +69,7 @@ class BlossomFreePoseTest {
                 else PelvisJoint.allFoursTrunk(x, y, z, pr[3*i], pr[3*i+1], pr[3*i+2], s.leftLegSpread, s.rightLegSpread)
             for (k in 0..2) pd[3*i+k] = q[k]
         }
-        return Shot(rest, drawn, tris, pr, pd, upload)
+        return Shot(rest, drawn, tris, pr, pd, upload, FloatArray(n) { hole[4*it+3] })
     }
 
     private fun dist(a: FloatArray, b: FloatArray, i: Int): Float {
@@ -100,7 +100,8 @@ class BlossomFreePoseTest {
     fun oneBlendForTheWholeBody() {
         val p = FreeLegPose(0f, 90f, 10f, 80f)
         assertEquals(0.5f, p.blend, 1e-6f)
-        assertEquals(1f, p.lift, 1e-6f)
+        assertEquals(0f, p.lift(-1f), 1e-6f)
+        assertEquals(1f, p.lift(+1f), 1e-6f)
         assertEquals(0f, FreeLegPose(30f, 30f, 7f, 69f).blend, 0f)
         assertEquals(1f, FreeLegPose(82f, 82f, 7f, 69f).blend, 0f)
         // The mix of where the point is drawn and her trunk on all fours, from one point and rest point.
@@ -185,7 +186,12 @@ class BlossomFreePoseTest {
             Triple("hips 70", free(70f, 70f, 7f, 69f), intArrayOf(194, 33, 1, 0)),
             Triple("hips 82", free(82f, 82f, 7f, 69f), intArrayOf(369, 78, 41, 17)),
             Triple("hips 90", free(90f, 90f, 7f, 69f), intArrayOf(367, 79, 42, 17)),
-            Triple("left 0, right 90, outward 10, knee 80", free(0f, 90f, 10f, 80f), intArrayOf(110, 0, 1, 0)),
+            Triple("left 0, right 90, outward 10, knee 80", free(0f, 90f, 10f, 80f), intArrayOf(58, 0, 1, 0)),
+            Triple("hips 10", free(10f, 10f, 7f, 69f), intArrayOf(6, 0, 1, 0)),
+            // For these 5.6 gave the hips and trunk only (-1: the ankles are reported, not checked).
+            Triple("left 0, right 82", free(0f, 82f, 7f, 69f), intArrayOf(78, 0, -1, -1)),
+            Triple("left 82, right 0, knee 20", free(82f, 0f, 7f, 20f), intArrayOf(92, 0, -1, -1)),
+            Triple("left 20, right 60, knee 60", free(20f, 60f, 7f, 60f), intArrayOf(3, 0, -1, -1)),
             Triple("hips 0, outward 2, knee 5", free(0f, 0f, 2f, 5f), intArrayOf(85, 1, 1, 0))
         )
         val report = StringBuilder()
@@ -194,12 +200,65 @@ class BlossomFreePoseTest {
             val sh = shot(s)
             val trunk = creases(sh)
             val ankles = creases(sh, -4.7f, -3.4f, Float.MAX_VALUE)
-            val lim = intArrayOf(ceiling(c[0], false), ceiling(c[1], true), ceiling(c[2], false), ceiling(c[3], true))
+            val lim = intArrayOf(ceiling(c[0], false), ceiling(c[1], true),
+                if (c[2] < 0) Int.MAX_VALUE else ceiling(c[2], false), if (c[3] < 0) Int.MAX_VALUE else ceiling(c[3], true))
             report.append("$name: hips and trunk ${trunk[0]}/${trunk[1]} (at most ${lim[0]}/${lim[1]}), " +
                 "ankles ${ankles[0]}/${ankles[1]} (at most ${lim[2]}/${lim[3]}). ")
             if (trunk[0] > lim[0] || trunk[1] > lim[1] || ankles[0] > lim[2] || ankles[1] > lim[3]) ok = false
         }
         assertTrue(report.toString(), ok)
+    }
+
+    /**
+     * How far [side]'s buttock sticks out past its thigh, toward her back: her body on that side resting at 0.5 < |x| <
+     * 0.95, facing back (rest nz < -0.1), y -2.2 to 1.4, sliced every 0.1 in drawn y (+-0.07) for its lowest z; the mean
+     * of the slices from y -1.6 to -1.1 minus the lowest of those from -0.7 to 0.9.
+     */
+    private fun buttockOut(sh: Shot, side: Float): Float {
+        val low = HashMap<Int, Float>()
+        for (i in 0 until sh.rest.size / 3) {
+            val x = sh.rest[3*i]; val y = sh.rest[3*i+1]
+            if (x * side <= 0f || abs(x) <= 0.5f || abs(x) >= 0.95f || sh.restNz[i] >= -0.1f || y < -2.2f || y > 1.4f) continue
+            val dy = sh.drawn[3*i+1]; val z = sh.drawn[3*i+2]
+            for (k in -30..20) if (abs(dy - k * 0.1f) <= 0.07f) low[k] = min(low[k] ?: Float.MAX_VALUE, z)
+        }
+        val thigh = (-16..-11).mapNotNull { low[it] }
+        val buttock = (-7..9).mapNotNull { low[it] }
+        return thigh.average().toFloat() - buttock.minOrNull()!!
+    }
+
+    @Test
+    fun atLowHipBendsHerButtocksStayRound() {
+        // 5.6's measure on the low-bend side (the left where both match), at most 0.03 below 5.6's numbers.
+        val cases = listOf(
+            Triple("0/0", free(0f, 0f, 7f, 69f), -1f to 0.53f),
+            Triple("10/10", free(10f, 10f, 7f, 69f), -1f to 0.70f),
+            Triple("30/30", free(30f, 30f, 7f, 69f), -1f to 1.03f),
+            Triple("45/45", free(45f, 45f, 7f, 69f), -1f to 0.84f),
+            Triple("0/82", free(0f, 82f, 7f, 69f), -1f to 0.31f),
+            Triple("82/0, knee 20", free(82f, 0f, 7f, 20f), 1f to 0.32f),
+            Triple("0/90, outward 10, knee 80", free(0f, 90f, 10f, 80f), -1f to 0.29f),
+            Triple("20/60, knee 60", free(20f, 60f, 7f, 60f), -1f to 0.73f),
+            Triple("82/82", free(82f, 82f, 7f, 69f), -1f to 0.46f)
+        )
+        val report = StringBuilder()
+        var ok = true
+        for ((name, s, expect) in cases) {
+            val out = buttockOut(shot(s), expect.first)
+            report.append(String.format("%s: %.2f (at least %.2f). ", name, out, expect.second - 0.03f))
+            if (out < expect.second - 0.03f) ok = false
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    @Test
+    fun theRoundingIsPerSideAndGoneAtEightyTwo() {
+        // Each hip lifts by its own bend; at 82 degrees the rounding is gone.
+        val p = FreeLegPose(0f, 82f, 7f, 69f)
+        assertEquals(0f, p.lift(-1f), 0f)
+        assertEquals(1f, p.lift(1f), 0f)
+        assertEquals(1f, p.legBlend(82f), 0f)
+        assertEquals(0f, p.legBlend(30f), 0f)
     }
 
     @Test

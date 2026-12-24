@@ -151,7 +151,7 @@ internal object BlossomLegIkRig {
         val contactDirToOther: Vec3,
         val isAllFours: Boolean = false,
         val toesTucked: Boolean = false,
-        /** Share of the thigh's all-fours depth shift ([recenterThigh]): 1, or a free pose's [FreeLegPose.lift]. */
+        /** Share of the thigh's all-fours depth shift ([recenterThigh]): 1, or a free pose's [FreeLegPose.lift] for this side. */
         val recenter: Float = 1f,
         /** In a free pose: the hip and knee bends used (degrees) and how far the foot turned down from relaxed. */
         val freeAngles: FloatArray? = null
@@ -946,7 +946,7 @@ internal object BlossomLegIkRig {
             // Free pose: the hip lifts with the pelvis (from the sliders), the knee and ankle follow the hip, outward
             // and knee angles. The hip bends no further than keeps the knee clear of the table, then the knee bends as
             // much more as keeps the ankle clear.
-            hip = free.hip(restHip)
+            hip = free.hip(side, restHip)
             fun clear(p: Vec3) =
                 (BlossomBodyBuilder.allFoursTableSurfaceZ(p.y) - p.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
             val hipSlider = free.hipDeg(side)
@@ -1095,7 +1095,7 @@ internal object BlossomLegIkRig {
             contactDirToOther = Vec3(-side, 0f, 0f),
             isAllFours = true,
             toesTucked = tucked,
-            recenter = free?.lift ?: 1f,
+            recenter = free?.lift(side) ?: 1f,
             freeAngles = if (free != null) floatArrayOf(freeHip, freeKnee, freeFoot) else null
         )
     }

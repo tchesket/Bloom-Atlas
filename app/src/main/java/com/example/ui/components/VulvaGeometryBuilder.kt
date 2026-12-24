@@ -758,6 +758,7 @@ class VulvaAnatomySceneMesh(
     private var lastChestBlend = false
     private var lastBodyRealism = false
     private val supportContours by lazy { AllFoursContours(blossomBodyMesh) }
+    private val freePoseButtocks by lazy { FreePoseButtocks(blossomBodyMesh, blossomBodyBindHoleData) }
     private val contours by lazy { AstraBodyContours(blossomBodyMesh, blossomBodyBindHoleData) }
     private var lastSoftShoulders = false
     private val shoulders by lazy { AstraShoulders(blossomBodyMesh, blossomBodyBindHoleData) }
@@ -3323,6 +3324,8 @@ class VulvaAnatomySceneMesh(
                     else -> blossomBodyMesh.commitVertices()
                 }
                 if (state.allFoursMode) supportContours.smoothUpload()
+                // Free pose: round her buttocks out at low hip bends, after the contour pass ([FreePoseButtocks]).
+                FreeLegPose.of(state)?.let { freePoseButtocks.apply(it) }
                 lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }
