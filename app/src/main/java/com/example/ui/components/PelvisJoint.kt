@@ -8,7 +8,10 @@ import kotlin.math.sin
  * Beta Lab "Pelvis joint" (in progress, [OnBackTilt.pelvisJoint]) on her back: her pelvis turns as one piece toward
  * her feet by [ANGLE] about the pivot ([PIVOT_Y], [PIVOT_Z]), in place of the all-fours pelvis. Each point of her skin
  * turns about that one pivot by its own angle ([angle]), read from where it lies at rest (her body's bind position), so
- * posing her legs moves no skin into or out of her pelvis. The angle is the whole [ANGLE] over her pelvis (the vulva,
+ * posing her legs moves no skin into or out of her pelvis. Her leg rig moves the vulva patch too (with the full-front
+ * thigh, the app's default), so the patch reads its rest position the same way
+ * ([VulvaAnatomySceneMesh.blossomVulvaPatchBindData]): the patch and the body beside it turn alike and the seam stays
+ * closed. The angle is the whole [ANGLE] over her pelvis (the vulva,
  * perineum, anus and cleft, with the inner thighs and cheeks around them) and fades out before her hips' outer side,
  * up her lower belly and back, down her upper thighs and onto the table. The table's share is read along the arc each
  * point travels, so skin turning down toward the table slows before it can overtake the skin below it (no fold under
@@ -98,7 +101,10 @@ internal object PelvisJoint {
     /** How much of [ANGLE] a point turns by, 0..1, from where it lies at rest. */
     fun share(x: Float, y: Float, z: Float): Float = angle(x, y, z) / ANGLE
 
-    /** Where a point of her skin drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis has turned. */
+    /**
+     * Where a point of her skin drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis has turned. The
+     * rest position is her body's bind position, or for the vulva patch the leg rig's rest snapshot of it.
+     */
     fun onBack(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
         val a = angle(bx, by, bz)
         if (a <= 0f) return floatArrayOf(x, y, z)

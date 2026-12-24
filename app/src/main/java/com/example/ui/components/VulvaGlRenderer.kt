@@ -359,6 +359,8 @@ class VulvaGlTextureView(
         var vulvaPatchSeamIboId: Int = 0
         var bodyBindHoleVboId: Int = 0
         var bodyBindHoleVersion: Int = -1
+        var vulvaPatchBindVboId: Int = 0
+        var vulvaPatchBindVersion: Int = -1
         val staticAttributeVbos: IdentityHashMap<DynamicGlMesh, Int> = IdentityHashMap()
         var makeHumanSkinTexId: Int = 0
         var makeHumanLashTexId: Int = 0
@@ -1632,6 +1634,22 @@ class VulvaGlTextureView(
             }
         }
 
+        // The vulva patch's rest position (VulvaAnatomySceneMesh.blossomVulvaPatchBindBuffer), re-uploaded whenever
+        // the leg rig's rest snapshot of the patch changes.
+        fun ensureVulvaPatchBindBuffer(buf: java.nio.FloatBuffer) {
+            if (session.vulvaPatchBindVboId == 0) {
+                val ids = IntArray(1)
+                GLES20.glGenBuffers(1, ids, 0)
+                session.vulvaPatchBindVboId = ids[0]
+            }
+            if (session.vulvaPatchBindVersion != mesh.blossomVulvaPatchBindVersion) {
+                buf.position(0)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.vulvaPatchBindVboId)
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, buf.capacity() * 4, buf, GLES20.GL_STATIC_DRAW)
+                session.vulvaPatchBindVersion = mesh.blossomVulvaPatchBindVersion
+            }
+        }
+
         // One immutable secondary stream per mesh. Textured variants use UVs.
         // The procedural head uses its rest coordinates and cervical weights.
         fun ensureStaticAttributes(glMesh: DynamicGlMesh, uv: FloatArray? = null): Int {
@@ -2087,7 +2105,18 @@ class VulvaGlTextureView(
                     currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
                     !currentDeform.betaV84Original && !currentDeform.betaV84RefinedBaseline &&
                     glMesh.uvData == null && mesh.blossomHeadRigCache.headCervicalRotWeights.size == glMesh.vertexCount
-                if (useSmoothBodyHole || useBodyBindCoords || useNeckBind) {
+                val patchBind = if (legsMode && glMesh === mesh.blossomVulvaPatchMesh) mesh.blossomVulvaPatchBindBuffer else null
+                if (patchBind != null) {
+                    // The vulva patch reads where it rests (w = -3 marks it), so the pelvis joint turns it as the
+                    // body beside it turns; its shading and all fours read it as before.
+                    ensureVulvaPatchBindBuffer(patchBind)
+                    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.vulvaPatchBindVboId)
+                    if (bodyBindAttribState != 1) {
+                        GLES20.glEnableVertexAttribArray(aBodyBindHoleLoc)
+                        bodyBindAttribState = 1
+                    }
+                    GLES20.glVertexAttribPointer(aBodyBindHoleLoc, 4, GLES20.GL_FLOAT, false, 16, 0)
+                } else if (useSmoothBodyHole || useBodyBindCoords || useNeckBind) {
                     val bindId = if (useNeckBind) ensureStaticAttributes(glMesh) else {
                         ensureBodyBindHoleBuffer()
                         session.bodyBindHoleVboId
@@ -2460,6 +2489,11 @@ class VulvaGlTextureView(
                 GLES20.glDeleteBuffers(1, bindHoleIds, 0)
                 session.bodyBindHoleVboId = 0
                 session.bodyBindHoleVersion = -1
+            }
+            if (session.vulvaPatchBindVboId != 0) {
+                GLES20.glDeleteBuffers(1, intArrayOf(session.vulvaPatchBindVboId), 0)
+                session.vulvaPatchBindVboId = 0
+                session.vulvaPatchBindVersion = -1
             }
             if (session.staticAttributeVbos.isNotEmpty()) {
                 val uvIds = session.staticAttributeVbos.values.toIntArray()
@@ -3697,8 +3731,10 @@ class VulvaGlTextureView(
 
             // The Beta Lab pelvis joint on her back (PelvisJoint mirrors this on the CPU): her pelvis turns as one piece
             // toward her feet about the joint's pivot. Each point turns by the angle times its share, read from where
-            // it lies at rest: her body's bind position, so posing her legs moves no skin into or out of her pelvis
-            // (the vulva patch, arch and glans are not posed and use their own). The share is 1 over her pelvis and
+            // it lies at rest: her body's bind position, so posing her legs moves no skin into or out of her pelvis.
+            // Her leg rig moves the vulva patch too (with the full-front thigh), so the patch reads its own rest
+            // position the same way (w = -3 marks it), and the seam between them stays closed; the arch and glans
+            // are not posed and use their own position. The share is 1 over her pelvis and
             // fades out before her hips' outer side, up her lower belly and back, down her upper thighs and onto the
             // table; the table's share is read in four steps along the arc each point travels, so skin turning down
             // toward the table slows before it overtakes the skin below. Nothing ends below the table top. The normal
@@ -4017,7 +4053,8 @@ class VulvaGlTextureView(
             // normal takes the blend's exact Jacobian; the approved shading touches stay where the approved shape does.
             void trunkBlend(inout vec3 p, inout vec3 n) {
                 if (p.y > 3.0) return;
-                vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
+                // On all fours the patch keeps reading its posed position (w = -3 marks it), as approved.
+                vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5 && aBodyBindHole.w > -1.5)
                     ? vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z) : p;
                 vec3 p0 = p;
                 vec3 n0 = n;
@@ -4236,6 +4273,8 @@ class VulvaGlTextureView(
                 vMat = aMat;
                 vArchAlpha = aArchAlpha;
                 vBodyBindHole = aBodyBindHole;
+                // The vulva patch's rest position (w = -3) is for the pelvis joint only; its shading reads the default.
+                if (aBodyBindHole.w < -1.5) vBodyBindHole = vec4(2.0, 2.0, -2.0, 0.0);
                 // The inverse rigid transform is exact for the skull but not the
                 // twisting neck. Sample that column in the same space as the torso.
                 if (aBodyBindHole.w > 1.5) {

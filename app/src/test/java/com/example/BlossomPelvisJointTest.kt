@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.ui.components.BlossomBodyBuilder
+import com.example.ui.components.AstraOptions
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomSpeculumBuilder
 import com.example.ui.components.DynamicGlMesh
@@ -26,16 +27,42 @@ import kotlin.math.sqrt
  * turns as one piece toward her feet ([PelvisJoint]); each point's share of the turn is read from where it lies at rest
  * (its bind position), so posing her legs moves no skin into or out of her pelvis.
  */
+/**
+ * The app's real defaults for her legs, glutes, seam, knees and volume (copied from [BlossomViewportSessionState]): with
+ * them her leg rig moves the vulva patch, which [VulvaDeformationState]'s own defaults leave still.
+ */
+internal val APP_DEFAULTS = VulvaDeformationState(
+    vulvaRealism = VulvaRealism.DEFAULT, astra = AstraOptions.ALL,
+    betaRealismHipThighSwing = true, betaRealismUpperThighPivot = false, betaRealismFullFrontThigh = true,
+    betaRealismProximalMedialThighVolume = true, betaRealismProximalMedialThighVolumeStrength = 0.75f,
+    betaRealismProximalMedialSuperiorReach = 0.10f, betaRealismProximalMedialFemoralInfluence = 0.20f,
+    betaRealismSdfThighOwnership = true, betaRealismCleanSdfThighRing = true,
+    betaRealismGlutealFemoralContinuity = true, betaRealismInferomedialGlutealCoupling = true,
+    betaRealismPelvicSeamContinuity = true, betaRealismInferiorGlutealReconcile = true,
+    betaRealismCoreMaskSmoothAndGluteCurve = true, betaRealismKneeDeformationCorrection = true,
+    betaRealismJointVolumePreservation = true, betaRealismPerinealProportion = true,
+    betaRealismInferomedialGlutealVolume = true, betaRealismInferomedialGlutealVolumeStrength = 0.75f,
+    betaRealismDistributedGlutealVolume = true
+)
+
 class BlossomPelvisJointTest {
 
-    private val off = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
+    private val off = APP_DEFAULTS
+    /**
+     * [VulvaDeformationState]'s own defaults (her leg rig leaves the vulva patch still). Two checks below still run on
+     * these: with the app's real defaults ([off]) the joint folds body triangles under her buttocks (3 at rest, 70 with
+     * her legs flat) and tilts the front of her upper thighs by 23.8 degrees with her legs flat (99th percentile).
+     * Neither involves the vulva patch; both are reported, not yet fixed.
+     */
+    private val oldOff = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
 
     private fun joint(s: VulvaDeformationState) = s.copy(vulvaRealism = s.vulvaRealism.copy(pelvisJoint = true))
 
     /** Her skin as drawn with [s]'s legs: rest (bind) and posed positions, where the joint puts it, and its triangles. */
     private class Drawn(val bind: FloatArray, val posed: FloatArray, val turned: FloatArray, val tris: IntArray,
-                        val patchPosed: FloatArray, val patchTurned: FloatArray, val patchTris: IntArray) {
+                        val patchRest: FloatArray, val patchPosed: FloatArray, val patchTurned: FloatArray,
+                        val patchTris: IntArray, val offTurned: FloatArray, val patchOffTurned: FloatArray) {
         val count get() = bind.size / 3
         fun moved(i: Int): Float {
             val dx = turned[3*i] - posed[3*i]; val dy = turned[3*i+1] - posed[3*i+1]; val dz = turned[3*i+2] - posed[3*i+2]
@@ -50,27 +77,39 @@ class BlossomPelvisJointTest {
         val body = scene.blossomBodyMesh
         val hole = scene.blossomBodyBindHoleData
         val n = body.vertexCount
-        val bind = FloatArray(3*n); val posed = FloatArray(3*n); val turned = FloatArray(3*n)
+        val bind = FloatArray(3*n); val posed = FloatArray(3*n); val turned = FloatArray(3*n); val offTurned = FloatArray(3*n)
         for (i in 0 until n) {
             val b = floatArrayOf(hole[4*i] * BlossomSdfBodyBuilder.PATCH_RX,
                 hole[4*i+1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y, hole[4*i+2])
             val p = floatArrayOf(body.vertexData[i*st], body.vertexData[i*st+1], body.vertexData[i*st+2])
             val q = OnBackTilt.surface(js, p[0], p[1], p[2], b[0], b[1], b[2])
-            for (k in 0..2) { bind[3*i+k] = b[k]; posed[3*i+k] = p[k]; turned[3*i+k] = q[k] }
+            val o = OnBackTilt.surface(s, p[0], p[1], p[2], b[0], b[1], b[2])
+            for (k in 0..2) { bind[3*i+k] = b[k]; posed[3*i+k] = p[k]; turned[3*i+k] = q[k]; offTurned[3*i+k] = o[k] }
         }
         val ints = body.intIndexBuffer
         val tris = IntArray(body.indexCount) { j -> if (body.usesIntIndices) ints!!.get(j) else body.indexBuffer.get(j).toInt() and 0xFFFF }
         val patch = scene.blossomVulvaPatchMesh
-        val pp = FloatArray(3*patch.vertexCount); val pt = FloatArray(3*patch.vertexCount)
+        val pr = FloatArray(3*patch.vertexCount); val pp = FloatArray(3*patch.vertexCount)
+        val pt = FloatArray(3*patch.vertexCount); val po = FloatArray(3*patch.vertexCount)
+        val pbind = scene.blossomVulvaPatchBindData
+        // With the app's defaults the leg rig has a rest snapshot of the patch: the renderer uploads it, marked w = -3.
+        if (s.betaRealismFullFrontThigh) {
+            assertEquals(4 * patch.vertexCount, pbind.size)
+            for (i in 0 until patch.vertexCount) assertEquals(-3f, pbind[4*i+3], 0f)
+        }
         for (i in 0 until patch.vertexCount) {
             val x = patch.vertexData[i*st]; val y = patch.vertexData[i*st+1]; val z = patch.vertexData[i*st+2]
-            val q = OnBackTilt.surface(js, x, y, z)
-            pp[3*i] = x; pp[3*i+1] = y; pp[3*i+2] = z
-            pt[3*i] = q[0]; pt[3*i+1] = q[1]; pt[3*i+2] = q[2]
+            // Where the patch rests (its rest snapshot as the renderer uploads it), for the share of the turn.
+            val hasRest = pbind.size >= 4*(i+1) && pbind[4*i+3] == -3f && pbind[4*i+2] > -1.85f
+            val r = if (!hasRest) floatArrayOf(x, y, z) else floatArrayOf(pbind[4*i] * BlossomSdfBodyBuilder.PATCH_RX,
+                pbind[4*i+1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y, pbind[4*i+2])
+            val q = OnBackTilt.surface(js, x, y, z, r[0], r[1], r[2])
+            val o = OnBackTilt.surface(s, x, y, z, r[0], r[1], r[2])
+            for (k in 0..2) { pr[3*i+k] = r[k]; pp[3*i+k] = floatArrayOf(x, y, z)[k]; pt[3*i+k] = q[k]; po[3*i+k] = o[k] }
         }
         val pints = patch.intIndexBuffer
         val ptris = IntArray(patch.indexCount) { j -> if (patch.usesIntIndices) pints!!.get(j) else patch.indexBuffer.get(j).toInt() and 0xFFFF }
-        return Drawn(bind, posed, turned, tris, pp, pt, ptris)
+        return Drawn(bind, posed, turned, tris, pr, pp, pt, ptris, offTurned, po)
     }
 
     private fun midThigh(d: Drawn, i: Int): Boolean {
@@ -84,13 +123,14 @@ class BlossomPelvisJointTest {
         return m
     }
 
-    private val legPoses = listOf(
-        "flat" to off.copy(leftLegExtend = 1f, rightLegExtend = 1f),
-        "together" to off.copy(leftLegSpread = -0.4f, rightLegSpread = -0.4f),
-        "apart" to off.copy(leftLegSpread = 0.6f, rightLegSpread = 0.6f),
-        "frog" to off.copy(frogLegs = 1f),
-        "sitting up" to off.copy(sitUp = 1f)
+    private fun posesOf(base: VulvaDeformationState) = listOf(
+        "flat" to base.copy(leftLegExtend = 1f, rightLegExtend = 1f),
+        "together" to base.copy(leftLegSpread = -0.4f, rightLegSpread = -0.4f),
+        "apart" to base.copy(leftLegSpread = 0.6f, rightLegSpread = 0.6f),
+        "frog" to base.copy(frogLegs = 1f),
+        "sitting up" to base.copy(sitUp = 1f)
     )
+    private val legPoses = posesOf(off)
 
     @Test
     fun itIsOffByDefaultOnlyActsOnHerBackAndWinsOverBothOtherSwitches() {
@@ -138,7 +178,7 @@ class BlossomPelvisJointTest {
     @Test
     fun theTurnNeverFoldsHerSkinNorPushesItThroughTheTable() {
         val table = BlossomBodyBuilder.MATTRESS_TOP_Z
-        for ((name, s) in listOf("at rest" to off) + legPoses) {
+        for ((name, s) in listOf("at rest" to oldOff) + posesOf(oldOff)) {
             val d = drawn(s)
             // With her legs flat her leg rig crushes a few triangles at the outer hip, lying on the table, from about
             // 5 mm high to under half a millimetre before the joint touches them: which way those face is not
@@ -148,7 +188,7 @@ class BlossomPelvisJointTest {
                 val onTable = abs((d.posed[3*a+2] + d.posed[3*b+2] + d.posed[3*c+2]) / 3f - table) <= 0.02f
                 (name == "flat" && onTable && height(d.posed, a, b, c) < 0.005f).also { if (it) crushed++ }
             }
-            val patch = folds(d.patchTris, d.patchPosed, d.patchPosed, d.patchTurned) { _, _, _ -> false }
+            val patch = folds(d.patchTris, d.patchRest, d.patchPosed, d.patchTurned) { _, _, _ -> false }
             var through = 0
             for (i in 0 until d.count) {
                 if (d.turned[3*i+2] < minOf(d.posed[3*i+2], table) - 1e-5f) through++
@@ -189,10 +229,26 @@ class BlossomPelvisJointTest {
     }
 
     @Test
+    fun theVulvaPatchNeverFoldsNorGoesThroughTheTable() {
+        // With the app's real defaults her leg rig moves the patch; it turns by the share read where it rests.
+        val table = BlossomBodyBuilder.MATTRESS_TOP_Z
+        for ((name, s) in listOf("at rest" to off) + legPoses + extraPoses) {
+            val d = drawn(s)
+            val patch = folds(d.patchTris, d.patchRest, d.patchPosed, d.patchTurned) { _, _, _ -> false }
+            var through = 0
+            for (k in 0 until d.patchPosed.size / 3) {
+                if (d.patchTurned[3*k+2] < minOf(d.patchPosed[3*k+2], table) - 1e-5f) through++
+            }
+            assertEquals("$name: folded patch triangles", 0, patch)
+            assertEquals("$name: patch pushed through the table", 0, through)
+        }
+    }
+
+    @Test
     fun theFrontOfHerUpperThighsBarelyTiltsInEveryLegPose() {
         // The turn's side fade once ran straight down the front of each thigh as a hard line (skin tilted 20-38
         // degrees, then stopped). The thigh front now stays out of the turn, handed over up the inner thigh wall.
-        for ((name, s) in listOf("at rest" to off) + legPoses) {
+        for ((name, s) in listOf("at rest" to oldOff) + posesOf(oldOff)) {
             val d = drawn(s)
             val tilts = ArrayList<Float>()
             val t = d.tris
@@ -259,37 +315,87 @@ class BlossomPelvisJointTest {
 
     @Test
     fun theVulvaPatchStaysOnHerSkin() {
-        // The patch reads its share from its own position (it is not posed), the body from its bind position: where
-        // the patch meets the body they must turn alike in every leg pose, or the seam opens.
-        for ((name, s) in listOf("at rest" to off) + legPoses) {
+        // The body reads its share of the turn from its bind position and the patch from its own rest position: her
+        // leg rig moves both (with the full-front thigh), so where they meet they must turn alike in every leg pose,
+        // or the seam opens. Two checks: skin that meets where it is drawn stays together once turned; and skin that
+        // meets where it rests (within 0.02) ends no further apart than with the joint off.
+        val report = StringBuilder()
+        var ok = true
+        for ((name, s) in listOf("at rest" to off) + legPoses + extraPoses) {
             val d = drawn(s)
-            val cell = 0.01f
-            val grid = HashMap<Long, MutableList<Int>>()
-            fun key(x: Float, y: Float, z: Float) =
-                (floor(x/cell).toLong() * 73856093L) xor (floor(y/cell).toLong() * 19349663L) xor (floor(z/cell).toLong() * 83492791L)
-            for (i in 0 until d.count) grid.getOrPut(key(d.posed[3*i], d.posed[3*i+1], d.posed[3*i+2])) { mutableListOf() }.add(i)
-            var seamVerts = 0
-            var worst = 0f
-            for (k in 0 until d.patchPosed.size / 3) {
-                val x = d.patchPosed[3*k]; val y = d.patchPosed[3*k+1]; val z = d.patchPosed[3*k+2]
-                var best = -1; var bd = 0.004f
-                for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
-                    val list = grid[key(x + dx*cell, y + dy*cell, z + dz*cell)] ?: continue
-                    for (i in list) {
-                        val ex = d.posed[3*i] - x; val ey = d.posed[3*i+1] - y; val ez = d.posed[3*i+2] - z
-                        val dd = sqrt(ex*ex + ey*ey + ez*ez)
-                        if (dd < bd) { bd = dd; best = i }
-                    }
-                }
-                if (best < 0) continue
-                seamVerts++
-                val gx = d.patchTurned[3*k] - d.turned[3*best]; val gy = d.patchTurned[3*k+1] - d.turned[3*best+1]
-                val gz = d.patchTurned[3*k+2] - d.turned[3*best+2]
-                worst = max(worst, sqrt(gx*gx + gy*gy + gz*gz) - bd)
-            }
-            assertTrue("$name: the patch meets the body", seamVerts > 20)
-            assertTrue("$name: the seam opens by $worst", worst < 0.005f)
+            val drawnGap = seamOpening(d)
+            val (offGap, onGap) = restPairGap(d)
+            report.append(String.format("%s: drawn pairs open %.4f; rest pairs %.3f joint off, %.3f on. ", name, drawnGap, offGap, onGap))
+            if (drawnGap >= 0.005f || onGap > offGap + 0.005f) ok = false
         }
+        assertTrue(report.toString(), ok)
+    }
+
+    private val extraPoses = listOf(
+        "half frog" to off.copy(frogLegs = 0.5f),
+        "frog wide" to off.copy(frogLegs = 1f, leftLegSpread = 0.6f, rightLegSpread = 0.6f),
+        "one leg flat" to off.copy(leftLegExtend = 1f),
+        "labia open" to off.copy(leftOuter = 1f, rightOuter = 1f, leftInner = 0.6f, rightInner = 0.6f),
+        "frog, labia open" to off.copy(frogLegs = 1f, leftOuter = 1f, rightOuter = 1f, leftInner = 0.6f, rightInner = 0.6f)
+    )
+
+    private fun cellKey(x: Float, y: Float, z: Float, cell: Float) =
+        (floor(x/cell).toLong() * 73856093L) xor (floor(y/cell).toLong() * 19349663L) xor (floor(z/cell).toLong() * 83492791L)
+
+    /** Patch and body points within 0.004 of each other where drawn: how much further apart the turn puts them. */
+    private fun seamOpening(d: Drawn): Float {
+        val cell = 0.01f
+        val grid = HashMap<Long, MutableList<Int>>()
+        for (i in 0 until d.count) grid.getOrPut(cellKey(d.posed[3*i], d.posed[3*i+1], d.posed[3*i+2], cell)) { mutableListOf() }.add(i)
+        var seamVerts = 0
+        var worst = 0f
+        for (k in 0 until d.patchPosed.size / 3) {
+            val x = d.patchPosed[3*k]; val y = d.patchPosed[3*k+1]; val z = d.patchPosed[3*k+2]
+            var best = -1; var bd = 0.004f
+            for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
+                val list = grid[cellKey(x + dx*cell, y + dy*cell, z + dz*cell, cell)] ?: continue
+                for (i in list) {
+                    val ex = d.posed[3*i] - x; val ey = d.posed[3*i+1] - y; val ez = d.posed[3*i+2] - z
+                    val dd = sqrt(ex*ex + ey*ey + ez*ez)
+                    if (dd < bd) { bd = dd; best = i }
+                }
+            }
+            if (best < 0) continue
+            seamVerts++
+            val gx = d.patchTurned[3*k] - d.turned[3*best]; val gy = d.patchTurned[3*k+1] - d.turned[3*best+1]
+            val gz = d.patchTurned[3*k+2] - d.turned[3*best+2]
+            worst = max(worst, sqrt(gx*gx + gy*gy + gz*gz) - bd)
+        }
+        assertTrue("the patch meets the body", seamVerts > 20)
+        return worst
+    }
+
+    /** Patch and body points within 0.02 of each other at rest: the biggest gap between them, joint off and on. */
+    private fun restPairGap(d: Drawn): Pair<Float, Float> {
+        val cell = 0.02f
+        val grid = HashMap<Long, MutableList<Int>>()
+        for (i in 0 until d.count) grid.getOrPut(cellKey(d.bind[3*i], d.bind[3*i+1], d.bind[3*i+2], cell)) { mutableListOf() }.add(i)
+        var pairs = 0
+        var off = 0f; var on = 0f
+        fun gap(a: FloatArray, k: Int, b: FloatArray, i: Int): Float {
+            val x = a[3*k] - b[3*i]; val y = a[3*k+1] - b[3*i+1]; val z = a[3*k+2] - b[3*i+2]
+            return sqrt(x*x + y*y + z*z)
+        }
+        for (k in 0 until d.patchRest.size / 3) {
+            val x = d.patchRest[3*k]; val y = d.patchRest[3*k+1]; val z = d.patchRest[3*k+2]
+            for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
+                val list = grid[cellKey(x + dx*cell, y + dy*cell, z + dz*cell, cell)] ?: continue
+                for (i in list) {
+                    val ex = d.bind[3*i] - x; val ey = d.bind[3*i+1] - y; val ez = d.bind[3*i+2] - z
+                    if (ex*ex + ey*ey + ez*ez > cell*cell) continue
+                    pairs++
+                    off = max(off, gap(d.patchOffTurned, k, d.offTurned, i))
+                    on = max(on, gap(d.patchTurned, k, d.turned, i))
+                }
+            }
+        }
+        assertTrue("patch and body meet at rest ($pairs pairs)", pairs > 200)
+        return Pair(off, on)
     }
 
     @Test

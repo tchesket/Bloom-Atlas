@@ -531,6 +531,17 @@ class VulvaAnatomySceneMesh(
     val blossomBodyBindHoleBuffer: FloatBuffer
     var blossomBodyBindHoleVersion: Int = 1
         private set
+    // The vulva patch's rest position per vertex, in the body's bind encoding with w = -3 marking the patch:
+    // vec4(x / PATCH_RX, (y - PATCH_CENTER_Y) / PATCH_RY, z, -3), from the leg rig's rest snapshot of the patch. Her leg
+    // rig moves the patch (with the full-front thigh, the app's default), so the pelvis joint ([PelvisJoint]) reads the
+    // patch's share of its turn where it rests, as it does the body's, and the seam between them stays closed. Null
+    // until the leg rig has that snapshot.
+    internal var blossomVulvaPatchBindData: FloatArray = FloatArray(0)
+        private set
+    var blossomVulvaPatchBindBuffer: FloatBuffer? = null
+        private set
+    var blossomVulvaPatchBindVersion: Int = 0
+        private set
     val blossomToesMesh: DynamicGlMesh
     val blossomPalmsMesh: DynamicGlMesh
     val blossomHandsMesh: DynamicGlMesh
@@ -1465,6 +1476,7 @@ class VulvaAnatomySceneMesh(
         mattressContact = BlossomMattressContact(blossomBodyMesh)
         seamTargetFuture.get()
         blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
+        syncVulvaPatchBind()
 
         if (startWithDefaultV84) {
             val stitchCache = stitchBuilt!!
@@ -5303,6 +5315,41 @@ class VulvaAnatomySceneMesh(
             betaPerinealProportion = s.betaRealismPerinealProportion,
             commitPatch = commitPatch
         )
+        syncVulvaPatchBind()
+    }
+
+    /** Refreshes [blossomVulvaPatchBindData] from the leg rig's rest snapshot of the patch when it has changed. */
+    private fun syncVulvaPatchBind() {
+        val cache = blossomVulvaPatchCache
+        val n = blossomVulvaPatchMesh.vertexCount
+        val snap = cache.posedRestPosNorm
+        if (!cache.hasPosedRestSnapshot || snap.size < n * 6) {
+            if (blossomVulvaPatchBindBuffer != null) {
+                blossomVulvaPatchBindBuffer = null
+                blossomVulvaPatchBindVersion++
+            }
+            return
+        }
+        if (blossomVulvaPatchBindData.size != n * 4) blossomVulvaPatchBindData = FloatArray(n * 4)
+        val d = blossomVulvaPatchBindData
+        var changed = blossomVulvaPatchBindBuffer == null
+        for (i in 0 until n) {
+            val bx = snap[i * 6] / BlossomSdfBodyBuilder.PATCH_RX
+            val by = (snap[i * 6 + 1] - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY
+            val bz = snap[i * 6 + 2]
+            val o = i * 4
+            if (d[o] != bx || d[o + 1] != by || d[o + 2] != bz || d[o + 3] != -3f) {
+                d[o] = bx; d[o + 1] = by; d[o + 2] = bz; d[o + 3] = -3f
+                changed = true
+            }
+        }
+        if (!changed) return
+        val buf = blossomVulvaPatchBindBuffer ?: ByteBuffer.allocateDirect(n * 16).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().also { blossomVulvaPatchBindBuffer = it }
+        buf.position(0)
+        buf.put(d)
+        buf.position(0)
+        blossomVulvaPatchBindVersion++
     }
 
     // -------------------------------------------------------------------------

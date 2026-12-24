@@ -176,6 +176,16 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun theVulvaPatchTurnsWithThePelvisJointByWhereItRests() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        // On her back the joint reads the patch's rest position (w = -3) as it does the body's bind position.
+        assertTrue(vs.contains("if (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)\n                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);"))
+        // On all fours the patch keeps reading where it is drawn, and its shading reads the default as before.
+        assertTrue(vs.contains("vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5 && aBodyBindHole.w > -1.5)"))
+        assertTrue(vs.contains("if (aBodyBindHole.w < -1.5) vBodyBindHole = vec4(2.0, 2.0, -2.0, 0.0);"))
+    }
+
+    @Test
     fun navelHasItsOwnRelief() {
         assertTrue(fs.contains("float navelH(vec2 q, vec2 d)"))
         assertTrue(fs.contains("vec2 nq = bindPos.xy - vec2(0.0, 2.05);"))
