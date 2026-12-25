@@ -10807,10 +10807,10 @@ private fun VulvaRealismSection(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
             )
         }
-        FreePoseSlider("Left hip bend", freeLegPose.leftHipDeg, 0f, FreeLegPose.HIP_MAX, "slider_free_left_hip") {
+        FreePoseSlider("Left hip bend", freeLegPose.leftHipDeg, FreeLegPose.HIP_MIN, FreeLegPose.HIP_MAX, "slider_free_left_hip") {
             onFreeLegPose(freeLegPose.copy(leftHipDeg = it))
         }
-        FreePoseSlider("Right hip bend", freeLegPose.rightHipDeg, 0f, FreeLegPose.HIP_MAX, "slider_free_right_hip") {
+        FreePoseSlider("Right hip bend", freeLegPose.rightHipDeg, FreeLegPose.HIP_MIN, FreeLegPose.HIP_MAX, "slider_free_right_hip") {
             onFreeLegPose(freeLegPose.copy(rightHipDeg = it))
         }
         FreePoseSlider("Outward (both legs)", freeLegPose.outwardDeg, FreeLegPose.OUTWARD_MIN, FreeLegPose.OUTWARD_MAX,

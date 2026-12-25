@@ -34,7 +34,7 @@ class BlossomFreePoseTest {
 
     /** Her body and patch as drawn: rest positions, drawn positions (the GPU's upload, then the shader's shape), triangles. */
     private class Shot(val rest: FloatArray, val drawn: FloatArray, val tris: IntArray, val patchRest: FloatArray,
-                       val patchDrawn: FloatArray, val upload: FloatArray, val restNz: FloatArray)
+                       val patchDrawn: FloatArray, val upload: FloatArray, val restNz: FloatArray, val arm: Set<Int>)
 
     private fun shot(s: VulvaDeformationState): Shot {
         val scene = VulvaAnatomySceneMesh()
@@ -69,7 +69,8 @@ class BlossomFreePoseTest {
                 else PelvisJoint.allFoursTrunk(x, y, z, pr[3*i], pr[3*i+1], pr[3*i+2], s.leftLegSpread, s.rightLegSpread)
             for (k in 0..2) pd[3*i+k] = q[k]
         }
-        return Shot(rest, drawn, tris, pr, pd, upload, FloatArray(n) { hole[4*it+3] })
+        return Shot(rest, drawn, tris, pr, pd, upload, FloatArray(n) { hole[4*it+3] },
+            scene.blossomArmSkinCache.bodyVertIndices.toHashSet())
     }
 
     private fun dist(a: FloatArray, b: FloatArray, i: Int): Float {
@@ -98,7 +99,7 @@ class BlossomFreePoseTest {
 
     @Test
     fun oneBlendForTheWholeBody() {
-        val p = FreeLegPose(0f, 90f, 10f, 80f)
+        val p = FreeLegPose(20f, 90f, 10f, 80f)
         assertEquals(0.5f, p.blend, 1e-6f)
         assertEquals(0f, p.lift(-1f), 1e-6f)
         assertEquals(1f, p.lift(+1f), 1e-6f)
@@ -178,21 +179,22 @@ class BlossomFreePoseTest {
         // Hips and trunk (|x| < 1.75, y -2.2 to 3.2 at rest) and ankles (y -4.7 to -3.4), outward 7 and knee 69 unless
         // given. The rise near 82 degrees comes from the approved all-fours shape (364/73 and 117/31 itself).
         val cases = listOf(
-            Triple("hips 0", free(0f, 0f, 7f, 69f), intArrayOf(40, 0, 1, 0)),
-            Triple("hips 15", free(15f, 15f, 7f, 69f), intArrayOf(5, 0, 1, 0)),
+            // Hips start at 20 ([FreeLegPose.HIP_MIN]); poses that had a hip below it now have it at 20.
+            Triple("hips 20", free(20f, 20f, 7f, 69f), intArrayOf(2, 0, 1, 0)),
             Triple("hips 30", free(30f, 30f, 7f, 69f), intArrayOf(1, 0, 1, 0)),
             Triple("hips 45", free(45f, 45f, 7f, 69f), intArrayOf(0, 0, 1, 0)),
             Triple("hips 56", free(56f, 56f, 7f, 69f), intArrayOf(23, 0, 1, 0)),
             Triple("hips 70", free(70f, 70f, 7f, 69f), intArrayOf(194, 33, 1, 0)),
             Triple("hips 82", free(82f, 82f, 7f, 69f), intArrayOf(369, 78, 41, 17)),
             Triple("hips 90", free(90f, 90f, 7f, 69f), intArrayOf(367, 79, 42, 17)),
-            Triple("left 0, right 90, outward 10, knee 80", free(0f, 90f, 10f, 80f), intArrayOf(58, 0, 1, 0)),
-            Triple("hips 10", free(10f, 10f, 7f, 69f), intArrayOf(6, 0, 1, 0)),
+            Triple("left 20, right 90, outward 10, knee 80", free(20f, 90f, 10f, 80f), intArrayOf(36, 0, 1, 0)),
+            Triple("hips 20, outward 2, knee 5", free(20f, 20f, 2f, 5f), intArrayOf(7, 0, 1, 0)),
             // For these 5.6 gave the hips and trunk only (-1: the ankles are reported, not checked).
-            Triple("left 0, right 82", free(0f, 82f, 7f, 69f), intArrayOf(78, 0, -1, -1)),
-            Triple("left 82, right 0, knee 20", free(82f, 0f, 7f, 20f), intArrayOf(92, 0, -1, -1)),
+            Triple("left 20, right 82", free(20f, 82f, 7f, 69f), intArrayOf(34, 0, -1, -1)),
             Triple("left 20, right 60, knee 60", free(20f, 60f, 7f, 60f), intArrayOf(3, 0, -1, -1)),
-            Triple("hips 0, outward 2, knee 5", free(0f, 0f, 2f, 5f), intArrayOf(85, 1, 1, 0))
+            Triple("hips 20, outward 30, knee 30", free(20f, 20f, 30f, 30f), intArrayOf(0, 0, -1, -1)),
+            // Measured here, not given by 5.6.
+            Triple("left 82, right 20, knee 20", free(82f, 20f, 7f, 20f), intArrayOf(45, 0, -1, -1))
         )
         val report = StringBuilder()
         var ok = true
@@ -231,13 +233,13 @@ class BlossomFreePoseTest {
     fun atLowHipBendsHerButtocksStayRound() {
         // 5.6's measure on the low-bend side (the left where both match), at most 0.03 below 5.6's numbers.
         val cases = listOf(
-            Triple("0/0", free(0f, 0f, 7f, 69f), -1f to 0.53f),
-            Triple("10/10", free(10f, 10f, 7f, 69f), -1f to 0.70f),
+            // Hips below 20 now come out at 20: 0/0 and 10/10 are both 20/20 (the higher of their two limits is kept).
+            Triple("20/20", free(20f, 20f, 7f, 69f), -1f to 0.70f),
             Triple("30/30", free(30f, 30f, 7f, 69f), -1f to 1.03f),
             Triple("45/45", free(45f, 45f, 7f, 69f), -1f to 0.84f),
-            Triple("0/82", free(0f, 82f, 7f, 69f), -1f to 0.31f),
-            Triple("82/0, knee 20", free(82f, 0f, 7f, 20f), 1f to 0.32f),
-            Triple("0/90, outward 10, knee 80", free(0f, 90f, 10f, 80f), -1f to 0.29f),
+            Triple("20/82", free(20f, 82f, 7f, 69f), -1f to 0.31f),
+            Triple("82/20, knee 20", free(82f, 20f, 7f, 20f), 1f to 0.32f),
+            Triple("20/90, outward 10, knee 80", free(20f, 90f, 10f, 80f), -1f to 0.29f),
             Triple("20/60, knee 60", free(20f, 60f, 7f, 60f), -1f to 0.73f),
             Triple("82/82", free(82f, 82f, 7f, 69f), -1f to 0.46f)
         )
@@ -252,9 +254,71 @@ class BlossomFreePoseTest {
     }
 
     @Test
+    fun aHipAskedForBelowTwentyComesOutAtTwenty() {
+        // However the pose is built: the constructor, copy (the sliders, saved or restored state).
+        assertEquals(FreeLegPose(20f, 20f, 7f, 69f), FreeLegPose(0f, 5f, 7f, 69f))
+        assertEquals(20f, FreeLegPose().copy(leftHipDeg = -10f).leftHipDeg, 0f)
+        assertEquals(20f, FreeLegPose(82f, 12f).rightHipDeg, 0f)
+        assertEquals(82f, FreeLegPose(82f, 12f).leftHipDeg, 0f)
+        assertEquals(20f, FreeLegPose.HIP_MIN, 0f)
+        // And she is drawn the same.
+        for ((asked, at) in listOf(free(0f, 5f, 7f, 69f) to free(20f, 20f, 7f, 69f), free(10f, 82f, 7f, 69f) to free(20f, 82f, 7f, 69f))) {
+            val a = shot(asked); val b = shot(at)
+            assertTrue(a.upload.contentEquals(b.upload))
+            assertTrue(a.drawn.contentEquals(b.drawn))
+            assertTrue(a.patchDrawn.contentEquals(b.patchDrawn))
+        }
+    }
+
+    /**
+     * The groove between buttock and thigh on [side]: her body (not her arms) on that side resting above y -2.4, in
+     * columns at drawn |x| 0.6, 0.8, 1.0 and 1.2 (+-0.1), lowest z per drawn y slice (every 0.1, +-0.07, y -2.4 to 0.8);
+     * a slice's dip is its z less the higher of the lowest z above it and below it; the largest dip, at least 0.
+     */
+    private fun groove(sh: Shot, side: Float): Float {
+        var best = 0f
+        for (cx in listOf(0.6f, 0.8f, 1.0f, 1.2f)) {
+            val low = HashMap<Int, Float>()
+            for (i in 0 until sh.rest.size / 3) {
+                if (i in sh.arm || sh.rest[3*i+1] <= -2.4f || sh.rest[3*i] * side <= 0f) continue
+                val dx = sh.drawn[3*i]
+                if (dx * side <= 0f || abs(abs(dx) - cx) > 0.1f) continue
+                val dy = sh.drawn[3*i+1]; val dz = sh.drawn[3*i+2]
+                for (k in -24..8) if (abs(dy - k * 0.1f) <= 0.07f) low[k] = min(low[k] ?: Float.MAX_VALUE, dz)
+            }
+            val ks = low.keys.sorted()
+            for (j in 1 until ks.size - 1) {
+                val above = ks.subList(j + 1, ks.size).minOf { low[it]!! }
+                val below = ks.subList(0, j).minOf { low[it]!! }
+                best = max(best, low[ks[j]]!! - max(above, below))
+            }
+        }
+        return best
+    }
+
+    @Test
+    fun noGrooveBetweenButtockAndThigh() {
+        // On either side, at most 0.05.
+        val cases = listOf(
+            "20/20" to free(20f, 20f, 7f, 69f), "20/20, outward 2, knee 5" to free(20f, 20f, 2f, 5f),
+            "20/20, outward 30, knee 30" to free(20f, 20f, 30f, 30f), "20/60, knee 60" to free(20f, 60f, 7f, 60f),
+            "20/82" to free(20f, 82f, 7f, 69f), "20/90, outward 10, knee 80" to free(20f, 90f, 10f, 80f)
+        )
+        val report = StringBuilder()
+        var ok = true
+        for ((name, s) in cases) {
+            val sh = shot(s)
+            val g = max(groove(sh, -1f), groove(sh, 1f))
+            report.append(String.format("%s: %.3f. ", name, g))
+            if (g > 0.05f) ok = false
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    @Test
     fun theRoundingIsPerSideAndGoneAtEightyTwo() {
         // Each hip lifts by its own bend; at 82 degrees the rounding is gone.
-        val p = FreeLegPose(0f, 82f, 7f, 69f)
+        val p = FreeLegPose(20f, 82f, 7f, 69f)
         assertEquals(0f, p.lift(-1f), 0f)
         assertEquals(1f, p.lift(1f), 0f)
         assertEquals(1f, p.legBlend(82f), 0f)
@@ -267,7 +331,7 @@ class BlossomFreePoseTest {
         // near side of the all-fours table.
         val report = StringBuilder()
         var crossings = 0
-        for (left in listOf(0f, 45f, 90f)) for (right in listOf(0f, 45f, 90f)) for (out in listOf(2f, 45f)) for (knee in listOf(0f, 45f, 90f)) {
+        for (left in listOf(20f, 45f, 90f)) for (right in listOf(20f, 45f, 90f)) for (out in listOf(2f, 45f)) for (knee in listOf(0f, 45f, 90f)) {
             val s = free(left, right, out, knee)
             val scene = VulvaAnatomySceneMesh()
             scene.update(s, includeLithotomyBody = true)
@@ -301,7 +365,7 @@ class BlossomFreePoseTest {
     fun theSeamStaysWithinPointZeroNineUpToEightyTwoDegrees() {
         val report = StringBuilder()
         var ok = true
-        for (h in listOf(0f, 30f, 56f, 82f)) {
+        for (h in listOf(20f, 30f, 56f, 82f)) {
             val sh = shot(free(h, h, 7f, 69f))
             val cell = 0.02f
             fun key(x: Float, y: Float, z: Float) =
@@ -332,7 +396,7 @@ class BlossomFreePoseTest {
     @Test
     fun skinAboveTheKneeMovesAtMostPointZeroEightPerDegreeOfHipBend() {
         var worst = 0f
-        for (h in listOf(0f, 30f, 56f, 82f, 89f)) {
+        for (h in listOf(20f, 30f, 56f, 82f, 89f)) {
             val a = shot(free(h, h, 7f, 69f))
             val b = shot(free(h + 1f, h + 1f, 7f, 69f))
             for (i in 0 until a.rest.size / 3) {

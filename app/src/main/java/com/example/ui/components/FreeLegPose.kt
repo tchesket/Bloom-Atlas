@@ -10,15 +10,42 @@ import kotlin.math.sqrt
  * spreads 0 but takes its hip, knee and ankle from these angles ([knee], [ankle], [hip]), bending the hip less and the
  * knee more where needed to keep the knee and ankle clear of the table, and turns each foot down from relaxed only as
  * far as its toes need to clear it; her body's shape is one blend for the whole body between where her skin is drawn
- * and her trunk on all fours ([blend], [PelvisJoint.freePose]). Angles in degrees: each hip bends 0-90, both legs turn
+ * and her trunk on all fours ([blend], [PelvisJoint.freePose]). Angles in degrees: each hip bends 20-90, both legs turn
  * outward 2-45, both knees bend 0-90.
+ *
+ * Each hip bend is held at [HIP_MIN] or more however a pose is built (sliders, [copy], saved or restored state): a pose
+ * asked for below it is the same pose as at [HIP_MIN]. Below it her thigh rises behind a buttock that stays put; the
+ * last degrees toward a straight leg are to come from her lower back arching instead.
  */
-data class FreeLegPose(
-    val leftHipDeg: Float = 82f,
-    val rightHipDeg: Float = 82f,
+class FreeLegPose(
+    leftHipDeg: Float = 82f,
+    rightHipDeg: Float = 82f,
     val outwardDeg: Float = 7f,
     val kneeDeg: Float = 69f,
 ) {
+    /** The left hip's bend, never below [HIP_MIN]. */
+    val leftHipDeg: Float = leftHipDeg.coerceAtLeast(HIP_MIN)
+
+    /** The right hip's bend, never below [HIP_MIN]. */
+    val rightHipDeg: Float = rightHipDeg.coerceAtLeast(HIP_MIN)
+
+    fun copy(
+        leftHipDeg: Float = this.leftHipDeg,
+        rightHipDeg: Float = this.rightHipDeg,
+        outwardDeg: Float = this.outwardDeg,
+        kneeDeg: Float = this.kneeDeg,
+    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg)
+
+    override fun equals(other: Any?): Boolean = other is FreeLegPose &&
+        leftHipDeg.compareTo(other.leftHipDeg) == 0 && rightHipDeg.compareTo(other.rightHipDeg) == 0 &&
+        outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0
+
+    override fun hashCode(): Int =
+        ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
+
+    override fun toString(): String =
+        "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg)"
+
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
     /** How far [side]'s hip lifts with the pelvis, 0..1: from that side's hip bend, none at 30 degrees, all of it by 82. */
@@ -59,6 +86,8 @@ data class FreeLegPose(
     }
 
     companion object {
+        /** The least hip bend (degrees) a free pose has, on its sliders and however else it is built. */
+        const val HIP_MIN = 20f
         const val HIP_MAX = 90f
         /** Least clearance of the knee above the all-fours table, along its up direction ([BlossomLegIkRig]). */
         const val KNEE_CLEAR = 0.35f
