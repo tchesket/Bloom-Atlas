@@ -3131,6 +3131,9 @@ internal object BlossomLegIkRig {
         val rFt0 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFoot, rSol.poseFoot, 1f, 0f, 0f) else Vec3(1f, 0f, 0f)
         val rFt1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFoot, rSol.poseFoot, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
 
+        val lAnkle = FreeAnkle.of(lSol)
+        val rAnkle = FreeAnkle.of(rSol)
+
         val tmp6 = FloatArray(6)
         val tmpLeft6 = FloatArray(6)
         val tmpRight6 = FloatArray(6)
@@ -3281,6 +3284,11 @@ internal object BlossomLegIkRig {
             if (sol.isRestPose) {
                 outPx = x; outPy = y; outPz = z
                 outNx = nx; outNy = ny; outNz = nz
+            } else if (wShin >= 0.999f && (if (isLeft) lAnkle else rAnkle)?.turn(x, y, z, nx, ny, nz, tmp6) == true) {
+                // A free pose's ankle, heel and foot: turned on the shin, then carried by it.
+                BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restShin, sol.poseShin, tmp6[0], tmp6[1], tmp6[2], tmp6[3], tmp6[4], tmp6[5], tmp6)
+                outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
+                outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
             } else if (wFoot >= 0.999f) {
                 // Pure foot/heel region: rigid cushion-grounded foot transform
                 BlossomArmIkRig.transformPointAndNormalBetweenFrames(sol.restFoot, sol.poseFoot, x, y, z, nx, ny, nz, tmp6)
@@ -4930,6 +4938,63 @@ internal object BlossomLegIkRig {
             rightKneeShiftScale = 1f - 0.82f * rBlend
         )
     }
+    /**
+     * A free pose's ankle: the foot turns on the shin about the ankle's side-to-side axis, and the skin above it follows
+     * by a share that grows evenly along the shin (over a longer stretch in front than at the heel, which turns as one
+     * piece with the sole). The skin above the joint turns about a point part of the way up the shin toward it, so the
+     * shin stays straight. A foot pointed and a foot flexed each have their own stretch; relaxed, both leave the skin
+     * as it is.
+     */
+    private class FreeAnkle(private val joint: Vec3, private val shin: Vec3, private val front: Vec3, private val axis: Vec3, private val angle: Float) {
+        // Distances along the shin from the joint (+ toward the sole): where the turn starts and is whole, at the back
+        // of the ankle and in front.
+        private val pointed = angle < 0f
+        private val backFrom = if (pointed) -0.80f else -0.50f
+        private val backTo = if (pointed) -0.25f else -0.05f
+        private val frontFrom = if (pointed) -0.90f else -0.80f
+        private val frontTo = if (pointed) 0.10f else 0.32f
+        private val pivotShare = if (pointed) 0.75f else 0.50f
+
+        /** The rest point and normal turned by their share into [out6] (still at rest on the shin); false: not turned. */
+        fun turn(px: Float, py: Float, pz: Float, nx: Float, ny: Float, nz: Float, out6: FloatArray): Boolean {
+            val vx = px - joint.x; val vy = py - joint.y; val vz = pz - joint.z
+            val along = vx * shin.x + vy * shin.y + vz * shin.z
+            if (along <= min(backFrom, frontFrom)) return false
+            val m = smoothStep(-0.25f, 0.25f, vx * front.x + vy * front.y + vz * front.z)
+            val from = backFrom + (frontFrom - backFrom) * m
+            val to = backTo + (frontTo - backTo) * m
+            val w = smoothStep(from, to, along)
+            if (w <= 0f) return false
+            val up = pivotShare * min(along, 0f)
+            val cx = shin.x * up; val cy = shin.y * up; val cz = shin.z * up
+            val c = cos(angle * w); val s = sin(angle * w)
+            rotate(vx - cx, vy - cy, vz - cz, c, s, out6, 0)
+            out6[0] += joint.x + cx; out6[1] += joint.y + cy; out6[2] += joint.z + cz
+            rotate(nx, ny, nz, c, s, out6, 3)
+            return true
+        }
+
+        private fun rotate(x: Float, y: Float, z: Float, c: Float, s: Float, out: FloatArray, at: Int) {
+            val d = (x * axis.x + y * axis.y + z * axis.z) * (1f - c)
+            out[at] = x * c + (axis.y * z - axis.z * y) * s + axis.x * d
+            out[at + 1] = y * c + (axis.z * x - axis.x * z) * s + axis.y * d
+            out[at + 2] = z * c + (axis.x * y - axis.y * x) * s + axis.z * d
+        }
+
+        companion object {
+            fun of(sol: SideLegIkSolution): FreeAnkle? {
+                if (sol.free == null || sol.isRestPose) return null
+                val shin = sol.restShin.axisY
+                val toe = sol.restFoot.axisY
+                val axis = sol.restFoot.axisX
+                // The posed foot's toe direction seen from the shin at rest.
+                val turned = BlossomArmIkRig.rotWorldAxis(sol.poseShin, sol.restShin, sol.poseFoot.axisY.x, sol.poseFoot.axisY.y, sol.poseFoot.axisY.z)
+                val angle = atan2(toe.cross(turned).dot(axis), toe.dot(turned))
+                return FreeAnkle(sol.restFoot.origin, shin, (toe - shin * toe.dot(shin)).normalized(), axis, angle)
+            }
+        }
+    }
+
     // Sweep skin, toes and nails around the same ball of the foot. The arc
     // ends tangent to the cushion so distal pads lie flat without shearing.
     private fun tuckForefoot(frame: OrthoFrame, v: FloatArray) {
