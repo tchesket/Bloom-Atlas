@@ -73,8 +73,9 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
                 // Off all fours: her lower body's skin within the same 0.61 of the pose's ground, pushed along its up.
                 val clear = back?.clear(scratch[i], scratch[i+1], scratch[i+2]) ?: ground.clear(scratch[i], scratch[i+1], scratch[i+2])
                 if (clear < hOffset - 3f) {
-                    if (back != null) back.lift(scratch[i], scratch[i+1], scratch[i+2], 0.004f, lifted)
-                    else ground.lift(scratch[i], scratch[i+1], scratch[i+2], 0.004f, lifted)
+                    // Kept at the ground, not above it ([BlossomLegIkRig.liftOffGround]).
+                    if (back != null) back.lift(scratch[i], scratch[i+1], scratch[i+2], 0f, lifted)
+                    else ground.lift(scratch[i], scratch[i+1], scratch[i+2], 0f, lifted)
                     data.put(v * stride, lifted[0]); data.put(v * stride + 1, lifted[1]); data.put(v * stride + 2, lifted[2])
                 }
             }

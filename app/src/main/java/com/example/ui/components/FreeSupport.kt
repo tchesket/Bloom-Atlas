@@ -1,0 +1,156 @@
+package com.example.ui.components
+
+import kotlin.math.abs
+
+/**
+ * The skin that carries her in a free pose's position ([FreePosition.support]), as drawn: her body through the
+ * free pose's mix and lower back as the vertex shader draws it ([PelvisJoint.freePose], [FreeBack.draw]), her toes
+ * through the back's tip. [lowest] is how far the lowest of it is above the ground, which the builder brings to 0.
+ *
+ * Which skin is which comes from her rest shape and leg skin weights: below the knee (shin and foot weight, with the
+ * toes), the thighs (leg skin outside that), the trunk (the rest of her body but her arms ([PelvisJoint.isArm])), and
+ * the seat (the trunk below her waist).
+ */
+internal class FreeSupport(
+    private val body: DynamicGlMesh,
+    private val bind: FloatArray,
+    private val skin: BlossomSdfBodyBuilder.LegSkinCache,
+    private val toes: DynamicGlMesh,
+    /** Her hands, palms and nails: drawn with the back's tip only. */
+    private val tipMeshes: List<DynamicGlMesh> = emptyList(),
+) {
+    /** Per body vertex: [BELOW_KNEE], [THIGH], [TRUNK], [SEAT] (arms none). */
+    val parts: ByteArray by lazy {
+        val n = body.vertexCount
+        val out = ByteArray(n)
+        val leg = FloatArray(n)
+        val low = FloatArray(n)
+        for (k in skin.bodyVertIndices.indices) {
+            val v = skin.bodyVertIndices[k]
+            if (v !in 0 until n) continue
+            leg[v] = skin.bodyWeights[k]
+            low[v] = skin.bodyIkShinW[k] + skin.bodyIkFootW[k]
+        }
+        for (v in 0 until n) {
+            val x = restX(v); val y = restY(v)
+            out[v] = when {
+                PelvisJoint.isArm(x, y) -> 0
+                low[v] >= 0.3f -> BELOW_KNEE
+                leg[v] >= 0.5f -> THIGH
+                y < SEAT_Y -> (TRUNK.toInt() or SEAT.toInt()).toByte()
+                else -> TRUNK
+            }
+        }
+        out
+    }
+
+    fun restX(v: Int) = bind[4 * v] * BlossomSdfBodyBuilder.PATCH_RX
+    fun restY(v: Int) = bind[4 * v + 1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y
+    fun restZ(v: Int) = bind[4 * v + 2]
+
+    /** The body's parts that carry her in [support] (a mask of [parts]). */
+    fun mask(support: FreePosition.Support): Int = when (support) {
+        FreePosition.Support.KNEES_SHINS_FEET -> BELOW_KNEE.toInt()
+        FreePosition.Support.SEAT_AND_THIGHS -> THIGH.toInt() or SEAT.toInt()
+        FreePosition.Support.TRUNK -> TRUNK.toInt()
+        FreePosition.Support.TABLE -> 0
+    }
+
+    /** Body vertex [v] as drawn for [free], into [out]. */
+    fun drawnBody(free: FreeLegPose, v: Int, out: FloatArray) {
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = body.vertexBuffer
+        val p = PelvisJoint.freePose(b.get(v * st), b.get(v * st + 1), b.get(v * st + 2), restX(v), restY(v), restZ(v), free.blend)
+        val back = free.back
+        if (back != null) back.draw(p[0], p[1], p[2], FreeBack.MODE_BODY, restX(v), restY(v), out) else p.copyInto(out)
+    }
+
+    /** Toes vertex [v] as drawn for [free], into [out]. */
+    fun drawnToe(free: FreeLegPose, v: Int, out: FloatArray) {
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val b = toes.vertexBuffer
+        val x = b.get(v * st); val y = b.get(v * st + 1); val z = b.get(v * st + 2)
+        val back = free.back
+        if (back != null) back.draw(x, y, z, FreeBack.MODE_DRAWN, x, y, out) else { out[0] = x; out[1] = y; out[2] = z }
+    }
+
+    /** How far the lowest skin of what carries her is above [free]'s ground (its height as it is). */
+    fun lowest(free: FreeLegPose): Float {
+        val g = free.ground
+        val m = mask(free.position.support)
+        if (m == 0) return 0f
+        val q = FloatArray(3)
+        var lo = Float.MAX_VALUE
+        val parts = parts
+        for (v in 0 until body.vertexCount) {
+            if (parts[v].toInt() and m == 0) continue
+            drawnBody(free, v, q)
+            val c = g.clear(q[0], q[1], q[2])
+            if (c < lo) lo = c
+        }
+        if (free.position.support == FreePosition.Support.KNEES_SHINS_FEET) {
+            for (v in 0 until toes.vertexCount) {
+                drawnToe(free, v, q)
+                val c = g.clear(q[0], q[1], q[2])
+                if (c < lo) lo = c
+            }
+        }
+        return lo
+    }
+
+    /**
+     * Off all fours: skin drawn below [free]'s ground is pushed up to it, along the ground's up, as drawn. The ground
+     * rules of her leg rig act on her skin before the vertex shader's free pose mix, which on all fours hardly moves
+     * what rests on the table but elsewhere can carry skin through the ground (a heel 0.08 when she sits). Skin at
+     * the ground stays where it is, so what carries her still touches it ([lowest]).
+     */
+    fun keepAbove(free: FreeLegPose) {
+        if (free.position == FreePosition.ALL_FOURS) return
+        val g = free.ground
+        val q = FloatArray(3)
+        val back = free.back
+        // Each drawn point is close to rigid in its upload here: push along up, then once more by how far it got.
+        fun push(mesh: DynamicGlMesh, draw: (Int, FloatArray) -> Unit) {
+            val st = DynamicGlMesh.FLOATS_PER_VERTEX
+            val b = mesh.vertexBuffer
+            for (v in 0 until mesh.vertexCount) {
+                draw(v, q)
+                var c = g.clear(q[0], q[1], q[2])
+                if (c >= 0f) continue
+                var amount = -c
+                for (step in 0..1) {
+                    val o = v * st
+                    b.put(o, b.get(o) + g.upX * amount); b.put(o + 1, b.get(o + 1) + g.upY * amount); b.put(o + 2, b.get(o + 2) + g.upZ * amount)
+                    val before = c
+                    draw(v, q)
+                    c = g.clear(q[0], q[1], q[2])
+                    if (c >= -1e-5f) break
+                    val slope = (c - before) / amount
+                    amount = if (slope > 0.2f) -c / slope else -c
+                }
+            }
+        }
+        push(body) { v, out -> drawnBody(free, v, out) }
+        push(toes) { v, out -> drawnToe(free, v, out) }
+        // Her hands and nails turn only with the back's tip ([FreeBack.MODE_TIP]).
+        for (mesh in tipMeshes) push(mesh) { v, out ->
+            val st = DynamicGlMesh.FLOATS_PER_VERTEX
+            val b = mesh.vertexBuffer
+            val x = b.get(v * st); val y = b.get(v * st + 1); val z = b.get(v * st + 2)
+            if (back != null) back.draw(x, y, z, FreeBack.MODE_TIP, x, y, out) else { out[0] = x; out[1] = y; out[2] = z }
+        }
+    }
+
+    companion object {
+        const val BELOW_KNEE: Byte = 1
+        const val THIGH: Byte = 2
+        const val TRUNK: Byte = 4
+        const val SEAT: Byte = 8
+        /** Her waist in her rest shape: the trunk below it is her seat. */
+        const val SEAT_Y = 0.8f
+        /** How close to the ground the lowest skin is brought before the builder stops (one more pass at most). */
+        const val SETTLED = 0.002f
+
+        fun settled(clear: Float) = abs(clear) <= SETTLED
+    }
+}

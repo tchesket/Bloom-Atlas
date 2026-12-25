@@ -604,6 +604,8 @@ class VulvaAnatomySceneMesh(
     /** The all-fours table as built, and the ground it was last laid on ([placeTable]). */
     private var allFoursCushionRest: FloatArray? = null
     private var lastTableGround: Ground = Ground.ALL_FOURS
+    private val TABLE_BELOW_GROUND = 0.006f
+    private val GROUND_PASSES = 5
 
     /**
      * Lays the all-fours table on [g]: turned from the table's own frame onto the ground's and moved so the point of
@@ -618,7 +620,8 @@ class VulvaAnatomySceneMesh(
             g.turnFromAllFours(r)
             val a = Ground.ALL_FOURS
             val ca = a.clear(0f, 0.5f, 0f)
-            val cg = g.clear(0f, 0.5f, 0f)
+            // Just below the ground: what carries her touches the ground itself ([FreeSupport]).
+            val cg = g.clear(0f, 0.5f, 0f) + TABLE_BELOW_GROUND
             val ax = -a.upX * ca; val ay = 0.5f - a.upY * ca; val az = -a.upZ * ca
             val gx = -g.upX * cg; val gy = 0.5f - g.upY * cg; val gz = -g.upZ * cg
             val st = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -1742,7 +1745,30 @@ class VulvaAnatomySceneMesh(
         blossomBodyBindHoleVersion++
     }
 
+    /** What carries her in a free pose's position, as drawn ([FreeSupport]). */
+    internal val freeSupport by lazy {
+        FreeSupport(blossomBodyMesh, blossomBodyBindHoleData, blossomLegSkinCache, blossomToesMesh,
+            listOf(blossomHandsMesh, blossomPalmsMesh, blossomNailsMesh))
+    }
+
     fun update(requested: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
+        updateOnce(requested, includeLithotomyBody)
+        if (!includeLithotomyBody) return
+        // A free pose off all fours ([FreePosition]): its ground is brought to the lowest skin of what carries her and
+        // she is posed again against it (the other limbs' ground rules see it). A pose not yet measured starts with
+        // its ground far below, where no rule acts on what carries her, so the ground only ever comes up to her: most
+        // poses take one more pass; a foot turning as the ground comes up (kneeling, her back rounded) takes up to five.
+        repeat(GROUND_PASSES) {
+            val free = FreeLegPose.of(requested) ?: return
+            if (free.position == FreePosition.ALL_FOURS) return
+            val lowest = freeSupport.lowest(free)
+            if (FreeSupport.settled(lowest)) return
+            FreeGroundHeights.put(free, free.ground.height - lowest)
+            updateOnce(requested, includeLithotomyBody)
+        }
+    }
+
+    private fun updateOnce(requested: VulvaDeformationState, includeLithotomyBody: Boolean) {
         val state = requested
         if (state.showSpeculum && speculumFrame != null) {
             speculumLight[6] = if (state.speculumLight) BlossomSpeculumBuilder.LIGHT_INTENSITY else 0f
@@ -3382,6 +3408,8 @@ class VulvaAnatomySceneMesh(
                 if (state.allFoursMode) supportContours.smoothUpload(FreeLegPose.of(state)?.back, FreeLegPose.of(state), blossomBodyBindHoleData)
                 // Free pose: round her buttocks out at low hip bends, after the contour pass ([FreePoseButtocks]).
                 FreeLegPose.of(state)?.let { freePoseButtocks.apply(it) }
+                // Off all fours: nothing of her drawn through the ground ([FreeSupport.keepAbove]).
+                FreeLegPose.of(state)?.let { freeSupport.keepAbove(it) }
                 lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }
@@ -3389,6 +3417,8 @@ class VulvaAnatomySceneMesh(
                 blossomNailsMesh.commitVertices()
                 // A free pose's lower back: her toenails turn with her pelvis though the nails mesh only tips.
                 FreeLegPose.of(state)?.back?.placeToenails(blossomNailsMesh, blossomLegSkinCache.toeNailStartVert)
+                // Off all fours nothing of her through the ground, the nails now committed too ([FreeSupport.keepAbove]).
+                FreeLegPose.of(state)?.let { freeSupport.keepAbove(it) }
             }
             val buttPlugNeedsUpdate = state.showButtPlug &&
                 (state.showButtPlug != lastAppliedButtPlugShow || bodyMeshDirty || vulvaNeedsUpdate || glutesChanged)

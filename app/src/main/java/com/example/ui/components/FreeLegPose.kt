@@ -33,9 +33,25 @@ class FreeLegPose(
     /** Her arms ([FreeArm]): null keeps that hand on the table as before. */
     val leftArm: FreeArm? = null,
     val rightArm: FreeArm? = null,
-    /** What she rests on ([Ground]): the all-fours exam table unless the pose says otherwise. */
-    val ground: Ground = Ground.ALL_FOURS,
+    /** Her position ([FreePosition]): what she rests on, and so its ground's direction. */
+    val position: FreePosition = FreePosition.ALL_FOURS,
+    /**
+     * The height of her ground ([Ground.height]); NaN for the position's own: on all fours the exam table, else as
+     * measured ([FreeGroundHeights], filled in by [of]).
+     */
+    val groundHeight: Float = Float.NaN,
 ) {
+    /** What she rests on ([Ground]): her position's ground at its height. */
+    val ground: Ground by lazy {
+        position.groundAt(
+            when {
+                !groundHeight.isNaN() -> groundHeight
+                position == FreePosition.ALL_FOURS -> Ground.ALL_FOURS.height
+                else -> FreeGroundHeights.FAR
+            }
+        )
+    }
+
     /** The left hip's bend, never below [HIP_MIN]. */
     val leftHipDeg: Float = leftHipDeg.coerceAtLeast(HIP_MIN)
 
@@ -60,8 +76,9 @@ class FreeLegPose(
         twistDeg: Float = this.twistDeg,
         leftArm: FreeArm? = this.leftArm,
         rightArm: FreeArm? = this.rightArm,
-        ground: Ground = this.ground,
-    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm, ground)
+        position: FreePosition = this.position,
+        groundHeight: Float = this.groundHeight,
+    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm, position, groundHeight)
 
     /** [side]'s arm (-1 left, +1 right), or null with that hand on the table. */
     fun arm(side: Float): FreeArm? = if (side < 0f) leftArm else rightArm
@@ -75,18 +92,18 @@ class FreeLegPose(
         outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0 &&
         archDeg.compareTo(other.archDeg) == 0 && leanDeg.compareTo(other.leanDeg) == 0 &&
         twistDeg.compareTo(other.twistDeg) == 0 && leftArm == other.leftArm && rightArm == other.rightArm &&
-        ground == other.ground
+        position == other.position && groundHeight.compareTo(other.groundHeight) == 0
 
     override fun hashCode(): Int {
         var h = ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
         h = ((h * 31 + archDeg.hashCode()) * 31 + leanDeg.hashCode()) * 31 + twistDeg.hashCode()
         h = (h * 31 + (leftArm?.hashCode() ?: 0)) * 31 + (rightArm?.hashCode() ?: 0)
-        return h * 31 + ground.hashCode()
+        return (h * 31 + position.hashCode()) * 31 + groundHeight.hashCode()
     }
 
     override fun toString(): String =
         "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg, " +
-            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, ground=$ground)"
+            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, position=$position, groundHeight=$groundHeight)"
 
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
@@ -159,8 +176,12 @@ class FreeLegPose(
         const val KNEE_MAX = 90f
 
         /** The free pose [s] is drawn with, or null: only on all fours, with the pelvis joint and the switch on. */
-        fun of(s: VulvaDeformationState): FreeLegPose? =
-            if (s.allFoursMode && s.vulvaRealism.pelvisJoint && s.vulvaRealism.freePose) s.freeLegPose else null
+        fun of(s: VulvaDeformationState): FreeLegPose? {
+            if (!(s.allFoursMode && s.vulvaRealism.pelvisJoint && s.vulvaRealism.freePose)) return null
+            val p = s.freeLegPose
+            // Off all fours its ground's height is the one measured for this pose ([FreeGroundHeights]).
+            return if (p.position == FreePosition.ALL_FOURS || !p.groundHeight.isNaN()) p else FreeGroundHeights.resolve(p)
+        }
     }
 }
 

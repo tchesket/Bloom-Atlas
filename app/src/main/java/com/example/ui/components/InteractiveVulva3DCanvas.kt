@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1587,6 +1588,10 @@ fun InteractiveVulva3DCanvas(
     val camTargetY = remember(sessionState) { Animatable(sessionState.camTargetY) }
     val camTargetZ = remember(sessionState) { Animatable(sessionState.camTargetZ) }
     val camFovDeg = remember(sessionState) { Animatable(sessionState.cameraFovDeg) }
+    // The camera's up (C3): a free pose's ground's, eased when her position changes ([easedCameraGround]).
+    val camUpX = remember(sessionState) { Animatable(Ground.ALL_FOURS.upX) }
+    val camUpY = remember(sessionState) { Animatable(Ground.ALL_FOURS.upY) }
+    val camUpZ = remember(sessionState) { Animatable(Ground.ALL_FOURS.upZ) }
 
     fun persistAnimatablesToSession() {
         sessionState.leftOuterSpread = leftOuterSpread.value
@@ -1820,6 +1825,9 @@ fun InteractiveVulva3DCanvas(
             camTargetY = camTargetY,
             camTargetZ = camTargetZ,
             camFovDeg = camFovDeg,
+            camUpX = camUpX,
+            camUpY = camUpY,
+            camUpZ = camUpZ,
             touchGlowXState = touchGlowXState,
             touchGlowYState = touchGlowYState,
             touchGlowColorState = touchGlowColorState,
@@ -1842,9 +1850,17 @@ fun InteractiveVulva3DCanvas(
     val latestRightArmPose by rememberUpdatedState(rightArmPose)
     val latestEyesHeldClosed by rememberUpdatedState(eyesHeldClosed)
     val latestAllFoursMode by rememberUpdatedState(allFoursMode)
-    // A free pose's ground ([Ground]): panning on all fours runs along it.
-    val latestFreeGround by rememberUpdatedState(
-        if (allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.ground else null)
+    // A free pose's ground ([Ground]): the camera's up eases to it ([easedCameraGround]); panning on all fours runs
+    // along it.
+    val freeGroundTarget = if (allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.ground else null
+    val latestFreeGroundTarget by rememberUpdatedState(freeGroundTarget)
+    LaunchedEffect(freeGroundTarget?.upX, freeGroundTarget?.upY, freeGroundTarget?.upZ) {
+        val t = freeGroundTarget ?: Ground.ALL_FOURS
+        launch { camUpX.animateTo(t.upX, tween(CAMERA_UP_EASE_MS)) }
+        launch { camUpY.animateTo(t.upY, tween(CAMERA_UP_EASE_MS)) }
+        launch { camUpZ.animateTo(t.upZ, tween(CAMERA_UP_EASE_MS)) }
+    }
+    fun latestFreeGround(): Ground? = easedCameraGround(latestFreeGroundTarget, camUpX.value, camUpY.value, camUpZ.value)
     // Note: touchStimulus & heartRateBpm are intentionally read directly from sessionState inside
     // coroutines/callbacks and scoped HUD composables so 20 Hz physiological ticks never recompose the root canvas.
     val latestBetaLifeDoubleBlinking by rememberUpdatedState(betaLifeDoubleBlinking)
@@ -7489,7 +7505,7 @@ fun InteractiveVulva3DCanvas(
                                                     val sinY = sin(yawRad).toFloat()
                                                     // Pan horizontally along camera right and vertically along ALL_FOURS_UP (a free
                                                     // pose's ground: along its side, forward and up).
-                                                    val pg = latestFreeGround?.takeIf { !it.isAllFours }
+                                                    val pg = latestFreeGround()?.takeIf { !it.isAllFours }
                                                     val rightX = if (pg != null) -cosY * pg.sideX - sinY * pg.fwdX else -cosY
                                                     val rightY = if (pg != null) -cosY * pg.sideY - sinY * pg.fwdY else -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Y
                                                     val rightZ = if (pg != null) -cosY * pg.sideZ - sinY * pg.fwdZ else -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Z
@@ -7595,7 +7611,7 @@ fun InteractiveVulva3DCanvas(
                                                 targetX = camTargetX.value,
                                                 fovDeg = camFovDeg.value,
                                                 allFours = latestAllFoursMode && latestShowFullBody,
-                                                ground = latestFreeGround
+                                                ground = latestFreeGround()
                                             ).also { cachedLiveCam = it }
                                         }
                                         var cachedLiveDeform: VulvaDeformationState? = null
@@ -8353,7 +8369,7 @@ fun InteractiveVulva3DCanvas(
                         tone = tone,
                         allFours = allFoursMode && showExperimentalLegs,
                         vulvaRealism = vulvaRealism,
-                        freeGround = if (allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.ground else null,
+                        freeGround = freeGroundTarget,
                         onPinClick = { part, normX, normY ->
                             trigger3DSensory(part, normX, normY, isDrag = false)
                         }
@@ -10821,6 +10837,27 @@ private fun VulvaRealismSection(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
             )
         }
+        // Her position ([FreePosition]): what she rests on and the sliders it starts from (both arms free off all fours).
+        Text(
+            text = "Position",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (position in FreePosition.values()) {
+                FilterChip(
+                    selected = freeLegPose.position == position,
+                    onClick = { if (freeLegPose.position != position) onFreeLegPose(position.start()) },
+                    label = { Text(position.label, fontSize = 8.sp) },
+                    modifier = Modifier.testTag("chip_free_position_${position.name.lowercase()}")
+                )
+            }
+        }
         FreePoseSlider("Left hip bend", freeLegPose.leftHipDeg, FreeLegPose.HIP_MIN, FreeLegPose.HIP_MAX, "slider_free_left_hip") {
             onFreeLegPose(freeLegPose.copy(leftHipDeg = it))
         }
@@ -10853,9 +10890,11 @@ private fun VulvaRealismSection(
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // Off all fours there is no table for a hand to rest on ([FreePosition]): her arms are free there.
                 FilterChip(
                     selected = arm == null,
                     onClick = { set(null) },
+                    enabled = freeLegPose.position == FreePosition.ALL_FOURS,
                     label = { Text("Hand on table", fontSize = 8.sp) },
                     modifier = Modifier.testTag("chip_free_${name.lowercase()}_arm_table")
                 )
@@ -11381,6 +11420,9 @@ private class BlossomViewportAnimatables(
     val camTargetY: Animatable<Float, AnimationVector1D>,
     val camTargetZ: Animatable<Float, AnimationVector1D>,
     val camFovDeg: Animatable<Float, AnimationVector1D>,
+    val camUpX: Animatable<Float, AnimationVector1D>,
+    val camUpY: Animatable<Float, AnimationVector1D>,
+    val camUpZ: Animatable<Float, AnimationVector1D>,
     val touchGlowXState: MutableFloatState,
     val touchGlowYState: MutableFloatState,
     val touchGlowColorState: MutableState<Color>,
@@ -11662,8 +11704,9 @@ private fun BlossomGlViewportSync(
         targetX = animatables.camTargetX.value,
         fovDeg = animatables.camFovDeg.value,
         allFours = activeAllFours,
-        // A free pose's ground ([Ground]): the camera's up and forward follow it.
-        ground = if (freePoseActive) sessionState.freeLegPose.ground else null
+        // A free pose's ground ([Ground]): the camera's up and forward follow it, eased ([easedCameraGround]).
+        ground = easedCameraGround(if (freePoseActive) sessionState.freeLegPose.ground else null,
+            animatables.camUpX.value, animatables.camUpY.value, animatables.camUpZ.value)
     )
     val currentGlow = VulvaTouchGlow(
         normX = animatables.touchGlowXState.floatValue,
@@ -11781,7 +11824,7 @@ private fun Blossom3DLabelsOverlay(
         targetX = animatables.camTargetX.value,
         fovDeg = animatables.camFovDeg.value,
         allFours = allFours,
-        ground = freeGround
+        ground = easedCameraGround(freeGround, animatables.camUpX.value, animatables.camUpY.value, animatables.camUpZ.value)
     )
     val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
     // Compute the camera MVP matrix ONCE per frame into reusable scratch buffers instead of
@@ -12085,3 +12128,17 @@ private fun BlossomTalkOverlayHost(
 }
 
 // AI Studio sync refresh 2026-12-22
+
+/** How long the camera's up takes to follow a change of her position's ground (C3). */
+private const val CAMERA_UP_EASE_MS = 700
+
+/**
+ * The camera's ground (C3): [target] (a free pose's ground, or null for the all-fours table) once the camera's up
+ * ([x], [y], [z]) has eased to it, else a ground with that up on its way there. Settled on the table it is exactly
+ * [target], so the camera is as before.
+ */
+internal fun easedCameraGround(target: Ground?, x: Float, y: Float, z: Float): Ground? {
+    val t = target ?: Ground.ALL_FOURS
+    if (x == t.upX && y == t.upY && z == t.upZ) return target
+    return Ground(x, y, z, t.height)
+}

@@ -68,20 +68,21 @@ class BlossomGroundTest {
     /**
      * A ground that is the table in all but name (one float step higher) takes the general path everywhere ([Ground.lift]
      * along its up, not the table's "z no further than" form). With her back straight her skin is then where the table
-     * puts it, slid along the table at most: as high above it within 0.003 (the toes' clear test, measured along up
-     * instead of along z, turns a foot a little) and no further sideways than 0.001.
+     * puts it, slid along the table at most: as high above it within 0.009 and no further sideways than 0.001. The 0.009
+     * is the 0.006 the table keeps skin above itself, which a ground does not (what carries her touches it, [FreeSupport]),
+     * and 0.003 of the toes' clear test, measured along up instead of along z, turning a foot a little.
      */
     @Test
     fun theGeneralGroundRuleDrawsHerAsTheTableDoes() {
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val af = APP_DEFAULTS.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true, freePose = true), allFoursMode = true)
         val a = Ground.ALL_FOURS
-        val near = Ground(a.upX, a.upY, a.upZ, Math.nextUp(a.height))
-        assertFalse(near.isAllFours)
+        val nearHeight = Math.nextUp(a.height)
+        assertFalse(FreeLegPose(groundHeight = nearHeight).ground.isAllFours)
         for (p in listOf(FreeLegPose(), FreeLegPose(20f, 82f), FreeLegPose(56f, 56f, 7f, 0f),
                 FreeLegPose(leftArm = FreeArm(0f, 20f, 10f, 0f), rightArm = FreeArm(60f, 10f, 40f, 0f)))) {
             val m1 = VulvaAnatomySceneMesh().also { it.update(af.copy(freeLegPose = p), includeLithotomyBody = true) }
-            val m2 = VulvaAnatomySceneMesh().also { it.update(af.copy(freeLegPose = p.copy(ground = near)), includeLithotomyBody = true) }
+            val m2 = VulvaAnatomySceneMesh().also { it.update(af.copy(freeLegPose = p.copy(groundHeight = nearHeight)), includeLithotomyBody = true) }
             for ((name, pair) in listOf("body" to (m1.blossomBodyMesh to m2.blossomBodyMesh), "patch" to (m1.blossomVulvaPatchMesh to m2.blossomVulvaPatchMesh),
                     "hands" to (m1.blossomHandsMesh to m2.blossomHandsMesh), "toes" to (m1.blossomToesMesh to m2.blossomToesMesh),
                     "nails" to (m1.blossomNailsMesh to m2.blossomNailsMesh))) {
@@ -89,7 +90,7 @@ class BlossomGroundTest {
                     val dx = pair.second.vertexBuffer.get(v * st) - pair.first.vertexBuffer.get(v * st)
                     val dy = pair.second.vertexBuffer.get(v * st + 1) - pair.first.vertexBuffer.get(v * st + 1)
                     val dz = pair.second.vertexBuffer.get(v * st + 2) - pair.first.vertexBuffer.get(v * st + 2)
-                    assertTrue("$p $name $v height above the table moved ${dy * a.upY + dz * a.upZ}", abs(dy * a.upY + dz * a.upZ) <= 0.003f)
+                    assertTrue("$p $name $v height above the table moved ${dy * a.upY + dz * a.upZ}", abs(dy * a.upY + dz * a.upZ) <= 0.009f)
                     assertTrue("$p $name $v moved sideways $dx", abs(dx) <= 0.001f)
                 }
             }

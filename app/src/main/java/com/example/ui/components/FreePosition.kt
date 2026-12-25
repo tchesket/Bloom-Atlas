@@ -1,0 +1,77 @@
+package com.example.ui.components
+
+/**
+ * A free pose's position (Beta Lab): only a [Ground] direction and the sliders it starts from. Her body is posed by
+ * the same free pose everywhere (all-fours mode stays on underneath); what changes is what she rests on, and so how
+ * she is seen (the camera's up follows the ground) and what the ground rules keep above it.
+ *
+ * Off all fours the ground's height is not chosen: it is set so the lowest skin of what carries her ([support])
+ * touches it ([FreeGroundHeights]), recomputed only when the pose changes.
+ */
+enum class FreePosition(
+    val label: String,
+    val upX: Float,
+    val upY: Float,
+    val upZ: Float,
+    val hipDeg: Float,
+    val outwardDeg: Float,
+    val kneeDeg: Float,
+    /** Both arms start free with this arm, mirrored (null: hands on the table). */
+    val arm: FreeArm?,
+    val support: Support,
+) {
+    ALL_FOURS("All fours", 0f, -0.23337296f, -0.9723873f, 82f, 7f, 69f, null, Support.TABLE),
+    KNEELING_UP("Kneeling up", 0f, 0.91f, -0.42f, 20f, 8f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.KNEES_SHINS_FEET),
+    SITTING("Sitting, legs out", 0f, 0.97f, -0.26f, 90f, 10f, 0f, FreeArm(0f, 20f, 10f, 0f), Support.SEAT_AND_THIGHS),
+    ON_BACK("On her back, knees up", 0f, 0.08f, 1.00f, 60f, 20f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.TRUNK),
+    ON_SIDE("On her side", 0.98f, 0.14f, 0.13f, 45f, 5f, 60f, FreeArm(60f, 20f, 60f, 0f), Support.TRUNK);
+
+    /** What carries her: the skin whose lowest point the ground touches. */
+    enum class Support { TABLE, KNEES_SHINS_FEET, SEAT_AND_THIGHS, TRUNK }
+
+    /** The pose this position starts from: its sliders, its arms, her back straight. All fours: the default pose. */
+    fun start(): FreeLegPose = if (this == ALL_FOURS) FreeLegPose() else
+        FreeLegPose(hipDeg, hipDeg, outwardDeg, kneeDeg, 0f, 0f, 0f, arm, arm, position = this)
+
+    /** This position's ground at [height] (its up normalized by [Ground]). */
+    fun groundAt(height: Float): Ground =
+        if (this == ALL_FOURS && height == Ground.ALL_FOURS.height) Ground.ALL_FOURS else Ground(upX, upY, upZ, height)
+}
+
+/**
+ * The ground heights of free poses off all fours ([FreePosition]): for each pose (its sliders and position, not its
+ * arms) the height at which the lowest skin of what carries her touches the ground. The geometry builder measures it
+ * after posing her ([VulvaAnatomySceneMesh.update]) and stores it here; [FreeLegPose.of] reads it, so every user of the
+ * pose sees the same ground. A pose not yet measured has its ground [FAR] below her, where no ground rule acts.
+ */
+internal object FreeGroundHeights {
+    const val FAR = 100f
+    private val heights = object : LinkedHashMap<FreeLegPose, Float>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FreeLegPose, Float>?) = size > 64
+    }
+    private var version = 0
+    private var lastIn: FreeLegPose? = null
+    private var lastVersion = -1
+    private var lastOut: FreeLegPose? = null
+
+    /** The key a pose's height is stored under: no arms, no height. */
+    private fun key(p: FreeLegPose) = p.copy(leftArm = null, rightArm = null, groundHeight = Float.NaN)
+
+    @Synchronized
+    fun put(p: FreeLegPose, height: Float) {
+        heights[key(p)] = height
+        version++
+    }
+
+    @Synchronized
+    fun get(p: FreeLegPose): Float? = heights[key(p)]
+
+    /** [p] with its ground's height filled in (the same instance while nothing changes). */
+    @Synchronized
+    fun resolve(p: FreeLegPose): FreeLegPose {
+        if (p === lastIn && version == lastVersion) return lastOut!!
+        val out = p.copy(groundHeight = heights[key(p)] ?: FAR)
+        lastIn = p; lastVersion = version; lastOut = out
+        return out
+    }
+}

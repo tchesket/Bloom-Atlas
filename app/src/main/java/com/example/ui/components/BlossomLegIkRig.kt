@@ -207,7 +207,9 @@ internal object BlossomLegIkRig {
     internal fun liftOffGround(free: FreeLegPose, x: Float, y: Float, z: Float, need: Float): FloatArray {
         val out = FloatArray(3)
         val back = free.back
-        if (back != null) back.lift(x, y, z, need, out) else free.ground.lift(x, y, z, need, out)
+        // Off all fours what carries her touches the ground ([FreeSupport]): skin is kept at it, not above it as on
+        // the table (the table there lies just below the ground instead), so [need] does not apply.
+        if (back != null) back.lift(x, y, z, 0f, out) else free.ground.lift(x, y, z, 0f, out)
         return out
     }
 
@@ -975,7 +977,13 @@ internal object BlossomLegIkRig {
                 else ground.clear(p.x, p.y, p.z)
             val hipSlider = free.hipDeg(side)
             freeHip = hipSlider
-            if (clear(free.knee(side, hip, femurLen, hipSlider)) < FreeLegPose.KNEE_CLEAR) {
+            // The knee and ankle rules keep the limbs that do not carry her above the ground ([FreePosition.support]):
+            // kneeling her knees, shins and feet rest on it, sitting her thighs. (The foot's turn below stays: it lays
+            // a foot along the shin, as a kneeling foot rests.)
+            val support = free.position.support
+            val kneeRule = support != FreePosition.Support.KNEES_SHINS_FEET && support != FreePosition.Support.SEAT_AND_THIGHS
+            val ankleRule = support != FreePosition.Support.KNEES_SHINS_FEET
+            if (kneeRule && clear(free.knee(side, hip, femurLen, hipSlider)) < FreeLegPose.KNEE_CLEAR) {
                 var lo = 0f
                 var hi = hipSlider
                 repeat(28) {
@@ -986,7 +994,7 @@ internal object BlossomLegIkRig {
             }
             posedKnee = free.knee(side, hip, femurLen, freeHip)
             freeKnee = free.kneeDeg
-            if (clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, freeKnee)) < FreeLegPose.ANKLE_CLEAR) {
+            if (ankleRule && clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, freeKnee)) < FreeLegPose.ANKLE_CLEAR) {
                 var lo = free.kneeDeg
                 var hi = FreeLegPose.KNEE_LIMIT
                 if (clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, hi)) < FreeLegPose.ANKLE_CLEAR) {
