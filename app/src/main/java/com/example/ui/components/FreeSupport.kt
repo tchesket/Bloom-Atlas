@@ -93,6 +93,17 @@ internal class FreeSupport(
             val c = g.clear(q[0], q[1], q[2])
             if (c < lo) lo = c
         }
+        if (free.position.support == FreePosition.Support.TRUNK) {
+            // Her shoulders as balls of SHOULDER_BALL around each joint: arm skin is not counted, but a shoulder still
+            // rests on the ground (on her side the lower one would sink through it).
+            val back = free.back
+            for (side in floatArrayOf(-1f, 1f)) {
+                val sh = FreeBalance.trunkPoint(free, back, side * BlossomArmIkRig.SHOULDER_AX, BlossomArmIkRig.SHOULDER_Y,
+                    BlossomArmIkRig.SHOULDER_Z)
+                val c = g.clear(sh.x, sh.y, sh.z) - SHOULDER_BALL
+                if (c < lo) lo = c
+            }
+        }
         if (balanced) {
             val st = DynamicGlMesh.FLOATS_PER_VERTEX
             for (v in 0 until toes.vertexCount) {
@@ -153,6 +164,8 @@ internal class FreeSupport(
         const val THIGH: Byte = 2
         const val TRUNK: Byte = 4
         const val SEAT: Byte = 8
+        /** Each shoulder, for the ground's height, as a ball of this radius around its joint (5.6's balance test). */
+        const val SHOULDER_BALL = 0.55f
         /** Her waist in her rest shape: the trunk below it is her seat. */
         const val SEAT_Y = 0.8f
         /** How close to the ground the lowest skin is brought before the builder stops (one more pass at most). */

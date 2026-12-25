@@ -45,6 +45,8 @@ class FreeLegPose(
      * it ([FreeBalance]); filled in with the height by [of], null for the position's own ground.
      */
     val balance: FreeBalance.Solution? = null,
+    /** On her back ([FreePosition.ON_BACK]): her feet on the ground (knees solved, soles flat) or, off, as the sliders. */
+    val feetDown: Boolean = true,
 ) {
     /** What she rests on ([Ground]): her position's ground (or her balance's) at its height. */
     val ground: Ground by lazy {
@@ -59,6 +61,9 @@ class FreeLegPose(
 
     /** Whether [side]'s leg carries her (kneeling, standing: [balance]'s share 0.5 or more); false elsewhere. */
     fun carries(side: Float): Boolean = (balance?.share(side) ?: 0f) >= 0.5f
+
+    /** On her back with her feet on the ground: the knees solved so each ankle is [FEET_DOWN_ANKLE] above it, soles flat. */
+    val feetOnGround: Boolean get() = position == FreePosition.ON_BACK && feetDown
 
     /** The knee angle her legs are posed with: the balance's when kneeling, else the slider. */
     val posedKneeDeg: Float get() = balance?.kneeDeg?.takeIf { !it.isNaN() } ?: kneeDeg
@@ -90,8 +95,9 @@ class FreeLegPose(
         position: FreePosition = this.position,
         groundHeight: Float = this.groundHeight,
         balance: FreeBalance.Solution? = this.balance,
+        feetDown: Boolean = this.feetDown,
     ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm, position, groundHeight,
-        balance)
+        balance, feetDown)
 
     /** [side]'s arm (-1 left, +1 right), or null with that hand on the table. */
     fun arm(side: Float): FreeArm? = if (side < 0f) leftArm else rightArm
@@ -105,18 +111,19 @@ class FreeLegPose(
         outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0 &&
         archDeg.compareTo(other.archDeg) == 0 && leanDeg.compareTo(other.leanDeg) == 0 &&
         twistDeg.compareTo(other.twistDeg) == 0 && leftArm == other.leftArm && rightArm == other.rightArm &&
-        position == other.position && groundHeight.compareTo(other.groundHeight) == 0 && balance == other.balance
+        position == other.position && groundHeight.compareTo(other.groundHeight) == 0 && balance == other.balance &&
+        feetDown == other.feetDown
 
     override fun hashCode(): Int {
         var h = ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
         h = ((h * 31 + archDeg.hashCode()) * 31 + leanDeg.hashCode()) * 31 + twistDeg.hashCode()
         h = (h * 31 + (leftArm?.hashCode() ?: 0)) * 31 + (rightArm?.hashCode() ?: 0)
-        return ((h * 31 + position.hashCode()) * 31 + groundHeight.hashCode()) * 31 + (balance?.hashCode() ?: 0)
+        return (((h * 31 + position.hashCode()) * 31 + groundHeight.hashCode()) * 31 + (balance?.hashCode() ?: 0)) * 31 + feetDown.hashCode()
     }
 
     override fun toString(): String =
         "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg, " +
-            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, position=$position, groundHeight=$groundHeight, balance=$balance)"
+            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, position=$position, groundHeight=$groundHeight, balance=$balance, feetDown=$feetDown)"
 
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
@@ -177,6 +184,10 @@ class FreeLegPose(
         const val ANKLE_CLEAR = 0.25f
         /** The knee may bend this far (degrees) to keep the ankle clear of the table. */
         const val KNEE_LIMIT = 150f
+        /** On her back with her feet down: how high each ankle joint is held above the ground. */
+        const val FEET_DOWN_ANKLE = 0.24f
+        /** Above this hip bend her feet-down knee stays at its solution here, and her foot eases back to relaxed. */
+        const val FEET_DOWN_HIP = 40f
         /** Least height of the toes above the table (along z), turning the foot down from relaxed if needed. */
         const val TOE_CLEAR = 0.12f
         /** Her lower back's sliders (degrees): arch/round, lean and twist. */
@@ -194,7 +205,7 @@ class FreeLegPose(
             val p = s.freeLegPose
             // Off all fours its ground's height is the one measured for this pose ([FreeGroundHeights]).
             return if (p.position == FreePosition.ALL_FOURS || !p.groundHeight.isNaN()) p
-                else FreeGroundHeights.resolve(p, s.betaRealismUpperThighPivot, s.betaRealismFullFrontThigh)
+                else FreeGroundHeights.resolve(p, s.betaRealismFullFrontThigh)
         }
     }
 }

@@ -1012,7 +1012,10 @@ internal object BlossomLegIkRig {
             val carrying = free.carries(side)
             val kneeRule = if (free.position.balanced) !carrying
                 else support != FreePosition.Support.KNEES_SHINS_FEET && support != FreePosition.Support.SEAT_AND_THIGHS
-            val ankleRule = if (free.position.balanced) !carrying else support != FreePosition.Support.KNEES_SHINS_FEET
+            // Sitting none of the rules acts; on her back with her feet down the knee is solved instead (below).
+            val feetDown = free.feetOnGround
+            val ankleRule = if (free.position.balanced) !carrying
+                else support != FreePosition.Support.KNEES_SHINS_FEET && support != FreePosition.Support.SEAT_AND_THIGHS && !feetDown
             if (kneeRule && clear(free.knee(side, hip, femurLen, hipSlider)) < FreeLegPose.KNEE_CLEAR) {
                 var lo = 0f
                 var hi = hipSlider
@@ -1024,6 +1027,32 @@ internal object BlossomLegIkRig {
             }
             posedKnee = free.knee(side, hip, femurLen, freeHip)
             freeKnee = if (carrying) free.posedKneeDeg else free.kneeDeg
+            if (feetDown) {
+                // On her back, feet down: the knee bent so the ankle joint is FEET_DOWN_ANKLE above the ground. Above a hip
+                // bend of FEET_DOWN_HIP the knee stays at its solution there (the foot then lifts off).
+                val atHip = min(freeHip, FreeLegPose.FEET_DOWN_HIP)
+                val kneeAt = if (atHip < freeHip) free.knee(side, free.hipAt(side, restHip, atHip), femurLen, atHip) else posedKnee
+                fun ankleClear(k: Float) = clear(free.ankle(side, kneeAt, SHIN_LENGTH, atHip, k))
+                // The first bend, from a straight knee, that brings the ankle down to it (further on the ankle passes
+                // under the ground and, past it, comes back up).
+                freeKnee = if (ankleClear(0f) <= FreeLegPose.FEET_DOWN_ANKLE) 0f else {
+                    var lo = 0f
+                    var hi = Float.NaN
+                    var k = 0f
+                    while (k < FreeLegPose.KNEE_LIMIT) {
+                        val next = min(k + 5f, FreeLegPose.KNEE_LIMIT)
+                        if (ankleClear(next) <= FreeLegPose.FEET_DOWN_ANKLE) { lo = k; hi = next; break }
+                        k = next
+                    }
+                    if (hi.isNaN()) FreeLegPose.KNEE_LIMIT else {
+                        repeat(24) {
+                            val mid = 0.5f * (lo + hi)
+                            if (ankleClear(mid) > FreeLegPose.FEET_DOWN_ANKLE) lo = mid else hi = mid
+                        }
+                        0.5f * (lo + hi)
+                    }
+                }
+            }
             if (ankleRule && clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, freeKnee)) < FreeLegPose.ANKLE_CLEAR) {
                 var lo = free.kneeDeg
                 var hi = FreeLegPose.KNEE_LIMIT
@@ -1121,9 +1150,24 @@ internal object BlossomLegIkRig {
             val pMax = acos(y0.normalized().dot(shinDir).coerceIn(-1f, 1f)) + 6f * (PI.toFloat() / 180f)
             var p = 0f
             val balanced = if (free.carries(side)) free.balance?.foot(side) else null
+            val rd = PI.toFloat() / 180f
             if (balanced != null && !balanced.isNaN()) {
                 // A carrying leg's foot: as its balance lays it (sole flat standing, top of the foot down kneeling).
-                p = balanced * (PI.toFloat() / 180f)
+                p = balanced * rd
+            } else if (free.feetOnGround) {
+                // On her back, feet down: the sole flat on the ground (as standing), easing back to relaxed as the foot
+                // lifts off it above FEET_DOWN_HIP.
+                val g = FloatArray(3)
+                val back = free.back
+                if (back != null) back.groundUpInPelvis(g) else { g[0] = free.ground.upX; g[1] = free.ground.upY; g[2] = free.ground.upZ }
+                val upV = Vec3(g[0], g[1], g[2])
+                val flat = atan2(y0.dot(upV), z0.dot(upV)).coerceIn(FreeBalance.FOOT_MIN * rd, FreeBalance.FOOT_MAX * rd)
+                val c = back?.clear(posedAnkle.x, posedAnkle.y, posedAnkle.z) ?: free.ground.clear(posedAnkle.x, posedAnkle.y, posedAnkle.z)
+                val t = ((c - FreeLegPose.FEET_DOWN_ANKLE) / 0.4f).coerceIn(0f, 1f)
+                p = flat * (1f - t * t * (3f - 2f * t))
+            } else if (free.position.support == FreePosition.Support.SEAT_AND_THIGHS) {
+                // Sitting: the foot relaxed, no toe rule.
+                p = 0f
             } else if (toeClear(0f) < FreeLegPose.TOE_CLEAR) {
                 if (toeClear(pMax) < FreeLegPose.TOE_CLEAR) {
                     p = pMax

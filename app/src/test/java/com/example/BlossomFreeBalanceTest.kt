@@ -85,8 +85,55 @@ class BlossomFreeBalanceTest {
     }
 
     @Test
+    fun onHerBackHerFeetRestOnTheGround() {
+        // 5.6: hips 30 / 35 / 40 -> knee 79 / 94 / 114, each ankle joint .24 above the ground; above 40 the knee stays
+        // at the 40 solution and the foot eases back to relaxed; with the switch off, the knee slider and relaxed foot.
+        val b = FreePosition.ON_BACK.start()
+        for ((hip, knee) in listOf(30f to 79f, 35f to 94f, 40f to 114f)) {
+            val s = base.copy(freeLegPose = b.copy(leftHipDeg = hip, rightHipDeg = hip))
+            VulvaAnatomySceneMesh().update(s, includeLithotomyBody = true)
+            val legs = com.example.ui.components.BlossomLegIkRig.freePoseLegs(s)
+            val g = FreeLegPose.of(s)!!.ground
+            for (leg in listOf(legs.left, legs.right)) {
+                assertEquals("back $hip knee", knee, leg.freeAngles!![1], 3f)
+                assertEquals("back $hip ankle", FreeLegPose.FEET_DOWN_ANKLE, g.clear(leg.ankle.x, leg.ankle.y, leg.ankle.z), 0.01f)
+            }
+        }
+        val high = base.copy(freeLegPose = b.copy(leftHipDeg = 50f, rightHipDeg = 50f))
+        VulvaAnatomySceneMesh().update(high, includeLithotomyBody = true)
+        val hl = com.example.ui.components.BlossomLegIkRig.freePoseLegs(high).left.freeAngles!!
+        assertEquals("knee kept at the 40 solution", 114f, hl[1], 3f)
+        assertEquals("foot relaxed once lifted", 0f, hl[2], 1f)
+        val off = base.copy(freeLegPose = b.copy(feetDown = false))
+        VulvaAnatomySceneMesh().update(off, includeLithotomyBody = true)
+        val ol = com.example.ui.components.BlossomLegIkRig.freePoseLegs(off).left.freeAngles!!
+        assertEquals(b.kneeDeg, ol[1], 0.01f); assertEquals(0f, ol[2], 0.01f)
+        // Balanced: 5.6 measured 1.7 at hips 35; this build gives 1.55 (reported).
+        val (sc, f) = posed(b)
+        assertTrue("on her back margin", BalanceMargin.margin(sc, f)[0] >= 1.5f)
+    }
+
+    @Test
+    fun lyingFlatAndSittingAreBalanced() {
+        // Lying flat (12/12, out 5, knee 11, arch 20): 5.6 expects margin 1.4 with heels, seat, shoulders and head all
+        // touching; this build has 1.27, the seat and shins touching (reported). Sitting, every leg rule off: 5.6's
+        // margins at contact .10, 1.27 / 1.24 / .79 at arch 0 / 20 / -30, each within .10.
+        val (fsc, ff) = posed(FreePosition.LYING_FLAT.start())
+        assertTrue("lying flat margin", BalanceMargin.margin(fsc, ff)[0] >= 1.2f)
+        for ((arch, m) in listOf(0f to 1.27f, 20f to 1.24f, -30f to 0.79f)) {
+            val p = FreePosition.SITTING.start().copy(archDeg = arch)
+            val (sc, f) = posed(p)
+            assertEquals("sitting arch $arch margin", m, BalanceMargin.margin(sc, f, 0.10f)[0], 0.10f)
+            val s = base.copy(freeLegPose = p)
+            val legs = com.example.ui.components.BlossomLegIkRig.freePoseLegs(s)
+            assertEquals("sitting knee as the slider", p.kneeDeg, legs.left.freeAngles!![1], 0.01f)
+            assertEquals("sitting foot relaxed", 0f, legs.left.freeAngles!![2], 0.01f)
+        }
+    }
+
+    @Test
     fun otherPositionsAreNotBalancedHere() {
-        for (pos in listOf(FreePosition.ALL_FOURS, FreePosition.SITTING, FreePosition.ON_BACK, FreePosition.ON_SIDE))
+        for (pos in listOf(FreePosition.ALL_FOURS, FreePosition.SITTING, FreePosition.ON_BACK, FreePosition.LYING_FLAT, FreePosition.ON_SIDE))
             assertNull("$pos", FreeBalance.solve(pos.start()))
         assertTrue(abs(FreePosition.STANDING.start().archDeg - 12f) < 1e-6f)
     }

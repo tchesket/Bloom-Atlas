@@ -25,8 +25,9 @@ enum class FreePosition(
     ALL_FOURS("All fours", 0f, -0.23337296f, -0.9723873f, 82f, 7f, 69f, null, Support.TABLE),
     KNEELING_UP("Kneeling up", 0f, 0.91f, -0.42f, 20f, 8f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.KNEES_SHINS_FEET),
     STANDING("Standing", 0f, 1f, 0f, 12f, 5f, 3f, FreeArm(0f, 20f, 10f, 0f), Support.FEET, 12f),
-    SITTING("Sitting, legs out", 0f, 0.97f, -0.26f, 90f, 10f, 0f, FreeArm(0f, 20f, 10f, 0f), Support.SEAT_AND_THIGHS),
-    ON_BACK("On her back, knees up", 0f, 0.08f, 1.00f, 60f, 20f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.TRUNK),
+    SITTING("Sitting, legs out", 0f, 0.967f, -0.256f, 90f, 10f, 0f, FreeArm(0f, 20f, 10f, 0f), Support.SEAT_AND_THIGHS),
+    ON_BACK("On her back, knees up", 0f, 0.11f, 0.994f, 35f, 12f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.TRUNK),
+    LYING_FLAT("Lying flat", 0f, -0.06f, 1.00f, 12f, 5f, 11f, FreeArm(0f, 20f, 10f, 0f), Support.TRUNK, 20f),
     ON_SIDE("On her side", 0.98f, 0.14f, 0.13f, 45f, 5f, 60f, FreeArm(60f, 20f, 60f, 0f), Support.TRUNK);
 
     /** What carries her: the skin whose lowest point the ground touches. */
@@ -80,14 +81,14 @@ internal object FreeGroundHeights {
 
     /**
      * [p] with its ground's height filled in, and kneeling or standing its balance (the same instance while nothing
-     * changes). [upperPivot], [fullFront]: the leg rig's hip pivot settings, which the balance's skeleton follows.
+     * changes). [fullFront]: the leg rig's full front thigh setting, whose hip pivot the balance's skeleton follows.
      */
     @Synchronized
-    fun resolve(p: FreeLegPose, upperPivot: Boolean = false, fullFront: Boolean = false): FreeLegPose {
-        val flags = (if (upperPivot) 1 else 0) or (if (fullFront) 2 else 0)
+    fun resolve(p: FreeLegPose, fullFront: Boolean = false): FreeLegPose {
+        val flags = if (fullFront) 2 else 0
         if (p === lastIn && version == lastVersion && flags == lastFlags) return lastOut!!
         val k = key(p)
-        val balance = if (p.position.balanced) balances.getOrPut(k to flags) { FreeBalance.solve(k, upperPivot, fullFront)!! } else null
+        val balance = if (p.position.balanced) balances.getOrPut(k to flags) { FreeBalance.solve(k, fullFront)!! } else null
         val out = p.copy(groundHeight = heights[k] ?: FAR, balance = balance)
         lastIn = p; lastVersion = version; lastOut = out; lastFlags = flags
         return out

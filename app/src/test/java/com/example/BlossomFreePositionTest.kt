@@ -118,7 +118,12 @@ class BlossomFreePositionTest {
                 FreePosition.Support.SEAT_AND_THIGHS -> listOf("seat", "thigh")
                 else -> listOf("trunk", "seat")
             }
-            if (carries.none { (low[it] ?: 9f) < 0.03f }) { ok = false; report.append("   nothing of ${carries} touches\n") }
+            // Her trunk also rests on her shoulders, each a ball of FreeSupport.SHOULDER_BALL around its joint (5.6).
+            val shoulders = if (pos.support == FreePosition.Support.TRUNK) floatArrayOf(-1f, 1f).minOf { side ->
+                val j = com.example.ui.components.FreeBalance.trunkPoint(sh.free, sh.free.back, side * com.example.ui.components.BlossomArmIkRig.SHOULDER_AX,
+                    com.example.ui.components.BlossomArmIkRig.SHOULDER_Y, com.example.ui.components.BlossomArmIkRig.SHOULDER_Z)
+                sh.free.ground.clear(j.x, j.y, j.z) - FreeSupport.SHOULDER_BALL } else 9f
+            if (carries.none { (low[it] ?: 9f) < 0.03f } && shoulders >= 0.03f) { ok = false; report.append("   nothing of ${carries} touches\n") }
         }
         assertTrue(report.toString(), ok)
     }

@@ -76,8 +76,9 @@ object FreeBalance {
     private fun deg(r: Float) = r * (180f / PI.toFloat())
 
     /** [pose]'s legs as drawn with knee [kneeDeg] and feet turned by [footDeg] (degrees, per side -1, +1). */
-    internal fun legs(pose: FreeLegPose, kneeDeg: Float, footDeg: (Float) -> Float, upperPivot: Boolean = false,
-             fullFront: Boolean = false): Array<Leg> {
+    internal fun legs(pose: FreeLegPose, kneeDeg: Float, footDeg: (Float) -> Float, fullFront: Boolean = false): Array<Leg> {
+        // As the leg rig on all fours (where a free pose always is): the upper thigh pivot unless the full front thigh.
+        val upperPivot = !fullFront
         val back = FreeBack.of(pose)
         val q = FloatArray(3)
         fun drawn(v: Vec3): Vec3 { if (back == null) return v; back.draw(v.x, v.y, v.z, FreeBack.MODE_PELVIS, 0f, 0f, q); return Vec3(q[0], q[1], q[2]) }
@@ -154,7 +155,7 @@ object FreeBalance {
     }
 
     /** The balance for [pose] if its position is placed by it ([FreePosition.balanced]), else null. */
-    internal fun solve(pose: FreeLegPose, upperPivot: Boolean = false, fullFront: Boolean = false): Solution? {
+    internal fun solve(pose: FreeLegPose, fullFront: Boolean = false): Solution? {
         val position = pose.position
         if (!position.balanced) return null
         val kneeling = position.support == FreePosition.Support.KNEES_SHINS_FEET
@@ -163,7 +164,7 @@ object FreeBalance {
         val foot = floatArrayOf(0f, 0f)
         val w = floatArrayOf(1f, 1f)
         repeat(ROUNDS) {
-            val legs = legs(pose, knee, { side -> foot[if (side < 0f) 0 else 1] }, upperPivot, fullFront)
+            val legs = legs(pose, knee, { side -> foot[if (side < 0f) 0 else 1] }, fullFront)
             val com = centreOfMass(pose, legs)
             val h = FloatArray(2) { (if (kneeling) legs[it].knee else legs[it].ankle).dot(up) }
             val hLow = minOf(h[0], h[1])

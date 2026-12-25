@@ -10858,6 +10858,15 @@ private fun VulvaRealismSection(
                 )
             }
         }
+        // On her back: her feet on the ground (knees solved, soles flat), or off as the knee slider sets them.
+        if (freeLegPose.position == FreePosition.ON_BACK) {
+            FilterChip(
+                selected = freeLegPose.feetDown,
+                onClick = { onFreeLegPose(freeLegPose.copy(feetDown = !freeLegPose.feetDown)) },
+                label = { Text("Feet on the ground", fontSize = 8.sp) },
+                modifier = Modifier.padding(horizontal = 12.dp).testTag("chip_free_feet_down")
+            )
+        }
         FreePoseSlider("Left hip bend", freeLegPose.leftHipDeg, FreeLegPose.HIP_MIN, FreeLegPose.HIP_MAX, "slider_free_left_hip") {
             onFreeLegPose(freeLegPose.copy(leftHipDeg = it))
         }
