@@ -797,7 +797,10 @@ class VulvaAnatomySceneMesh(
     private var lastChestBlend = false
     private var lastBodyRealism = false
     private val supportContours by lazy { AllFoursContours(blossomBodyMesh) }
-    private val freePoseButtocks by lazy { FreePoseButtocks(blossomBodyMesh, blossomBodyBindHoleData) }
+    private var freePoseButtocksBuilt: FreePoseButtocks? = null
+    /** Built from the rest array; built again when that array is rewritten ([syncBodyBindHoleFromMesh]). */
+    internal val freePoseButtocks: FreePoseButtocks
+        get() = freePoseButtocksBuilt ?: FreePoseButtocks(blossomBodyMesh, blossomBodyBindHoleData).also { freePoseButtocksBuilt = it }
     private val contours by lazy { AstraBodyContours(blossomBodyMesh, blossomBodyBindHoleData) }
     private var lastSoftShoulders = false
     private val shoulders by lazy { AstraShoulders(blossomBodyMesh, blossomBodyBindHoleData) }
@@ -1710,6 +1713,9 @@ class VulvaAnatomySceneMesh(
     }
 
     private fun syncBodyBindHoleFromMesh(onlyAnteriorPelvisCollar: Boolean) {
+        // The buttocks pass reads this array once (its masks, the hole edge, the 12/12 fold): rebuilt on next use.
+        freePoseButtocksBuilt = null
+        buttockFoldShapeKey = null
         val bData = blossomBodyMesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val invRx = 1f / BlossomSdfBodyBuilder.PATCH_RX
@@ -1752,8 +1758,12 @@ class VulvaAnatomySceneMesh(
     }
 
     fun update(requested: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
+        if (includeLithotomyBody) keepButtockFold(requested)
         updateOnce(requested, includeLithotomyBody)
         if (!includeLithotomyBody) return
+        // A rest-array rewrite during that update (the first build, a seam setting) drops the kept buttock fold: keep it
+        // again and pose once more, so this update already looks as every later one will.
+        if (keepButtockFold(requested)) updateOnce(requested, includeLithotomyBody)
         // A free pose off all fours ([FreePosition]): its ground is brought to the lowest skin of what carries her and
         // she is posed again against it (the other limbs' ground rules see it). A pose not yet measured starts with
         // its ground far below, where no rule acts on what carries her, so the ground only ever comes up to her: most
@@ -1766,6 +1776,34 @@ class VulvaAnatomySceneMesh(
             FreeGroundHeights.put(free, free.ground.height - lowest)
             updateOnce(requested, includeLithotomyBody)
         }
+    }
+
+    /** What her uploaded buttock shape depends on besides the pose: [FreePoseButtocks.fold12] is kept per this. */
+    private var buttockFoldShapeKey: Any? = null
+    private var capturingButtockFold = false
+
+    /**
+     * Below a hip bend of 20 the buttocks' fold softening ([FreePoseButtocks]) uses offsets found once at 12/12: the
+     * first time it is needed, and again whenever her body's shape changes, she is posed there once first.
+     */
+    /** Keeps the buttock fold from 12/12 when a hip is under 20 and none is kept for this shape; true if it did. */
+    private fun keepButtockFold(state: VulvaDeformationState): Boolean {
+        val free = FreeLegPose.of(state) ?: return false
+        if (minOf(free.hipDeg(-1f), free.hipDeg(1f)) >= 20f) return false
+        val key = listOf(state.leftGluteX, state.leftGluteY, state.rightGluteX, state.rightGluteY, state.astra.bodyRealism,
+            state.astra.softShoulders, state.astra.asymmetry, state.betaRealismHipThighSwing, state.betaRealismUpperThighPivot,
+            state.betaRealismFullFrontThigh, state.betaRealismGlutealFemoralContinuity, state.betaRealismInferomedialGlutealCoupling,
+            state.betaRealismDistributedGlutealVolume, state.betaRealismCoreMaskSmoothAndGluteCurve)
+        if (freePoseButtocks.fold12 != null && key == buttockFoldShapeKey) return false
+        // The intent lives here, not on the pass: a rest-array rewrite during this update replaces the pass.
+        capturingButtockFold = true
+        try {
+            updateOnce(state.copy(freeLegPose = FreeLegPose(12f, 12f, 5f, 3f)), true)
+        } finally {
+            capturingButtockFold = false
+        }
+        buttockFoldShapeKey = key
+        return true
     }
 
     private fun updateOnce(requested: VulvaDeformationState, includeLithotomyBody: Boolean) {
@@ -3407,7 +3445,7 @@ class VulvaAnatomySceneMesh(
                 }
                 if (state.allFoursMode) supportContours.smoothUpload(FreeLegPose.of(state)?.back, FreeLegPose.of(state), blossomBodyBindHoleData)
                 // Free pose: round her buttocks out at low hip bends, after the contour pass ([FreePoseButtocks]).
-                FreeLegPose.of(state)?.let { freePoseButtocks.apply(it) }
+                FreeLegPose.of(state)?.let { val pass = freePoseButtocks; pass.captureFold = capturingButtockFold; pass.apply(it) }
                 // Off all fours: nothing of her drawn through the ground ([FreeSupport.keepAbove]).
                 FreeLegPose.of(state)?.let { freeSupport.keepAbove(it) }
                 lastBodyRealism = state.astra.bodyRealism

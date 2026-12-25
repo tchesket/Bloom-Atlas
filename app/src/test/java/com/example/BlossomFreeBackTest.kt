@@ -97,17 +97,29 @@ class BlossomFreeBackTest {
             }
             f++
         }
-        var crease = 0; var sharp = 0
+        var crease = 0; var sharp = 0; var creaseX = 0; var sharpX = 0
         for (e in edges.values) {
             if (e[1] < 0) continue
             fun inside(v: Int) = abs(sh.rest[3*v]) < 1.75f && sh.rest[3*v+1] >= -2.2f && sh.rest[3*v+1] <= 3.2f
             if (!inside(e[2]) || !inside(e[3])) continue
             val atRest = angle(sh.rest, t, e) ?: continue
             val now = angle(sh.drawn, t, e) ?: continue
-            if (now > 30.0 && now - atRest > 15.0) crease++
-            if (now > 70.0 && now - atRest > 30.0) sharp++
+            val c = now > 30.0 && now - atRest > 15.0; val s = now > 70.0 && now - atRest > 30.0
+            if (cleftOrContact(sh.rest, sh.noBack, e[2], e[3])) { if (c) creaseX++; if (s) sharpX++ }
+            else { if (c) crease++; if (s) sharp++ }
         }
-        return intArrayOf(crease, sharp)
+        return intArrayOf(crease, sharp, creaseX, sharpX)
+    }
+
+    /**
+     * 5.6's two groups counted apart from the other creases: the crack's floor (both ends at rest |x| .05 or less) and
+     * the cheeks in contact (both ends within |x| .03 as posed before her back's bend [beforeBack], so a twisted back
+     * does not move them out; the edge's middle at rest y -1.0 to .2 and z under -.6).
+     */
+    private fun cleftOrContact(rest: FloatArray, beforeBack: FloatArray, u: Int, w: Int): Boolean {
+        if (abs(rest[3*u]) <= 0.05f && abs(rest[3*w]) <= 0.05f) return true
+        val my = 0.5f * (rest[3*u+1] + rest[3*w+1]); val mz = 0.5f * (rest[3*u+2] + rest[3*w+2])
+        return abs(beforeBack[3*u]) <= 0.03f && abs(beforeBack[3*w]) <= 0.03f && my >= -1.0f && my <= 0.2f && mz < -0.6f
     }
 
     private fun normal(v: FloatArray, t: IntArray, f: Int): FloatArray? {
@@ -202,33 +214,36 @@ class BlossomFreeBackTest {
 
     @Test
     fun creasesStayUnderTheMeasuredCeilings() {
+        // The last two numbers: the crack's floor and the cheeks in contact ([cleftOrContact]), counted on their own with
+        // the buttock shaping (FreePoseButtocks) closing the cheeks; 5.6's for back 0/0/0, measured here for the rest.
         val cases = listOf(
-            "20/82 back 0/0/0" to (free(20f, 82f, 7f, 69f) to intArrayOf(34, 0)),
-            "20/82 back 20/0/0" to (free(20f, 82f, 7f, 69f, 20f) to intArrayOf(42, 0)),
-            "20/82 back -30/0/0" to (free(20f, 82f, 7f, 69f, -30f) to intArrayOf(5, 0)),
-            "20/82 back 0/0/20" to (free(20f, 82f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(29, 0)),
-            "20/82 back 0/0/-20" to (free(20f, 82f, 7f, 69f, 0f, 0f, -20f) to intArrayOf(35, 0)),
-            "20/82 back 20/20/20" to (free(20f, 82f, 7f, 69f, 20f, 20f, 20f) to intArrayOf(40, 0)),
-            "82/82 back 0/0/0" to (free(82f, 82f, 7f, 69f) to intArrayOf(369, 78)),
-            "82/82 back 20/0/0" to (free(82f, 82f, 7f, 69f, 20f) to intArrayOf(413, 93)),
-            "82/82 back -30/0/0" to (free(82f, 82f, 7f, 69f, -30f) to intArrayOf(114, 8)),
-            "82/82 back 0/20/0" to (free(82f, 82f, 7f, 69f, 0f, 20f) to intArrayOf(348, 72)),
-            "82/82 back 20/20/20" to (free(82f, 82f, 7f, 69f, 20f, 20f, 20f) to intArrayOf(408, 93)),
-            "56/56 back 0/0/0" to (free(56f, 56f, 7f, 69f) to intArrayOf(23, 0)),
-            "56/56 back 20/0/0" to (free(56f, 56f, 7f, 69f, 20f) to intArrayOf(72, 1)),
-            "56/56 back -30/0/0" to (free(56f, 56f, 7f, 69f, -30f) to intArrayOf(1, 0)),
-            "20/20 back 0/0/0" to (free(20f, 20f, 7f, 69f) to intArrayOf(2, 0)),
-            "20/20 back 20/0/0" to (free(20f, 20f, 7f, 69f, 20f) to intArrayOf(2, 0)),
-            "20/20 back -30/0/0" to (free(20f, 20f, 7f, 69f, -30f) to intArrayOf(2, 0)),
-            "20/20 back 0/0/20" to (free(20f, 20f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(2, 0))
+            "20/82 back 0/0/0" to (free(20f, 82f, 7f, 69f) to intArrayOf(34, 0, 12, 3)),
+            "20/82 back 20/0/0" to (free(20f, 82f, 7f, 69f, 20f) to intArrayOf(42, 0, 14, 3)),
+            "20/82 back -30/0/0" to (free(20f, 82f, 7f, 69f, -30f) to intArrayOf(5, 0, 10, 3)),
+            "20/82 back 0/0/20" to (free(20f, 82f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(29, 0, 12, 3)),
+            "20/82 back 0/0/-20" to (free(20f, 82f, 7f, 69f, 0f, 0f, -20f) to intArrayOf(35, 0, 12, 3)),
+            "20/82 back 20/20/20" to (free(20f, 82f, 7f, 69f, 20f, 20f, 20f) to intArrayOf(40, 0, 14, 3)),
+            "82/82 back 0/0/0" to (free(82f, 82f, 7f, 69f) to intArrayOf(369, 78, 4, 0)),
+            "82/82 back 20/0/0" to (free(82f, 82f, 7f, 69f, 20f) to intArrayOf(413, 93, 5, 2)),
+            "82/82 back -30/0/0" to (free(82f, 82f, 7f, 69f, -30f) to intArrayOf(114, 8, 3, 0)),
+            "82/82 back 0/20/0" to (free(82f, 82f, 7f, 69f, 0f, 20f) to intArrayOf(348, 72, 4, 0)),
+            "82/82 back 20/20/20" to (free(82f, 82f, 7f, 69f, 20f, 20f, 20f) to intArrayOf(408, 93, 5, 2)),
+            "56/56 back 0/0/0" to (free(56f, 56f, 7f, 69f) to intArrayOf(23, 0, 1, 0)),
+            "56/56 back 20/0/0" to (free(56f, 56f, 7f, 69f, 20f) to intArrayOf(72, 1, 3, 0)),
+            "56/56 back -30/0/0" to (free(56f, 56f, 7f, 69f, -30f) to intArrayOf(1, 0, 8, 0)),
+            "20/20 back 0/0/0" to (free(20f, 20f, 7f, 69f) to intArrayOf(2, 0, 26, 9)),
+            "20/20 back 20/0/0" to (free(20f, 20f, 7f, 69f, 20f) to intArrayOf(2, 0, 26, 9)),
+            "20/20 back -30/0/0" to (free(20f, 20f, 7f, 69f, -30f) to intArrayOf(2, 0, 26, 9)),
+            "20/20 back 0/0/20" to (free(20f, 20f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(2, 0, 26, 9))
         )
         val report = StringBuilder()
         var ok = true
         for ((name, v) in cases) {
             val c = creases(shot(v.first))
-            val lim = intArrayOf(ceiling(v.second[0], false), ceiling(v.second[1], true))
-            report.append("$name: ${c[0]}/${c[1]} (at most ${lim[0]}/${lim[1]}). ")
-            if (c[0] > lim[0] || c[1] > lim[1]) ok = false
+            val lim = intArrayOf(ceiling(v.second[0], false), ceiling(v.second[1], true),
+                if (v.second[2] < 0) Int.MAX_VALUE else ceiling(v.second[2], false), if (v.second[3] < 0) Int.MAX_VALUE else ceiling(v.second[3], true))
+            report.append("$name: ${c[0]}/${c[1]} (at most ${lim[0]}/${lim[1]}), crack floor and cheeks in contact ${c[2]}/${c[3]} (at most ${lim[2]}/${lim[3]}). ")
+            if (c[0] > lim[0] || c[1] > lim[1] || c[2] > lim[2] || c[3] > lim[3]) ok = false
         }
         assertTrue(report.toString(), ok)
     }

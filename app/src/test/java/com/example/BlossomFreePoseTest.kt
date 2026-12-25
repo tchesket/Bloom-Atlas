@@ -5,6 +5,7 @@ import com.example.ui.components.BlossomLegIkRig
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.FreeLegPose
+import com.example.ui.components.FreePoseButtocks
 import com.example.ui.components.PelvisJoint
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
@@ -16,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -129,12 +131,28 @@ class BlossomFreePoseTest {
     fun atEightyTwoDegreesSheMatchesTheApprovedAllFoursAboveTheKnee() {
         val approved = shot(af)
         val posed = shot(free(82f, 82f, 7f, 69f))
+        // The groove above the anus (FreePoseButtocks, step 4) is the one place she differs; it is checked on its own.
+        fun inGroove(i: Int) = abs(approved.rest[3*i]) < 0.55f && approved.rest[3*i+1] > -0.85f && approved.rest[3*i+1] < 0.25f &&
+            approved.rest[3*i+2] < -0.6f
         var worst = 0f
         for (i in 0 until approved.rest.size / 3) {
             val x = abs(approved.rest[3*i]); val y = approved.rest[3*i+1]
-            if (x < 1.75f && y > -2.2f && y < 3.2f) worst = max(worst, dist(approved.drawn, posed.drawn, i))
+            if (x < 1.75f && y > -2.2f && y < 3.2f && !inGroove(i)) worst = max(worst, dist(approved.drawn, posed.drawn, i))
         }
         assertTrue("above the knee she is $worst from the approved all fours", worst <= 0.06f)
+        // In the groove's area, against the same pose with the buttock shaping off: 5.6's drawn midline (rest |x| under
+        // .04) by rest y, each within .03, and nothing there moves more than .33.
+        FreePoseButtocks.closeAndSoften = false
+        val off = try { shot(free(82f, 82f, 7f, 69f)) } finally { FreePoseButtocks.closeAndSoften = true }
+        val ys = floatArrayOf(-0.46f, -0.38f, -0.30f, -0.22f, -0.14f, -0.06f, 0.02f, 0.10f)
+        val expect = floatArrayOf(0.30f, 0.26f, 0.19f, 0.11f, 0.05f, 0.02f, 0.01f, 0.00f)
+        for (k in ys.indices) {
+            val mid = (0 until posed.rest.size / 3).filter { inGroove(it) && abs(posed.rest[3*it]) < 0.04f && abs(posed.rest[3*it+1] - ys[k]) < 0.04f }
+            assertEquals("groove midline at rest y ${ys[k]}", expect[k], mid.map { dist(off.drawn, posed.drawn, it) }.average().toFloat(), 0.03f)
+        }
+        var most = 0f
+        for (i in 0 until posed.rest.size / 3) if (inGroove(i)) most = max(most, dist(off.drawn, posed.drawn, i))
+        assertTrue("the groove moves her $most", most <= 0.33f)
     }
 
     /**
@@ -167,17 +185,30 @@ class BlossomFreePoseTest {
             val b = normal(v, e[1]) ?: return null
             return Math.toDegrees(acos((a[0]*b[0] + a[1]*b[1] + a[2]*b[2]).coerceIn(-1f, 1f)).toDouble())
         }
-        var crease = 0; var sharp = 0
+        var crease = 0; var sharp = 0; var creaseX = 0; var sharpX = 0
         for (e in edges.values) {
             if (e[1] < 0) continue
             fun inside(v: Int) = abs(sh.rest[3*v]) < xMax && sh.rest[3*v+1] >= y0 && sh.rest[3*v+1] <= y1
             if (!inside(e[2]) || !inside(e[3])) continue
             val atRest = angle(sh.rest, e) ?: continue
             val now = angle(sh.drawn, e) ?: continue
-            if (now > 30.0 && now - atRest > 15.0) crease++
-            if (now > 70.0 && now - atRest > 30.0) sharp++
+            val c = now > 30.0 && now - atRest > 15.0; val s = now > 70.0 && now - atRest > 30.0
+            // These poses have no back bend, so drawn is already as posed before it.
+            if (cleftOrContact(sh.rest, sh.drawn, e[2], e[3])) { if (c) creaseX++; if (s) sharpX++ }
+            else { if (c) crease++; if (s) sharp++ }
         }
-        return intArrayOf(crease, sharp)
+        return intArrayOf(crease, sharp, creaseX, sharpX)
+    }
+
+    /**
+     * 5.6's two groups counted apart from the other creases: the crack's floor (both ends at rest |x| .05 or less) and
+     * the cheeks in contact (both ends within |x| .03 as posed before her back's bend [beforeBack], so a twisted back
+     * does not move them out; the edge's middle at rest y -1.0 to .2 and z under -.6).
+     */
+    private fun cleftOrContact(rest: FloatArray, beforeBack: FloatArray, u: Int, w: Int): Boolean {
+        if (abs(rest[3*u]) <= 0.05f && abs(rest[3*w]) <= 0.05f) return true
+        val my = 0.5f * (rest[3*u+1] + rest[3*w+1]); val mz = 0.5f * (rest[3*u+2] + rest[3*w+2])
+        return abs(beforeBack[3*u]) <= 0.03f && abs(beforeBack[3*w]) <= 0.03f && my >= -1.0f && my <= 0.2f && mz < -0.6f
     }
 
     /** 5.6's count plus 10%: 2 where it is 0 or 1 (none where a sharp count is 0). */
@@ -192,22 +223,24 @@ class BlossomFreePoseTest {
         // Hips and trunk (|x| < 1.75, y -2.2 to 3.2 at rest) and ankles (y -4.7 to -3.4), outward 7 and knee 69 unless
         // given. The rise near 82 degrees comes from the approved all-fours shape (364/73 and 117/31 itself).
         val cases = listOf(
-            // Hips start at 20 ([FreeLegPose.HIP_MIN]); poses that had a hip below it now have it at 20.
-            Triple("hips 20", free(20f, 20f, 7f, 69f), intArrayOf(2, 0, 1, 0)),
-            Triple("hips 30", free(30f, 30f, 7f, 69f), intArrayOf(1, 0, 1, 0)),
-            Triple("hips 45", free(45f, 45f, 7f, 69f), intArrayOf(0, 0, 1, 0)),
-            Triple("hips 56", free(56f, 56f, 7f, 69f), intArrayOf(23, 0, 1, 0)),
-            Triple("hips 70", free(70f, 70f, 7f, 69f), intArrayOf(194, 33, 1, 0)),
-            Triple("hips 82", free(82f, 82f, 7f, 69f), intArrayOf(369, 78, 41, 17)),
-            Triple("hips 90", free(90f, 90f, 7f, 69f), intArrayOf(367, 79, 42, 17)),
-            Triple("left 20, right 90, outward 10, knee 80", free(20f, 90f, 10f, 80f), intArrayOf(36, 0, 1, 0)),
-            Triple("hips 20, outward 2, knee 5", free(20f, 20f, 2f, 5f), intArrayOf(7, 0, 1, 0)),
+            // Hips start at 12 ([FreeLegPose.HIP_MIN]); 20 is measured as before.
+            // The last two numbers: the crack's floor and the cheeks in contact ([cleftOrContact]), 5.6's count with
+            // the buttock shaping (FreePoseButtocks) closing the cheeks; their own ceiling by the same rule.
+            Triple("hips 20", free(20f, 20f, 7f, 69f), intArrayOf(2, 0, 1, 0, 26, 9)),
+            Triple("hips 30", free(30f, 30f, 7f, 69f), intArrayOf(1, 0, 1, 0, 23, 9)),
+            Triple("hips 45", free(45f, 45f, 7f, 69f), intArrayOf(0, 0, 1, 0, 12, 0)),
+            Triple("hips 56", free(56f, 56f, 7f, 69f), intArrayOf(23, 0, 1, 0, 1, 0)),
+            Triple("hips 70", free(70f, 70f, 7f, 69f), intArrayOf(194, 33, 1, 0, 3, 0)),
+            Triple("hips 82", free(82f, 82f, 7f, 69f), intArrayOf(369, 78, 41, 17, 4, 0)),
+            Triple("hips 90", free(90f, 90f, 7f, 69f), intArrayOf(367, 79, 42, 17, 4, 0)),
+            Triple("left 20, right 90, outward 10, knee 80", free(20f, 90f, 10f, 80f), intArrayOf(36, 0, 1, 0, 12, 3)),
+            Triple("hips 20, outward 2, knee 5", free(20f, 20f, 2f, 5f), intArrayOf(7, 0, 1, 0, 29, 9)),
             // For these 5.6 gave the hips and trunk only (-1: the ankles are reported, not checked).
-            Triple("left 20, right 82", free(20f, 82f, 7f, 69f), intArrayOf(34, 0, -1, -1)),
-            Triple("left 20, right 60, knee 60", free(20f, 60f, 7f, 60f), intArrayOf(3, 0, -1, -1)),
-            Triple("hips 20, outward 30, knee 30", free(20f, 20f, 30f, 30f), intArrayOf(0, 0, -1, -1)),
-            // Measured here, not given by 5.6.
-            Triple("left 82, right 20, knee 20", free(82f, 20f, 7f, 20f), intArrayOf(45, 0, -1, -1))
+            Triple("left 20, right 82", free(20f, 82f, 7f, 69f), intArrayOf(34, 0, -1, -1, 12, 3)),
+            Triple("left 20, right 60, knee 60", free(20f, 60f, 7f, 60f), intArrayOf(3, 0, -1, -1, 11, 3)),
+            Triple("hips 20, outward 30, knee 30", free(20f, 20f, 30f, 30f), intArrayOf(0, 0, -1, -1, 0, 0)),
+            // Measured here, not given by 5.6 (and the last two of hips 70 and 90).
+            Triple("left 82, right 20, knee 20", free(82f, 20f, 7f, 20f), intArrayOf(45, 0, -1, -1, 13, 5))
         )
         val report = StringBuilder()
         var ok = true
@@ -216,10 +249,12 @@ class BlossomFreePoseTest {
             val trunk = creases(sh)
             val ankles = creases(sh, -4.7f, -3.4f, Float.MAX_VALUE)
             val lim = intArrayOf(ceiling(c[0], false), ceiling(c[1], true),
-                if (c[2] < 0) Int.MAX_VALUE else ceiling(c[2], false), if (c[3] < 0) Int.MAX_VALUE else ceiling(c[3], true))
+                if (c[2] < 0) Int.MAX_VALUE else ceiling(c[2], false), if (c[3] < 0) Int.MAX_VALUE else ceiling(c[3], true),
+                if (c[4] < 0) Int.MAX_VALUE else ceiling(c[4], false), if (c[5] < 0) Int.MAX_VALUE else ceiling(c[5], true))
             report.append("$name: hips and trunk ${trunk[0]}/${trunk[1]} (at most ${lim[0]}/${lim[1]}), " +
-                "ankles ${ankles[0]}/${ankles[1]} (at most ${lim[2]}/${lim[3]}). ")
-            if (trunk[0] > lim[0] || trunk[1] > lim[1] || ankles[0] > lim[2] || ankles[1] > lim[3]) ok = false
+                "ankles ${ankles[0]}/${ankles[1]} (at most ${lim[2]}/${lim[3]}), " +
+                "crack floor and cheeks in contact ${trunk[2]}/${trunk[3]} (at most ${lim[4]}/${lim[5]}). ")
+            if (trunk[0] > lim[0] || trunk[1] > lim[1] || ankles[0] > lim[2] || ankles[1] > lim[3] || trunk[2] > lim[4] || trunk[3] > lim[5]) ok = false
         }
         assertTrue(report.toString(), ok)
     }
@@ -267,15 +302,15 @@ class BlossomFreePoseTest {
     }
 
     @Test
-    fun aHipAskedForBelowTwentyComesOutAtTwenty() {
+    fun aHipAskedForBelowTwelveComesOutAtTwelve() {
         // However the pose is built: the constructor, copy (the sliders, saved or restored state).
-        assertEquals(FreeLegPose(20f, 20f, 7f, 69f), FreeLegPose(0f, 5f, 7f, 69f))
-        assertEquals(20f, FreeLegPose().copy(leftHipDeg = -10f).leftHipDeg, 0f)
-        assertEquals(20f, FreeLegPose(82f, 12f).rightHipDeg, 0f)
-        assertEquals(82f, FreeLegPose(82f, 12f).leftHipDeg, 0f)
-        assertEquals(20f, FreeLegPose.HIP_MIN, 0f)
+        assertEquals(FreeLegPose(12f, 12f, 7f, 69f), FreeLegPose(0f, 5f, 7f, 69f))
+        assertEquals(12f, FreeLegPose().copy(leftHipDeg = -10f).leftHipDeg, 0f)
+        assertEquals(12f, FreeLegPose(82f, 8f).rightHipDeg, 0f)
+        assertEquals(82f, FreeLegPose(82f, 8f).leftHipDeg, 0f)
+        assertEquals(12f, FreeLegPose.HIP_MIN, 0f)
         // And she is drawn the same.
-        for ((asked, at) in listOf(free(0f, 5f, 7f, 69f) to free(20f, 20f, 7f, 69f), free(10f, 82f, 7f, 69f) to free(20f, 82f, 7f, 69f))) {
+        for ((asked, at) in listOf(free(0f, 5f, 7f, 69f) to free(12f, 12f, 7f, 69f), free(4f, 82f, 7f, 69f) to free(12f, 82f, 7f, 69f))) {
             val a = shot(asked); val b = shot(at)
             assertTrue(a.upload.contentEquals(b.upload))
             assertTrue(a.drawn.contentEquals(b.drawn))
@@ -284,26 +319,43 @@ class BlossomFreePoseTest {
     }
 
     /**
-     * The groove between buttock and thigh on [side]: her body (not her arms) on that side resting above y -2.4, in
-     * columns at drawn |x| 0.6, 0.8, 1.0 and 1.2 (+-0.1), lowest z per drawn y slice (every 0.1, +-0.07, y -2.4 to 0.8);
-     * a slice's dip is its z less the higher of the lowest z above it and below it; the largest dip, at least 0.
+     * The groove between buttock and thigh on [side], on the surface itself (5.6): her body's triangles with every
+     * corner on that side, resting above y -2.4 and not on her arms, cut by the planes drawn |x| = .5, .6 ... 1.3. Along
+     * each cut, the lowest z at every drawn y from -2.4 to .8 (step .05), interpolated along the cut's segments (a y with
+     * no surface is skipped); a y's dip is its z less the higher of the lowest z above it and below it. The largest dip.
+     * (Slicing loose vertices instead measured the spacing of the vertices on a rounder cheek.)
      */
     private fun groove(sh: Shot, side: Float): Float {
+        val t = sh.tris
+        val tris = (0 until t.size / 3).filter { f -> (0..2).all { k -> val v = t[3*f+k]
+            sh.rest[3*v] * side > 0f && sh.rest[3*v+1] > -2.4f && v !in sh.arm } }
         var best = 0f
-        for (cx in listOf(0.6f, 0.8f, 1.0f, 1.2f)) {
+        for (c in 5..13) {
+            val cx = c / 10f
             val low = HashMap<Int, Float>()
-            for (i in 0 until sh.rest.size / 3) {
-                if (i in sh.arm || sh.rest[3*i+1] <= -2.4f || sh.rest[3*i] * side <= 0f) continue
-                val dx = sh.drawn[3*i]
-                if (dx * side <= 0f || abs(abs(dx) - cx) > 0.1f) continue
-                val dy = sh.drawn[3*i+1]; val dz = sh.drawn[3*i+2]
-                for (k in -24..8) if (abs(dy - k * 0.1f) <= 0.07f) low[k] = min(low[k] ?: Float.MAX_VALUE, dz)
+            for (f in tris) {
+                val ys = FloatArray(2); val zs = FloatArray(2); var m = 0
+                for (k in 0..2) {
+                    val a = t[3*f+k]; val b = t[3*f+(k+1)%3]
+                    val da = side * sh.drawn[3*a] - cx; val db = side * sh.drawn[3*b] - cx
+                    if ((da <= 0f) == (db <= 0f) || m == 2) continue
+                    val u = da / (da - db)
+                    ys[m] = sh.drawn[3*a+1] + u * (sh.drawn[3*b+1] - sh.drawn[3*a+1])
+                    zs[m] = sh.drawn[3*a+2] + u * (sh.drawn[3*b+2] - sh.drawn[3*a+2]); m++
+                }
+                if (m < 2) continue
+                val y0 = min(ys[0], ys[1]); val y1 = max(ys[0], ys[1])
+                for (g in max(0, ceil((y0 + 2.4f) / 0.05f - 1e-4f).toInt())..min(64, floor((y1 + 2.4f) / 0.05f + 1e-4f).toInt())) {
+                    val y = -2.4f + g * 0.05f
+                    val z = if (y1 - y0 < 1e-6f) min(zs[0], zs[1]) else zs[0] + (y - ys[0]) / (ys[1] - ys[0]) * (zs[1] - zs[0])
+                    low[g] = min(low[g] ?: Float.MAX_VALUE, z)
+                }
             }
-            val ks = low.keys.sorted()
-            for (j in 1 until ks.size - 1) {
-                val above = ks.subList(j + 1, ks.size).minOf { low[it]!! }
-                val below = ks.subList(0, j).minOf { low[it]!! }
-                best = max(best, low[ks[j]]!! - max(above, below))
+            val gs = low.keys.sorted()
+            for (q in 1 until gs.size - 1) {
+                val above = gs.subList(q + 1, gs.size).minOf { low[it]!! }
+                val below = gs.subList(0, q).minOf { low[it]!! }
+                best = max(best, low[gs[q]]!! - max(above, below))
             }
         }
         return best
@@ -311,11 +363,13 @@ class BlossomFreePoseTest {
 
     @Test
     fun noGrooveBetweenButtockAndThigh() {
-        // On either side, at most 0.05.
+        // On either side, at most .008 (5.6, on the surface: 20/20 .003, 20/60 .006, 12/12 .008; with no buttock
+        // shaping .021, and with only its .20 rounding taken out .009).
         val cases = listOf(
             "20/20" to free(20f, 20f, 7f, 69f), "20/20, outward 2, knee 5" to free(20f, 20f, 2f, 5f),
             "20/20, outward 30, knee 30" to free(20f, 20f, 30f, 30f), "20/60, knee 60" to free(20f, 60f, 7f, 60f),
-            "20/82" to free(20f, 82f, 7f, 69f), "20/90, outward 10, knee 80" to free(20f, 90f, 10f, 80f)
+            "20/82" to free(20f, 82f, 7f, 69f), "20/90, outward 10, knee 80" to free(20f, 90f, 10f, 80f),
+            "12/12" to free(12f, 12f, 7f, 69f)
         )
         val report = StringBuilder()
         var ok = true
@@ -323,7 +377,7 @@ class BlossomFreePoseTest {
             val sh = shot(s)
             val g = max(groove(sh, -1f), groove(sh, 1f))
             report.append(String.format("%s: %.3f. ", name, g))
-            if (g > 0.05f) ok = false
+            if (g > 0.008f) ok = false
         }
         assertTrue(report.toString(), ok)
     }

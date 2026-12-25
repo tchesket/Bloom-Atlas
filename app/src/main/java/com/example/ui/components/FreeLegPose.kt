@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * spreads 0 but takes its hip, knee and ankle from these angles ([knee], [ankle], [hip]), bending the hip less and the
  * knee more where needed to keep the knee and ankle clear of the table, and turns each foot down from relaxed only as
  * far as its toes need to clear it; her body's shape is one blend for the whole body between where her skin is drawn
- * and her trunk on all fours ([blend], [PelvisJoint.freePose]). Angles in degrees: each hip bends 20-90, both legs turn
+ * and her trunk on all fours ([blend], [PelvisJoint.freePose]). Angles in degrees: each hip bends 12-90, both legs turn
  * outward 2-45, both knees bend 0-90.
  *
  * Each hip bend is held at [HIP_MIN] or more however a pose is built (sliders, [copy], saved or restored state): a pose
@@ -156,7 +156,7 @@ class FreeLegPose(
 
     companion object {
         /** The least hip bend (degrees) a free pose has, on its sliders and however else it is built. */
-        const val HIP_MIN = 20f
+        const val HIP_MIN = 12f
         const val HIP_MAX = 90f
         /** Least clearance of the knee above the all-fours table, along its up direction ([BlossomLegIkRig]). */
         const val KNEE_CLEAR = 0.35f

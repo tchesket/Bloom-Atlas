@@ -161,6 +161,12 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
         return slider + pitch * pose.legBlend(slider)
     }
 
+    /** The ground's up as her pelvis sees it (her unturned frame), into [out]. */
+    fun groundUpInPelvis(out: FloatArray) {
+        val l = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).coerceAtLeast(1e-6f)
+        out[0] = g[0] / l; out[1] = g[1] / l; out[2] = g[2] / l
+    }
+
     /** Height above the table (the ground), along its up direction, of a point in her unturned frame (ht(pelvis(p))). */
     fun clear(x: Float, y: Float, z: Float): Float =
         if (ground.isAllFours) (tc + ta[0] * x + ta[1] * y + ta[2] * z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
