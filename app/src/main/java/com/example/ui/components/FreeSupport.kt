@@ -50,7 +50,7 @@ internal class FreeSupport(
 
     /** The body's parts that carry her in [support] (a mask of [parts]). */
     fun mask(support: FreePosition.Support): Int = when (support) {
-        FreePosition.Support.KNEES_SHINS_FEET -> BELOW_KNEE.toInt()
+        FreePosition.Support.KNEES_SHINS_FEET, FreePosition.Support.FEET -> BELOW_KNEE.toInt()
         FreePosition.Support.SEAT_AND_THIGHS -> THIGH.toInt() or SEAT.toInt()
         FreePosition.Support.TRUNK -> TRUNK.toInt()
         FreePosition.Support.TABLE -> 0
@@ -74,7 +74,10 @@ internal class FreeSupport(
         if (back != null) back.draw(x, y, z, FreeBack.MODE_DRAWN, x, y, out) else { out[0] = x; out[1] = y; out[2] = z }
     }
 
-    /** How far the lowest skin of what carries her is above [free]'s ground (its height as it is). */
+    /**
+     * How far the lowest skin of what carries her is above [free]'s ground (its height as it is). Kneeling and
+     * standing only the legs that carry her count ([FreeLegPose.carries]).
+     */
     fun lowest(free: FreeLegPose): Float {
         val g = free.ground
         val m = mask(free.position.support)
@@ -82,14 +85,18 @@ internal class FreeSupport(
         val q = FloatArray(3)
         var lo = Float.MAX_VALUE
         val parts = parts
+        val balanced = free.position.balanced
         for (v in 0 until body.vertexCount) {
             if (parts[v].toInt() and m == 0) continue
+            if (balanced && !free.carries(if (restX(v) < 0f) -1f else 1f)) continue
             drawnBody(free, v, q)
             val c = g.clear(q[0], q[1], q[2])
             if (c < lo) lo = c
         }
-        if (free.position.support == FreePosition.Support.KNEES_SHINS_FEET) {
+        if (balanced) {
+            val st = DynamicGlMesh.FLOATS_PER_VERTEX
             for (v in 0 until toes.vertexCount) {
+                if (!free.carries(if (toes.vertexBuffer.get(v * st) < 0f) -1f else 1f)) continue
                 drawnToe(free, v, q)
                 val c = g.clear(q[0], q[1], q[2])
                 if (c < lo) lo = c

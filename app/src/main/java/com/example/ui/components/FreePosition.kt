@@ -19,19 +19,25 @@ enum class FreePosition(
     /** Both arms start free with this arm, mirrored (null: hands on the table). */
     val arm: FreeArm?,
     val support: Support,
+    /** Her lower back's arch to start from (degrees). */
+    val archDeg: Float = 0f,
 ) {
     ALL_FOURS("All fours", 0f, -0.23337296f, -0.9723873f, 82f, 7f, 69f, null, Support.TABLE),
     KNEELING_UP("Kneeling up", 0f, 0.91f, -0.42f, 20f, 8f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.KNEES_SHINS_FEET),
+    STANDING("Standing", 0f, 1f, 0f, 12f, 5f, 3f, FreeArm(0f, 20f, 10f, 0f), Support.FEET, 12f),
     SITTING("Sitting, legs out", 0f, 0.97f, -0.26f, 90f, 10f, 0f, FreeArm(0f, 20f, 10f, 0f), Support.SEAT_AND_THIGHS),
     ON_BACK("On her back, knees up", 0f, 0.08f, 1.00f, 60f, 20f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.TRUNK),
     ON_SIDE("On her side", 0.98f, 0.14f, 0.13f, 45f, 5f, 60f, FreeArm(60f, 20f, 60f, 0f), Support.TRUNK);
 
     /** What carries her: the skin whose lowest point the ground touches. */
-    enum class Support { TABLE, KNEES_SHINS_FEET, SEAT_AND_THIGHS, TRUNK }
+    enum class Support { TABLE, KNEES_SHINS_FEET, SEAT_AND_THIGHS, TRUNK, FEET }
+
+    /** Whether her balance places the ground ([FreeBalance]): kneeling and standing. */
+    val balanced: Boolean get() = support == Support.KNEES_SHINS_FEET || support == Support.FEET
 
     /** The pose this position starts from: its sliders, its arms, her back straight. All fours: the default pose. */
     fun start(): FreeLegPose = if (this == ALL_FOURS) FreeLegPose() else
-        FreeLegPose(hipDeg, hipDeg, outwardDeg, kneeDeg, 0f, 0f, 0f, arm, arm, position = this)
+        FreeLegPose(hipDeg, hipDeg, outwardDeg, kneeDeg, archDeg, 0f, 0f, arm, arm, position = this)
 
     /** This position's ground at [height] (its up normalized by [Ground]). */
     fun groundAt(height: Float): Ground =
@@ -54,8 +60,14 @@ internal object FreeGroundHeights {
     private var lastVersion = -1
     private var lastOut: FreeLegPose? = null
 
-    /** The key a pose's height is stored under: no arms, no height. */
-    private fun key(p: FreeLegPose) = p.copy(leftArm = null, rightArm = null, groundHeight = Float.NaN)
+    /** The key a pose's height is stored under: no arms, no height, no balance (that follows from the rest). */
+    private fun key(p: FreeLegPose) = p.copy(leftArm = null, rightArm = null, groundHeight = Float.NaN, balance = null)
+
+    /** Each pose's balance ([FreeBalance.solve]), by [key] and the hip pivot in use. */
+    private val balances = object : LinkedHashMap<Pair<FreeLegPose, Int>, FreeBalance.Solution>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<FreeLegPose, Int>, FreeBalance.Solution>?) = size > 64
+    }
+    private var lastFlags = 0
 
     @Synchronized
     fun put(p: FreeLegPose, height: Float) {
@@ -66,12 +78,18 @@ internal object FreeGroundHeights {
     @Synchronized
     fun get(p: FreeLegPose): Float? = heights[key(p)]
 
-    /** [p] with its ground's height filled in (the same instance while nothing changes). */
+    /**
+     * [p] with its ground's height filled in, and kneeling or standing its balance (the same instance while nothing
+     * changes). [upperPivot], [fullFront]: the leg rig's hip pivot settings, which the balance's skeleton follows.
+     */
     @Synchronized
-    fun resolve(p: FreeLegPose): FreeLegPose {
-        if (p === lastIn && version == lastVersion) return lastOut!!
-        val out = p.copy(groundHeight = heights[key(p)] ?: FAR)
-        lastIn = p; lastVersion = version; lastOut = out
+    fun resolve(p: FreeLegPose, upperPivot: Boolean = false, fullFront: Boolean = false): FreeLegPose {
+        val flags = (if (upperPivot) 1 else 0) or (if (fullFront) 2 else 0)
+        if (p === lastIn && version == lastVersion && flags == lastFlags) return lastOut!!
+        val k = key(p)
+        val balance = if (p.position.balanced) balances.getOrPut(k to flags) { FreeBalance.solve(k, upperPivot, fullFront)!! } else null
+        val out = p.copy(groundHeight = heights[k] ?: FAR, balance = balance)
+        lastIn = p; lastVersion = version; lastOut = out; lastFlags = flags
         return out
     }
 }

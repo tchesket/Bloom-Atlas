@@ -901,6 +901,32 @@ internal object BlossomLegIkRig {
         )
     }
 
+    /**
+     * A free pose's relaxed foot for one leg posed at [hip], [knee], [ankle] (her unturned frame): its toe direction
+     * (y) and the axis it turns about with (z), as the free-pose leg solve carries them on the shin. Turned by p toward
+     * the sole: y(p) = y cos p - z sin p, z(p) = z cos p + y sin p ([FreeBalance] reads the same frames).
+     */
+    internal fun freeFootBasis(side: Float, useUpperThighPivot: Boolean, useFullFrontThigh: Boolean,
+                               hip: Vec3, knee: Vec3, ankle: Vec3): Array<Vec3> {
+        val restHip = when {
+            useFullFrontThigh -> Vec3(side * HIP_FULL_AX, HIP_FULL_Y, HIP_FULL_Z)
+            useUpperThighPivot -> Vec3(side * HIP_UPPER_AX, HIP_UPPER_Y, HIP_UPPER_Z)
+            else -> Vec3(side * HIP_AX, HIP_Y, HIP_Z)
+        }
+        val restKnee = Vec3(side * KNEE_AX, KNEE_Y, KNEE_Z)
+        val restAnkle = Vec3(side * ANKLE_AX, ANKLE_Y, ANKLE_Z)
+        val restBendPlane = computeBendPlaneUp(restHip, restKnee, restAnkle)
+        val restShin = buildBoneFrame(restKnee, restAnkle - restKnee, restBendPlane)
+        val restFoot = buildFootFrame(side, restHip, restAnkle, isRest = true)
+        val poseBendPlane = computeBendPlaneUp(hip, knee, ankle)
+        val shinTransported = parallelTransportFrame(knee, restShin, ankle - knee)
+        val shinUpHint = (shinTransported.axisZ * 0.55f + poseBendPlane * 0.45f).normalized()
+        val poseShin = buildBoneFrame(knee, ankle - knee, shinUpHint)
+        val y0 = BlossomArmIkRig.rotWorldAxis(restShin, poseShin, restFoot.axisY.x, restFoot.axisY.y, restFoot.axisY.z)
+        val z0 = BlossomArmIkRig.rotWorldAxis(restShin, poseShin, restFoot.axisZ.x, restFoot.axisZ.y, restFoot.axisZ.z)
+        return arrayOf(y0, z0)
+    }
+
     private fun computeBendPlaneUp(hip: Vec3, knee: Vec3, ankle: Vec3): Vec3 {
         val ha = (ankle - hip).normalized()
         val hk = knee - hip
@@ -980,9 +1006,13 @@ internal object BlossomLegIkRig {
             // The knee and ankle rules keep the limbs that do not carry her above the ground ([FreePosition.support]):
             // kneeling her knees, shins and feet rest on it, sitting her thighs. (The foot's turn below stays: it lays
             // a foot along the shin, as a kneeling foot rests.)
+            // Kneeling and standing her balance decides ([FreeBalance]): a leg that carries her uses none of the rules
+            // (its knee and foot come from the balance); one that does not keeps all three.
             val support = free.position.support
-            val kneeRule = support != FreePosition.Support.KNEES_SHINS_FEET && support != FreePosition.Support.SEAT_AND_THIGHS
-            val ankleRule = support != FreePosition.Support.KNEES_SHINS_FEET
+            val carrying = free.carries(side)
+            val kneeRule = if (free.position.balanced) !carrying
+                else support != FreePosition.Support.KNEES_SHINS_FEET && support != FreePosition.Support.SEAT_AND_THIGHS
+            val ankleRule = if (free.position.balanced) !carrying else support != FreePosition.Support.KNEES_SHINS_FEET
             if (kneeRule && clear(free.knee(side, hip, femurLen, hipSlider)) < FreeLegPose.KNEE_CLEAR) {
                 var lo = 0f
                 var hi = hipSlider
@@ -993,7 +1023,7 @@ internal object BlossomLegIkRig {
                 freeHip = lo
             }
             posedKnee = free.knee(side, hip, femurLen, freeHip)
-            freeKnee = free.kneeDeg
+            freeKnee = if (carrying) free.posedKneeDeg else free.kneeDeg
             if (ankleRule && clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, freeKnee)) < FreeLegPose.ANKLE_CLEAR) {
                 var lo = free.kneeDeg
                 var hi = FreeLegPose.KNEE_LIMIT
@@ -1090,7 +1120,11 @@ internal object BlossomLegIkRig {
             }
             val pMax = acos(y0.normalized().dot(shinDir).coerceIn(-1f, 1f)) + 6f * (PI.toFloat() / 180f)
             var p = 0f
-            if (toeClear(0f) < FreeLegPose.TOE_CLEAR) {
+            val balanced = if (free.carries(side)) free.balance?.foot(side) else null
+            if (balanced != null && !balanced.isNaN()) {
+                // A carrying leg's foot: as its balance lays it (sole flat standing, top of the foot down kneeling).
+                p = balanced * (PI.toFloat() / 180f)
+            } else if (toeClear(0f) < FreeLegPose.TOE_CLEAR) {
                 if (toeClear(pMax) < FreeLegPose.TOE_CLEAR) {
                     p = pMax
                 } else {

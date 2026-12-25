@@ -40,17 +40,28 @@ class FreeLegPose(
      * measured ([FreeGroundHeights], filled in by [of]).
      */
     val groundHeight: Float = Float.NaN,
+    /**
+     * Kneeling and standing ([FreePosition.balanced]): where her balance puts the ground and how her carrying legs meet
+     * it ([FreeBalance]); filled in with the height by [of], null for the position's own ground.
+     */
+    val balance: FreeBalance.Solution? = null,
 ) {
-    /** What she rests on ([Ground]): her position's ground at its height. */
+    /** What she rests on ([Ground]): her position's ground (or her balance's) at its height. */
     val ground: Ground by lazy {
-        position.groundAt(
-            when {
-                !groundHeight.isNaN() -> groundHeight
-                position == FreePosition.ALL_FOURS -> Ground.ALL_FOURS.height
-                else -> FreeGroundHeights.FAR
-            }
-        )
+        val h = when {
+            !groundHeight.isNaN() -> groundHeight
+            position == FreePosition.ALL_FOURS -> Ground.ALL_FOURS.height
+            else -> FreeGroundHeights.FAR
+        }
+        val b = balance
+        if (b != null) Ground(b.upX, b.upY, b.upZ, h) else position.groundAt(h)
     }
+
+    /** Whether [side]'s leg carries her (kneeling, standing: [balance]'s share 0.5 or more); false elsewhere. */
+    fun carries(side: Float): Boolean = (balance?.share(side) ?: 0f) >= 0.5f
+
+    /** The knee angle her legs are posed with: the balance's when kneeling, else the slider. */
+    val posedKneeDeg: Float get() = balance?.kneeDeg?.takeIf { !it.isNaN() } ?: kneeDeg
 
     /** The left hip's bend, never below [HIP_MIN]. */
     val leftHipDeg: Float = leftHipDeg.coerceAtLeast(HIP_MIN)
@@ -78,7 +89,9 @@ class FreeLegPose(
         rightArm: FreeArm? = this.rightArm,
         position: FreePosition = this.position,
         groundHeight: Float = this.groundHeight,
-    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm, position, groundHeight)
+        balance: FreeBalance.Solution? = this.balance,
+    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm, position, groundHeight,
+        balance)
 
     /** [side]'s arm (-1 left, +1 right), or null with that hand on the table. */
     fun arm(side: Float): FreeArm? = if (side < 0f) leftArm else rightArm
@@ -92,18 +105,18 @@ class FreeLegPose(
         outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0 &&
         archDeg.compareTo(other.archDeg) == 0 && leanDeg.compareTo(other.leanDeg) == 0 &&
         twistDeg.compareTo(other.twistDeg) == 0 && leftArm == other.leftArm && rightArm == other.rightArm &&
-        position == other.position && groundHeight.compareTo(other.groundHeight) == 0
+        position == other.position && groundHeight.compareTo(other.groundHeight) == 0 && balance == other.balance
 
     override fun hashCode(): Int {
         var h = ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
         h = ((h * 31 + archDeg.hashCode()) * 31 + leanDeg.hashCode()) * 31 + twistDeg.hashCode()
         h = (h * 31 + (leftArm?.hashCode() ?: 0)) * 31 + (rightArm?.hashCode() ?: 0)
-        return (h * 31 + position.hashCode()) * 31 + groundHeight.hashCode()
+        return ((h * 31 + position.hashCode()) * 31 + groundHeight.hashCode()) * 31 + (balance?.hashCode() ?: 0)
     }
 
     override fun toString(): String =
         "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg, " +
-            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, position=$position, groundHeight=$groundHeight)"
+            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, position=$position, groundHeight=$groundHeight, balance=$balance)"
 
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
@@ -180,7 +193,8 @@ class FreeLegPose(
             if (!(s.allFoursMode && s.vulvaRealism.pelvisJoint && s.vulvaRealism.freePose)) return null
             val p = s.freeLegPose
             // Off all fours its ground's height is the one measured for this pose ([FreeGroundHeights]).
-            return if (p.position == FreePosition.ALL_FOURS || !p.groundHeight.isNaN()) p else FreeGroundHeights.resolve(p)
+            return if (p.position == FreePosition.ALL_FOURS || !p.groundHeight.isNaN()) p
+                else FreeGroundHeights.resolve(p, s.betaRealismUpperThighPivot, s.betaRealismFullFrontThigh)
         }
     }
 }

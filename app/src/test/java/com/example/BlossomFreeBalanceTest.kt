@@ -1,0 +1,93 @@
+package com.example
+
+import com.example.ui.components.FreeBalance
+import com.example.ui.components.FreeLegPose
+import com.example.ui.components.FreePosition
+import com.example.ui.components.VulvaAnatomySceneMesh
+import com.example.ui.components.VulvaRealism
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.acos
+import kotlin.math.abs
+
+/**
+ * Kneeling and standing, the ground follows her balance ([FreeBalance]): her centre of mass over the legs that carry
+ * her, kneeling knees solved and every carrying foot laid on the ground. 5.6's EXPECT for the starts (knee, foot, up,
+ * margin); bent further, she stays balanced.
+ */
+class BlossomFreeBalanceTest {
+    private val base = APP_DEFAULTS.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true, freePose = true), allFoursMode = true)
+
+    private fun posed(p: FreeLegPose): Pair<VulvaAnatomySceneMesh, FreeLegPose> {
+        val s = base.copy(freeLegPose = p)
+        val sc = VulvaAnatomySceneMesh().also { it.update(s, includeLithotomyBody = true) }
+        return sc to FreeLegPose.of(s)!!
+    }
+
+    private fun angleDeg(b: FreeBalance.Solution, x: Float, y: Float, z: Float) =
+        Math.toDegrees(acos((b.upX * x + b.upY * y + b.upZ * z).coerceIn(-1f, 1f).toDouble())).toFloat()
+
+    @Test
+    fun theStartsMatch56sBalance() {
+        // Kneeling 20/20 out 8: knee 97, foot +50, up (0, .980, -.198), margin 1.08. Standing 12/12 out 5 knee 3 arch
+        // 12: foot -42, up (0, .998, -.069), margin .65. (Within 3 degrees of knee and foot, 2 of up; the margin no less
+        // than .10 under 5.6's.)
+        val k = FreeBalance.solve(FreePosition.KNEELING_UP.start())!!
+        assertEquals(97f, k.kneeDeg, 3f)
+        assertEquals(50f, k.footL, 3f); assertEquals(50f, k.footR, 3f)
+        assertTrue("kneeling up ${k.upX},${k.upY},${k.upZ}", angleDeg(k, 0f, 0.980f, -0.198f) <= 2f)
+        val s = FreeBalance.solve(FreePosition.STANDING.start())!!
+        assertTrue(s.kneeDeg.isNaN())
+        assertEquals(-42f, s.footL, 3f); assertEquals(-42f, s.footR, 3f)
+        assertTrue("standing up ${s.upX},${s.upY},${s.upZ}", angleDeg(s, 0f, 0.998f, -0.069f) <= 2f)
+        for ((p, m) in listOf(FreePosition.KNEELING_UP.start() to 1.08f, FreePosition.STANDING.start() to 0.65f)) {
+            val (sc, f) = posed(p)
+            val r = BalanceMargin.margin(sc, f)
+            assertTrue("${p.position} margin ${r[0]}", r[0] >= m - 0.10f)
+        }
+    }
+
+    @Test
+    fun bentFurtherSheStaysBalancedOnTheLegsThatCarryHer() {
+        val k = FreePosition.KNEELING_UP.start(); val s = FreePosition.STANDING.start()
+        var lastKnee = 0f
+        for (hip in listOf(20f, 45f, 70f, 90f)) {
+            val p = k.copy(leftHipDeg = hip, rightHipDeg = hip)
+            val b = FreeBalance.solve(p)!!
+            assertTrue("kneeling $hip knee ${b.kneeDeg} after $lastKnee", b.kneeDeg > lastKnee && b.kneeDeg <= FreeLegPose.KNEE_LIMIT)
+            lastKnee = b.kneeDeg
+            val (sc, f) = posed(p)
+            val r = BalanceMargin.margin(sc, f)
+            assertTrue("kneeling $hip margin ${r[0]}", r[0] >= 0.30f)
+            assertEquals("kneeling $hip lowest skin", 0f, r[1], 0.01f)
+        }
+        for (p in listOf(s, s.copy(leftHipDeg = 45f, rightHipDeg = 45f, kneeDeg = 70f), s.copy(leftHipDeg = 90f, rightHipDeg = 90f, kneeDeg = 90f))) {
+            val (sc, f) = posed(p)
+            val r = BalanceMargin.margin(sc, f)
+            assertTrue("$p margin ${r[0]}", r[0] >= 0.25f)
+            assertTrue("$p feet ${f.balance}", (f.balance!!.footL in FreeBalance.FOOT_MIN..FreeBalance.FOOT_MAX) && (f.balance!!.footR in FreeBalance.FOOT_MIN..FreeBalance.FOOT_MAX))
+        }
+    }
+
+    @Test
+    fun onOneLegTheOtherKeepsItsRules() {
+        // Standing on one leg (20/80, arch 20): only the straight leg carries her; the raised one keeps the leg rig's
+        // rules and no balance foot, and she still balances (5.6: margin .19).
+        val p = FreePosition.STANDING.start().copy(leftHipDeg = 20f, rightHipDeg = 80f, archDeg = 20f)
+        val b = FreeBalance.solve(p)!!
+        assertTrue(b.shareL >= 0.5f && b.shareR < 0.5f)
+        assertTrue(b.footR.isNaN())
+        val (sc, f) = posed(p)
+        assertTrue(f.carries(-1f) && !f.carries(1f))
+        assertTrue("one leg margin", BalanceMargin.margin(sc, f)[0] >= 0.09f)
+    }
+
+    @Test
+    fun otherPositionsAreNotBalancedHere() {
+        for (pos in listOf(FreePosition.ALL_FOURS, FreePosition.SITTING, FreePosition.ON_BACK, FreePosition.ON_SIDE))
+            assertNull("$pos", FreeBalance.solve(pos.start()))
+        assertTrue(abs(FreePosition.STANDING.start().archDeg - 12f) < 1e-6f)
+    }
+}
