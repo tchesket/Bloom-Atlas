@@ -600,6 +600,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedRightLegExtend = Float.NaN
     private var lastAppliedFrogLegs = Float.NaN
     private var lastAppliedFreePose: FreeLegPose? = null
+    private var lastAppliedArmSettle = 0f
     internal val blossomLegHeelTracker = BlossomLegIkRig.PlantedHeelTracker()
     @Volatile
     internal var legShadowContact: BlossomLegIkRig.LegShadowContact = BlossomLegIkRig.defaultRestLegShadowContact()
@@ -1262,6 +1263,7 @@ class VulvaAnatomySceneMesh(
     private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(BlossomCanalToyBuilder.PENIS + 1)
     private val canalToyWall = FloatArray(2)
     private var lastVulvaCanalToy = 0
+    private var lastVulvaFreePose: FreeLegPose? = null
     private var lastVulvaCanalToyInsert = 0f
     private var lastCanalToyBuzz = 0f
     private var lastCanalToyStain = 0f
@@ -2422,6 +2424,8 @@ class VulvaAnatomySceneMesh(
                 (state.showSpeculum && state.speculumInsert != lastVulvaSpeculumInsert) ||
                 state.canalToy != lastVulvaCanalToy ||
                 (state.canalToy != 0 && state.canalToyInsert != lastVulvaCanalToyInsert) ||
+                // The canal's frame follows a free pose's blend, which its lower back changes too.
+                FreeLegPose.of(state) != lastVulvaFreePose ||
                 rubContactChanged(state) ||
                 (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
@@ -2908,7 +2912,10 @@ class VulvaAnatomySceneMesh(
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
             // Sitting up ([SitUpBend]): the arms are posed in her upper body's frame and written pre-bent.
             val armSitUpAngle = if (includeLithotomyBody) SitUpBend.angle(state) else 0f
+            // A free pose's lower back tips her whole body: her support wrists are reached back through the tip.
+            val armSettle = FreeLegPose.of(state)?.back?.settle ?: 0f
             val armPoseNeedsUpdate = state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+                armSettle != lastAppliedArmSettle ||
                 armSitUpAngle != lastAppliedArmSitUpAngle ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
@@ -2985,7 +2992,8 @@ class VulvaAnatomySceneMesh(
                         useJointVolumePreservation = state.betaRealismJointVolumePreservation,
                         supportLevel = state.supportLevel,
                         allFoursMode = state.allFoursMode,
-                        sitUpAngle = armSitUpAngle
+                        sitUpAngle = armSitUpAngle,
+                        freeBack = FreeLegPose.of(state)?.back
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -3051,12 +3059,14 @@ class VulvaAnatomySceneMesh(
                         rightTransition = state.rightArmTransition,
                         supportLevel = state.supportLevel,
                         allFoursMode = state.allFoursMode,
-                        sitUpAngle = armSitUpAngle
+                        sitUpAngle = armSitUpAngle,
+                        freeBack = FreeLegPose.of(state)?.back
                     )
                 }
                 bodyMeshDirty = true
                 nailsMeshDirty = true
                 lastAppliedArmSitUpAngle = armSitUpAngle
+                lastAppliedArmSettle = armSettle
                 lastAppliedSelfSpreadPose = state.selfSpreadPose
                 lastAppliedLeftArmPose = state.leftArmPose
                 lastAppliedLeftArmProgress = state.leftArmProgress
@@ -3323,7 +3333,7 @@ class VulvaAnatomySceneMesh(
                     shoulderPass != null -> shoulderPass.commit(blossomBodyMesh)
                     else -> blossomBodyMesh.commitVertices()
                 }
-                if (state.allFoursMode) supportContours.smoothUpload()
+                if (state.allFoursMode) supportContours.smoothUpload(FreeLegPose.of(state)?.back)
                 // Free pose: round her buttocks out at low hip bends, after the contour pass ([FreePoseButtocks]).
                 FreeLegPose.of(state)?.let { freePoseButtocks.apply(it) }
                 lastBodyRealism = state.astra.bodyRealism
@@ -3537,6 +3547,7 @@ class VulvaAnatomySceneMesh(
         lastVulvaSpeculumShow = state.showSpeculum
         lastVulvaSpeculumInsert = state.speculumInsert
         lastVulvaCanalToy = state.canalToy
+        lastVulvaFreePose = FreeLegPose.of(state)
         lastVulvaCanalToyInsert = state.canalToyInsert
         lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
         val rubW = clitoralRubContactWeight(state)
@@ -5388,6 +5399,14 @@ class VulvaAnatomySceneMesh(
         val mesh = blossomSpeculumMesh ?: BlossomSpeculumBuilder.createEmptySpeculumMesh().also { blossomSpeculumMesh = it }
         BlossomSpeculumBuilder.updateSpeculumMesh(mesh, frame, s.speculumInsert)
         BlossomSpeculumBuilder.writeLight(frame, s.speculumInsert, s.speculumLight, speculumLight)
+        // A free pose's lower back: the shader turns the speculum with her pelvis ([FreeBack.pelvis]); so does its light.
+        FreeLegPose.of(s)?.back?.let { b ->
+            val q = FloatArray(3)
+            b.pelvis(speculumLight[0], speculumLight[1], speculumLight[2], q)
+            speculumLight[0] = q[0]; speculumLight[1] = q[1]; speculumLight[2] = q[2]
+            b.pelvisDirection(speculumLight[3], speculumLight[4], speculumLight[5], q)
+            speculumLight[3] = q[0]; speculumLight[4] = q[1]; speculumLight[5] = q[2]
+        }
         BlossomSpeculumBuilder.publishedAnchor = BlossomSpeculumBuilder.anchorFor(frame, s.speculumInsert)
         if (blossomSpeculumMeshes.isEmpty()) blossomSpeculumMeshes = listOf(mesh)
     }

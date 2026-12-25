@@ -860,7 +860,8 @@ private enum class CameraAnglePreset(
         allFoursPlacement: Boolean = false,
         sitUpAngle: Float = 0f,
         pelvisJoint: Boolean = false,
-        freeBlend: Float = -1f
+        freeBlend: Float = -1f,
+        freePose: FreeLegPose? = null
     ): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
@@ -899,15 +900,17 @@ private enum class CameraAnglePreset(
                 // In a free pose, moved as much as the free pose's blend moves the skin there ([PelvisJoint.freePose]).
                 val t = if (freeBlend >= 0f) PelvisJoint.freePose(0f, -0.12f, 0.05f, 0f, -0.12f, 0.05f, freeBlend)
                 else PelvisJoint.allFoursTrunk(0f, -0.12f, 0.05f, 0f, -0.12f, 0.05f)
+                // Its lower back turns and tips her pelvis ([FreeBack.pelvis]).
+                if (freeBlend >= 0f) freePose?.back?.pelvis(t[0], t[1], t[2], t)
                 val o = AllFoursPelvis.surface(0f, -0.12f, 0.05f)
                 floatArrayOf(t[0] - o[0], t[1] - o[1], t[2] - o[2])
             }
             return when (this) {
-                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 0.88f, targetY = vy + shift[1], targetZ = vz + shift[2], allFours = true)
+                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 0.88f, targetX = shift[0], targetY = vy + shift[1], targetZ = vz + shift[2], allFours = true)
                 FULL_LEGS -> VulvaCamera3D(yawDeg = -34f, pitchDeg = 12f, zoom = 0.165f, targetY = 1.95f, targetZ = 0.85f, allFours = true)
                 UPPER_BODY -> VulvaCamera3D(yawDeg = -88f, pitchDeg = 6f, zoom = 0.185f, targetY = 2.20f, targetZ = 0.90f, allFours = true)
                 FACE_CLOSE -> VulvaCamera3D(yawDeg = 166f, pitchDeg = -4f, zoom = 0.72f, targetY = 6.35f, targetZ = -0.60f, allFours = true)
-                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 1.48f, targetY = vy + shift[1], targetZ = vz + shift[2], allFours = true)
+                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 1.48f, targetX = shift[0], targetY = vy + shift[1], targetZ = vz + shift[2], allFours = true)
                 LEFT_34 -> VulvaCamera3D(yawDeg = -46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -36f, zoom = 0.62f, targetY = -0.08f, targetZ = 0.20f, allFours = true)
@@ -2155,7 +2158,8 @@ fun InteractiveVulva3DCanvas(
             legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle,
             allFoursPlacement = vulvaRealism.onBackAllFoursPlacement, sitUpAngle = sitUpAngle,
             pelvisJoint = vulvaRealism.pelvisJoint,
-            freeBlend = if (vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.blend else -1f
+            freeBlend = if (vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.blend else -1f,
+            freePose = if (vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose else null
         ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
@@ -10818,6 +10822,13 @@ private fun VulvaRealismSection(
         FreePoseSlider("Knee bend (both legs)", freeLegPose.kneeDeg, 0f, FreeLegPose.KNEE_MAX, "slider_free_knee") {
             onFreeLegPose(freeLegPose.copy(kneeDeg = it))
         }
+        // Her lower back ([FreeBack]): all 0 is her back as before.
+        FreePoseSlider("Lower back arch (+) / round (-)", freeLegPose.archDeg, FreeLegPose.ARCH_MIN, FreeLegPose.ARCH_MAX,
+            "slider_free_back_arch") { onFreeLegPose(freeLegPose.copy(archDeg = it)) }
+        FreePoseSlider("Lower back lean", freeLegPose.leanDeg, -FreeLegPose.LEAN_MAX, FreeLegPose.LEAN_MAX,
+            "slider_free_back_lean") { onFreeLegPose(freeLegPose.copy(leanDeg = it)) }
+        FreePoseSlider("Lower back twist", freeLegPose.twistDeg, -FreeLegPose.TWIST_MAX, FreeLegPose.TWIST_MAX,
+            "slider_free_back_twist") { onFreeLegPose(freeLegPose.copy(twistDeg = it)) }
     }
 }
 

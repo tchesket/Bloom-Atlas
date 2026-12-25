@@ -24,7 +24,8 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
         return t * t * (3f - 2f * t)
     }
 
-    fun smoothUpload() {
+    /** [back]: a free pose's lower back, which tilts the table in her unturned frame ([FreeBack.tableZ]). */
+    fun smoothUpload(back: FreeBack? = null) {
         val data = mesh.vertexBuffer
         val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
         val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
@@ -39,7 +40,7 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
             // Final contour relief can displace a grounded knee past the pad.
             // The arms use their own tilted support plane in torso coordinates.
             if (d > -0.5f && h < -3f) {
-                val limit = BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1]) - 0.004f
+                val limit = (back?.tableZ(scratch[i], scratch[i+1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1])) - 0.004f
                 if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
             }
             val back = ramp((h - 0.38f) * 2f) * ramp((d + 3.8f) * 1.5f)

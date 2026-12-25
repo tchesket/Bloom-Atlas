@@ -154,7 +154,9 @@ internal object BlossomLegIkRig {
         /** Share of the thigh's all-fours depth shift ([recenterThigh]): 1, or a free pose's [FreeLegPose.lift] for this side. */
         val recenter: Float = 1f,
         /** In a free pose: the hip and knee bends used (degrees) and how far the foot turned down from relaxed. */
-        val freeAngles: FloatArray? = null
+        val freeAngles: FloatArray? = null,
+        /** The free pose this leg was solved for (its lower back tilts the table in her unturned frame, [FreeBack]). */
+        val free: FreeLegPose? = null
     )
 
     internal data class LegPairIkSolution(
@@ -205,23 +207,27 @@ internal object BlossomLegIkRig {
     ): LegShadowContact {
         if (pairSol.isAllFours) {
             fun allFoursSideContact(sol: SideLegIkSolution): FloatArray {
-                // Anchor primary contact shadow at knee pad, and elongated contact shadow along shin/instep
-                val kx = sol.knee.x
-                val ky = sol.knee.y
+                // Anchor primary contact shadow at knee pad, and elongated contact shadow along shin/instep. A free
+                // pose's lower back turns her legs with her pelvis: the shadows follow the knee and shin as drawn.
+                val back = sol.free?.back
+                val knee = if (back == null) sol.knee else FloatArray(3).let { back.pelvis(sol.knee.x, sol.knee.y, sol.knee.z, it); Vec3(it[0], it[1], it[2]) }
+                val ankle = if (back == null) sol.ankle else FloatArray(3).let { back.pelvis(sol.ankle.x, sol.ankle.y, sol.ankle.z, it); Vec3(it[0], it[1], it[2]) }
+                val kx = knee.x
+                val ky = knee.y
                 val kneeTableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(ky)
-                val kneeClearance = max(0f, (kneeTableZ - (sol.knee.z + 0.36f)) * 0.972f)
+                val kneeClearance = max(0f, (kneeTableZ - (knee.z + 0.36f)) * 0.972f)
 
                 if (sol.toesTucked) {
                     val toe = sol.ankle + sol.poseFoot.axisY * 1.12f + sol.poseFoot.axisZ * 0.33f
                     return floatArrayOf(kx, ky, kneeClearance, sol.poseFoot.axisZ.x, toe.x, toe.y, 0f, sol.poseFoot.axisZ.y)
                 }
-                val cx = sol.knee.x * 0.42f + sol.ankle.x * 0.58f
-                val cy = sol.knee.y * 0.42f + sol.ankle.y * 0.58f
-                val cz = sol.knee.z * 0.42f + sol.ankle.z * 0.58f
+                val cx = knee.x * 0.42f + ankle.x * 0.58f
+                val cy = knee.y * 0.42f + ankle.y * 0.58f
+                val cz = knee.z * 0.42f + ankle.z * 0.58f
                 val shinTableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(cy)
                 val shinClearance = max(0f, (shinTableZ - (cz + 0.28f)) * 0.972f)
-                val dx = sol.ankle.x - sol.knee.x
-                val dy = sol.ankle.y - sol.knee.y
+                val dx = ankle.x - knee.x
+                val dy = ankle.y - knee.y
                 val dLen = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f)
                 return floatArrayOf(kx, ky, kneeClearance, dx / dLen, cx, cy, shinClearance, dy / dLen)
             }
@@ -947,8 +953,10 @@ internal object BlossomLegIkRig {
             // and knee angles. The hip bends no further than keeps the knee clear of the table, then the knee bends as
             // much more as keeps the ankle clear.
             hip = free.hip(side, restHip)
-            fun clear(p: Vec3) =
-                (BlossomBodyBuilder.allFoursTableSurfaceZ(p.y) - p.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
+            // With her lower back bent the table is tilted in her unturned frame ([FreeBack.clear]).
+            val back = free.back
+            fun clear(p: Vec3) = back?.clear(p.x, p.y, p.z)
+                ?: ((BlossomBodyBuilder.allFoursTableSurfaceZ(p.y) - p.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z)
             val hipSlider = free.hipDeg(side)
             freeHip = hipSlider
             if (clear(free.knee(side, hip, femurLen, hipSlider)) < FreeLegPose.KNEE_CLEAR) {
@@ -1052,7 +1060,7 @@ internal object BlossomLegIkRig {
             fun freeFootZ(p: Float) = z0 * cos(p) + y0 * sin(p)
             fun toeClear(p: Float): Float {
                 val toe = posedAnkle + freeFootY(p) * 1.55f + freeFootZ(p) * 0.05f
-                return BlossomBodyBuilder.allFoursTableSurfaceZ(toe.y) - toe.z
+                return free.back?.below(toe.x, toe.y, toe.z) ?: (BlossomBodyBuilder.allFoursTableSurfaceZ(toe.y) - toe.z)
             }
             val pMax = acos(y0.normalized().dot(shinDir).coerceIn(-1f, 1f)) + 6f * (PI.toFloat() / 180f)
             var p = 0f
@@ -1096,7 +1104,8 @@ internal object BlossomLegIkRig {
             isAllFours = true,
             toesTucked = tucked,
             recenter = free?.lift(side) ?: 1f,
-            freeAngles = if (free != null) floatArrayOf(freeHip, freeKnee, freeFoot) else null
+            freeAngles = if (free != null) floatArrayOf(freeHip, freeKnee, freeFoot) else null,
+            free = free
         )
     }
 
@@ -3325,7 +3334,7 @@ internal object BlossomLegIkRig {
             var finalZ = outPz
             if (sol.isAllFours) {
                 if ((effectiveStageMask and STAGE_MATTRESS) != 0 && (wShin > 0.04f || wFoot > 0.04f || hFem > 0.76f)) {
-                    val tableLimitZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.006f
+                    val tableLimitZ = (sol.free?.back?.tableZ(outPx, outPy) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(outPy)) - 0.006f
                     if (finalZ > tableLimitZ) {
                         finalZ = tableLimitZ
                     }
@@ -3429,7 +3438,7 @@ internal object BlossomLegIkRig {
                 tData[dst] = tmp6[0]
                 tData[dst + 1] = tmp6[1]
                 tData[dst + 2] = if (sol.isAllFours) {
-                    min(tmp6[2], BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1]) - 0.008f)
+                    min(tmp6[2], (sol.free?.back?.tableZ(tmp6[0], tmp6[1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1])) - 0.008f)
                 } else {
                     max(tmp6[2], toeFloorZ)
                 }
@@ -3475,7 +3484,7 @@ internal object BlossomLegIkRig {
                 nData[dst] = tmp6[0]
                 nData[dst + 1] = tmp6[1]
                 nData[dst + 2] = if (sol.isAllFours) {
-                    min(tmp6[2], BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1]) - 0.005f)
+                    min(tmp6[2], (sol.free?.back?.tableZ(tmp6[0], tmp6[1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1])) - 0.005f)
                 } else {
                     max(tmp6[2], toeFloorZ + 0.004f)
                 }

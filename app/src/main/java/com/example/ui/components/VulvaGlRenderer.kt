@@ -248,6 +248,8 @@ class VulvaGlTextureView(
         val uJointLoc = GLES20.glGetUniformLocation(programId, "uJoint")
         val uAfTrunkLoc = GLES20.glGetUniformLocation(programId, "uAfTrunk")
         val uFreePoseLoc = GLES20.glGetUniformLocation(programId, "uFreePose")
+        val uBackAxisLoc = GLES20.glGetUniformLocation(programId, "uBackAxis")
+        val uBackTipLoc = GLES20.glGetUniformLocation(programId, "uBackTip")
         val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
@@ -1234,6 +1236,13 @@ class VulvaGlTextureView(
             // fours, by its share (-1: off).
             val freePose = if (legsMode) FreeLegPose.of(currentDeform) else null
             if (h.uFreePoseLoc >= 0) GLES20.glUniform1f(h.uFreePoseLoc, freePose?.blend ?: -1f)
+            // Its lower back ([FreeBack]): the bend's axis and angle (0: straight). The tip and each mesh's mode are
+            // set per mesh (uBackTip).
+            val back = freePose?.back
+            if (h.uBackAxisLoc >= 0) {
+                if (back != null) GLES20.glUniform4f(h.uBackAxisLoc, back.nx, back.ny, back.nz, back.angle)
+                else GLES20.glUniform4f(h.uBackAxisLoc, 1f, 0f, 0f, 0f)
+            }
             if (h.uAfLegsLoc >= 0) {
                 if (afPlacedOnBack || freePose != null) GLES20.glUniform2f(h.uAfLegsLoc, 0f, 0f)
                 else GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
@@ -1709,6 +1718,7 @@ class VulvaGlTextureView(
         var lastAfWarp = -1
         var lastOnBackTilt = -1
         var lastJoint = -1
+        var lastBackMode = -1
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
@@ -1744,6 +1754,7 @@ class VulvaGlTextureView(
             lastAfWarp = -1
             lastOnBackTilt = -1
             lastJoint = -1
+            lastBackMode = -1
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
@@ -1843,6 +1854,8 @@ class VulvaGlTextureView(
         val jointOn = legsMode && OnBackTilt.pelvisJoint(currentDeform)
         // Sitting up, whatever reaches above her hips is drawn bent up with her, off its unposed bounds.
         val sitUpOn = legsMode && SitUpBend.angle(currentDeform) > 0f
+        // A free pose's lower back ([FreeBack]) bends and tips her: every mesh of hers, off its unposed bounds.
+        val freeBack = if (legsMode) FreeLegPose.of(currentDeform)?.back else null
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
@@ -1884,8 +1897,19 @@ class VulvaGlTextureView(
                         glMesh === mesh.creampieFilmMesh -> 1
                     else -> 0
                 }
+                // A free pose's lower back: 1 her body and the vulva patch (by where they rest), 2 the canal and what
+                // sits in it (with her pelvis), 3 her other meshes (by where they are drawn), 0 fluids, drape, table.
+                val backMode = when {
+                    freeBack == null -> 0
+                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh -> 1
+                    glMesh === mesh.vaginalCanalMesh || materialType == 8f || materialType == 10f || materialType == 11f -> 2
+                    materialType == 1f || materialType == 12f -> 0
+                    materialType == 13f -> if (glMesh === mesh.creampieFilmMesh) 3 else 0
+                    glMesh === mesh.examCushionMesh -> 0
+                    else -> 3
+                }
                 // A deformed mesh can extend beyond its unposed bounding box.
-                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
+                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && backMode == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
                     !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)
                 ) {
                     continue
@@ -1925,6 +1949,10 @@ class VulvaGlTextureView(
                     GLES20.glUniform4f(h.uOnBackTiltLoc, OnBackTilt.ANGLE, OnBackTilt.HINGE_Y, OnBackTilt.HINGE_Z,
                         onBackTilt.toFloat())
                     lastOnBackTilt = onBackTilt
+                }
+                if (h.uBackTipLoc >= 0 && lastBackMode != backMode) {
+                    GLES20.glUniform4f(h.uBackTipLoc, freeBack?.settle ?: 0f, FreeBack.SH_Y, FreeBack.SH_Z, backMode.toFloat())
+                    lastBackMode = backMode
                 }
                 if (h.uJointLoc >= 0 && lastJoint != joint) {
                     GLES20.glUniform4f(h.uJointLoc, PelvisJoint.ANGLE, PelvisJoint.PIVOT_Y, PelvisJoint.PIVOT_Z,
@@ -3609,6 +3637,8 @@ class VulvaGlTextureView(
             // Beta Lab pelvis joint on all fours: 1 blends her trunk toward her spine bent along its length.
             uniform float uAfTrunk;
             uniform float uFreePose;
+            uniform vec4 uBackAxis;
+            uniform vec4 uBackTip;
             // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
             uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
@@ -4106,6 +4136,60 @@ class VulvaGlTextureView(
                 p += w * d;
             }
 
+            // Beta Lab free pose lower back (FreeBack mirrors this): her spine bends from her waist (rest y 1.08) to her
+            // chest (3.0) about uBackAxis.xyz by uBackAxis.w in all, the bend fading toward her chest, her pelvis below
+            // it turning as one piece; then her whole body tips about her shoulders by uBackTip.x. uBackTip.w: 1 her
+            // body or the vulva patch (by where it rests; her chest and arms tip only), 2 her pelvis (the canal and what
+            // sits in it), 3 her other meshes (by where they are drawn).
+            float backPhase(float u) { return 1.0 - u * u * (3.0 - 2.0 * u); }
+            vec3 backRot(vec3 v, float a) {
+                vec3 k = uBackAxis.xyz;
+                float c = cos(a);
+                return v * c + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - c);
+            }
+            void backStep(float x, float wgt, float u, float hf, inout vec2 cs) {
+                float a = uBackAxis.w * backPhase(u + hf * (x + 1.0));
+                cs += 1.92 * hf * wgt * vec2(cos(a), sin(a));
+            }
+            void freeBack(inout vec3 p, inout vec3 n) {
+                float by = p.y;
+                bool tipOnly = false;
+                if (uBackTip.w < 1.5) {
+                    float rx = aBodyBindHole.x * 0.64;
+                    by = aBodyBindHole.y * 1.02 - 0.06;
+                    tipOnly = p.y > 3.0 || (p.y > 2.3 && abs(rx) > 1.2 && p.y - by > 0.7);
+                } else if (uBackTip.w < 2.5) {
+                    by = -9.0;
+                } else {
+                    tipOnly = p.y > 3.0;
+                }
+                if (!tipOnly) {
+                    float u = clamp((min(p.y, by) - 1.08) / 1.92, 0.0, 1.0);
+                    float hf = 0.5 * (1.0 - u);
+                    vec2 cs = vec2(0.0);
+                    backStep(-0.9324695, 0.1713245, u, hf, cs);
+                    backStep(-0.6612094, 0.3607616, u, hf, cs);
+                    backStep(-0.2386192, 0.4679139, u, hf, cs);
+                    backStep(0.2386192, 0.4679139, u, hf, cs);
+                    backStep(0.6612094, 0.3607616, u, hf, cs);
+                    backStep(0.9324695, 0.1713245, u, hf, cs);
+                    vec3 k = uBackAxis.xyz;
+                    float q = (1.92 * (1.0 - u) - cs.x) * k.y;
+                    vec3 o = vec3(cs.y * k.z - q * k.x, 3.0 - cs.x - q * k.y, -0.65 - cs.y * k.x - q * k.z);
+                    vec3 v = vec3(p.x, p.y - 1.08 - u * 1.92, p.z + 0.65);
+                    float ar = uBackAxis.w * backPhase(u);
+                    float th = (u > 0.0 && u < 1.0) ? -uBackAxis.w * 6.0 * u * (1.0 - u) / 1.92 : 0.0;
+                    vec3 a = th * cross(k, v);
+                    n = vec3(n.x * (1.0 + a.y), n.y - n.x * a.x - n.z * a.z, n.z * (1.0 + a.y));
+                    p = o + backRot(v, ar);
+                    n = backRot(n, ar);
+                }
+                float c = cos(uBackTip.x), s = sin(uBackTip.x);
+                vec2 d = p.yz - uBackTip.yz;
+                p.yz = uBackTip.yz + vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+                n = normalize(vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z));
+            }
+
             // Angle varies along the table. Apply the inverse transpose of the
             // bend Jacobian to normals so the blend regions shade continuously.
             // rigid lifts part of the ramp as one piece: 1 on her skull and face.
@@ -4249,6 +4333,7 @@ class VulvaGlTextureView(
                 }
                 if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
                 if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);
+                if (uBackTip.w > 0.5) freeBack(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;

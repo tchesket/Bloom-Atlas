@@ -15,13 +15,21 @@ import kotlin.math.sqrt
  *
  * Each hip bend is held at [HIP_MIN] or more however a pose is built (sliders, [copy], saved or restored state): a pose
  * asked for below it is the same pose as at [HIP_MIN]. Below it her thigh rises behind a buttock that stays put; the
- * last degrees toward a straight leg are to come from her lower back arching instead.
+ * last degrees toward a straight leg come from her lower back instead.
+ *
+ * Her lower back ([FreeBack]): arch/round ([archDeg], + arches), lean ([leanDeg]) and twist ([twistDeg]), all 0 by
+ * default; with all three at 0 nothing changes. The hip sliders are the hips' angles against the table; inside her
+ * body each hip gains the pelvis's pitch by that leg's share of the all-fours shape ([hipDeg]), and that angle is the
+ * one used for her legs, lift, blend and buttocks.
  */
 class FreeLegPose(
     leftHipDeg: Float = 82f,
     rightHipDeg: Float = 82f,
     val outwardDeg: Float = 7f,
     val kneeDeg: Float = 69f,
+    archDeg: Float = 0f,
+    leanDeg: Float = 0f,
+    twistDeg: Float = 0f,
 ) {
     /** The left hip's bend, never below [HIP_MIN]. */
     val leftHipDeg: Float = leftHipDeg.coerceAtLeast(HIP_MIN)
@@ -29,22 +37,39 @@ class FreeLegPose(
     /** The right hip's bend, never below [HIP_MIN]. */
     val rightHipDeg: Float = rightHipDeg.coerceAtLeast(HIP_MIN)
 
+    /** Her lower back's arch (+) or rounding (-), lean and twist (degrees), each held to its slider's range. */
+    val archDeg: Float = archDeg.coerceIn(ARCH_MIN, ARCH_MAX)
+    val leanDeg: Float = leanDeg.coerceIn(-LEAN_MAX, LEAN_MAX)
+    val twistDeg: Float = twistDeg.coerceIn(-TWIST_MAX, TWIST_MAX)
+
+    /** Her lower back for this pose, or null with all three sliders at 0. */
+    internal val back: FreeBack? by lazy { FreeBack.of(this) }
+
     fun copy(
         leftHipDeg: Float = this.leftHipDeg,
         rightHipDeg: Float = this.rightHipDeg,
         outwardDeg: Float = this.outwardDeg,
         kneeDeg: Float = this.kneeDeg,
-    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg)
+        archDeg: Float = this.archDeg,
+        leanDeg: Float = this.leanDeg,
+        twistDeg: Float = this.twistDeg,
+    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg)
 
     override fun equals(other: Any?): Boolean = other is FreeLegPose &&
         leftHipDeg.compareTo(other.leftHipDeg) == 0 && rightHipDeg.compareTo(other.rightHipDeg) == 0 &&
-        outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0
+        outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0 &&
+        archDeg.compareTo(other.archDeg) == 0 && leanDeg.compareTo(other.leanDeg) == 0 &&
+        twistDeg.compareTo(other.twistDeg) == 0
 
-    override fun hashCode(): Int =
-        ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
+    override fun hashCode(): Int {
+        var h = ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
+        h = ((h * 31 + archDeg.hashCode()) * 31 + leanDeg.hashCode()) * 31 + twistDeg.hashCode()
+        return h
+    }
 
     override fun toString(): String =
-        "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg)"
+        "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg, " +
+            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg)"
 
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
@@ -59,14 +84,24 @@ class FreeLegPose(
 
     /** The whole body's share of the all-fours shape: the average of both legs' (never one per side). */
     val blend: Float
-        get() = 0.5f * (legBlend(leftHipDeg) + legBlend(rightHipDeg))
+        get() = 0.5f * (legBlend(hipDeg(-1f)) + legBlend(hipDeg(1f)))
 
     /** The hip for [side] (-1 left, +1 right) from its rest point: lifted with the pelvis by that side's [lift]. */
     internal fun hip(side: Float, restHip: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 =
         restHip + BlossomArmIkRig.Vec3(0f, -0.06f, -0.26f) * lift(side)
 
-    /** [side]'s hip bend on its slider. */
-    fun hipDeg(side: Float) = if (side < 0f) leftHipDeg else rightHipDeg
+    /** The hip for [side] as it would be lifted at a hip bend of [deg] ([hip] at that bend). */
+    internal fun hipAt(side: Float, restHip: BlossomArmIkRig.Vec3, deg: Float): BlossomArmIkRig.Vec3 =
+        restHip + BlossomArmIkRig.Vec3(0f, -0.06f, -0.26f) * ((deg - 30f) / 52f).coerceIn(0f, 1f)
+
+    /** [side]'s hip bend on its slider (against the table). */
+    fun sliderHipDeg(side: Float) = if (side < 0f) leftHipDeg else rightHipDeg
+
+    /**
+     * [side]'s hip bend inside her body: the slider, plus her pelvis's pitch from her lower back by that leg's share of
+     * the all-fours shape ([FreeBack.innerHipDeg]); the slider itself with her back straight. Not capped at [HIP_MAX].
+     */
+    fun hipDeg(side: Float): Float = back?.innerHipDeg(this, side) ?: sliderHipDeg(side)
 
     /** The knee: from the hip, turned outward and bent toward her front by [hipDeg], [femurLength] away. */
     internal fun knee(side: Float, hip: BlossomArmIkRig.Vec3, femurLength: Float, hipDeg: Float): BlossomArmIkRig.Vec3 {
@@ -97,6 +132,11 @@ class FreeLegPose(
         const val KNEE_LIMIT = 150f
         /** Least height of the toes above the table (along z), turning the foot down from relaxed if needed. */
         const val TOE_CLEAR = 0.12f
+        /** Her lower back's sliders (degrees): arch/round, lean and twist. */
+        const val ARCH_MIN = -30f
+        const val ARCH_MAX = 20f
+        const val LEAN_MAX = 20f
+        const val TWIST_MAX = 20f
         const val OUTWARD_MIN = 2f
         const val OUTWARD_MAX = 45f
         const val KNEE_MAX = 90f

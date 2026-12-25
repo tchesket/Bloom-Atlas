@@ -351,9 +351,20 @@ internal object BlossomTouchHitResolver {
 
         if (deform.allFoursMode && vulvaHitCandidate == null) {
             fun armDistance(side: Float): Float {
-                val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel)
-                fun segment(a: BlossomArmIkRig.Vec3, b: BlossomArmIkRig.Vec3, radius: Float) =
-                    evaluateProjectedSegmentDist(rawScreenNorm, projector, a.x, a.y, a.z, b.x, b.y, b.z, radius, radius)
+                val back = FreeLegPose.of(deform)?.back
+                val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel, back = back)
+                // A free pose's lower back tips her whole body about her shoulders: her arms are drawn tipped.
+                val tipped = FloatArray(3)
+                fun drawn(v: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 {
+                    if (back == null) return v
+                    back.tip(v.x, v.y, v.z, tipped)
+                    return BlossomArmIkRig.Vec3(tipped[0], tipped[1], tipped[2])
+                }
+                fun segment(a0: BlossomArmIkRig.Vec3, b0: BlossomArmIkRig.Vec3, radius: Float): Float {
+                    val a = drawn(a0)
+                    val b = drawn(b0)
+                    return evaluateProjectedSegmentDist(rawScreenNorm, projector, a.x, a.y, a.z, b.x, b.y, b.z, radius, radius)
+                }
                 return minOf(
                     segment(arm.shoulder, arm.elbow, 0.32f),
                     segment(arm.elbow, arm.wrist, 0.24f),
@@ -776,17 +787,24 @@ internal object BlossomTouchHitResolver {
 
         if (sharedPairSol != null) {
             val sol = if (isLeft) sharedPairSol.left else sharedPairSol.right
+            // A free pose's lower back turns her legs with her pelvis ([FreeBack.pelvis]): the capsules as drawn.
+            val back = sol.free?.back
+            fun drawn(x: Float, y: Float, z: Float): FloatArray =
+                FloatArray(3).also { if (back == null) { it[0] = x; it[1] = y; it[2] = z } else back.pelvis(x, y, z, it) }
             // Start upper thigh slightly distal to hip so vulva & iliac basin stay cleanly isolated
-            tsX = sol.hip.x + (sol.knee.x - sol.hip.x) * 0.26f
-            tsY = sol.hip.y + (sol.knee.y - sol.hip.y) * 0.26f
-            tsZ = sol.hip.z + (sol.knee.z - sol.hip.z) * 0.26f
-            knX = sol.knee.x; knY = sol.knee.y; knZ = sol.knee.z
-            anX = sol.ankle.x; anY = sol.ankle.y; anZ = sol.ankle.z
+            val ts = drawn(sol.hip.x + (sol.knee.x - sol.hip.x) * 0.26f, sol.hip.y + (sol.knee.y - sol.hip.y) * 0.26f,
+                sol.hip.z + (sol.knee.z - sol.hip.z) * 0.26f)
+            tsX = ts[0]; tsY = ts[1]; tsZ = ts[2]
+            val kn = drawn(sol.knee.x, sol.knee.y, sol.knee.z)
+            knX = kn[0]; knY = kn[1]; knZ = kn[2]
+            val an = drawn(sol.ankle.x, sol.ankle.y, sol.ankle.z)
+            anX = an[0]; anY = an[1]; anZ = an[2]
             val reach = if (sol.toesTucked) 1.08f else if (deform.allFoursMode) 1.24f else 0.72f
             val roll = if (sol.toesTucked) 0.38f else 0f
-            toX = sol.poseFoot.origin.x + sol.poseFoot.axisY.x * reach + sol.poseFoot.axisZ.x * roll
-            toY = sol.poseFoot.origin.y + sol.poseFoot.axisY.y * reach + sol.poseFoot.axisZ.y * roll
-            toZ = sol.poseFoot.origin.z + sol.poseFoot.axisY.z * reach + sol.poseFoot.axisZ.z * roll
+            val to = drawn(sol.poseFoot.origin.x + sol.poseFoot.axisY.x * reach + sol.poseFoot.axisZ.x * roll,
+                sol.poseFoot.origin.y + sol.poseFoot.axisY.y * reach + sol.poseFoot.axisZ.y * roll,
+                sol.poseFoot.origin.z + sol.poseFoot.axisY.z * reach + sol.poseFoot.axisZ.z * roll)
+            toX = to[0]; toY = to[1]; toZ = to[2]
             extendScreenDir = if (deform.allFoursMode) {
                 val knee = projector.projectUnclamped(knX, knY, knZ)
                 val ankle = projector.projectUnclamped(anX, anY, anZ)

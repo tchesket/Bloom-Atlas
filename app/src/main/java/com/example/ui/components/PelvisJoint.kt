@@ -131,8 +131,8 @@ internal object PelvisJoint {
     /** Posed above this height a point is her chest, arms or head, and stays exactly where it is. */
     const val TRUNK_CHEST_Y = 3.0f
 
-    private val gaussX = floatArrayOf(-0.9324695f, -0.6612094f, -0.2386192f, 0.2386192f, 0.6612094f, 0.9324695f)
-    private val gaussW = floatArrayOf(0.1713245f, 0.3607616f, 0.4679139f, 0.4679139f, 0.3607616f, 0.1713245f)
+    internal val gaussX = floatArrayOf(-0.9324695f, -0.6612094f, -0.2386192f, 0.2386192f, 0.6612094f, 0.9324695f)
+    internal val gaussW = floatArrayOf(0.1713245f, 0.3607616f, 0.4679139f, 0.4679139f, 0.3607616f, 0.1713245f)
 
     private fun smooth(u: Float) = u * u * (3f - 2f * u)
 
@@ -196,7 +196,12 @@ internal object PelvisJoint {
      * [freePose], with the joint as [allFoursTrunk], else the approved all-fours shape ([AllFoursPelvis.surface]).
      */
     fun allFoursSurface(s: VulvaDeformationState, x: Float, y: Float, z: Float): FloatArray {
-        FreeLegPose.of(s)?.let { return freePose(x, y, z, x, y, z, it.blend) }
+        FreeLegPose.of(s)?.let { f ->
+            val p = freePose(x, y, z, x, y, z, f.blend)
+            // Her lower back ([FreeBack]): on her pelvis this is her pelvis turned and tipped ([FreeBack.pelvis]).
+            f.back?.draw(p[0], p[1], p[2], true, x, y, p)
+            return p
+        }
         return if (s.vulvaRealism.pelvisJoint) allFoursTrunk(x, y, z, x, y, z, s.leftLegSpread, s.rightLegSpread)
         else AllFoursPelvis.surface(x, y, z, s.leftLegSpread, s.rightLegSpread)
     }

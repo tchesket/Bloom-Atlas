@@ -93,8 +93,8 @@ internal class FreePoseButtocks(private val mesh: DynamicGlMesh, bindHole: Float
 
     /** Rounds the buttocks of the uploaded body skin for [pose]; run once per upload, after the contour pass. */
     fun apply(pose: FreeLegPose) {
-        val left = 0.20f * (1f - pose.legBlend(pose.leftHipDeg))
-        val right = 0.20f * (1f - pose.legBlend(pose.rightHipDeg))
+        val left = 0.20f * (1f - pose.legBlend(pose.hipDeg(-1f)))
+        val right = 0.20f * (1f - pose.legBlend(pose.hipDeg(1f)))
         if (left <= 0f && right <= 0f) return
         val data = mesh.vertexBuffer
         for (s in shaded.indices) faceNormal(s, gOld, 3 * s)

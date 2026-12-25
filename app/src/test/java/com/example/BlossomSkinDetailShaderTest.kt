@@ -192,6 +192,48 @@ class BlossomSkinDetailShaderTest {
     }
 
     @Test
+    fun aFreePosesLowerBackBendsAndTipsHerAsTheCpuDoes() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        // FreeBack, line for line (BlossomFreeBackTest.shaderFreeBack transcribes these): after the free pose's mix,
+        // before the support bend; off (mode 0) with all three sliders at 0.
+        val lines = listOf(
+            "uniform vec4 uBackAxis;",
+            "uniform vec4 uBackTip;",
+            "float backPhase(float u) { return 1.0 - u * u * (3.0 - 2.0 * u); }",
+            "return v * c + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - c);",
+            "float a = uBackAxis.w * backPhase(u + hf * (x + 1.0));",
+            "cs += 1.92 * hf * wgt * vec2(cos(a), sin(a));",
+            "float rx = aBodyBindHole.x * 0.64;",
+            "by = aBodyBindHole.y * 1.02 - 0.06;",
+            "tipOnly = p.y > 3.0 || (p.y > 2.3 && abs(rx) > 1.2 && p.y - by > 0.7);",
+            "} else if (uBackTip.w < 2.5) {\n                    by = -9.0;\n                } else {\n                    tipOnly = p.y > 3.0;\n                }",
+            "float u = clamp((min(p.y, by) - 1.08) / 1.92, 0.0, 1.0);",
+            "backStep(-0.9324695, 0.1713245, u, hf, cs);",
+            "backStep(-0.6612094, 0.3607616, u, hf, cs);",
+            "backStep(-0.2386192, 0.4679139, u, hf, cs);",
+            "backStep(0.2386192, 0.4679139, u, hf, cs);",
+            "backStep(0.6612094, 0.3607616, u, hf, cs);",
+            "backStep(0.9324695, 0.1713245, u, hf, cs);",
+            "float q = (1.92 * (1.0 - u) - cs.x) * k.y;",
+            "vec3 o = vec3(cs.y * k.z - q * k.x, 3.0 - cs.x - q * k.y, -0.65 - cs.y * k.x - q * k.z);",
+            "vec3 v = vec3(p.x, p.y - 1.08 - u * 1.92, p.z + 0.65);",
+            "float ar = uBackAxis.w * backPhase(u);",
+            "float th = (u > 0.0 && u < 1.0) ? -uBackAxis.w * 6.0 * u * (1.0 - u) / 1.92 : 0.0;",
+            "vec3 a = th * cross(k, v);",
+            "n = vec3(n.x * (1.0 + a.y), n.y - n.x * a.x - n.z * a.z, n.z * (1.0 + a.y));",
+            "p = o + backRot(v, ar);",
+            "n = backRot(n, ar);",
+            "float c = cos(uBackTip.x), s = sin(uBackTip.x);",
+            "vec2 d = p.yz - uBackTip.yz;",
+            "p.yz = uBackTip.yz + vec2(c * d.x - s * d.y, s * d.x + c * d.y);",
+            "n = normalize(vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z));",
+            "if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);\n                if (uBackTip.w > 0.5) freeBack(pos, nrm);"
+        )
+        for (l in lines) assertTrue(l, vs.contains(l))
+        assertTrue(vs.indexOf("if (uBackTip.w > 0.5) freeBack(pos, nrm);") < vs.indexOf("supportBend(p,n,vec2(1.5,0.2)"))
+    }
+
+    @Test
     fun theVulvaPatchTurnsWithThePelvisJointByWhereItRests() {
         val vs = VulvaGlTextureView.VERTEX_SHADER
         // On her back the joint reads the patch's rest position (w = -3) as it does the body's bind position.
