@@ -4350,9 +4350,13 @@ class VulvaGlTextureView(
                         vec3 nb = nrm;
                         if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);
                         else alignPelvis(pos, nrm);
-                        pos = mix(pb, pos, uFreePose);
-                        nrm = normalize(mix(nb, nrm, uFreePose));
-                        vTiltA *= uFreePose;
+                        // Not below her knees (rest y -2.9 to -2.2): the mix picks skin by where it is drawn, so a
+                        // bent knee would hand it her shins and feet.
+                        float freeRestY = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5) ? aBodyBindHole.y * 1.02 - 0.06 : pb.y;
+                        float freeW = uFreePose * smoothstep(-2.9, -2.2, freeRestY);
+                        pos = mix(pb, pos, freeW);
+                        nrm = normalize(mix(nb, nrm, freeW));
+                        vTiltA *= freeW;
                     }
                     else if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);
                     else if (uAfTrunk > 0.5 && uAfWarp.w < 1.5) trunkBlend(pos, nrm);

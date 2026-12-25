@@ -79,6 +79,19 @@ class BlossomFreePoseTest {
     }
 
     @Test
+    fun theMixLeavesHerShinsAndFeetWhereHerLegPutsThem() {
+        // PelvisJoint.freePose picks skin by where it is drawn; below her knees (rest y under -2.9) it no longer
+        // takes any, fading in up to -2.2, so a bent knee does not hand it her shins and feet.
+        for (u in listOf(0.4f, 1f)) for ((x, y, z) in listOf(Triple(0.8f, -1.2f, 2.9f), Triple(-0.6f, 0.4f, 3.3f), Triple(0.2f, -3.5f, 1.5f))) {
+            val below = PelvisJoint.freePose(x, y, z, 0.7f, -3.1f, -0.5f, u)
+            assertArrayEquals(floatArrayOf(x, y, z), below, 0f)
+            val full = PelvisJoint.freePose(x, y, z, 0.7f, -2.2f, -0.5f, u)
+            val t = PelvisJoint.allFoursTrunk(x, y, z, 0.7f, -2.2f, -0.5f, 0f, 0f)
+            assertArrayEquals(floatArrayOf(x + u * (t[0] - x), y + u * (t[1] - y), z + u * (t[2] - z)), full, 1e-6f)
+        }
+    }
+
+    @Test
     fun withTheSwitchOffNothingChanges() {
         // Only on all fours, with the pelvis joint and the switch on.
         assertNull(FreeLegPose.of(af.copy(freeLegPose = FreeLegPose(30f, 30f, 7f, 69f))))

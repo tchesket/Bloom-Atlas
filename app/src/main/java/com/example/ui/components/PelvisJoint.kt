@@ -196,7 +196,11 @@ internal object PelvisJoint {
      */
     fun freePose(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float, u: Float): FloatArray {
         val b = allFoursTrunk(x, y, z, bx, by, bz, 0f, 0f)
-        return floatArrayOf(x + u * (b[0] - x), y + u * (b[1] - y), z + u * (b[2] - z))
+        // Not below her knees (rest y -2.9 to -2.2): the trunk shape picks skin by where it is drawn, so with a knee
+        // bent it would take her shins and feet too.
+        val t = ((by + 2.9f) / 0.7f).coerceIn(0f, 1f)
+        val w = u * (t * t * (3f - 2f * t))
+        return floatArrayOf(x + w * (b[0] - x), y + w * (b[1] - y), z + w * (b[2] - z))
     }
 
     /**

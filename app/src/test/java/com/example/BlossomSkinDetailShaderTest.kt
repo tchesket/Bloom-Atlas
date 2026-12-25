@@ -185,10 +185,12 @@ class BlossomSkinDetailShaderTest {
         // uFreePose (off: -1), the normals the same way; no turn on her back, so the shading tilt blends from 0.
         assertTrue(vs.contains("uniform float uFreePose;"))
         assertTrue(vs.contains("if (uFreePose >= 0.0) {"))
-        assertTrue(vs.contains("vTiltA *= uFreePose;"))
+        assertTrue(vs.contains("vTiltA *= freeW;"))
+        // Not below her knees: the blend fades out from rest y -2.2 to -2.9 (PelvisJoint.freePose).
+        assertTrue(vs.contains("float freeW = uFreePose * smoothstep(-2.9, -2.2, freeRestY);"))
         assertTrue(vs.contains("if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);\n                        else alignPelvis(pos, nrm);"))
-        assertTrue(vs.contains("pos = mix(pb, pos, uFreePose);"))
-        assertTrue(vs.contains("nrm = normalize(mix(nb, nrm, uFreePose));"))
+        assertTrue(vs.contains("pos = mix(pb, pos, freeW);"))
+        assertTrue(vs.contains("nrm = normalize(mix(nb, nrm, freeW));"))
     }
 
     @Test
