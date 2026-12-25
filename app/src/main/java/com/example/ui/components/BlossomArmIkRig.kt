@@ -1521,6 +1521,126 @@ internal object BlossomArmIkRig {
         )
     }
 
+    private fun ss(v: Float): Float {
+        val t = v.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    private fun mul(m: FloatArray, v: Vec3) =
+        Vec3(m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z)
+
+    /**
+     * A free pose's free arm ([FreeArm]): the upper arm raised and turned out from her side, the shoulder rising a
+     * little as it goes overhead or out, the forearm bent at the elbow and turned about the upper arm, stopping where it
+     * would meet her body or thighs ([legs]: the leg rig's solved hips and knees) and lifted off the table; the hand
+     * turned by the palm angle. The frames take no roll of their own (the forearm and hand follow the upper arm's skin
+     * rotation, then swing onto the forearm), so the elbow does not wring. In her unturned frame: with her lower back
+     * on ([back]) the table is tilted, and the arm is drawn tipped.
+     */
+    private fun solveFreeArm(side: Float, free: FreeArm, restShoulder: Vec3, restUpper: OrthoFrame, restForearm: OrthoFrame,
+                             restHand: OrthoFrame, back: FreeBack?, legs: BlossomLegIkRig.LegPairIkSolution?): SideArmIkSolution {
+        val k = (PI / 180.0).toFloat()
+        val raise = free.raiseDeg
+        val f = raise * k
+        val e = free.elbowDeg * k
+        val o = max(free.outDeg, 17f * (1f - ss((raise - 35f) / 30f))) * k
+        val u = Vec3(side * sin(o), -cos(o) * cos(f), cos(o) * sin(f))
+        val fwd = Vec3(0f, sin(f), cos(f))
+        val inn = Vec3(-side * cos(o), -sin(o) * cos(f), sin(o) * sin(f))
+        val a = ss(raise / 90f) * cos(o)
+        val up = ss((max(raise * cos(o), 0f) - 90f) / 80f) + 0.6f * ss((free.outDeg - 60f) / 60f)
+        val shoulder = restShoulder + Vec3(side * (0.06f * a - 0.12f * up), -0.04f * a + 0.18f * up, 0.08f * a)
+        val el = shoulder + u * UPPER_ARM_LEN
+        fun dir(t: Float) = u * cos(e) + (fwd * cos(t) + inn * sin(t)) * sin(e)
+        val reach = FOREARM_LEN + 1.5f
+
+        // 1. The forearm turns inward no further than her skin: clear of her torso and of each thigh.
+        val turn = free.turnDeg * k
+        var t = turn
+        if (free.turnDeg > 0f && free.elbowDeg > 0f) {
+            fun clear(tt: Float): Boolean {
+                val d = dir(tt)
+                for (j in 1..8) {
+                    val q = el + d * (reach * j / 8f)
+                    if (evaluateTorsoOnlySdfApprox(q.x, q.y, q.z) < 0.42f) return false
+                    if (legs != null) for (leg in listOf(legs.left, legs.right)) {
+                        val ab = leg.knee - leg.hip
+                        val s = ((q - leg.hip).dot(ab) / ab.dot(ab).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
+                        val dist = (q - (leg.hip + ab * s)).len() - (0.95f + (0.62f - 0.95f) * s)
+                        if (dist < 0.25f) return false
+                    }
+                }
+                return true
+            }
+            var lastClear = 0f
+            var blocked = Float.NaN
+            for (j in 1..16) {
+                val tj = turn * j / 16f
+                if (!clear(tj)) { blocked = tj; break }
+                lastClear = tj
+            }
+            if (!blocked.isNaN()) {
+                var lo = lastClear
+                var hi = blocked
+                repeat(8) {
+                    val mid = 0.5f * (lo + hi)
+                    if (clear(mid)) lo = mid else hi = mid
+                }
+                t = lo
+            }
+        }
+        val p = fwd * cos(t) + inn * sin(t)
+        var d = dir(t)
+
+        // 2. Lifted off the table: the forearm and hand reach down no further than keeps them 0.24 above it.
+        val tableUp = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
+        val q3 = FloatArray(3)
+        val down = if (back == null) tableUp * -1f else {
+            back.untipDirection(-tableUp.x, -tableUp.y, -tableUp.z, q3); Vec3(q3[0], q3[1], q3[2])
+        }
+        val elDrawn = if (back == null) el else { back.tip(el.x, el.y, el.z, q3); Vec3(q3[0], q3[1], q3[2]) }
+        val h = (BlossomBodyBuilder.allFoursTableSurfaceZ(elDrawn.y) - elDrawn.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
+        val c = ((h - 0.24f) / reach).coerceIn(-1f, 1f)
+        val dd = d.dot(down)
+        if (dd > c) {
+            val ex = (dd - c) / (1f - c).coerceAtLeast(1e-3f)
+            val o2 = (Vec3(side, 0f, 0f) - down * (side * down.x)).normalized()
+            d = ((d - down * dd) + o2 * (1.2f * ex)).normalized() * sqrt(1f - c * c) + down * c
+        }
+        d = d.normalized()
+        val wrist = el + d * FOREARM_LEN
+
+        // 3. Frames with no roll of their own: the forearm and hand take the upper arm's skin rotation, then swing.
+        val poseUpper = buildBoneFrame(shoulder, el, p)
+        val tmp = SideArmIkSolution(
+            side = side, shoulder = shoulder, elbow = el, wrist = wrist,
+            restUpper = restUpper, poseUpper = poseUpper, restForearm = restForearm,
+            poseForearm = buildBoneFrame(el, wrist, p), restHand = restHand, poseHand = restHand,
+            wristTwistRad = 0f, fingerCurlWeight = 0f, poseProgress = 1f
+        )
+        val fr = armSkinFrames(tmp)
+        val ue = FloatArray(9)
+        rollThen(fr.ux, fr.uy, fr.uz, fr.rho, fr.sw, ue)
+        val fy = mul(ue, restForearm.axisY)
+        val bn = FloatArray(9)
+        swingMatrix(fy.x, fy.y, fy.z, d.x, d.y, d.z, bn)
+        fun turned(v: Vec3) = mul(bn, mul(ue, v))
+        val poseForearm = OrthoFrame(el, turned(restForearm.axisX), turned(restForearm.axisY), turned(restForearm.axisZ))
+        val palm = free.palmDeg * k
+        val ax = poseForearm.axisY
+        fun palmTurn(v: Vec3): Vec3 {
+            val cp = cos(palm); val sp = sin(palm)
+            return v * cp + ax.cross(v) * sp + ax * (ax.dot(v) * (1f - cp))
+        }
+        val poseHand = OrthoFrame(wrist, palmTurn(turned(restHand.axisX)), palmTurn(turned(restHand.axisY)), palmTurn(turned(restHand.axisZ)))
+        return SideArmIkSolution(
+            side = side, shoulder = shoulder, elbow = el, wrist = wrist,
+            restUpper = restUpper, poseUpper = poseUpper, restForearm = restForearm, poseForearm = poseForearm,
+            restHand = restHand, poseHand = poseHand,
+            wristTwistRad = palm, fingerCurlWeight = 0f, poseProgress = 1f, isActivePose = true, isAllFours = false
+        )
+    }
+
     /**
      * Weight-bearing All-Fours support arm IK solver: plants Blossom's palms flat on the sloped
      * All-Fours exam table directly beneath her shoulders with fingers pointing forward toward her
@@ -1532,7 +1652,9 @@ internal object BlossomArmIkRig {
         armMicroShift: Float = 0f,
         fingerMicroCurl: Float = 0f,
         supportLevel: Float = 0f,
-        back: FreeBack? = null
+        back: FreeBack? = null,
+        free: FreeArm? = null,
+        legs: BlossomLegIkRig.LegPairIkSolution? = null
     ): SideArmIkSolution {
         val s0 = Vec3(side * SHOULDER_AX, SHOULDER_Y, SHOULDER_Z)
         val e0 = Vec3(side * ELBOW_AX, ELBOW_Y, ELBOW_Z)
@@ -1542,6 +1664,8 @@ internal object BlossomArmIkRig {
         val restUpper = buildBoneFrame(s0, e0, Vec3(0f, 0f, 1f))
         val restForearm = buildBoneFrame(e0, w0, Vec3(0f, 0f, 1f))
         val restHand = buildBoneFrame(w0, palmTip0, Vec3(0f, 0f, 1f))
+        // A free pose's free arm: posed by its own angles instead of planted on the table.
+        if (free != null) return solveFreeArm(side, free, s0, restUpper, restForearm, restHand, back, legs)
 
         val microArm = armMicroShift.coerceIn(-1f, 1f)
         val microFinger = fingerMicroCurl.coerceIn(0f, 1f)
@@ -2488,15 +2612,16 @@ internal object BlossomArmIkRig {
         supportLevel: Float = 0f,
         allFoursMode: Boolean = false,
         sitUpAngle: Float = 0f,
-        freeBack: FreeBack? = null
+        freePose: FreeLegPose? = null,
+        freeLegs: BlossomLegIkRig.LegPairIkSolution? = null
     ) {
         val leftSol = if (allFoursMode) {
-            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freeBack)
+            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs)
         } else {
             solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
         }
         val rightSol = if (allFoursMode) {
-            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freeBack)
+            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freePose?.back, freePose?.rightArm, freeLegs)
         } else {
             solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
         }
@@ -2550,11 +2675,12 @@ internal object BlossomArmIkRig {
         supportLevel: Float = 0f,
         allFoursMode: Boolean = false,
         sitUpAngle: Float = 0f,
-        freeBack: FreeBack? = null
+        freePose: FreeLegPose? = null,
+        freeLegs: BlossomLegIkRig.LegPairIkSolution? = null
     ) {
         if (allFoursMode) {
-            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freeBack)
-            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freeBack)
+            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs)
+            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freePose?.back, freePose?.rightArm, freeLegs)
             applySolvedArmAndHandPose(
                 bodyMesh = bodyMesh,
                 palmsMesh = palmsMesh,
@@ -3184,7 +3310,7 @@ internal object BlossomArmIkRig {
         return sol.poseHand.localToWorldPoint(localPt.x, localPt.y, localPt.z)
     }
 
-    private fun buildBoneFrame(start: Vec3, end: Vec3, zHint: Vec3): OrthoFrame {
+    internal fun buildBoneFrame(start: Vec3, end: Vec3, zHint: Vec3): OrthoFrame {
         val axisY = (end - start).normalized()
         return buildFrameFromYAndZHint(start, axisY, zHint)
     }

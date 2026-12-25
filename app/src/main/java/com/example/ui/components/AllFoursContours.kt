@@ -24,15 +24,33 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
         return t * t * (3f - 2f * t)
     }
 
-    /** [back]: a free pose's lower back, which tilts the table in her unturned frame ([FreeBack.tableZ]). */
-    fun smoothUpload(back: FreeBack? = null) {
+    /** Per vertex: -1 or 1 for the side of the arm it rests in ([PelvisJoint.isArm]), 0 for the rest of her. */
+    private var armSide: ByteArray? = null
+
+    /**
+     * [back]: a free pose's lower back, which tilts the table in her unturned frame ([FreeBack.tableZ]). [free] and
+     * [bind] (her body's bind data): the skin of a free arm ([FreeLegPose.leftArm], [FreeLegPose.rightArm]) is left as
+     * the arm rig posed it; arms on the table are smoothed as before.
+     */
+    fun smoothUpload(back: FreeBack? = null, free: FreeLegPose? = null, bind: FloatArray? = null) {
         val data = mesh.vertexBuffer
         val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
         val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val skipLeft = free?.leftArm != null && bind != null
+        val skipRight = free?.rightArm != null && bind != null
+        val sides = if (skipLeft || skipRight) armSide ?: ByteArray(mesh.vertexCount) { v ->
+            val x = bind!![4 * v] * BlossomSdfBodyBuilder.PATCH_RX
+            val y = bind[4 * v + 1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y
+            if (PelvisJoint.isArm(x, y)) (if (x < 0f) -1 else 1).toByte() else 0
+        }.also { armSide = it } else null
         for (v in 0 until mesh.vertexCount) {
             for (j in 0..5) scratch[v * 6 + j] = data[v * stride + j]
         }
         for (v in 0 until mesh.vertexCount) {
+            if (sides != null) {
+                val a = sides[v].toInt()
+                if ((a < 0 && skipLeft) || (a > 0 && skipRight)) continue
+            }
             val i = 6 * v
             val ax = abs(scratch[i])
             val d = -c * scratch[i+1] + s * scratch[i+2]

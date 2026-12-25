@@ -10829,6 +10829,42 @@ private fun VulvaRealismSection(
             "slider_free_back_lean") { onFreeLegPose(freeLegPose.copy(leanDeg = it)) }
         FreePoseSlider("Lower back twist", freeLegPose.twistDeg, -FreeLegPose.TWIST_MAX, FreeLegPose.TWIST_MAX,
             "slider_free_back_twist") { onFreeLegPose(freeLegPose.copy(twistDeg = it)) }
+        // Her arms ([FreeArm]): each hand on the table (as before) or free, posed by its own angles.
+        for ((side, name) in listOf(-1f to "Left", 1f to "Right")) {
+            val arm = freeLegPose.arm(side)
+            fun set(a: FreeArm?) = onFreeLegPose(if (side < 0f) freeLegPose.copy(leftArm = a) else freeLegPose.copy(rightArm = a))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$name arm",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilterChip(
+                    selected = arm == null,
+                    onClick = { set(null) },
+                    label = { Text("Hand on table", fontSize = 8.sp) },
+                    modifier = Modifier.testTag("chip_free_${name.lowercase()}_arm_table")
+                )
+                FilterChip(
+                    selected = arm != null,
+                    onClick = { if (arm == null) set(FreeArm()) },
+                    label = { Text("Free", fontSize = 8.sp) },
+                    modifier = Modifier.testTag("chip_free_${name.lowercase()}_arm_free")
+                )
+            }
+            if (arm != null) {
+                val tag = "slider_free_${name.lowercase()}_arm"
+                FreePoseSlider("$name arm raise", arm.raiseDeg, FreeArm.RAISE_MIN, FreeArm.RAISE_MAX, "${tag}_raise") { set(arm.copy(raiseDeg = it)) }
+                FreePoseSlider("$name arm out", arm.outDeg, 0f, FreeArm.OUT_MAX, "${tag}_out") { set(arm.copy(outDeg = it)) }
+                FreePoseSlider("$name elbow", arm.elbowDeg, 0f, FreeArm.ELBOW_MAX, "${tag}_elbow") { set(arm.copy(elbowDeg = it)) }
+                FreePoseSlider("$name forearm turn (+ in)", arm.turnDeg, FreeArm.TURN_MIN, FreeArm.TURN_MAX, "${tag}_turn") { set(arm.copy(turnDeg = it)) }
+                FreePoseSlider("$name palm", arm.palmDeg, FreeArm.PALM_MIN, FreeArm.PALM_MAX, "${tag}_palm") { set(arm.copy(palmDeg = it)) }
+            }
+        }
     }
 }
 

@@ -351,8 +351,11 @@ internal object BlossomTouchHitResolver {
 
         if (deform.allFoursMode && vulvaHitCandidate == null) {
             fun armDistance(side: Float): Float {
-                val back = FreeLegPose.of(deform)?.back
-                val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel, back = back)
+                val free = FreeLegPose.of(deform)
+                val back = free?.back
+                // The same solution her arms are drawn with: planted, or a free pose's free arm.
+                val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel, back = back,
+                    free = free?.arm(side), legs = if (free?.arm(side) != null) BlossomLegIkRig.freePoseLegs(deform) else null)
                 // A free pose's lower back tips her whole body about her shoulders: her arms are drawn tipped.
                 val tipped = FloatArray(3)
                 fun drawn(v: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 {

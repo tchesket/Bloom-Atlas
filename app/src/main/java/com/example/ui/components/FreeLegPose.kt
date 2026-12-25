@@ -30,6 +30,9 @@ class FreeLegPose(
     archDeg: Float = 0f,
     leanDeg: Float = 0f,
     twistDeg: Float = 0f,
+    /** Her arms ([FreeArm]): null keeps that hand on the table as before. */
+    val leftArm: FreeArm? = null,
+    val rightArm: FreeArm? = null,
 ) {
     /** The left hip's bend, never below [HIP_MIN]. */
     val leftHipDeg: Float = leftHipDeg.coerceAtLeast(HIP_MIN)
@@ -53,23 +56,32 @@ class FreeLegPose(
         archDeg: Float = this.archDeg,
         leanDeg: Float = this.leanDeg,
         twistDeg: Float = this.twistDeg,
-    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg)
+        leftArm: FreeArm? = this.leftArm,
+        rightArm: FreeArm? = this.rightArm,
+    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm)
+
+    /** [side]'s arm (-1 left, +1 right), or null with that hand on the table. */
+    fun arm(side: Float): FreeArm? = if (side < 0f) leftArm else rightArm
+
+    /** This pose without its arms: what her legs, back and body shape depend on. */
+    val withoutArms: FreeLegPose
+        get() = if (leftArm == null && rightArm == null) this else copy(leftArm = null, rightArm = null)
 
     override fun equals(other: Any?): Boolean = other is FreeLegPose &&
         leftHipDeg.compareTo(other.leftHipDeg) == 0 && rightHipDeg.compareTo(other.rightHipDeg) == 0 &&
         outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0 &&
         archDeg.compareTo(other.archDeg) == 0 && leanDeg.compareTo(other.leanDeg) == 0 &&
-        twistDeg.compareTo(other.twistDeg) == 0
+        twistDeg.compareTo(other.twistDeg) == 0 && leftArm == other.leftArm && rightArm == other.rightArm
 
     override fun hashCode(): Int {
         var h = ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
         h = ((h * 31 + archDeg.hashCode()) * 31 + leanDeg.hashCode()) * 31 + twistDeg.hashCode()
-        return h
+        return (h * 31 + (leftArm?.hashCode() ?: 0)) * 31 + (rightArm?.hashCode() ?: 0)
     }
 
     override fun toString(): String =
         "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg, " +
-            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg)"
+            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm)"
 
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
@@ -144,5 +156,49 @@ class FreeLegPose(
         /** The free pose [s] is drawn with, or null: only on all fours, with the pelvis joint and the switch on. */
         fun of(s: VulvaDeformationState): FreeLegPose? =
             if (s.allFoursMode && s.vulvaRealism.pelvisJoint && s.vulvaRealism.freePose) s.freeLegPose else null
+    }
+}
+
+/**
+ * One free arm in a free pose ([FreeLegPose.leftArm], [FreeLegPose.rightArm]), in degrees, each held to its slider's
+ * range: [raiseDeg] (0 along her side, 90 straight in front, 140 overhead), [outDeg] away from her side, [elbowDeg]
+ * bend, [turnDeg] the forearm about the upper arm (+ inward), [palmDeg] the hand about the forearm. Switched to free it
+ * starts at the defaults. Solved by [BlossomArmIkRig.solveAllFoursSupportArm].
+ */
+class FreeArm(
+    raiseDeg: Float = 60f,
+    outDeg: Float = 20f,
+    elbowDeg: Float = 40f,
+    turnDeg: Float = 0f,
+    palmDeg: Float = 0f,
+) {
+    val raiseDeg: Float = raiseDeg.coerceIn(RAISE_MIN, RAISE_MAX)
+    val outDeg: Float = outDeg.coerceIn(0f, OUT_MAX)
+    val elbowDeg: Float = elbowDeg.coerceIn(0f, ELBOW_MAX)
+    val turnDeg: Float = turnDeg.coerceIn(TURN_MIN, TURN_MAX)
+    val palmDeg: Float = palmDeg.coerceIn(PALM_MIN, PALM_MAX)
+
+    fun copy(raiseDeg: Float = this.raiseDeg, outDeg: Float = this.outDeg, elbowDeg: Float = this.elbowDeg,
+             turnDeg: Float = this.turnDeg, palmDeg: Float = this.palmDeg) = FreeArm(raiseDeg, outDeg, elbowDeg, turnDeg, palmDeg)
+
+    override fun equals(other: Any?): Boolean = other is FreeArm &&
+        raiseDeg.compareTo(other.raiseDeg) == 0 && outDeg.compareTo(other.outDeg) == 0 &&
+        elbowDeg.compareTo(other.elbowDeg) == 0 && turnDeg.compareTo(other.turnDeg) == 0 && palmDeg.compareTo(other.palmDeg) == 0
+
+    override fun hashCode(): Int =
+        (((raiseDeg.hashCode() * 31 + outDeg.hashCode()) * 31 + elbowDeg.hashCode()) * 31 + turnDeg.hashCode()) * 31 + palmDeg.hashCode()
+
+    override fun toString(): String = "FreeArm(raise=$raiseDeg, out=$outDeg, elbow=$elbowDeg, turn=$turnDeg, palm=$palmDeg)"
+
+    companion object {
+        const val RAISE_MIN = -40f
+        const val RAISE_MAX = 140f
+        const val OUT_MAX = 85f
+        /** Past 100 a few triangles of the elbow turn over. */
+        const val ELBOW_MAX = 100f
+        const val TURN_MIN = -60f
+        const val TURN_MAX = 80f
+        const val PALM_MIN = -60f
+        const val PALM_MAX = 45f
     }
 }

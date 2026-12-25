@@ -1113,6 +1113,15 @@ internal object BlossomLegIkRig {
      * Solves BOTH legs simultaneously using exact 2-bone analytical IK, grounded cushion-space
      * heel anchors, and opposite-leg tapered contact proxies with localized soft-tissue yield.
      */
+    /** A free pose's legs as the leg rig solves them for [s] (its free arms stop at her thighs). */
+    internal fun freePoseLegs(s: VulvaDeformationState): LegPairIkSolution = solveLegPairIk(
+        leftSpread = s.leftLegSpread, rightSpread = s.rightLegSpread,
+        leftKneeShift = s.leftKneeShift, rightKneeShift = s.rightKneeShift,
+        leftTremor = s.leftLegTremor, rightTremor = s.rightLegTremor,
+        useUpperThighPivot = s.betaRealismUpperThighPivot, useFullFrontThigh = s.betaRealismFullFrontThigh,
+        allFoursMode = s.allFoursMode, toesTucked = s.toesTucked, freePose = FreeLegPose.of(s)
+    )
+
     fun solveLegPairIk(
         leftSpread: Float,
         rightSpread: Float,

@@ -1898,11 +1898,15 @@ class VulvaGlTextureView(
                     else -> 0
                 }
                 // A free pose's lower back: 1 her body and the vulva patch (by where they rest), 2 the canal and what
-                // sits in it (with her pelvis), 3 her other meshes (by where they are drawn), 0 fluids, drape, table.
+                // sits in it (with her pelvis), 3 her other meshes (by where they are drawn), 4 her hands and nails (tip
+                // only), 0 fluids, drape, table.
                 val backMode = when {
                     freeBack == null -> 0
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh -> 1
                     glMesh === mesh.vaginalCanalMesh || materialType == 8f || materialType == 10f || materialType == 11f -> 2
+                    // Her hands and nails always tip only (a hand by her side is drawn low); her toenails, which share
+                    // the nails mesh, are placed back through the tip on the CPU ([FreeBack.placeToenails]).
+                    glMesh === mesh.blossomPalmsMesh || glMesh === mesh.blossomHandsMesh || materialType == 4f -> 4
                     materialType == 1f || materialType == 12f -> 0
                     materialType == 13f -> if (glMesh === mesh.creampieFilmMesh) 3 else 0
                     glMesh === mesh.examCushionMesh -> 0
@@ -4094,6 +4098,8 @@ class VulvaGlTextureView(
                 if (p.y > 3.0) return;
                 vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
                     ? vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z) : p;
+                // Her arm (PelvisJoint.isArm, by where it rests) stays where it is, as her chest does.
+                if (b.y > -0.6 && abs(b.x) + 0.26 * b.y > 2.10) return;
                 vec3 p0 = p;
                 vec3 n0 = n;
                 alignPelvis(p, n);
@@ -4139,8 +4145,9 @@ class VulvaGlTextureView(
             // Beta Lab free pose lower back (FreeBack mirrors this): her spine bends from her waist (rest y 1.08) to her
             // chest (3.0) about uBackAxis.xyz by uBackAxis.w in all, the bend fading toward her chest, her pelvis below
             // it turning as one piece; then her whole body tips about her shoulders by uBackTip.x. uBackTip.w: 1 her
-            // body or the vulva patch (by where it rests; her chest and arms tip only), 2 her pelvis (the canal and what
-            // sits in it), 3 her other meshes (by where they are drawn).
+            // body or the vulva patch (by where it rests; her chest and arms, by where they rest, tip only), 2 her pelvis
+            // (the canal and what sits in it), 3 her other meshes (by where they are drawn), 4 her hands and nails (always
+            // tip only).
             float backPhase(float u) { return 1.0 - u * u * (3.0 - 2.0 * u); }
             vec3 backRot(vec3 v, float a) {
                 vec3 k = uBackAxis.xyz;
@@ -4157,11 +4164,13 @@ class VulvaGlTextureView(
                 if (uBackTip.w < 1.5) {
                     float rx = aBodyBindHole.x * 0.64;
                     by = aBodyBindHole.y * 1.02 - 0.06;
-                    tipOnly = p.y > 3.0 || (p.y > 2.3 && abs(rx) > 1.2 && p.y - by > 0.7);
+                    tipOnly = p.y > 3.0 || (by > -0.6 && abs(rx) + 0.26 * by > 2.10);
                 } else if (uBackTip.w < 2.5) {
                     by = -9.0;
-                } else {
+                } else if (uBackTip.w < 3.5) {
                     tipOnly = p.y > 3.0;
+                } else {
+                    tipOnly = true;
                 }
                 if (!tipOnly) {
                     float u = clamp((min(p.y, by) - 1.08) / 1.92, 0.0, 1.0);

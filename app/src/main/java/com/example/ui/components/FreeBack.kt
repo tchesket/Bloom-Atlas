@@ -231,32 +231,54 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
     }
 
     /**
-     * Where a point of her drawn at (x, y, z) after the free pose's mix ends up. [body]: her body or the vulva patch,
-     * resting at ([restX], [restY]); else another of her meshes (it takes its place along her spine by where it is
-     * drawn). Her chest, head and arms tip only; the rest bends, then tips.
+     * Where a point of her drawn at (x, y, z) after the free pose's mix ends up, by [mode]: [MODE_BODY] her body or the
+     * vulva patch, resting at ([restX], [restY]) (her chest and arms tip only); [MODE_PELVIS] with her pelvis;
+     * [MODE_DRAWN] another of her meshes, taking its place along her spine by where it is drawn; [MODE_TIP] her hands
+     * and nails, which always tip only (a hand by her side is drawn low but is no part of her back).
      */
-    fun draw(x: Float, y: Float, z: Float, body: Boolean, restX: Float, restY: Float, out: FloatArray) {
-        if (tipsOnly(y, body, restX, restY)) tip(x, y, z, out)
+    fun draw(x: Float, y: Float, z: Float, mode: Int, restX: Float, restY: Float, out: FloatArray) {
+        if (mode == MODE_PELVIS) pelvis(x, y, z, out)
+        else if (tipsOnly(y, mode, restX, restY)) tip(x, y, z, out)
         else {
-            bend(x, y, z, if (body) restY else y, out)
+            bend(x, y, z, if (mode == MODE_BODY) restY else y, out)
             tip(out[0], out[1], out[2], out)
         }
     }
 
     /** [draw]'s normal for the normal (inX, inY, inZ) at that point. */
-    fun drawNormal(x: Float, y: Float, z: Float, body: Boolean, restX: Float, restY: Float,
+    fun drawNormal(x: Float, y: Float, z: Float, mode: Int, restX: Float, restY: Float,
                    inX: Float, inY: Float, inZ: Float, out: FloatArray) {
-        if (tipsOnly(y, body, restX, restY)) {
+        if (mode == MODE_PELVIS) bendNormal(x, -9f, z, -9f, inX, inY, inZ, out)
+        else if (tipsOnly(y, mode, restX, restY)) {
             out[0] = inX
             out[1] = cs * inY - ss * inZ
             out[2] = ss * inY + cs * inZ
             val l = sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]).coerceAtLeast(1e-12f)
             out[0] /= l; out[1] /= l; out[2] /= l
-        } else bendNormal(x, y, z, if (body) restY else y, inX, inY, inZ, out)
+        } else bendNormal(x, y, z, if (mode == MODE_BODY) restY else y, inX, inY, inZ, out)
     }
 
-    private fun tipsOnly(y: Float, body: Boolean, restX: Float, restY: Float) =
-        y > CHEST_Y || (body && y > ARM_Y && abs(restX) > ARM_X && y - restY > ARM_RISE)
+    /**
+     * Her toenails share the nails mesh with her fingernails, which the shader only tips ([MODE_TIP]): on the uploaded
+     * mesh they are placed back through the tip ([untip] of [pelvis]), so drawn they turn with her pelvis.
+     */
+    fun placeToenails(mesh: DynamicGlMesh, start: Int) {
+        val b = mesh.vertexBuffer
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val q = FloatArray(3)
+        for (i in start until mesh.vertexCount) {
+            val o = i * st
+            pelvis(b[o], b[o + 1], b[o + 2], q)
+            untip(q[0], q[1], q[2], q)
+            b.put(o, q[0]); b.put(o + 1, q[1]); b.put(o + 2, q[2])
+            pelvisDirection(b[o + 3], b[o + 4], b[o + 5], q)
+            untipDirection(q[0], q[1], q[2], q)
+            b.put(o + 3, q[0]); b.put(o + 4, q[1]); b.put(o + 5, q[2])
+        }
+    }
+
+    private fun tipsOnly(y: Float, mode: Int, restX: Float, restY: Float) =
+        mode == MODE_TIP || y > CHEST_Y || (mode == MODE_BODY && PelvisJoint.isArm(restX, restY))
 
     /** The spine's point at parameter [u] (0 at her waist, 1 at her chest), integrated down from her chest. */
     private fun spineOrigin(u: Float, out: FloatArray) {
@@ -297,12 +319,13 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
         const val Y0 = 1.08f
         const val LEN = 1.92f
         const val PZ = -0.65f
-        /** Drawn above [CHEST_Y] a point tips only; so does an arm (drawn above [ARM_Y], resting past [ARM_X] of the
-         *  midline, raised more than [ARM_RISE] from rest). Lower cutoffs take bent thighs and shins for arms. */
+        /** Drawn above [CHEST_Y] a point tips only; so does her arm, by where it rests ([PelvisJoint.isArm]). */
         const val CHEST_Y = 3.0f
-        const val ARM_Y = 2.3f
-        const val ARM_X = 1.2f
-        const val ARM_RISE = 0.7f
+        /** How a mesh takes the back ([draw]); the shader's uBackTip.w. */
+        const val MODE_BODY = 1
+        const val MODE_PELVIS = 2
+        const val MODE_DRAWN = 3
+        const val MODE_TIP = 4
         /** The point her whole body tips about: her shoulders. */
         val SH_Y: Float = BlossomArmIkRig.SHOULDER_Y - 0.04f
         val SH_Z: Float = BlossomArmIkRig.SHOULDER_Z + 0.08f

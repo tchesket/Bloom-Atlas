@@ -53,7 +53,7 @@ class BlossomFreeBackTest {
             val p = PelvisJoint.freePose(body.vertexBuffer.get(i*st), body.vertexBuffer.get(i*st+1), body.vertexBuffer.get(i*st+2),
                 rest[3*i], rest[3*i+1], rest[3*i+2], free.blend)
             for (k in 0..2) noBack[3*i+k] = p[k]
-            if (back != null) back.draw(p[0], p[1], p[2], true, rest[3*i], rest[3*i+1], q) else p.copyInto(q)
+            if (back != null) back.draw(p[0], p[1], p[2], FreeBack.MODE_BODY, rest[3*i], rest[3*i+1], q) else p.copyInto(q)
             for (k in 0..2) drawn[3*i+k] = q[k]
         }
         val ints = body.intIndexBuffer
@@ -68,18 +68,19 @@ class BlossomFreeBackTest {
             pr[3*i+2] = pbind[4*i+2]
             val p = PelvisJoint.freePose(patch.vertexData[i*st], patch.vertexData[i*st+1], patch.vertexData[i*st+2],
                 pr[3*i], pr[3*i+1], pr[3*i+2], free.blend)
-            if (back != null) back.draw(p[0], p[1], p[2], true, pr[3*i], pr[3*i+1], q) else p.copyInto(q)
+            if (back != null) back.draw(p[0], p[1], p[2], FreeBack.MODE_BODY, pr[3*i], pr[3*i+1], q) else p.copyInto(q)
             for (k in 0..2) pd[3*i+k] = q[k]
         }
-        fun other(mesh: DynamicGlMesh): FloatArray = FloatArray(3 * mesh.vertexCount).also { o ->
+        fun other(mesh: DynamicGlMesh, mode: Int): FloatArray = FloatArray(3 * mesh.vertexCount).also { o ->
             for (i in 0 until mesh.vertexCount) {
                 val x = mesh.vertexBuffer.get(i*st); val y = mesh.vertexBuffer.get(i*st+1); val z = mesh.vertexBuffer.get(i*st+2)
-                if (back != null) back.draw(x, y, z, false, x, y, q) else { q[0] = x; q[1] = y; q[2] = z }
+                if (back != null) back.draw(x, y, z, mode, x, y, q) else { q[0] = x; q[1] = y; q[2] = z }
                 for (k in 0..2) o[3*i+k] = q[k]
             }
         }
-        return Shot(rest, drawn, noBack, tris, pr, pd, other(scene.blossomPalmsMesh) + other(scene.blossomHandsMesh),
-            other(scene.blossomToesMesh))
+        return Shot(rest, drawn, noBack, tris, pr, pd,
+            other(scene.blossomPalmsMesh, FreeBack.MODE_TIP) + other(scene.blossomHandsMesh, FreeBack.MODE_TIP),
+            other(scene.blossomToesMesh, FreeBack.MODE_DRAWN))
     }
 
     /** Creases/sharp on her hips and trunk (both ends of the edge at rest |x| < 1.75, y -2.2 to 3.2). */
@@ -346,8 +347,8 @@ class BlossomFreeBackTest {
         repeat(5000) {
             val x = rnd.nextFloat() * 4f - 2f; val y = rnd.nextFloat() * 10f - 6f; val z = rnd.nextFloat() * 3f - 1.5f
             val by = y + rnd.nextFloat() - 0.5f
-            a.back!!.draw(x, y, z, true, x, by, qa)
-            b.back!!.draw(-x, y, z, true, -x, by, qb)
+            a.back!!.draw(x, y, z, FreeBack.MODE_BODY, x, by, qa)
+            b.back!!.draw(-x, y, z, FreeBack.MODE_BODY, -x, by, qb)
             assertEquals(qa[0], -qb[0], 1e-5f); assertEquals(qa[1], qb[1], 1e-5f); assertEquals(qa[2], qb[2], 1e-5f)
         }
         fun offMirror(sa: Shot, sb: Shot): Float {
@@ -377,7 +378,7 @@ class BlossomFreeBackTest {
 
     /**
      * The vertex shader's freeBack, line for line (its lines are pinned in BlossomSkinDetailShaderTest): [mode] 1 her
-     * body or patch resting at ([rx], [ry]), 2 her pelvis, 3 another mesh.
+     * body or patch resting at ([rx], [ry]), 2 her pelvis, 3 another mesh, 4 her hands and nails.
      */
     private fun shaderFreeBack(b: FreeBack, mode: Int, p: FloatArray, n: FloatArray, rx: Float, ry: Float) {
         val k = floatArrayOf(b.nx, b.ny, b.nz)
@@ -390,9 +391,10 @@ class BlossomFreeBackTest {
         }
         var by = p[1]
         var tipOnly = false
-        if (mode < 2) { by = ry; tipOnly = p[1] > 3f || (p[1] > 2.3f && abs(rx) > 1.2f && p[1] - by > 0.7f) }
+        if (mode < 2) { by = ry; tipOnly = p[1] > 3f || (by > -0.6f && abs(rx) + 0.26f * by > 2.10f) }
         else if (mode < 3) by = -9f
-        else tipOnly = p[1] > 3f
+        else if (mode < 4) tipOnly = p[1] > 3f
+        else tipOnly = true
         if (!tipOnly) {
             val u = ((min(p[1], by) - 1.08f) / 1.92f).coerceIn(0f, 1f)
             val hf = 0.5f * (1f - u)
@@ -432,14 +434,11 @@ class BlossomFreeBackTest {
                 val rx = x + rnd.nextFloat() * 0.6f - 0.3f; val ry = y + rnd.nextFloat() * 2f - 1f
                 var nx = rnd.nextFloat() - 0.5f; var ny = rnd.nextFloat() - 0.5f; var nz = rnd.nextFloat() - 0.5f
                 val l = sqrt(nx*nx + ny*ny + nz*nz); nx /= l; ny /= l; nz /= l
-                for (mode in 1..3) {
+                for (mode in 1..4) {
                     val p = floatArrayOf(x, y, z); val n = floatArrayOf(nx, ny, nz)
                     shaderFreeBack(b, mode, p, n, rx, ry)
-                    when (mode) {
-                        1 -> { b.draw(x, y, z, true, rx, ry, q); b.drawNormal(x, y, z, true, rx, ry, nx, ny, nz, qn) }
-                        2 -> { b.pelvis(x, y, z, q); b.drawNormal(x, -9f, z, true, 0f, -9f, nx, ny, nz, qn) }
-                        else -> { b.draw(x, y, z, false, x, y, q); b.drawNormal(x, y, z, false, x, y, nx, ny, nz, qn) }
-                    }
+                    b.draw(x, y, z, mode, rx, ry, q)
+                    b.drawNormal(x, y, z, mode, rx, ry, nx, ny, nz, qn)
                     for (i in 0..2) {
                         assertEquals("mode $mode point", q[i], p[i], 2e-4f)
                         assertEquals("mode $mode normal", qn[i], n[i], 2e-4f)

@@ -131,6 +131,14 @@ internal object PelvisJoint {
     /** Posed above this height a point is her chest, arms or head, and stays exactly where it is. */
     const val TRUNK_CHEST_Y = 3.0f
 
+    /**
+     * Whether her body's skin resting at ([restX], [restY]) is her arm: above rest y -0.6 and out past a line from
+     * |x| 2.10 at y 0 leaning in as it rises (|x| + 0.26 y > 2.10). Read where the skin rests, so an arm counts as one
+     * wherever it is posed. Her trunk blend leaves it where it is ([allFoursTrunk]); her lower back only tips it
+     * ([FreeBack]). The vertex shader mirrors this.
+     */
+    fun isArm(restX: Float, restY: Float): Boolean = restY > -0.6f && abs(restX) + 0.26f * restY > 2.10f
+
     internal val gaussX = floatArrayOf(-0.9324695f, -0.6612094f, -0.2386192f, 0.2386192f, 0.6612094f, 0.9324695f)
     internal val gaussW = floatArrayOf(0.1713245f, 0.3607616f, 0.4679139f, 0.4679139f, 0.3607616f, 0.1713245f)
 
@@ -173,7 +181,7 @@ internal object PelvisJoint {
      */
     fun allFoursTrunk(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float,
                       leftSpread: Float = 0f, rightSpread: Float = 0f): FloatArray {
-        if (y > TRUNK_CHEST_Y) return floatArrayOf(x, y, z)
+        if (y > TRUNK_CHEST_Y || isArm(bx, by)) return floatArrayOf(x, y, z)
         val o = AllFoursPelvis.surface(x, y, z, leftSpread, rightSpread)
         val w = trunkShare(by, bz)
         if (w <= 0f) return o
@@ -199,7 +207,7 @@ internal object PelvisJoint {
         FreeLegPose.of(s)?.let { f ->
             val p = freePose(x, y, z, x, y, z, f.blend)
             // Her lower back ([FreeBack]): on her pelvis this is her pelvis turned and tipped ([FreeBack.pelvis]).
-            f.back?.draw(p[0], p[1], p[2], true, x, y, p)
+            f.back?.draw(p[0], p[1], p[2], FreeBack.MODE_BODY, x, y, p)
             return p
         }
         return if (s.vulvaRealism.pelvisJoint) allFoursTrunk(x, y, z, x, y, z, s.leftLegSpread, s.rightLegSpread)
