@@ -8353,6 +8353,7 @@ fun InteractiveVulva3DCanvas(
                         tone = tone,
                         allFours = allFoursMode && showExperimentalLegs,
                         vulvaRealism = vulvaRealism,
+                        freeGround = if (allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.ground else null,
                         onPinClick = { part, normX, normY ->
                             trigger3DSensory(part, normX, normY, isDrag = false)
                         }
@@ -11754,6 +11755,8 @@ private fun Blossom3DLabelsOverlay(
     tone: VulvaToneStyle,
     allFours: Boolean = false,
     vulvaRealism: VulvaRealism = VulvaRealism.DEFAULT,
+    /** A free pose's ground ([Ground]), or null: the pins' camera follows it as the view's does. */
+    freeGround: Ground? = null,
     onPinClick: (AnatomyPart, Float, Float) -> Unit
 ) {
     // The pins sit where the vulva is drawn: moved and turned with it on all fours (and by the leg spread there),
@@ -11778,7 +11781,7 @@ private fun Blossom3DLabelsOverlay(
         targetX = animatables.camTargetX.value,
         fovDeg = animatables.camFovDeg.value,
         allFours = allFours,
-        ground = if (freePoseActive) sessionState.freeLegPose.ground else null
+        ground = freeGround
     )
     val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
     // Compute the camera MVP matrix ONCE per frame into reusable scratch buffers instead of
