@@ -1538,7 +1538,8 @@ internal object BlossomArmIkRig {
      * on ([back]) the table is tilted, and the arm is drawn tipped.
      */
     private fun solveFreeArm(side: Float, free: FreeArm, restShoulder: Vec3, restUpper: OrthoFrame, restForearm: OrthoFrame,
-                             restHand: OrthoFrame, back: FreeBack?, legs: BlossomLegIkRig.LegPairIkSolution?): SideArmIkSolution {
+                             restHand: OrthoFrame, back: FreeBack?, legs: BlossomLegIkRig.LegPairIkSolution?,
+                             ground: Ground = back?.ground ?: Ground.ALL_FOURS): SideArmIkSolution {
         val k = (PI / 180.0).toFloat()
         val raise = free.raiseDeg
         val f = raise * k
@@ -1592,14 +1593,16 @@ internal object BlossomArmIkRig {
         val p = fwd * cos(t) + inn * sin(t)
         var d = dir(t)
 
-        // 2. Lifted off the table: the forearm and hand reach down no further than keeps them 0.24 above it.
-        val tableUp = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
+        // 2. Lifted off the table (the ground): the forearm and hand reach down no further than keeps them 0.24 above it.
+        val tableUp = if (ground.isAllFours) Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
+            else Vec3(ground.upX, ground.upY, ground.upZ)
         val q3 = FloatArray(3)
         val down = if (back == null) tableUp * -1f else {
             back.untipDirection(-tableUp.x, -tableUp.y, -tableUp.z, q3); Vec3(q3[0], q3[1], q3[2])
         }
         val elDrawn = if (back == null) el else { back.tip(el.x, el.y, el.z, q3); Vec3(q3[0], q3[1], q3[2]) }
-        val h = (BlossomBodyBuilder.allFoursTableSurfaceZ(elDrawn.y) - elDrawn.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
+        val h = if (ground.isAllFours) (BlossomBodyBuilder.allFoursTableSurfaceZ(elDrawn.y) - elDrawn.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
+            else ground.clear(elDrawn.x, elDrawn.y, elDrawn.z)
         val c = ((h - 0.24f) / reach).coerceIn(-1f, 1f)
         val dd = d.dot(down)
         if (dd > c) {
@@ -1654,7 +1657,8 @@ internal object BlossomArmIkRig {
         supportLevel: Float = 0f,
         back: FreeBack? = null,
         free: FreeArm? = null,
-        legs: BlossomLegIkRig.LegPairIkSolution? = null
+        legs: BlossomLegIkRig.LegPairIkSolution? = null,
+        ground: Ground = Ground.ALL_FOURS
     ): SideArmIkSolution {
         val s0 = Vec3(side * SHOULDER_AX, SHOULDER_Y, SHOULDER_Z)
         val e0 = Vec3(side * ELBOW_AX, ELBOW_Y, ELBOW_Z)
@@ -1665,7 +1669,7 @@ internal object BlossomArmIkRig {
         val restForearm = buildBoneFrame(e0, w0, Vec3(0f, 0f, 1f))
         val restHand = buildBoneFrame(w0, palmTip0, Vec3(0f, 0f, 1f))
         // A free pose's free arm: posed by its own angles instead of planted on the table.
-        if (free != null) return solveFreeArm(side, free, s0, restUpper, restForearm, restHand, back, legs)
+        if (free != null) return solveFreeArm(side, free, s0, restUpper, restForearm, restHand, back, legs, ground)
 
         val microArm = armMicroShift.coerceIn(-1f, 1f)
         val microFinger = fingerMicroCurl.coerceIn(0f, 1f)
@@ -2616,12 +2620,14 @@ internal object BlossomArmIkRig {
         freeLegs: BlossomLegIkRig.LegPairIkSolution? = null
     ) {
         val leftSol = if (allFoursMode) {
-            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs)
+            solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs,
+                freePose?.ground ?: Ground.ALL_FOURS)
         } else {
             solveSideArmIk(-1f, poseProgress, leftOuterSpread, leftArmMicroShift, leftFingerMicroCurl, leftContactTarget)
         }
         val rightSol = if (allFoursMode) {
-            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freePose?.back, freePose?.rightArm, freeLegs)
+            solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freePose?.back, freePose?.rightArm, freeLegs,
+                freePose?.ground ?: Ground.ALL_FOURS)
         } else {
             solveSideArmIk(+1f, poseProgress, rightOuterSpread, rightArmMicroShift, rightFingerMicroCurl, rightContactTarget)
         }
@@ -2679,8 +2685,9 @@ internal object BlossomArmIkRig {
         freeLegs: BlossomLegIkRig.LegPairIkSolution? = null
     ) {
         if (allFoursMode) {
-            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs)
-            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freePose?.back, freePose?.rightArm, freeLegs)
+            val ground = freePose?.ground ?: Ground.ALL_FOURS
+            val leftSol = solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs, ground)
+            val rightSol = solveAllFoursSupportArm(+1f, rightArmMicroShift, rightFingerMicroCurl, supportLevel, freePose?.back, freePose?.rightArm, freeLegs, ground)
             applySolvedArmAndHandPose(
                 bodyMesh = bodyMesh,
                 palmsMesh = palmsMesh,

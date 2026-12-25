@@ -44,6 +44,11 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
     private val ta = FloatArray(3)
     private val tc: Float
 
+    /** What she rests on ([FreeLegPose.ground]); off all fours its plane in her unturned frame is gc + g . p. */
+    val ground: Ground = pose.ground
+    private val g = FloatArray(3)
+    private val gc: Float
+
     init {
         val legL = pose.legBlend(pose.sliderHipDeg(-1f))
         val legR = pose.legBlend(pose.sliderHipDeg(1f))
@@ -116,14 +121,17 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
             }
             return e
         }
-        var lo = -SETTLE_MAX
-        var hi = SETTLE_MAX
-        val loPositive = err(lo) > 0f
-        repeat(SETTLE_STEPS) {
-            val mid = 0.5f * (lo + hi)
-            if ((err(mid) > 0f) == loPositive) lo = mid else hi = mid
-        }
-        settle = 0.5f * (lo + hi)
+        // The settle is for all fours; off it her whole body does not tip (the ground's height places her instead).
+        if (ground.isAllFours) {
+            var lo = -SETTLE_MAX
+            var hi = SETTLE_MAX
+            val loPositive = err(lo) > 0f
+            repeat(SETTLE_STEPS) {
+                val mid = 0.5f * (lo + hi)
+                if ((err(mid) > 0f) == loPositive) lo = mid else hi = mid
+            }
+            settle = 0.5f * (lo + hi)
+        } else settle = 0f
         cs = cos(settle)
         ss = sin(settle)
         pitch = pitchAt(settle)
@@ -142,6 +150,9 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
         val cw = BlossomBodyBuilder.ALL_FOURS_TABLE_Z0 - 0.72f * slope
         for (c in 0..2) ta[c] = slope * m[3 + c] - m[6 + c]
         tc = cw + slope * t[1] - t[2]
+        // Any ground back in her unturned frame: up turned back (m transposed), and its height through the offset.
+        for (c in 0..2) g[c] = m[c] * ground.upX + m[3 + c] * ground.upY + m[6 + c] * ground.upZ
+        gc = ground.upX * t[0] + ground.upY * t[1] + ground.upZ * t[2] + ground.height
     }
 
     /** That hip's angle inside her body (degrees): the slider plus the pelvis's [pitch] by its leg's share. */
@@ -150,11 +161,21 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
         return slider + pitch * pose.legBlend(slider)
     }
 
-    /** Height above the table, along its up direction, of a point in her unturned frame (ht(pelvis(p))). */
-    fun clear(x: Float, y: Float, z: Float): Float = (tc + ta[0] * x + ta[1] * y + ta[2] * z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
+    /** Height above the table (the ground), along its up direction, of a point in her unturned frame (ht(pelvis(p))). */
+    fun clear(x: Float, y: Float, z: Float): Float =
+        if (ground.isAllFours) (tc + ta[0] * x + ta[1] * y + ta[2] * z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
+        else gc + g[0] * x + g[1] * y + g[2] * z
 
-    /** How far the table is below a point in her unturned frame, along z as drawn (the rig's toe measure). */
-    fun below(x: Float, y: Float, z: Float): Float = tc + ta[0] * x + ta[1] * y + ta[2] * z
+    /** How far the table is below a point in her unturned frame, along z as drawn (the rig's toe measure); off all fours, [clear]. */
+    fun below(x: Float, y: Float, z: Float): Float =
+        if (ground.isAllFours) tc + ta[0] * x + ta[1] * y + ta[2] * z else clear(x, y, z)
+
+    /** A point of her unturned frame pushed along the ground's up (as it is in that frame) to [need] above it, into [out]. */
+    fun lift(x: Float, y: Float, z: Float, need: Float, out: FloatArray) {
+        val c = clear(x, y, z)
+        val d = if (c < need) need - c else 0f
+        out[0] = x + g[0] * d; out[1] = y + g[1] * d; out[2] = z + g[2] * d
+    }
 
     /** The z where the table meets (x, y) in her unturned frame. */
     fun tableZ(x: Float, y: Float): Float = -(tc + ta[0] * x + ta[1] * y) / ta[2]

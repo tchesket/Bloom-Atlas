@@ -1842,6 +1842,9 @@ fun InteractiveVulva3DCanvas(
     val latestRightArmPose by rememberUpdatedState(rightArmPose)
     val latestEyesHeldClosed by rememberUpdatedState(eyesHeldClosed)
     val latestAllFoursMode by rememberUpdatedState(allFoursMode)
+    // A free pose's ground ([Ground]): panning on all fours runs along it.
+    val latestFreeGround by rememberUpdatedState(
+        if (allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.ground else null)
     // Note: touchStimulus & heartRateBpm are intentionally read directly from sessionState inside
     // coroutines/callbacks and scoped HUD composables so 20 Hz physiological ticks never recompose the root canvas.
     val latestBetaLifeDoubleBlinking by rememberUpdatedState(betaLifeDoubleBlinking)
@@ -7484,13 +7487,18 @@ fun InteractiveVulva3DCanvas(
                                                     val yawRad = Math.toRadians(camYaw.value.toDouble())
                                                     val cosY = cos(yawRad).toFloat()
                                                     val sinY = sin(yawRad).toFloat()
-                                                    // Pan horizontally along camera right and vertically along ALL_FOURS_UP
-                                                    val rightX = -cosY
-                                                    val rightY = -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Y
-                                                    val rightZ = -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Z
-                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX * rightX).coerceIn(-2.4f, 2.4f)
-                                                    val nextTargetY = (camTargetY.value - panDx * panSpanX * rightY + panDy * panSpanY * BlossomBodyBuilder.ALL_FOURS_UP_Y).coerceIn(-3.2f, 8.2f)
-                                                    val nextTargetZ = (camTargetZ.value - panDx * panSpanX * rightZ + panDy * panSpanY * BlossomBodyBuilder.ALL_FOURS_UP_Z).coerceIn(-2.0f, 3.0f)
+                                                    // Pan horizontally along camera right and vertically along ALL_FOURS_UP (a free
+                                                    // pose's ground: along its side, forward and up).
+                                                    val pg = latestFreeGround?.takeIf { !it.isAllFours }
+                                                    val rightX = if (pg != null) -cosY * pg.sideX - sinY * pg.fwdX else -cosY
+                                                    val rightY = if (pg != null) -cosY * pg.sideY - sinY * pg.fwdY else -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Y
+                                                    val rightZ = if (pg != null) -cosY * pg.sideZ - sinY * pg.fwdZ else -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+                                                    val upPanX = pg?.upX ?: 0f
+                                                    val upPanY = pg?.upY ?: BlossomBodyBuilder.ALL_FOURS_UP_Y
+                                                    val upPanZ = pg?.upZ ?: BlossomBodyBuilder.ALL_FOURS_UP_Z
+                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX * rightX + panDy * panSpanY * upPanX).coerceIn(-2.4f, 2.4f)
+                                                    val nextTargetY = (camTargetY.value - panDx * panSpanX * rightY + panDy * panSpanY * upPanY).coerceIn(-3.2f, 8.2f)
+                                                    val nextTargetZ = (camTargetZ.value - panDx * panSpanX * rightZ + panDy * panSpanY * upPanZ).coerceIn(-2.0f, 3.0f)
                                                     coroutineScope.launch {
                                                         camTargetX.snapTo(nextTargetX)
                                                         camTargetY.snapTo(nextTargetY)
@@ -7586,7 +7594,8 @@ fun InteractiveVulva3DCanvas(
                                                 targetZ = camTargetZ.value,
                                                 targetX = camTargetX.value,
                                                 fovDeg = camFovDeg.value,
-                                                allFours = latestAllFoursMode && latestShowFullBody
+                                                allFours = latestAllFoursMode && latestShowFullBody,
+                                                ground = latestFreeGround
                                             ).also { cachedLiveCam = it }
                                         }
                                         var cachedLiveDeform: VulvaDeformationState? = null
@@ -11651,7 +11660,9 @@ private fun BlossomGlViewportSync(
         targetZ = animatables.camTargetZ.value,
         targetX = animatables.camTargetX.value,
         fovDeg = animatables.camFovDeg.value,
-        allFours = activeAllFours
+        allFours = activeAllFours,
+        // A free pose's ground ([Ground]): the camera's up and forward follow it.
+        ground = if (freePoseActive) sessionState.freeLegPose.ground else null
     )
     val currentGlow = VulvaTouchGlow(
         normX = animatables.touchGlowXState.floatValue,
@@ -11766,7 +11777,8 @@ private fun Blossom3DLabelsOverlay(
         targetZ = animatables.camTargetZ.value,
         targetX = animatables.camTargetX.value,
         fovDeg = animatables.camFovDeg.value,
-        allFours = allFours
+        allFours = allFours,
+        ground = if (freePoseActive) sessionState.freeLegPose.ground else null
     )
     val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
     // Compute the camera MVP matrix ONCE per frame into reusable scratch buffers instead of

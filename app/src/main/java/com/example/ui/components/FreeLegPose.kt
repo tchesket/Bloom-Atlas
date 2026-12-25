@@ -33,6 +33,8 @@ class FreeLegPose(
     /** Her arms ([FreeArm]): null keeps that hand on the table as before. */
     val leftArm: FreeArm? = null,
     val rightArm: FreeArm? = null,
+    /** What she rests on ([Ground]): the all-fours exam table unless the pose says otherwise. */
+    val ground: Ground = Ground.ALL_FOURS,
 ) {
     /** The left hip's bend, never below [HIP_MIN]. */
     val leftHipDeg: Float = leftHipDeg.coerceAtLeast(HIP_MIN)
@@ -58,7 +60,8 @@ class FreeLegPose(
         twistDeg: Float = this.twistDeg,
         leftArm: FreeArm? = this.leftArm,
         rightArm: FreeArm? = this.rightArm,
-    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm)
+        ground: Ground = this.ground,
+    ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm, ground)
 
     /** [side]'s arm (-1 left, +1 right), or null with that hand on the table. */
     fun arm(side: Float): FreeArm? = if (side < 0f) leftArm else rightArm
@@ -71,17 +74,19 @@ class FreeLegPose(
         leftHipDeg.compareTo(other.leftHipDeg) == 0 && rightHipDeg.compareTo(other.rightHipDeg) == 0 &&
         outwardDeg.compareTo(other.outwardDeg) == 0 && kneeDeg.compareTo(other.kneeDeg) == 0 &&
         archDeg.compareTo(other.archDeg) == 0 && leanDeg.compareTo(other.leanDeg) == 0 &&
-        twistDeg.compareTo(other.twistDeg) == 0 && leftArm == other.leftArm && rightArm == other.rightArm
+        twistDeg.compareTo(other.twistDeg) == 0 && leftArm == other.leftArm && rightArm == other.rightArm &&
+        ground == other.ground
 
     override fun hashCode(): Int {
         var h = ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
         h = ((h * 31 + archDeg.hashCode()) * 31 + leanDeg.hashCode()) * 31 + twistDeg.hashCode()
-        return (h * 31 + (leftArm?.hashCode() ?: 0)) * 31 + (rightArm?.hashCode() ?: 0)
+        h = (h * 31 + (leftArm?.hashCode() ?: 0)) * 31 + (rightArm?.hashCode() ?: 0)
+        return h * 31 + ground.hashCode()
     }
 
     override fun toString(): String =
         "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg, " +
-            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm)"
+            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, ground=$ground)"
 
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 

@@ -200,6 +200,17 @@ internal object BlossomLegIkRig {
         return computeLegShadowContact(restPair, leftExtend = 0f, rightExtend = 0f)
     }
 
+    /**
+     * A free pose off all fours: (x, y, z) of her unturned frame pushed along its ground's up to [need] above it (the
+     * general form of the all-fours "z no further than the table" clamps), through her lower back if it is bent.
+     */
+    internal fun liftOffGround(free: FreeLegPose, x: Float, y: Float, z: Float, need: Float): FloatArray {
+        val out = FloatArray(3)
+        val back = free.back
+        if (back != null) back.lift(x, y, z, need, out) else free.ground.lift(x, y, z, need, out)
+        return out
+    }
+
     internal fun computeLegShadowContact(
         pairSol: LegPairIkSolution,
         leftExtend: Float = 0f,
@@ -210,6 +221,8 @@ internal object BlossomLegIkRig {
                 // Anchor primary contact shadow at knee pad, and elongated contact shadow along shin/instep. A free
                 // pose's lower back turns her legs with her pelvis: the shadows follow the knee and shin as drawn.
                 val back = sol.free?.back
+                // Off all fours (another ground) the shadows, laid on the table, are off.
+                if (sol.free != null && !sol.free.ground.isAllFours) return floatArrayOf(sol.knee.x, sol.knee.y, 9f, 0f, sol.ankle.x, sol.ankle.y, 9f, 1f)
                 val knee = if (back == null) sol.knee else FloatArray(3).let { back.pelvis(sol.knee.x, sol.knee.y, sol.knee.z, it); Vec3(it[0], it[1], it[2]) }
                 val ankle = if (back == null) sol.ankle else FloatArray(3).let { back.pelvis(sol.ankle.x, sol.ankle.y, sol.ankle.z, it); Vec3(it[0], it[1], it[2]) }
                 val kx = knee.x
@@ -953,10 +966,13 @@ internal object BlossomLegIkRig {
             // and knee angles. The hip bends no further than keeps the knee clear of the table, then the knee bends as
             // much more as keeps the ankle clear.
             hip = free.hip(side, restHip)
-            // With her lower back bent the table is tilted in her unturned frame ([FreeBack.clear]).
+            // With her lower back bent the table is tilted in her unturned frame ([FreeBack.clear]); off all fours she
+            // rests on the pose's own ground ([Ground]).
             val back = free.back
+            val ground = free.ground
             fun clear(p: Vec3) = back?.clear(p.x, p.y, p.z)
-                ?: ((BlossomBodyBuilder.allFoursTableSurfaceZ(p.y) - p.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z)
+                ?: if (ground.isAllFours) ((BlossomBodyBuilder.allFoursTableSurfaceZ(p.y) - p.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z)
+                else ground.clear(p.x, p.y, p.z)
             val hipSlider = free.hipDeg(side)
             freeHip = hipSlider
             if (clear(free.knee(side, hip, femurLen, hipSlider)) < FreeLegPose.KNEE_CLEAR) {
@@ -1060,7 +1076,9 @@ internal object BlossomLegIkRig {
             fun freeFootZ(p: Float) = z0 * cos(p) + y0 * sin(p)
             fun toeClear(p: Float): Float {
                 val toe = posedAnkle + freeFootY(p) * 1.55f + freeFootZ(p) * 0.05f
-                return free.back?.below(toe.x, toe.y, toe.z) ?: (BlossomBodyBuilder.allFoursTableSurfaceZ(toe.y) - toe.z)
+                return free.back?.below(toe.x, toe.y, toe.z)
+                    ?: if (free.ground.isAllFours) (BlossomBodyBuilder.allFoursTableSurfaceZ(toe.y) - toe.z)
+                    else free.ground.clear(toe.x, toe.y, toe.z)
             }
             val pMax = acos(y0.normalized().dot(shinDir).coerceIn(-1f, 1f)) + 6f * (PI.toFloat() / 180f)
             var p = 0f
@@ -3343,9 +3361,16 @@ internal object BlossomLegIkRig {
             var finalZ = outPz
             if (sol.isAllFours) {
                 if ((effectiveStageMask and STAGE_MATTRESS) != 0 && (wShin > 0.04f || wFoot > 0.04f || hFem > 0.76f)) {
-                    val tableLimitZ = (sol.free?.back?.tableZ(outPx, outPy) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(outPy)) - 0.006f
-                    if (finalZ > tableLimitZ) {
-                        finalZ = tableLimitZ
+                    val freeGround = sol.free?.ground
+                    if (freeGround != null && !freeGround.isAllFours) {
+                        // Off all fours: pushed along the ground's up ([liftOffGround]).
+                        val q = liftOffGround(sol.free, outPx, outPy, finalZ, 0.006f)
+                        outPx = q[0]; outPy = q[1]; finalZ = q[2]
+                    } else {
+                        val tableLimitZ = (sol.free?.back?.tableZ(outPx, outPy) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(outPy)) - 0.006f
+                        if (finalZ > tableLimitZ) {
+                            finalZ = tableLimitZ
+                        }
                     }
                 }
             } else if ((effectiveStageMask and STAGE_MATTRESS) != 0 && y < -3.40f && finalZ < footFloorZ) {
@@ -3444,9 +3469,14 @@ internal object BlossomLegIkRig {
                 if (sol.toesTucked) tuckForefoot(sol.poseFoot, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                val tg = sol.free?.ground
+                if (tg != null && !tg.isAllFours) {
+                    val q = liftOffGround(sol.free, tmp6[0], tmp6[1], tmp6[2], 0.008f)
+                    tmp6[0] = q[0]; tmp6[1] = q[1]; tmp6[2] = q[2]
+                }
                 tData[dst] = tmp6[0]
                 tData[dst + 1] = tmp6[1]
-                tData[dst + 2] = if (sol.isAllFours) {
+                tData[dst + 2] = if (tg != null && !tg.isAllFours) tmp6[2] else if (sol.isAllFours) {
                     min(tmp6[2], (sol.free?.back?.tableZ(tmp6[0], tmp6[1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1])) - 0.008f)
                 } else {
                     max(tmp6[2], toeFloorZ)
@@ -3490,9 +3520,14 @@ internal object BlossomLegIkRig {
                 if (sol.toesTucked) tuckForefoot(sol.poseFoot, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                val ng = sol.free?.ground
+                if (ng != null && !ng.isAllFours) {
+                    val q = liftOffGround(sol.free, tmp6[0], tmp6[1], tmp6[2], 0.005f)
+                    tmp6[0] = q[0]; tmp6[1] = q[1]; tmp6[2] = q[2]
+                }
                 nData[dst] = tmp6[0]
                 nData[dst + 1] = tmp6[1]
-                nData[dst + 2] = if (sol.isAllFours) {
+                nData[dst + 2] = if (ng != null && !ng.isAllFours) tmp6[2] else if (sol.isAllFours) {
                     min(tmp6[2], (sol.free?.back?.tableZ(tmp6[0], tmp6[1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1])) - 0.005f)
                 } else {
                     max(tmp6[2], toeFloorZ + 0.004f)

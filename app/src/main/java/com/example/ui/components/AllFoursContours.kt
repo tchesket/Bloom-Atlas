@@ -34,8 +34,13 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
      */
     fun smoothUpload(back: FreeBack? = null, free: FreeLegPose? = null, bind: FloatArray? = null) {
         val data = mesh.vertexBuffer
+        // The table's frame (along it toward her head, and up from it); off all fours the pose's own ground.
+        val ground = free?.ground ?: Ground.ALL_FOURS
+        val af = ground.isAllFours
         val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
         val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val hOffset = Ground.ALL_FOURS.height
+        val lifted = FloatArray(3)
         val skipLeft = free?.leftArm != null && bind != null
         val skipRight = free?.rightArm != null && bind != null
         val sides = if (skipLeft || skipRight) armSide ?: ByteArray(mesh.vertexCount) { v ->
@@ -53,13 +58,25 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
             }
             val i = 6 * v
             val ax = abs(scratch[i])
+            // d and h place the skin in her body (the regions smoothed below): they stay in the all-fours table's
+            // frame whatever she rests on.
             val d = -c * scratch[i+1] + s * scratch[i+2]
             val h = -s * scratch[i+1] - c * scratch[i+2]
             // Final contour relief can displace a grounded knee past the pad.
             // The arms use their own tilted support plane in torso coordinates.
-            if (d > -0.5f && h < -3f) {
-                val limit = (back?.tableZ(scratch[i], scratch[i+1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1])) - 0.004f
-                if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
+            if (af) {
+                if (d > -0.5f && h < -3f) {
+                    val limit = (back?.tableZ(scratch[i], scratch[i+1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1])) - 0.004f
+                    if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
+                }
+            } else if (d > -0.5f) {
+                // Off all fours: her lower body's skin within the same 0.61 of the pose's ground, pushed along its up.
+                val clear = back?.clear(scratch[i], scratch[i+1], scratch[i+2]) ?: ground.clear(scratch[i], scratch[i+1], scratch[i+2])
+                if (clear < hOffset - 3f) {
+                    if (back != null) back.lift(scratch[i], scratch[i+1], scratch[i+2], 0.004f, lifted)
+                    else ground.lift(scratch[i], scratch[i+1], scratch[i+2], 0.004f, lifted)
+                    data.put(v * stride, lifted[0]); data.put(v * stride + 1, lifted[1]); data.put(v * stride + 2, lifted[2])
+                }
             }
             val back = ramp((h - 0.38f) * 2f) * ramp((d + 3.8f) * 1.5f)
             val thigh = ramp((ax - 0.46f) * 4f) * ramp((d + 1.9f) * 2f)

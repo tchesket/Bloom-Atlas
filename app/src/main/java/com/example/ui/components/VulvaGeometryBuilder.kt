@@ -601,6 +601,41 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedFrogLegs = Float.NaN
     private var lastAppliedFreePose: FreeLegPose? = null
     private var lastAppliedArmFreePose: FreeLegPose? = null
+    /** The all-fours table as built, and the ground it was last laid on ([placeTable]). */
+    private var allFoursCushionRest: FloatArray? = null
+    private var lastTableGround: Ground = Ground.ALL_FOURS
+
+    /**
+     * Lays the all-fours table on [g]: turned from the table's own frame onto the ground's and moved so the point of
+     * the plane under her pelvis stays under it; back as built on all fours.
+     */
+    private fun placeTable(mesh: DynamicGlMesh, g: Ground) {
+        val rest = allFoursCushionRest ?: mesh.vertexData.copyOf().also { allFoursCushionRest = it }
+        val d = mesh.vertexData
+        rest.copyInto(d)
+        if (!g.isAllFours) {
+            val r = FloatArray(9)
+            g.turnFromAllFours(r)
+            val a = Ground.ALL_FOURS
+            val ca = a.clear(0f, 0.5f, 0f)
+            val cg = g.clear(0f, 0.5f, 0f)
+            val ax = -a.upX * ca; val ay = 0.5f - a.upY * ca; val az = -a.upZ * ca
+            val gx = -g.upX * cg; val gy = 0.5f - g.upY * cg; val gz = -g.upZ * cg
+            val st = DynamicGlMesh.FLOATS_PER_VERTEX
+            for (i in 0 until mesh.vertexCount) {
+                val o = i * st
+                val px = rest[o] - ax; val py = rest[o + 1] - ay; val pz = rest[o + 2] - az
+                d[o] = r[0] * px + r[1] * py + r[2] * pz + gx
+                d[o + 1] = r[3] * px + r[4] * py + r[5] * pz + gy
+                d[o + 2] = r[6] * px + r[7] * py + r[8] * pz + gz
+                val nx = rest[o + 3]; val ny = rest[o + 4]; val nz = rest[o + 5]
+                d[o + 3] = r[0] * nx + r[1] * ny + r[2] * nz
+                d[o + 4] = r[3] * nx + r[4] * ny + r[5] * nz
+                d[o + 5] = r[6] * nx + r[7] * ny + r[8] * nz
+            }
+        }
+        mesh.commitVertices()
+    }
     internal val blossomLegHeelTracker = BlossomLegIkRig.PlantedHeelTracker()
     @Volatile
     internal var legShadowContact: BlossomLegIkRig.LegShadowContact = BlossomLegIkRig.defaultRestLegShadowContact()
@@ -2489,6 +2524,14 @@ class VulvaAnatomySceneMesh(
                     listOf(afMesh)
                 } else {
                     listOf(examCushionMesh)
+                }
+            }
+            // A free pose's ground ([Ground]): the table lies on it (moved rigidly from the all-fours table's frame).
+            if (state.allFoursMode) {
+                val tableGround = FreeLegPose.of(state)?.ground ?: Ground.ALL_FOURS
+                if (tableGround != lastTableGround) {
+                    allFoursExamCushionMesh?.let { placeTable(it, tableGround) }
+                    lastTableGround = tableGround
                 }
             }
             val asymmetryChanged = state.astra.asymmetry != lastAstraAsymmetry
@@ -5476,7 +5519,7 @@ class VulvaAnatomySceneMesh(
         }
         val mesh = urineMesh ?: BlossomUrineBuilder.createEmptyMesh().also { urineMesh = it }
         val allFours = s.allFoursMode
-        val ground = FluidGround.forPose(allFours)
+        val ground = FluidGround.forState(s, allFours)
         val zRest = sampleBodySurfaceZ(0f, URETHRA_Y, s, true) + 0.004f
         // The stream keeps its way out (toward her feet, a little up); with an on-back beta on (the exam angle or the
         // all-fours placement) it starts from the opening where that has taken it.
@@ -5581,7 +5624,7 @@ class VulvaAnatomySceneMesh(
         }
         val poolY = if (allFours) BlossomCreampieBuilder.POOL_Y_ALL_FOURS else BlossomCreampieBuilder.POOL_Y
         val rest = toPose(0f, poolY, surfaceZ(0f, poolY) + 0.003f, s)
-        BlossomCreampieBuilder.updateFlight(flight, spurt, drip, FluidGround.forPose(allFours), rest)
+        BlossomCreampieBuilder.updateFlight(flight, spurt, drip, FluidGround.forState(s, allFours), rest)
         if (blossomCreampieMeshes.size != 2) blossomCreampieMeshes = listOf(film, flight)
     }
 

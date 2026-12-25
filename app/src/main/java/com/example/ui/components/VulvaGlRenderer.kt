@@ -33,7 +33,9 @@ data class VulvaCamera3D(
     val targetZ: Float = 0.08f,
     val targetX: Float = 0f,
     val fovDeg: Float = VulvaGlTextureView.DEFAULT_FOV_DEG,
-    val allFours: Boolean = false
+    val allFours: Boolean = false,
+    /** On all fours, what she rests on ([Ground]): the camera's up and forward follow it (null: the exam table). */
+    val ground: Ground? = null
 )
 
 internal fun VulvaCamera3D.orbitRadius(): Float =
@@ -241,6 +243,7 @@ class VulvaGlTextureView(
         val uStretchLoc = GLES20.glGetUniformLocation(programId, "uStretch")
         val uLightModeLoc = GLES20.glGetUniformLocation(programId, "uLightMode")
         val uAllFoursModeLoc = GLES20.glGetUniformLocation(programId, "uAllFoursMode")
+        val uGroundTurnLoc = GLES20.glGetUniformLocation(programId, "uGroundTurn")
         val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
         val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
@@ -459,6 +462,8 @@ class VulvaGlTextureView(
     private val mvpMatrix = FloatArray(16)
     private val invHeadMatrix = FloatArray(16)
     private val supportUniform = FloatArray(3)
+    private val groundTurnUniform = FloatArray(9)
+    private val groundTurnScratch = FloatArray(9)
     private val identityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
     init {
@@ -1196,7 +1201,8 @@ class VulvaGlTextureView(
         val allowV81 = legsMode && !currentDeform.betaV5PortraitFace
         val legSh = mesh.legShadowContact
         val drapeAlphaVal = if (legsMode) {
-            computeDrapeOpacity(camPosOut[0], camPosOut[1], camPosOut[2], currentDeform.allFoursMode)
+            computeDrapeOpacity(camPosOut[0], camPosOut[1], camPosOut[2], currentDeform.allFoursMode,
+                if (legsMode) FreeLegPose.of(currentDeform)?.ground else null)
         } else 1.0f
 
         fun uploadFrameUniforms(h: ShaderProgramHandles) {
@@ -1259,6 +1265,17 @@ class VulvaGlTextureView(
             if (h.uSitUpLoc >= 0) GLES20.glUniform4f(h.uSitUpLoc, if (legsMode) SitUpBend.angle(currentDeform) else 0f,
                 SitUpBend.Y0, SitUpBend.LENGTH, SitUpBend.PIVOT_Z)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
+            if (h.uGroundTurnLoc >= 0) {
+                // The all-fours lights are fixed to the table: a free pose's ground turns them with it (identity on all fours).
+                val ground = if (legsMode) FreeLegPose.of(currentDeform)?.ground else null
+                if (ground == null || ground.isAllFours) {
+                    groundTurnUniform.fill(0f); groundTurnUniform[0] = 1f; groundTurnUniform[4] = 1f; groundTurnUniform[8] = 1f
+                } else {
+                    ground.turnFromAllFours(groundTurnScratch)
+                    for (row in 0..2) for (col in 0..2) groundTurnUniform[col * 3 + row] = groundTurnScratch[row * 3 + col]
+                }
+                GLES20.glUniformMatrix3fv(h.uGroundTurnLoc, 1, false, groundTurnUniform, 0)
+            }
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
             if (h.uBodyRealismLoc >= 0) GLES20.glUniform1f(h.uBodyRealismLoc, bodyRealismVal)
@@ -2809,9 +2826,12 @@ class VulvaGlTextureView(
             camX: Float,
             camY: Float,
             camZ: Float,
-            allFoursMode: Boolean
+            allFoursMode: Boolean,
+            ground: Ground? = null
         ): Float {
-            val heightAboveTable = if (allFoursMode) {
+            val heightAboveTable = if (allFoursMode && ground != null && !ground.isAllFours) {
+                ground.clear(camX, camY, camZ)
+            } else if (allFoursMode) {
                 val tableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(camY)
                 (tableZ - camZ) * (-BlossomBodyBuilder.ALL_FOURS_UP_Z)
             } else {
@@ -2902,7 +2922,14 @@ class VulvaGlTextureView(
             val eyeX: Float
             val eyeY: Float
             val eyeZ: Float
-            if (cam.allFours) {
+            val g = cam.ground
+            if (cam.allFours && g != null && !g.isAllFours) {
+                // Another ground: its side, forward and up take the table's (1, 0, 0), forward and up.
+                eyeX = cam.targetX - radius * cosPitch * (sinYaw * g.sideX + cosYaw * g.fwdX) + radius * sinPitch * g.upX
+                eyeY = cam.targetY - radius * cosPitch * (sinYaw * g.sideY + cosYaw * g.fwdY) + radius * sinPitch * g.upY
+                eyeZ = cam.targetZ - radius * cosPitch * (sinYaw * g.sideZ + cosYaw * g.fwdZ) + radius * sinPitch * g.upZ
+                Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, g.upX, g.upY, g.upZ)
+            } else if (cam.allFours) {
                 val upY = BlossomBodyBuilder.ALL_FOURS_UP_Y
                 val upZ = BlossomBodyBuilder.ALL_FOURS_UP_Z
                 val fwdY = BlossomBodyBuilder.ALL_FOURS_FWD_Y
@@ -4478,6 +4505,7 @@ class VulvaGlTextureView(
             uniform float uStretch;
             uniform float uLightMode;
             uniform float uAllFoursMode;
+            uniform mat3 uGroundTurn;
             uniform float uDrapeAlpha;
             uniform float uMaterialType;
             uniform vec3 uHairBase;
@@ -4729,11 +4757,12 @@ class VulvaGlTextureView(
                 vec3 V = normalize(sitEye - vWorldPos);
 
                 // Shared Studio 3-Point Lighting Rig (pre-normalized unit vectors save 4 inversqrt/fragment)
-                vec3 LkeyExam = (uAllFoursMode > 0.5) ? vec3(0.259161, -0.777482, 0.573356) : vec3(-0.339983, 0.539973, 0.769962);
-                vec3 LkeySide = (uAllFoursMode > 0.5) ? vec3(0.758098, -0.458860, -0.463847) : vec3(-0.761639, 0.340733, 0.551186);
+                // On all fours the rig is fixed to the table; a free pose's ground turns it (uGroundTurn, identity on all fours).
+                vec3 LkeyExam = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(0.259161, -0.777482, 0.573356) : vec3(-0.339983, 0.539973, 0.769962);
+                vec3 LkeySide = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(0.758098, -0.458860, -0.463847) : vec3(-0.761639, 0.340733, 0.551186);
                 vec3 Lkey = normalize(mix(LkeyExam, LkeySide, uLightMode));
-                vec3 Lfill = (uAllFoursMode > 0.5) ? vec3(-0.319801, -0.299814, -0.899441) : vec3(0.626167, -0.222188, 0.747360);
-                vec3 Lrim = (uAllFoursMode > 0.5) ? vec3(-0.350823, 0.621458, -0.701646) : vec3(0.428571, 0.285714, -0.857143);
+                vec3 Lfill = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(-0.319801, -0.299814, -0.899441) : vec3(0.626167, -0.222188, 0.747360);
+                vec3 Lrim = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(-0.350823, 0.621458, -0.701646) : vec3(0.428571, 0.285714, -0.857143);
                 // The on-back exam angle (or the all-fours placement on her back) turns the vulva and canal toward her
                 // feet. The rig turns with them by the same angle, so they keep the light they were shaded for;
                 // otherwise the lower lips face away from the key and its red terminator band lies across them as dark

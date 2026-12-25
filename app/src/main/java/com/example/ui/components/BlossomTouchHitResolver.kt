@@ -147,7 +147,27 @@ internal class BlossomCameraProjector(
         val sinPitch = sin(pitchRad)
         val sinYaw = sin(yawRad)
         val cosYaw = cos(yawRad)
-        if (cam.allFours) {
+        val g = cam.ground
+        if (cam.allFours && g != null && !g.isAllFours) {
+            // Another ground ([Ground]): as the renderer's camera.
+            eyeX = cam.targetX - radius * cosPitch * (sinYaw * g.sideX + cosYaw * g.fwdX) + radius * sinPitch * g.upX
+            eyeY = cam.targetY - radius * cosPitch * (sinYaw * g.sideY + cosYaw * g.fwdY) + radius * sinPitch * g.upY
+            eyeZ = cam.targetZ - radius * cosPitch * (sinYaw * g.sideZ + cosYaw * g.fwdZ) + radius * sinPitch * g.upZ
+            val fx = cam.targetX - eyeX
+            val fy = cam.targetY - eyeY
+            val fz = cam.targetZ - eyeZ
+            val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
+            fwdX = fx / fLen
+            fwdY = fy / fLen
+            fwdZ = fz / fLen
+            val rx = fwdY * g.upZ - fwdZ * g.upY
+            val ry = fwdZ * g.upX - fwdX * g.upZ
+            val rz = fwdX * g.upY - fwdY * g.upX
+            val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-6f)
+            rightX = rx / rLen
+            rightY = ry / rLen
+            rightZ = rz / rLen
+        } else if (cam.allFours) {
             val upWy = BlossomBodyBuilder.ALL_FOURS_UP_Y
             val upWz = BlossomBodyBuilder.ALL_FOURS_UP_Z
             val fwdWy = BlossomBodyBuilder.ALL_FOURS_FWD_Y
@@ -355,7 +375,8 @@ internal object BlossomTouchHitResolver {
                 val back = free?.back
                 // The same solution her arms are drawn with: planted, or a free pose's free arm.
                 val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel, back = back,
-                    free = free?.arm(side), legs = if (free?.arm(side) != null) BlossomLegIkRig.freePoseLegs(deform) else null)
+                    free = free?.arm(side), legs = if (free?.arm(side) != null) BlossomLegIkRig.freePoseLegs(deform) else null,
+                    ground = free?.ground ?: Ground.ALL_FOURS)
                 // A free pose's lower back tips her whole body about her shoulders: her arms are drawn tipped.
                 val tipped = FloatArray(3)
                 fun drawn(v: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 {
