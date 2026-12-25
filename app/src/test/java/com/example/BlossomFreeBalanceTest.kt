@@ -132,6 +132,22 @@ class BlossomFreeBalanceTest {
     }
 
     @Test
+    fun hangingHandsFaceHerThighs() {
+        // Every position that starts with its arms hanging turns each palm toward her thigh (70 degrees about the
+        // forearm, the left hand +, the right -); on her side the raised arm keeps its hand as it was.
+        for (pos in FreePosition.values()) {
+            val s = pos.start()
+            val l = s.leftArm ?: continue
+            val r = s.rightArm!!
+            if (l.raiseDeg == 0f) {
+                assertEquals("$pos left palm", FreePosition.HANG_PALM, l.palmDeg, 0f)
+                assertEquals("$pos right palm", -FreePosition.HANG_PALM, r.palmDeg, 0f)
+            } else assertEquals("$pos palm", 0f, l.palmDeg, 0f)
+        }
+        assertTrue(FreePosition.HANG_PALM <= com.example.ui.components.FreeArm.PALM_MAX && -FreePosition.HANG_PALM >= com.example.ui.components.FreeArm.PALM_MIN)
+    }
+
+    @Test
     fun otherPositionsAreNotBalancedHere() {
         for (pos in listOf(FreePosition.ALL_FOURS, FreePosition.SITTING, FreePosition.ON_BACK, FreePosition.LYING_FLAT, FreePosition.ON_SIDE))
             assertNull("$pos", FreeBalance.solve(pos.start()))

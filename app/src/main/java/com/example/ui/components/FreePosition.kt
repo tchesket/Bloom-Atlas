@@ -38,7 +38,21 @@ enum class FreePosition(
 
     /** The pose this position starts from: its sliders, its arms, her back straight. All fours: the default pose. */
     fun start(): FreeLegPose = if (this == ALL_FOURS) FreeLegPose() else
-        FreeLegPose(hipDeg, hipDeg, outwardDeg, kneeDeg, archDeg, 0f, 0f, arm, arm, position = this)
+        FreeLegPose(hipDeg, hipDeg, outwardDeg, kneeDeg, archDeg, 0f, 0f, startArm(-1f), startArm(1f), position = this)
+
+    /** [side]'s starting arm: [arm], a hanging one with its palm turned to face her thigh ([HANG_PALM]). */
+    private fun startArm(side: Float): FreeArm? {
+        val a = arm ?: return null
+        return if (a.raiseDeg != 0f) a else a.copy(palmDeg = -side * HANG_PALM)
+    }
+
+    companion object {
+        /**
+         * A hanging starting arm's hand turned about its forearm so the palm faces her thigh (the left hand turns in
+         * with a positive angle, the right with a negative one).
+         */
+        const val HANG_PALM = 70f
+    }
 
     /** This position's ground at [height] (its up normalized by [Ground]). */
     fun groundAt(height: Float): Ground =

@@ -249,7 +249,8 @@ class FreeArm(
         const val ELBOW_MAX = 100f
         const val TURN_MIN = -60f
         const val TURN_MAX = 80f
-        const val PALM_MIN = -60f
-        const val PALM_MAX = 45f
+        /** Wide enough for a hanging hand to face her thigh ([FreePosition.HANG_PALM]) on either side. */
+        const val PALM_MIN = -70f
+        const val PALM_MAX = 70f
     }
 }
