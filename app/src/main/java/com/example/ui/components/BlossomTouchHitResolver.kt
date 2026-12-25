@@ -376,7 +376,7 @@ internal object BlossomTouchHitResolver {
                 // The same solution her arms are drawn with: planted, or a free pose's free arm.
                 val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel, back = back,
                     free = free?.arm(side), legs = if (free?.arm(side) != null) BlossomLegIkRig.freePoseLegs(deform) else null,
-                    ground = free?.ground ?: Ground.ALL_FOURS)
+                    ground = free?.ground ?: Ground.ALL_FOURS, offAllFours = free != null && free.position != FreePosition.ALL_FOURS)
                 // A free pose's lower back tips her whole body about her shoulders: her arms are drawn tipped.
                 val tipped = FloatArray(3)
                 fun drawn(v: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 {

@@ -154,6 +154,36 @@ class BlossomFreeBalanceTest {
     }
 
     @Test
+    fun onHerSideHerLowerArmAndShoulderStayOnTop() {
+        // 5.6's stage F: on her side (up (.989, -.055, -.136), legs 45/45/5/60) the lower upper arm reaches down no
+        // further than keeps its elbow .40 above the ground and the hand keeps .30: the lower arm skin was 1.39 under
+        // the ground and the hand 1.74; now none of either is more than .05 under it, bent or not. At the start she
+        // balances (5.6: margin .43).
+        val st = com.example.ui.components.DynamicGlMesh.FLOATS_PER_VERTEX
+        val s0 = FreePosition.ON_SIDE.start()
+        for (p in listOf(s0, s0.copy(archDeg = 20f), s0.copy(archDeg = -30f), s0.copy(twistDeg = 20f), s0.copy(leanDeg = 20f))) {
+            val (sc, f) = posed(p)
+            val g = f.ground; val sup = sc.freeSupport; val q = FloatArray(3); val back = f.back
+            var arm = Float.MAX_VALUE
+            for (v in 0 until sc.blossomBodyMesh.vertexCount) if (com.example.ui.components.PelvisJoint.isArm(sup.restX(v), sup.restY(v))) {
+                sup.drawnBody(f, v, q); arm = minOf(arm, g.clear(q[0], q[1], q[2])) }
+            var hand = Float.MAX_VALUE
+            for (m in listOf(sc.blossomHandsMesh, sc.blossomPalmsMesh)) {
+                val b = m.vertexBuffer
+                for (v in 0 until m.vertexCount) {
+                    val x = b.get(v * st); val y = b.get(v * st + 1); val z = b.get(v * st + 2)
+                    if (back != null) back.draw(x, y, z, com.example.ui.components.FreeBack.MODE_TIP, x, y, q) else { q[0] = x; q[1] = y; q[2] = z }
+                    hand = minOf(hand, g.clear(q[0], q[1], q[2]))
+                }
+            }
+            assertTrue("arch ${p.archDeg} twist ${p.twistDeg} lean ${p.leanDeg}: lower arm $arm", arm >= -0.05f)
+            assertTrue("arch ${p.archDeg} twist ${p.twistDeg} lean ${p.leanDeg}: hand $hand", hand >= -0.05f)
+        }
+        val (sc, f) = posed(s0)
+        assertTrue("on her side margin", BalanceMargin.margin(sc, f)[0] >= 0.33f)
+    }
+
+    @Test
     fun hangingHandsFaceHerThighs() {
         // Every position that starts with its arms hanging turns each palm toward her thigh (70 degrees about the
         // forearm, the left hand +, the right -); on her side the raised arm keeps its hand as it was.

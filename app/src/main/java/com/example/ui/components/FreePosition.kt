@@ -28,7 +28,7 @@ enum class FreePosition(
     SITTING("Sitting, legs out", 0f, 0.967f, -0.256f, 90f, 10f, 0f, FreeArm(0f, 20f, 10f, 0f), Support.SEAT_AND_THIGHS),
     ON_BACK("On her back, knees up", 0f, 0.11f, 0.994f, 35f, 12f, 90f, FreeArm(0f, 20f, 10f, 0f), Support.TRUNK),
     LYING_FLAT("Lying flat", 0f, -0.06f, 1.00f, 12f, 5f, 11f, FreeArm(0f, 20f, 10f, 0f), Support.TRUNK, 20f),
-    ON_SIDE("On her side", 0.98f, 0.14f, 0.13f, 45f, 5f, 60f, FreeArm(60f, 20f, 60f, 0f), Support.TRUNK);
+    ON_SIDE("On her side", 0.989f, -0.055f, -0.136f, 45f, 5f, 60f, FreeArm(60f, 20f, 60f, 0f), Support.TRUNK);
 
     /** What carries her: the skin whose lowest point the ground touches. */
     enum class Support { TABLE, KNEES_SHINS_FEET, SEAT_AND_THIGHS, TRUNK, FEET }
