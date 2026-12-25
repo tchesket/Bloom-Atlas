@@ -154,6 +154,27 @@ class BlossomFreeBalanceTest {
     }
 
     @Test
+    fun sheRollsUntilSheLiesSteady() {
+        // Poses that can't stay on their position's own up roll, as a real body would, to where the centre of mass lies
+        // well inside what touches the ground.
+        val side = FreePosition.ON_SIDE.start()
+        for ((name, p) in listOf(
+            "side, hips 82, knees 90" to side.copy(leftHipDeg = 82f, rightHipDeg = 82f, kneeDeg = 90f),
+            "side, legs nearly straight" to side.copy(leftHipDeg = 20f, rightHipDeg = 20f, kneeDeg = 10f),
+            "side, one leg forward" to side.copy(leftHipDeg = 20f, rightHipDeg = 82f, kneeDeg = 60f))) {
+            val (sc, f) = posed(p)
+            val r = BalanceMargin.margin(sc, f)
+            assertTrue("$name margin ${r[0]}", r[0] >= 0.10f)
+            assertTrue("$name ground", com.example.ui.components.FreeSupport.settled(sc.freeSupport.lowest(f)))
+        }
+        // Sitting leaning back past her balance (hips 60, arch -30) she falls all the way onto her back.
+        val sit = FreePosition.SITTING.start().copy(leftHipDeg = 60f, rightHipDeg = 60f, archDeg = -30f)
+        val (sc, f) = posed(sit)
+        assertTrue("leaning back margin", BalanceMargin.margin(sc, f)[0] >= 0.30f)
+        assertTrue("leaning back, her front turned up ${f.balance!!.upZ}", f.balance!!.upZ >= 0.80f)
+    }
+
+    @Test
     fun onHerSideHerLowerArmAndShoulderStayOnTop() {
         // 5.6's stage F: on her side (up (.989, -.055, -.136), legs 45/45/5/60) the lower upper arm reaches down no
         // further than keeps its elbow .40 above the ground and the hand keeps .30: the lower arm skin was 1.39 under
@@ -188,9 +209,9 @@ class BlossomFreeBalanceTest {
         // 5.6's stage G: every position at its start and with arch 20, arch -30, twist 20 and lean 20 rests on its
         // ground, balanced (margin .30 or more) and with no skin pushed up to the ground by more than .12 at the end
         // (a bigger push means the pose itself is wrong; the largest is .03, her hands lying flat at arch -30). The poses
-        // whose margin misses .30 are named here and reported, not hidden: kneeling leaning 20 (.28) and on her side bent
-        // (arch 20 -.16, twist 20 .07, lean 20 -.17: the roll finds no balanced up near her side's).
-        val marginMisses = setOf("KNEELING_UP lean 20", "ON_SIDE arch 20", "ON_SIDE twist 20", "ON_SIDE lean 20")
+        // whose margin misses .30 are named here with the least they may have: kneeling leaning 20 (.28) and on her side
+        // twisted 20 (.23), where she lies steady on a narrower side.
+        val least = mapOf("KNEELING_UP lean 20" to 0.25f, "ON_SIDE twist 20" to 0.15f)
         val report = StringBuilder()
         var ok = true
         for (pos in FreePosition.values()) {
@@ -205,7 +226,7 @@ class BlossomFreeBalanceTest {
                 val push = sc.freeSupport.largestPush
                 report.append("$name: support %.4f, margin %.2f, push %.3f\n".format(support, margin, push))
                 if (!com.example.ui.components.FreeSupport.settled(support)) ok = false
-                if (margin < 0.30f && name !in marginMisses) ok = false
+                if (margin < (least[name] ?: 0.30f)) ok = false
                 if (push > 0.12f) ok = false
             }
         }

@@ -606,6 +606,9 @@ class VulvaAnatomySceneMesh(
     private var lastTableGround: Ground = Ground.ALL_FOURS
     private val TABLE_BELOW_GROUND = 0.006f
     private val GROUND_PASSES = 5
+    /** The most rolls of a lying or sitting pose, and the cosine of a turn too small to pose her again for (.5 degrees). */
+    private val ROLLS = 4
+    private val STILL = 0.99996f
 
     /**
      * Lays the all-fours table on [g]: turned from the table's own frame onto the ground's and moved so the point of
@@ -1781,14 +1784,20 @@ class VulvaAnatomySceneMesh(
         }
         groundPasses()
         // Lying and sitting, once she rests on her position's own ground: rolled until she balances ([FreeRoll]),
-        // her arms hanging for it, then brought down to the rolled ground and posed against it.
-        val free = FreeLegPose.of(requested) ?: return
-        if (!free.position.rolled || FreeGroundHeights.hasRoll(free)) return
-        val legs = FreeBalance.legs(free, BlossomLegIkRig.freePoseLegs(requested))
-        val start = BlossomArmIkRig.Vec3(free.position.upX, free.position.upY, free.position.upZ)
-        val up = FreeRoll.roll(freeSupport.drawnSkin(free), FreeRoll.extras(free), FreeBalance.centreOfMass(free, legs), start)
-        FreeGroundHeights.putRoll(free, up.x, up.y, up.z)
-        groundPasses()
+        // her arms hanging for it, then brought down to the rolled ground and posed against it. What the old ground
+        // pressed on is free of the new one, so she may roll on from there: again, until she lies still.
+        val asked = FreeLegPose.of(requested) ?: return
+        if (!asked.position.rolled || FreeGroundHeights.hasRoll(asked)) return
+        var up = BlossomArmIkRig.Vec3(asked.position.upX, asked.position.upY, asked.position.upZ).normalized()
+        for (roll in 0 until ROLLS) {
+            val free = FreeLegPose.of(requested) ?: return
+            val legs = FreeBalance.legs(free, BlossomLegIkRig.freePoseLegs(requested))
+            val next = FreeRoll.roll(freeSupport.drawnSkin(free), FreeRoll.extras(free), FreeBalance.centreOfMass(free, legs), up)
+            if (roll > 0 && next.dot(up) >= STILL) return
+            up = next
+            FreeGroundHeights.putRoll(free, up.x, up.y, up.z)
+            groundPasses()
+        }
     }
 
     /** What her uploaded buttock shape depends on besides the pose: [FreePoseButtocks.fold12] is kept per this. */

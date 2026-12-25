@@ -1,28 +1,30 @@
 package com.example.ui.components
 
 import com.example.ui.components.BlossomArmIkRig.Vec3
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.ln
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Lying and sitting ([FreePosition.rolled]): from her position's own up, the ground's up turned until she rests on it
- * balanced. Over her skin points P (what may touch: trunk, seat, thighs, lower legs and feet, her head as an ellipsoid
- * and each shoulder as a ball, not her arms), s = (centre of mass - P) . up, and the energy F = T log sum exp(s / T)
- * (T 0.03: the centre of mass's height over the lowest of them, softly). Its gradient along the ground,
- * g = sum softmax(s) (centre of mass - P) less its part along up, turns up by -step g / |g|: kept (step x 1.3, at most
- * 0.03) if F drops, else undone (step x 0.4); from step 0.02, at most 400 rounds, and stopped once the balance margin
- * ([margin]) is 0.30 or more, checked every 4 rounds over all the points.
+ * Lying and sitting ([FreePosition.rolled]): from her position's own up, the ground's up turned until she lies steady,
+ * as a body put down on the ground rolls. Over the points P that may touch (trunk, seat, thighs, lower legs and feet,
+ * her head as an ellipsoid and each shoulder as a ball, not her arms), her centre of mass stands
+ * h(up) = max (centre of mass - P) . up above the ground, and she rolls downhill: while its foot on the ground lies
+ * outside what touches, she tips over the nearest edge of it, which lowers h; once inside, she rests. What touches is
+ * first taken within [CONTACT] of the ground, then ever closer (to [CONTACT_END]), so she rests on skin that really
+ * touches, and the rest moves evenly with the sliders. Broadly steady at the start ([STEADY]), she does not roll.
  */
 internal object FreeRoll {
-    const val T = 0.03f
-    const val STEP = 0.02f
-    const val STEP_MAX = 0.03f
-    const val ROUNDS = 400
     const val CONTACT = 0.12f
-    const val ENOUGH = 0.30f
+    const val CONTACT_END = 0.01f
+    /** Lying this far inside what touches at her position's own up, she stays on it: her skin gives way before she rolls. */
+    const val STEADY = 1.0f
+    /** The largest tip of a round, in radians, and the golden-section steps that find its lowest point (to .04 degrees). */
+    private const val STEP = 0.10f
+    private const val SEARCH = 10
+    private const val GOLDEN = 0.618034f
+    private const val ROUNDS = 100
 
     /** Her head for the balance: an ellipsoid at rest (0, 6.55, -0.75), radii 0.75 / 1.05 / 0.95. */
     private val HEAD = floatArrayOf(0f, 6.55f, -0.75f)
@@ -55,91 +57,77 @@ internal object FreeRoll {
     }
 
     /**
-     * How far inside the hull of what touches (within [CONTACT] of the lowest of [skin] and the extras, along [up]) her
-     * centre of mass [com] lies, on the ground (negative outside).
+     * The point of the convex hull of [pts] (pairs on the ground) nearest the origin and its distance: (x, y, distance),
+     * the distance negative with the origin inside.
      */
-    fun margin(skin: FloatArray, e: Extras, com: Vec3, up: Vec3): Float {
-        val g = Ground(up.x, up.y, up.z, 0f)
-        val extra = extraPoints(e, up)
-        var lo = Float.MAX_VALUE
-        for (i in 0 until skin.size / 3) lo = min(lo, up.x * skin[3 * i] + up.y * skin[3 * i + 1] + up.z * skin[3 * i + 2])
-        for (p in extra) lo = min(lo, p.dot(up))
-        val pts = ArrayList<FloatArray>()
-        fun add(x: Float, y: Float, z: Float) {
-            if (up.x * x + up.y * y + up.z * z - lo <= CONTACT)
-                pts.add(floatArrayOf(g.sideX * x + g.sideY * y + g.sideZ * z, g.fwdX * x + g.fwdY * y + g.fwdZ * z))
-        }
-        for (i in 0 until skin.size / 3) add(skin[3 * i], skin[3 * i + 1], skin[3 * i + 2])
-        for (p in extra) add(p.x, p.y, p.z)
-        val c = floatArrayOf(g.sideX * com.x + g.sideY * com.y + g.sideZ * com.z, g.fwdX * com.x + g.fwdY * com.y + g.fwdZ * com.z)
-        return hullMargin(pts, c)
-    }
-
-    /** Signed distance of [c] inside the convex hull of [pts] (negative outside; -1 with fewer than 3 points). */
-    fun hullMargin(pts: List<FloatArray>, c: FloatArray): Float {
-        if (pts.size < 3) return -1f
+    fun nearest(pts: List<FloatArray>): FloatArray {
         val ps = pts.sortedWith(compareBy({ it[0] }, { it[1] }))
         fun cr(o: FloatArray, a: FloatArray, b: FloatArray) = (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
         val h = ArrayList<FloatArray>()
         for (p in ps) { while (h.size >= 2 && cr(h[h.size - 2], h[h.size - 1], p) <= 0f) h.removeAt(h.size - 1); h.add(p) }
         val lower = h.size + 1
         for (p in ps.asReversed()) { while (h.size >= lower && cr(h[h.size - 2], h[h.size - 1], p) <= 0f) h.removeAt(h.size - 1); h.add(p) }
-        h.removeAt(h.size - 1)
-        if (h.size < 3) return -1f
-        var m = Float.MAX_VALUE
-        var inside = true
+        if (h.size > 1) h.removeAt(h.size - 1)
+        var inside = h.size >= 3
+        val best = floatArrayOf(0f, 0f, Float.MAX_VALUE)
         for (i in h.indices) {
             val a = h[i]; val b = h[(i + 1) % h.size]
             val ex = b[0] - a[0]; val ey = b[1] - a[1]
-            val l = sqrt(ex * ex + ey * ey).coerceAtLeast(1e-9f)
-            val d = (ex * (c[1] - a[1]) - ey * (c[0] - a[0])) / l
-            if (d < 0f) inside = false
-            m = min(m, abs(d))
+            if (ey * a[0] - ex * a[1] < 0f) inside = false
+            val t = (-(a[0] * ex + a[1] * ey) / (ex * ex + ey * ey).coerceAtLeast(1e-18f)).coerceIn(0f, 1f)
+            val x = a[0] + t * ex; val y = a[1] + t * ey
+            val d = sqrt(x * x + y * y)
+            if (d < best[2]) { best[0] = x; best[1] = y; best[2] = d }
         }
-        return if (inside) m else -m
-    }
-
-    /** The soft-min energy F along [up] and its gradient along the ground (into [g]). */
-    private fun energy(skin: FloatArray, extra: Array<Vec3>, com: Vec3, up: Vec3, g: FloatArray?): Float {
-        val n = skin.size / 3
-        var smax = -Float.MAX_VALUE
-        fun s(x: Float, y: Float, z: Float) = (com.x - x) * up.x + (com.y - y) * up.y + (com.z - z) * up.z
-        for (i in 0 until n) smax = maxOf(smax, s(skin[3 * i], skin[3 * i + 1], skin[3 * i + 2]))
-        for (p in extra) smax = maxOf(smax, s(p.x, p.y, p.z))
-        var sum = 0.0
-        var gx = 0.0; var gy = 0.0; var gz = 0.0
-        fun acc(x: Float, y: Float, z: Float) {
-            val w = exp(((s(x, y, z) - smax) / T).toDouble())
-            sum += w
-            if (g != null) { gx += w * (com.x - x); gy += w * (com.y - y); gz += w * (com.z - z) }
-        }
-        for (i in 0 until n) acc(skin[3 * i], skin[3 * i + 1], skin[3 * i + 2])
-        for (p in extra) acc(p.x, p.y, p.z)
-        if (g != null) {
-            gx /= sum; gy /= sum; gz /= sum
-            val along = gx * up.x + gy * up.y + gz * up.z
-            g[0] = (gx - along * up.x).toFloat(); g[1] = (gy - along * up.y).toFloat(); g[2] = (gz - along * up.z).toFloat()
-        }
-        return smax + T * ln(sum).toFloat()
+        if (inside) best[2] = -best[2]
+        return best
     }
 
     /** The rolled up for her drawn [skin] points, [extras] and centre of mass [com], from [start]. */
     fun roll(skin: FloatArray, extras: Extras, com: Vec3, start: Vec3): Vec3 {
+        fun lowest(up: Vec3): Float {
+            var lo = Float.MAX_VALUE
+            for (i in 0 until skin.size / 3) lo = min(lo, up.x * skin[3 * i] + up.y * skin[3 * i + 1] + up.z * skin[3 * i + 2])
+            for (p in extraPoints(extras, up)) lo = min(lo, p.dot(up))
+            return lo
+        }
         var up = start.normalized()
-        var step = STEP
-        val g = FloatArray(3)
-        var f = energy(skin, extraPoints(extras, up), com, up, g)
+        var lo = lowest(up)
+        var contact = CONTACT
         for (round in 0 until ROUNDS) {
-            if (round % 4 == 0 && margin(skin, extras, com, up) >= ENOUGH) break
-            val gl = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])
-            if (gl < 1e-7f) break
-            val next = Vec3(up.x - step * g[0] / gl, up.y - step * g[1] / gl, up.z - step * g[2] / gl).normalized()
-            val gn = FloatArray(3)
-            val fn = energy(skin, extraPoints(extras, next), com, next, gn)
-            if (fn < f) {
-                up = next; f = fn; gn.copyInto(g)
-                step = min(step * 1.3f, STEP_MAX)
-            } else step *= 0.4f
+            // What touches, on the ground about the centre of mass's foot.
+            val g = Ground(up.x, up.y, up.z, 0f)
+            val pts = ArrayList<FloatArray>()
+            fun add(x: Float, y: Float, z: Float) {
+                if (up.x * x + up.y * y + up.z * z - lo > contact) return
+                val dx = x - com.x; val dy = y - com.y; val dz = z - com.z
+                pts.add(floatArrayOf(g.sideX * dx + g.sideY * dy + g.sideZ * dz, g.fwdX * dx + g.fwdY * dy + g.fwdZ * dz))
+            }
+            for (i in 0 until skin.size / 3) add(skin[3 * i], skin[3 * i + 1], skin[3 * i + 2])
+            for (p in extraPoints(extras, up)) add(p.x, p.y, p.z)
+            val q = nearest(pts)
+            val d = q[2]
+            if (round == 0 && d <= -STEADY) break
+            var tipped = false
+            if (d >= 1e-3f) {
+                // Outside: she tips over the nearest edge, up turning toward it, to where she stands lowest.
+                val dir = Vec3(g.sideX * q[0] + g.fwdX * q[1], g.sideY * q[0] + g.fwdY * q[1], g.sideZ * q[0] + g.fwdZ * q[1]) * (1f / d)
+                fun tip(a: Float) = (up * cos(a) + dir * sin(a)).normalized()
+                fun height(u: Vec3) = com.dot(u) - lowest(u)
+                var from = 0f; var to = STEP
+                var a = to - GOLDEN * (to - from); var b = from + GOLDEN * (to - from)
+                var ha = height(tip(a)); var hb = height(tip(b))
+                repeat(SEARCH) {
+                    if (ha < hb) { to = b; b = a; hb = ha; a = to - GOLDEN * (to - from); ha = height(tip(a)) }
+                    else { from = a; a = b; ha = hb; b = from + GOLDEN * (to - from); hb = height(tip(b)) }
+                }
+                val next = tip(if (ha < hb) a else b)
+                if (min(ha, hb) < com.dot(up) - lo - 1e-5f) { up = next; lo = lowest(next); tipped = true }
+            }
+            if (!tipped) {
+                if (contact <= CONTACT_END) break
+                contact *= 0.5f
+            }
         }
         return up
     }
