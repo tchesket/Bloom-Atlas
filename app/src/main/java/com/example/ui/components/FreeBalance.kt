@@ -107,6 +107,17 @@ object FreeBalance {
         }
     }
 
+    /** The legs as the leg rig posed them ([solution]), as drawn for [pose]. */
+    internal fun legs(pose: FreeLegPose, solution: BlossomLegIkRig.LegPairIkSolution): Array<Leg> {
+        val back = FreeBack.of(pose)
+        val q = FloatArray(3)
+        fun drawn(v: Vec3): Vec3 { if (back == null) return v; back.draw(v.x, v.y, v.z, FreeBack.MODE_PELVIS, 0f, 0f, q); return Vec3(q[0], q[1], q[2]) }
+        return arrayOf(solution.left, solution.right).map { l ->
+            val a = drawn(l.ankle)
+            Leg(drawn(l.hip), drawn(l.knee), a, (drawn(l.ankle + l.poseFoot.axisY) - a).normalized(), (drawn(l.ankle + l.poseFoot.axisZ) - a).normalized())
+        }.toTypedArray()
+    }
+
     /** One hanging arm ([HANGING]) as drawn: shoulder, elbow, wrist and the forearm's direction. */
     private fun arm(side: Float, back: FreeBack?): Array<Vec3> {
         val a = HANGING

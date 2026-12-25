@@ -36,6 +36,9 @@ enum class FreePosition(
     /** Whether her balance places the ground ([FreeBalance]): kneeling and standing. */
     val balanced: Boolean get() = support == Support.KNEES_SHINS_FEET || support == Support.FEET
 
+    /** Whether her ground's up is rolled until she balances ([FreeRoll]): lying and sitting. */
+    val rolled: Boolean get() = support == Support.TRUNK || support == Support.SEAT_AND_THIGHS
+
     /** The pose this position starts from: its sliders, its arms, her back straight. All fours: the default pose. */
     fun start(): FreeLegPose = if (this == ALL_FOURS) FreeLegPose() else
         FreeLegPose(hipDeg, hipDeg, outwardDeg, kneeDeg, archDeg, 0f, 0f, startArm(-1f), startArm(1f), position = this)
@@ -84,6 +87,24 @@ internal object FreeGroundHeights {
     }
     private var lastFlags = 0
 
+    /** Lying and sitting: each pose's rolled up ([FreeRoll]), by [key]. */
+    private val rolls = object : LinkedHashMap<FreeLegPose, FloatArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FreeLegPose, FloatArray>?) = size > 64
+    }
+
+    /** Whether [p]'s rolled up is known. */
+    @Synchronized
+    fun hasRoll(p: FreeLegPose): Boolean = rolls.containsKey(key(p))
+
+    /** [p]'s rolled up: its height, measured along the old up, no longer holds. */
+    @Synchronized
+    fun putRoll(p: FreeLegPose, upX: Float, upY: Float, upZ: Float) {
+        val k = key(p)
+        rolls[k] = floatArrayOf(upX, upY, upZ)
+        heights.remove(k)
+        version++
+    }
+
     @Synchronized
     fun put(p: FreeLegPose, height: Float) {
         heights[key(p)] = height
@@ -102,7 +123,8 @@ internal object FreeGroundHeights {
         val flags = if (fullFront) 2 else 0
         if (p === lastIn && version == lastVersion && flags == lastFlags) return lastOut!!
         val k = key(p)
-        val balance = if (p.position.balanced) balances.getOrPut(k to flags) { FreeBalance.solve(k, fullFront)!! } else null
+        val balance = if (p.position.balanced) balances.getOrPut(k to flags) { FreeBalance.solve(k, fullFront)!! }
+            else rolls[k]?.let { FreeBalance.Solution(it[0], it[1], it[2], Float.NaN, Float.NaN, Float.NaN, 0f, 0f) }
         val out = p.copy(groundHeight = heights[k] ?: FAR, balance = balance)
         lastIn = p; lastVersion = version; lastOut = out; lastFlags = flags
         return out

@@ -132,6 +132,28 @@ class BlossomFreeBalanceTest {
     }
 
     @Test
+    fun lyingAndSittingRollUntilBalanced() {
+        // 5.6's stage E: lying on her back, flat and sitting, at the start and with arch 20, arch -30 and twist 20, each
+        // rolled from its position's own up until its margin is .30 or more, resting on the rolled ground.
+        for (pos in listOf(FreePosition.ON_BACK, FreePosition.LYING_FLAT, FreePosition.SITTING)) {
+            val s0 = pos.start()
+            for (p in listOf(s0, s0.copy(archDeg = 20f), s0.copy(archDeg = -30f), s0.copy(twistDeg = 20f))) {
+                val (sc, f) = posed(p)
+                val r = BalanceMargin.margin(sc, f)
+                assertTrue("$pos arch ${p.archDeg} twist ${p.twistDeg} margin ${r[0]}", r[0] >= 0.30f)
+                assertTrue("$pos rolled", f.balance != null)
+                assertTrue("$pos ground", com.example.ui.components.FreeSupport.settled(sc.freeSupport.lowest(f)))
+            }
+        }
+        // Already balanced at its own up, a position does not roll: on her back, lying flat and sitting at their starts.
+        for (pos in listOf(FreePosition.ON_BACK, FreePosition.LYING_FLAT, FreePosition.SITTING)) {
+            val f = posed(pos.start()).second
+            val l = kotlin.math.sqrt(pos.upX * pos.upX + pos.upY * pos.upY + pos.upZ * pos.upZ)
+            assertTrue("$pos kept its up", angleDeg(f.balance!!, pos.upX / l, pos.upY / l, pos.upZ / l) < 0.5f)
+        }
+    }
+
+    @Test
     fun hangingHandsFaceHerThighs() {
         // Every position that starts with its arms hanging turns each palm toward her thigh (70 degrees about the
         // forearm, the left hand +, the right -); on her side the raised arm keeps its hand as it was.

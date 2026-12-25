@@ -74,6 +74,19 @@ internal class FreeSupport(
         if (back != null) back.draw(x, y, z, FreeBack.MODE_DRAWN, x, y, out) else { out[0] = x; out[1] = y; out[2] = z }
     }
 
+    /** Her skin that may rest on the ground (all but her arms, with her toes), as drawn for [free]: x, y, z per point. */
+    fun drawnSkin(free: FreeLegPose): FloatArray {
+        val parts = parts
+        val out = ArrayList<Float>(3 * body.vertexCount)
+        val q = FloatArray(3)
+        for (v in 0 until body.vertexCount) {
+            if (parts[v].toInt() == 0) continue
+            drawnBody(free, v, q); out.add(q[0]); out.add(q[1]); out.add(q[2])
+        }
+        for (v in 0 until toes.vertexCount) { drawnToe(free, v, q); out.add(q[0]); out.add(q[1]); out.add(q[2]) }
+        return out.toFloatArray()
+    }
+
     /**
      * How far the lowest skin of what carries her is above [free]'s ground (its height as it is). Kneeling and
      * standing only the legs that carry her count ([FreeLegPose.carries]).

@@ -1768,14 +1768,26 @@ class VulvaAnatomySceneMesh(
         // she is posed again against it (the other limbs' ground rules see it). A pose not yet measured starts with
         // its ground far below, where no rule acts on what carries her, so the ground only ever comes up to her: most
         // poses take one more pass; a foot turning as the ground comes up (kneeling, her back rounded) takes up to five.
-        repeat(GROUND_PASSES) {
-            val free = FreeLegPose.of(requested) ?: return
-            if (free.position == FreePosition.ALL_FOURS) return
-            val lowest = freeSupport.lowest(free)
-            if (FreeSupport.settled(lowest)) return
-            FreeGroundHeights.put(free, free.ground.height - lowest)
-            updateOnce(requested, includeLithotomyBody)
+        fun groundPasses() {
+            repeat(GROUND_PASSES) {
+                val free = FreeLegPose.of(requested) ?: return
+                if (free.position == FreePosition.ALL_FOURS) return
+                val lowest = freeSupport.lowest(free)
+                if (FreeSupport.settled(lowest)) return
+                FreeGroundHeights.put(free, free.ground.height - lowest)
+                updateOnce(requested, includeLithotomyBody)
+            }
         }
+        groundPasses()
+        // Lying and sitting, once she rests on her position's own ground: rolled until she balances ([FreeRoll]),
+        // her arms hanging for it, then brought down to the rolled ground and posed against it.
+        val free = FreeLegPose.of(requested) ?: return
+        if (!free.position.rolled || FreeGroundHeights.hasRoll(free)) return
+        val legs = FreeBalance.legs(free, BlossomLegIkRig.freePoseLegs(requested))
+        val start = BlossomArmIkRig.Vec3(free.position.upX, free.position.upY, free.position.upZ)
+        val up = FreeRoll.roll(freeSupport.drawnSkin(free), FreeRoll.extras(free), FreeBalance.centreOfMass(free, legs), start)
+        FreeGroundHeights.putRoll(free, up.x, up.y, up.z)
+        groundPasses()
     }
 
     /** What her uploaded buttock shape depends on besides the pose: [FreePoseButtocks.fold12] is kept per this. */
