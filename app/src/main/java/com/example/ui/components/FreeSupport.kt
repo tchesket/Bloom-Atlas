@@ -135,6 +135,19 @@ internal class FreeSupport(
      * what rests on the table but elsewhere can carry skin through the ground (a heel 0.08 when she sits). Skin at
      * the ground stays where it is, so what carries her still touches it ([lowest]).
      */
+    /**
+     * The largest push [keepAbove] gave any point of what is drawn, in the current posing: per mesh, the largest push
+     * since the mesh was last committed (a commit replaces what [keepAbove] pushed: her nails between its two calls).
+     */
+    val largestPush get() = pushes.values.maxOrNull() ?: 0f
+    private val pushes = HashMap<DynamicGlMesh, Float>()
+
+    /** Starts a posing's count of [largestPush] (the builder, each time it poses her). */
+    fun startPosing() = pushes.clear()
+
+    /** [mesh] was committed again: what [keepAbove] pushed in it before is no longer drawn. */
+    fun recommitted(mesh: DynamicGlMesh) { pushes.remove(mesh) }
+
     fun keepAbove(free: FreeLegPose) {
         if (free.position == FreePosition.ALL_FOURS) return
         val g = free.ground
@@ -144,12 +157,15 @@ internal class FreeSupport(
         fun push(mesh: DynamicGlMesh, draw: (Int, FloatArray) -> Unit) {
             val st = DynamicGlMesh.FLOATS_PER_VERTEX
             val b = mesh.vertexBuffer
+            var largest = 0f
             for (v in 0 until mesh.vertexCount) {
                 draw(v, q)
                 var c = g.clear(q[0], q[1], q[2])
                 if (c >= 0f) continue
                 var amount = -c
+                var total = 0f
                 for (step in 0..1) {
+                    total += amount
                     val o = v * st
                     b.put(o, b.get(o) + g.upX * amount); b.put(o + 1, b.get(o + 1) + g.upY * amount); b.put(o + 2, b.get(o + 2) + g.upZ * amount)
                     val before = c
@@ -159,7 +175,9 @@ internal class FreeSupport(
                     val slope = (c - before) / amount
                     amount = if (slope > 0.2f) -c / slope else -c
                 }
+                if (total > largest) largest = total
             }
+            pushes[mesh] = maxOf(pushes[mesh] ?: 0f, largest)
         }
         push(body) { v, out -> drawnBody(free, v, out) }
         push(toes) { v, out -> drawnToe(free, v, out) }

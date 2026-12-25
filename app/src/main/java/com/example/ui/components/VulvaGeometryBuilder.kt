@@ -1752,10 +1752,11 @@ class VulvaAnatomySceneMesh(
     }
 
     /** What carries her in a free pose's position, as drawn ([FreeSupport]). */
-    internal val freeSupport by lazy {
+    private val freeSupportLazy = lazy {
         FreeSupport(blossomBodyMesh, blossomBodyBindHoleData, blossomLegSkinCache, blossomToesMesh,
             listOf(blossomHandsMesh, blossomPalmsMesh, blossomNailsMesh))
     }
+    internal val freeSupport by freeSupportLazy
 
     fun update(requested: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
         if (includeLithotomyBody) keepButtockFold(requested)
@@ -1820,6 +1821,10 @@ class VulvaAnatomySceneMesh(
 
     private fun updateOnce(requested: VulvaDeformationState, includeLithotomyBody: Boolean) {
         val state = requested
+        // (The constructor's first update runs before this field is set.)
+        @Suppress("SENSELESS_COMPARISON", "UNNECESSARY_SAFE_CALL")
+        val support: Lazy<FreeSupport>? = freeSupportLazy
+        if (support != null && support.isInitialized()) support.value.startPosing()
         if (state.showSpeculum && speculumFrame != null) {
             speculumLight[6] = if (state.speculumLight) BlossomSpeculumBuilder.LIGHT_INTENSITY else 0f
         }
@@ -3465,6 +3470,7 @@ class VulvaAnatomySceneMesh(
             }
             if (nailsMeshDirty) {
                 blossomNailsMesh.commitVertices()
+                if (FreeLegPose.of(state) != null) freeSupport.recommitted(blossomNailsMesh)
                 // A free pose's lower back: her toenails turn with her pelvis though the nails mesh only tips.
                 FreeLegPose.of(state)?.back?.placeToenails(blossomNailsMesh, blossomLegSkinCache.toeNailStartVert)
                 // Off all fours nothing of her through the ground, the nails now committed too ([FreeSupport.keepAbove]).
