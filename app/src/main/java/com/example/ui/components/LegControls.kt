@@ -33,7 +33,7 @@ internal object LegControls {
     /** What stays of [p] without the alpha: her legs on all fours, or nothing from one of the alpha's positions. */
     fun legsOnly(p: FreeLegPose): FreeLegPose =
         if (p.position != FreePosition.ALL_FOURS) FreeLegPose()
-        else FreeLegPose(p.leftHipDeg, p.rightHipDeg, p.outwardDeg, p.kneeDeg)
+        else FreeLegPose(p.leftHipDeg, p.rightHipDeg, p.outwardDeg, p.kneeDeg, outwardSplitDeg = p.outwardSplitDeg, kneeSplitDeg = p.kneeSplitDeg)
 
     /** Where the all-fours sliders start with her knees spread by [leftSpread] and [rightSpread], so nothing jumps. */
     fun start(leftSpread: Float, rightSpread: Float): FreeLegPose = dragged(FreeLegPose(), 0.5f * (leftSpread + rightSpread))

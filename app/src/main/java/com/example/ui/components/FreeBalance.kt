@@ -75,7 +75,7 @@ object FreeBalance {
     private fun rad(d: Float) = d * (PI.toFloat() / 180f)
     private fun deg(r: Float) = r * (180f / PI.toFloat())
 
-    /** [pose]'s legs as drawn with knee [kneeDeg] and feet turned by [footDeg] (degrees, per side -1, +1). */
+    /** [pose]'s legs as drawn with knees [kneeDeg] (NaN: each its own) and feet turned by [footDeg] (degrees, per side -1, +1). */
     internal fun legs(pose: FreeLegPose, kneeDeg: Float, footDeg: (Float) -> Float, fullFront: Boolean = false): Array<Leg> {
         // As the leg rig on all fours (where a free pose always is): the upper thigh pivot unless the full front thigh.
         val upperPivot = !fullFront
@@ -98,7 +98,7 @@ object FreeBalance {
             val hipDeg = pose.hipDeg(side)
             val hip = pose.hip(side, restHip)
             val knee = pose.knee(side, hip, femur, hipDeg)
-            val ankle = pose.ankle(side, knee, BlossomLegIkRig.SHIN_LENGTH, hipDeg, kneeDeg)
+            val ankle = pose.ankle(side, knee, BlossomLegIkRig.SHIN_LENGTH, hipDeg, if (kneeDeg.isNaN()) pose.kneeOf(side) else kneeDeg)
             val basis = BlossomLegIkRig.freeFootBasis(side, upperPivot, fullFront, hip, knee, ankle)
             val p = rad(footDeg(side))
             val fy = basis[0] * cos(p) - basis[1] * sin(p)
@@ -171,7 +171,7 @@ object FreeBalance {
         if (!position.balanced) return null
         val kneeling = position.support == FreePosition.Support.KNEES_SHINS_FEET
         var up = Vec3(0f, 1f, 0f)
-        var knee = if (kneeling) KNEE_START else pose.kneeDeg
+        var knee = if (kneeling) KNEE_START else Float.NaN
         val foot = floatArrayOf(0f, 0f)
         val w = floatArrayOf(1f, 1f)
         repeat(ROUNDS) {
@@ -202,7 +202,7 @@ object FreeBalance {
                 foot[i] = p.coerceIn(FOOT_MIN, FOOT_MAX)
             }
         }
-        return Solution(up.x, up.y, up.z, if (kneeling) knee else Float.NaN,
+        return Solution(up.x, up.y, up.z, knee,
             if (w[0] >= 0.5f) foot[0] else Float.NaN, if (w[1] >= 0.5f) foot[1] else Float.NaN, w[0], w[1])
     }
 

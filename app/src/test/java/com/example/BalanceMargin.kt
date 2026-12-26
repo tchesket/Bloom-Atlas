@@ -36,7 +36,7 @@ internal object BalanceMargin {
         for (side in floatArrayOf(-1f, 1f)) { val s = FreeBalance.trunkPoint(f, back, side * BlossomArmIkRig.SHOULDER_AX, BlossomArmIkRig.SHOULDER_Y, BlossomArmIkRig.SHOULDER_Z)
             add(s.x - 0.55f * g.upX, s.y - 0.55f * g.upY, s.z - 0.55f * g.upZ) }
         val b = f.balance
-        val legs = FreeBalance.legs(f, f.posedKneeDeg, { side -> b?.foot(side)?.takeIf { !it.isNaN() } ?: 0f })
+        val legs = FreeBalance.legs(f, f.balance?.kneeDeg ?: Float.NaN, { side -> b?.foot(side)?.takeIf { !it.isNaN() } ?: 0f })
         val com = FreeBalance.centreOfMass(f, legs)
         val cp = floatArrayOf(g.sideX*com.x+g.sideY*com.y+g.sideZ*com.z, g.fwdX*com.x+g.fwdY*com.y+g.fwdZ*com.z)
         // hull

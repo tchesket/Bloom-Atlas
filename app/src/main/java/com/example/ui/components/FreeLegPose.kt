@@ -11,7 +11,7 @@ import kotlin.math.sqrt
  * knee more where needed to keep the knee and ankle clear of the table, and turns each foot down from relaxed only as
  * far as its toes need to clear it; her body's shape is one blend for the whole body between where her skin is drawn
  * and her trunk on all fours ([blend], [PelvisJoint.freePose]). Angles in degrees: each hip bends 12-90, both legs turn
- * outward 2-45, both knees bend 0-90.
+ * outward 2-45, both knees bend 0-90 (each by its own angle where they are split, [outwardOf], [kneeOf]).
  *
  * Each hip bend is held at [HIP_MIN] or more however a pose is built (sliders, [copy], saved or restored state): a pose
  * asked for below it is the same pose as at [HIP_MIN]. Below it her thigh rises behind a buttock that stays put; the
@@ -47,6 +47,12 @@ class FreeLegPose(
     val balance: FreeBalance.Solution? = null,
     /** On her back ([FreePosition.ON_BACK]): her feet on the ground (knees solved, soles flat) or, off, as the sliders. */
     val feetDown: Boolean = true,
+    /**
+     * Each leg on its own: half of how much further her right leg turns outward, and its knee bends, than her left's
+     * ([outwardOf], [kneeOf]). 0 for both alike; [outwardDeg] and [kneeDeg] stay the two legs' average.
+     */
+    val outwardSplitDeg: Float = 0f,
+    val kneeSplitDeg: Float = 0f,
 ) {
     /** What she rests on ([Ground]): her position's ground (or her balance's) at its height. */
     val ground: Ground by lazy {
@@ -65,8 +71,32 @@ class FreeLegPose(
     /** On her back with her feet on the ground: the knees solved so each ankle is [FEET_DOWN_ANKLE] above it, soles flat. */
     val feetOnGround: Boolean get() = position == FreePosition.ON_BACK && feetDown
 
-    /** The knee angle her legs are posed with: the balance's when kneeling, else the slider. */
-    val posedKneeDeg: Float get() = balance?.kneeDeg?.takeIf { !it.isNaN() } ?: kneeDeg
+    /** The knee angle [side]'s leg is posed with where it carries her: the balance's when kneeling, else its own. */
+    fun posedKneeDeg(side: Float): Float = balance?.kneeDeg?.takeIf { !it.isNaN() } ?: kneeOf(side)
+
+    /** [side]'s share of a split about [average], within its slider's range ([average] itself without a split). */
+    private fun ofSide(side: Float, average: Float, split: Float, min: Float, max: Float): Float =
+        if (split == 0f) average else (average + (if (side < 0f) -split else split)).coerceIn(min, max)
+
+    /** How far [side]'s leg (-1 left, +1 right) turns outward. */
+    fun outwardOf(side: Float): Float = ofSide(side, outwardDeg, outwardSplitDeg, OUTWARD_MIN, OUTWARD_MAX)
+
+    /** [side]'s knee bend. */
+    fun kneeOf(side: Float): Float = ofSide(side, kneeDeg, kneeSplitDeg, 0f, KNEE_MAX)
+
+    /** This pose with [side]'s leg alone turned outward by [deg]. */
+    fun withOutward(side: Float, deg: Float): FreeLegPose {
+        val v = deg.coerceIn(OUTWARD_MIN, OUTWARD_MAX)
+        val other = outwardOf(-side)
+        return copy(outwardDeg = 0.5f * (v + other), outwardSplitDeg = 0.5f * (if (side < 0f) other - v else v - other))
+    }
+
+    /** This pose with [side]'s knee alone bent by [deg]. */
+    fun withKnee(side: Float, deg: Float): FreeLegPose {
+        val v = deg.coerceIn(0f, KNEE_MAX)
+        val other = kneeOf(-side)
+        return copy(kneeDeg = 0.5f * (v + other), kneeSplitDeg = 0.5f * (if (side < 0f) other - v else v - other))
+    }
 
     /** The left hip's bend, never below its position's least ([FreePosition.hipMin]); sitting, nor above its most. */
     val leftHipDeg: Float = hipIn(position, leftHipDeg)
@@ -99,8 +129,10 @@ class FreeLegPose(
         groundHeight: Float = this.groundHeight,
         balance: FreeBalance.Solution? = this.balance,
         feetDown: Boolean = this.feetDown,
+        outwardSplitDeg: Float = this.outwardSplitDeg,
+        kneeSplitDeg: Float = this.kneeSplitDeg,
     ) = FreeLegPose(leftHipDeg, rightHipDeg, outwardDeg, kneeDeg, archDeg, leanDeg, twistDeg, leftArm, rightArm, position, groundHeight,
-        balance, feetDown)
+        balance, feetDown, outwardSplitDeg, kneeSplitDeg)
 
     /** [side]'s arm (-1 left, +1 right), or null with that hand on the table. */
     fun arm(side: Float): FreeArm? = if (side < 0f) leftArm else rightArm
@@ -115,18 +147,21 @@ class FreeLegPose(
         archDeg.compareTo(other.archDeg) == 0 && leanDeg.compareTo(other.leanDeg) == 0 &&
         twistDeg.compareTo(other.twistDeg) == 0 && leftArm == other.leftArm && rightArm == other.rightArm &&
         position == other.position && groundHeight.compareTo(other.groundHeight) == 0 && balance == other.balance &&
-        feetDown == other.feetDown
+        feetDown == other.feetDown && outwardSplitDeg.compareTo(other.outwardSplitDeg) == 0 &&
+        kneeSplitDeg.compareTo(other.kneeSplitDeg) == 0
 
     override fun hashCode(): Int {
         var h = ((leftHipDeg.hashCode() * 31 + rightHipDeg.hashCode()) * 31 + outwardDeg.hashCode()) * 31 + kneeDeg.hashCode()
         h = ((h * 31 + archDeg.hashCode()) * 31 + leanDeg.hashCode()) * 31 + twistDeg.hashCode()
         h = (h * 31 + (leftArm?.hashCode() ?: 0)) * 31 + (rightArm?.hashCode() ?: 0)
-        return (((h * 31 + position.hashCode()) * 31 + groundHeight.hashCode()) * 31 + (balance?.hashCode() ?: 0)) * 31 + feetDown.hashCode()
+        h = (((h * 31 + position.hashCode()) * 31 + groundHeight.hashCode()) * 31 + (balance?.hashCode() ?: 0)) * 31 + feetDown.hashCode()
+        return (h * 31 + outwardSplitDeg.hashCode()) * 31 + kneeSplitDeg.hashCode()
     }
 
     override fun toString(): String =
         "FreeLegPose(leftHipDeg=$leftHipDeg, rightHipDeg=$rightHipDeg, outwardDeg=$outwardDeg, kneeDeg=$kneeDeg, " +
-            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, position=$position, groundHeight=$groundHeight, balance=$balance, feetDown=$feetDown)"
+            "archDeg=$archDeg, leanDeg=$leanDeg, twistDeg=$twistDeg, leftArm=$leftArm, rightArm=$rightArm, position=$position, groundHeight=$groundHeight, balance=$balance, feetDown=$feetDown, " +
+            "outwardSplitDeg=$outwardSplitDeg, kneeSplitDeg=$kneeSplitDeg)"
 
     private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
 
@@ -161,9 +196,9 @@ class FreeLegPose(
     fun hipDeg(side: Float): Float = back?.innerHipDeg(this, side) ?: sliderHipDeg(side)
 
     /** The knee: from the hip, turned outward and bent toward her front by [hipDeg], [femurLength] away. */
-    internal fun knee(side: Float, hip: BlossomArmIkRig.Vec3, femurLength: Float, hipDeg: Float): BlossomArmIkRig.Vec3 {
+    internal fun knee(side: Float, hip: BlossomArmIkRig.Vec3, femurLength: Float, hipDeg: Float, outDeg: Float = outwardOf(side)): BlossomArmIkRig.Vec3 {
         val bend = rad(hipDeg)
-        val out = rad(outwardDeg)
+        val out = rad(outDeg)
         return hip + BlossomArmIkRig.Vec3(side * sin(out), -cos(out) * cos(bend), cos(out) * sin(bend)) * femurLength
     }
 
@@ -191,6 +226,8 @@ class FreeLegPose(
         const val KNEE_CLEAR = 0.35f
         /** Least clearance of the ankle above the table, along its up direction. */
         const val ANKLE_CLEAR = 0.25f
+        /** Lying on her side, the farthest the ground turns her lower leg inward (degrees outward). */
+        const val SIDE_IN_MAX = -30f
         /** The knee may bend this far (degrees) to keep the ankle clear of the table. */
         const val KNEE_LIMIT = 150f
         /** On her back with her feet down: how high each ankle joint is held above the ground. */

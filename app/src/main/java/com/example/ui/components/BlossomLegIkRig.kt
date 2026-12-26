@@ -1016,12 +1016,26 @@ internal object BlossomLegIkRig {
             val feetDown = free.feetOnGround
             val ankleRule = if (free.position.balanced) !carrying
                 else support != FreePosition.Support.KNEES_SHINS_FEET && support != FreePosition.Support.SEAT_AND_THIGHS && !feetDown
-            if (kneeRule && clear(free.knee(side, hip, femurLen, hipSlider)) < FreeLegPose.KNEE_CLEAR) {
+            // Lying on her side the ground is what her lower leg would turn out into: it turns only as far as keeps the
+            // knee and ankle clear, and its hip and knee stay as bent as they are set.
+            var out = free.outwardOf(side)
+            if (free.position == FreePosition.ON_SIDE && side < 0f) {
+                fun low(o: Float): Boolean {
+                    val k = free.knee(side, hip, femurLen, hipSlider, o)
+                    return clear(k) < FreeLegPose.KNEE_CLEAR || clear(free.ankle(side, k, SHIN_LENGTH, hipSlider, free.kneeOf(side))) < FreeLegPose.ANKLE_CLEAR
+                }
+                if (low(out)) {
+                    var lo = FreeLegPose.SIDE_IN_MAX
+                    repeat(28) { val mid = 0.5f * (lo + out); if (low(mid)) out = mid else lo = mid }
+                    out = lo
+                }
+            }
+            if (kneeRule && clear(free.knee(side, hip, femurLen, hipSlider, out)) < FreeLegPose.KNEE_CLEAR) {
                 var lo = 0f
                 var hi = hipSlider
                 repeat(28) {
                     val mid = 0.5f * (lo + hi)
-                    if (clear(free.knee(side, hip, femurLen, mid)) >= FreeLegPose.KNEE_CLEAR) lo = mid else hi = mid
+                    if (clear(free.knee(side, hip, femurLen, mid, out)) >= FreeLegPose.KNEE_CLEAR) lo = mid else hi = mid
                 }
                 freeHip = lo
             }
@@ -1040,8 +1054,8 @@ internal object BlossomLegIkRig {
                     freeHip = hi
                 }
             }
-            posedKnee = free.knee(side, hip, femurLen, freeHip)
-            freeKnee = if (carrying) free.posedKneeDeg else free.kneeDeg
+            posedKnee = free.knee(side, hip, femurLen, freeHip, out)
+            freeKnee = if (carrying) free.posedKneeDeg(side) else free.kneeOf(side)
             if (seated) {
                 // Then the knee bends until the foot rests on the floor.
                 fun ankleClear(k: Float) = clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, k))
@@ -1081,7 +1095,7 @@ internal object BlossomLegIkRig {
                 }
             }
             if (ankleRule && clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, freeKnee)) < FreeLegPose.ANKLE_CLEAR) {
-                var lo = free.kneeDeg
+                var lo = free.kneeOf(side)
                 var hi = FreeLegPose.KNEE_LIMIT
                 if (clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, hi)) < FreeLegPose.ANKLE_CLEAR) {
                     freeKnee = hi

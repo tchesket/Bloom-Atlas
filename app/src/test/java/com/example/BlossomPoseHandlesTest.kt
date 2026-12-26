@@ -1,0 +1,246 @@
+package com.example
+
+import androidx.compose.ui.geometry.Offset
+import com.example.ui.components.DynamicGlMesh
+import com.example.ui.components.FreeArm
+import com.example.ui.components.FreeLegPose
+import com.example.ui.components.FreePosition
+import com.example.ui.components.OnBackLegs
+import com.example.ui.components.PoseGrab
+import com.example.ui.components.PoseHandle
+import com.example.ui.components.PoseHandles
+import com.example.ui.components.PosePart
+import com.example.ui.components.ProjectedScreenPoint
+import com.example.ui.components.VulvaAnatomySceneMesh
+import com.example.ui.components.VulvaCamera3D
+import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.VulvaRealism
+import com.example.ui.components.hipOf
+import com.example.ui.components.withHip
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+/** Posing her by dragging: the dots sit on her, follow the finger, and turn only that limb within its limits. */
+class BlossomPoseHandlesTest {
+    private val aspect = 0.86f
+    private val onBack = APP_DEFAULTS.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true))
+    private val sides = listOf(-1f, 1f)
+    private val positions = listOf(FreePosition.ALL_FOURS, FreePosition.KNEELING_UP, FreePosition.STANDING, FreePosition.SITTING, FreePosition.ON_SIDE)
+
+    private fun free(p: FreeLegPose) = APP_DEFAULTS.copy(
+        vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true, freePose = true), allFoursMode = true, freeLegPose = p)
+
+    /** [p] with its ground measured, as after a drawn frame. */
+    private fun measured(p: FreeLegPose, scene: VulvaAnatomySceneMesh = VulvaAnatomySceneMesh()): VulvaDeformationState {
+        val s = free(p)
+        scene.update(s, includeLithotomyBody = true)
+        return PoseHandles.grounded(s, null)
+    }
+
+    /** Each position as it starts, measured once. */
+    private val starts by lazy { positions.associateWith { measured(it.start()) } }
+
+    private fun camera(s: VulvaDeformationState, yaw: Float, pitch: Float = 12f) = VulvaCamera3D(yawDeg = yaw, pitchDeg = pitch,
+        zoom = 0.2f, targetY = if (s.allFoursMode) 0.6f else -0.6f, targetZ = -0.3f, allFours = s.allFoursMode,
+        ground = if (s.allFoursMode) FreeLegPose.of(s)?.position?.groundAt(0f)?.takeIf { s.freeLegPose.position != FreePosition.ALL_FOURS } else null)
+
+    private fun at(h: PoseHandle, s: VulvaDeformationState, cam: VulvaCamera3D) = PoseHandles.screen(h, s, cam, aspect)!!.let { Offset(it.x, it.y) }
+    private fun apart(a: Offset, b: Offset) = hypot((a.x - b.x) * aspect, a.y - b.y)
+
+    /** [h] dragged from where it is to [to] in [n] finger moves. */
+    private fun drag(h: PoseHandle, s0: VulvaDeformationState, cam: VulvaCamera3D, to: Offset, n: Int = 10): VulvaDeformationState {
+        var s = s0
+        val from = at(h, s0, cam)
+        val grab = PoseGrab(h, s0)
+        for (i in 1..n) {
+            grab.aim(s, cam, aspect, from + (to - from) * (i / n.toFloat()))
+            s = grab.approach(s, 20f)
+        }
+        // The finger rests: a limb still swinging gets there.
+        repeat(20) { if (!grab.arrived) s = grab.approach(s, 20f) }
+        return s
+    }
+
+    @Test
+    fun everyDotSitsOnHerSkinAsDrawn() {
+        val report = StringBuilder()
+        var ok = true
+        fun check(name: String, s: VulvaDeformationState, skin: (Int, FloatArray) -> Unit, n: Int, parts: List<PosePart>) {
+            val q = FloatArray(3)
+            for (h in PoseHandles.available(s, alpha = true)) {
+                if (h.part !in parts) continue
+                val p = PoseHandles.point(h, s)
+                var best = Float.MAX_VALUE
+                for (i in 0 until n) {
+                    skin(i, q)
+                    val d = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2])
+                    if (d < best) best = d
+                }
+                // A limb's bone is within its radius of its skin.
+                val limit = if (h.part == PosePart.KNEE) 0.62f else 0.45f
+                report.append("$name $h %.2f\n".format(sqrt(best)))
+                if (sqrt(best) > limit) ok = false
+            }
+        }
+        for (pos in positions) {
+            val scene = VulvaAnatomySceneMesh()
+            for (p in listOf(pos.start(), pos.start().copy(archDeg = 12f, leanDeg = 8f).withHip(1f, pos.hipMin + 40f).withOutward(1f, 28f))) {
+                val s = measured(p, scene)
+                val drawn = scene.freeSupport.drawn
+                drawn.refresh(FreeLegPose.of(s)!!)
+                check("$pos", s, { i, q -> for (c in 0..2) q[c] = drawn.points[3 * i + c] }, scene.blossomBodyMesh.vertexCount,
+                    listOf(PosePart.KNEE, PosePart.FOOT, PosePart.BACK))
+            }
+        }
+        for (s in listOf(onBack, onBack.copy(leftLegSpread = 0.6f, rightLegExtend = 0.8f), onBack.copy(frogLegs = 1f))) {
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(s, includeLithotomyBody = true)
+            val b = scene.blossomBodyMesh.vertexBuffer
+            check("on back", s, { i, q -> for (c in 0..2) q[c] = b.get(i * DynamicGlMesh.FLOATS_PER_VERTEX + c) }, scene.blossomBodyMesh.vertexCount,
+                listOf(PosePart.KNEE, PosePart.FOOT))
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    /** Somewhere [h]'s own joints can take it from [s]: the same pose with them turned a good way. */
+    private fun elsewhere(h: PoseHandle, s: VulvaDeformationState): VulvaDeformationState {
+        val p = s.freeLegPose
+        val a = h.side
+        if (!s.allFoursMode) return if (a < 0f) s.copy(leftLegSpread = s.leftLegSpread + 0.35f, leftLegExtend = 0.45f)
+            else s.copy(rightLegSpread = s.rightLegSpread + 0.35f, rightLegExtend = 0.45f)
+        // On her side the lower leg lies on the ground: it turns no further out.
+        val lower = p.position == FreePosition.ON_SIDE && a < 0f
+        val hip = if (p.hipOf(a) - 25f < p.position.hipMin) p.hipOf(a) + 25f else p.hipOf(a) - 25f
+        val next = when (h.part) {
+            PosePart.KNEE -> p.withHip(a, hip).withOutward(a, p.outwardOf(a) + if (lower) 0f else 14f)
+            PosePart.FOOT -> p.withHip(a, hip).withOutward(a, p.outwardOf(a) + if (lower) 0f else 8f).withKnee(a, if (p.kneeOf(a) > 45f) p.kneeOf(a) - 30f else p.kneeOf(a) + 30f)
+            PosePart.HAND -> FreeArm(80f, 35f, 60f).let { if (a < 0f) p.copy(leftArm = it) else p.copy(rightArm = it) }
+            PosePart.BACK -> p.copy(archDeg = p.archDeg - 15f, leanDeg = 10f)
+        }
+        return s.copy(freeLegPose = next)
+    }
+
+    @Test
+    fun aDotFollowsTheFingerInEveryPositionFromEverySide() {
+        val report = StringBuilder()
+        var ok = true
+        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack)
+        for ((name, s) in states) for (yaw in listOf(0f, 40f, 90f, 180f)) for (h in PoseHandles.available(s, alpha = true)) {
+            val cam = camera(s, yaw)
+            val goal = at(h, elsewhere(h, s), cam)
+            val got = drag(h, s, cam, goal)
+            val left = apart(at(h, got, cam), goal)
+            val way = apart(at(h, s, cam), goal)
+            // 0.02 of the screen's height is less than a dot's own radius.
+            if (left > maxOf(0.02f, 0.06f * way)) { ok = false; report.append("$name yaw $yaw $h: %.3f left of %.3f\n".format(left, way)) }
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    @Test
+    fun onlyTheLimbHeldMoves() {
+        for (pos in positions) for (part in listOf(PosePart.KNEE, PosePart.FOOT, PosePart.HAND)) for (a in sides) {
+            val h = PoseHandle(part, a)
+            val s = starts.getValue(pos)
+            val p = s.freeLegPose
+            val cam = camera(s, 40f)
+            val q = drag(h, s, cam, at(h, elsewhere(h, s), cam)).freeLegPose
+            assertEquals("$pos $h other hip", p.hipOf(-a), q.hipOf(-a), 0f)
+            assertEquals("$pos $h other outward", p.outwardOf(-a), q.outwardOf(-a), 1e-3f)
+            assertEquals("$pos $h other knee", p.kneeOf(-a), q.kneeOf(-a), 1e-3f)
+            assertEquals("$pos $h other arm", p.arm(-a), q.arm(-a))
+            if (part == PosePart.HAND) assertEquals(p.withoutArms, q.withoutArms) else assertEquals(p.arm(a), q.arm(a))
+            assertEquals(p.archDeg, q.archDeg, 0f)
+        }
+        val cam = camera(onBack, 0f)
+        val h = PoseHandle(PosePart.FOOT, 1f)
+        val s = drag(h, onBack, cam, at(h, elsewhere(h, onBack), cam))
+        assertEquals(onBack.leftLegSpread, s.leftLegSpread, 0f)
+        assertEquals(onBack.leftLegExtend, s.leftLegExtend, 0f)
+    }
+
+    @Test
+    fun draggedFarAwayEveryJointStaysInRangeAndTheDotComesBackToTheFinger() {
+        val report = StringBuilder()
+        var ok = true
+        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack)
+        for ((name, s) in states) for (yaw in listOf(0f, 60f)) for (h in PoseHandles.available(s, alpha = true)) {
+            val cam = camera(s, yaw)
+            // A free arm does not reach her planted hand exactly: its nearest place is where it can come back to.
+            val home = at(h, if (h.part == PosePart.HAND && s.freeLegPose.arm(h.side) == null)
+                s.copy(freeLegPose = PoseHandles.armFromTable(h.side, s).let { if (h.side < 0f) s.freeLegPose.copy(leftArm = it) else s.freeLegPose.copy(rightArm = it) })
+                else s, cam)
+            for (far in listOf(Offset(3f, 0.5f), Offset(-3f, 0.5f), Offset(0.5f, 3f), Offset(0.5f, -3f))) {
+                val out = drag(h, s, cam, far)
+                val p = out.freeLegPose
+                for (a in sides) {
+                    assertTrue("$name $h hip ${p.hipOf(a)}", p.hipOf(a) in p.position.hipMin..p.position.hipMax)
+                    assertTrue("$name $h outward ${p.outwardOf(a)}", p.outwardOf(a) in FreeLegPose.OUTWARD_MIN..FreeLegPose.OUTWARD_MAX)
+                    assertTrue("$name $h knee ${p.kneeOf(a)}", p.kneeOf(a) in 0f..FreeLegPose.KNEE_MAX)
+                }
+                assertTrue(out.leftLegExtend in 0f..1f && out.rightLegExtend in 0f..1f && out.frogLegs in 0f..1f)
+                assertTrue(out.leftLegSpread in OnBackLegs.APART_MIN..1f && out.rightLegSpread in OnBackLegs.APART_MIN..1f)
+                val back = drag(h, out, cam, home, n = 16)
+                val left = apart(at(h, back, cam), home)
+                if (!(left < 0.03f)) { ok = false; report.append("$name yaw $yaw $h from $far: %.3f from the finger\n".format(left)) }
+            }
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    /** Lying on her side, a degree of turn carries her lower leg 8 cm along the floor: it still goes over in steps. */
+    @Test
+    fun aLimbNeverLeapsBetweenTwoFrames() {
+        val report = StringBuilder()
+        var ok = true
+        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack)
+        for ((name, s0) in states) for (h in PoseHandles.available(s0, alpha = true)) for (to in listOf(Offset(1.2f, 0.5f), Offset(0.4f, -0.3f))) {
+            val cam = camera(s0, 60f)
+            val grab = PoseGrab(h, s0)
+            var s = grab.approach(s0, 0f)
+            var p = PoseHandles.point(h, s)
+            val deg = 7f
+            grab.aim(s, cam, aspect, to)
+            for (frame in 1..40) {
+                s = grab.approach(s, deg)
+                val q = PoseHandles.point(h, s)
+                val d = sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]))
+                if (d > 1.3f) { ok = false; report.append("$name $h to $to frame $frame: %.2f\n".format(d)) }
+                p = q
+            }
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    @Test
+    fun aFingerTakesTheNearestDotAndOfTwoTogetherTheOneInFront() {
+        val front = PoseHandle(PosePart.KNEE, 1f) to ProjectedScreenPoint(0.50f, 0.50f, depth = 8f)
+        val behind = PoseHandle(PosePart.KNEE, -1f) to ProjectedScreenPoint(0.52f, 0.50f, depth = 11f)
+        val foot = PoseHandle(PosePart.FOOT, 1f) to ProjectedScreenPoint(0.60f, 0.60f, depth = 9f)
+        val dots = listOf(behind, front, foot)
+        fun hit(x: Float, y: Float) = PoseHandles.hit(dots, x, y, 1000f, 1000f, reachPx = 90f)
+        assertEquals("on top of each other, the one in front", front.first, hit(520f, 500f))
+        assertEquals(foot.first, hit(600f, 610f))
+        val apart = listOf(behind.first to behind.second.copy(x = 0.44f), front)
+        assertEquals("beside each other, the one under the finger", behind.first, PoseHandles.hit(apart, 440f, 500f, 1000f, 1000f, 90f))
+        assertEquals(null, hit(100f, 100f))
+    }
+
+    @Test
+    fun theOtherSideTakesTheSameLimb() {
+        val p = FreeLegPose().withHip(1f, 30f).withOutward(1f, 25f).withKnee(1f, 40f)
+        val m = PoseHandles.mirrored(PoseHandle(PosePart.KNEE, 1f), free(p)).freeLegPose
+        for (a in sides) {
+            assertEquals(30f, m.hipOf(a), 1e-3f); assertEquals(25f, m.outwardOf(a), 1e-3f); assertEquals(40f, m.kneeOf(a), 1e-3f)
+        }
+        val arms = PoseHandles.mirrored(PoseHandle(PosePart.HAND, -1f), free(p.copy(leftArm = FreeArm(50f, 30f, 20f, 10f, 40f)))).freeLegPose
+        assertEquals(FreeArm(50f, 30f, 20f, 10f, -40f), arms.arm(1f))
+        assertEquals("her legs stay", p.hipOf(-1f), arms.hipOf(-1f), 0f)
+        val b = PoseHandles.mirrored(PoseHandle(PosePart.FOOT, -1f), onBack.copy(leftLegSpread = 0.5f, leftLegExtend = 0.7f))
+        assertEquals(0.5f, b.rightLegSpread, 0f)
+        assertEquals(0.7f, b.rightLegExtend, 0f)
+    }
+}
