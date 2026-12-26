@@ -230,10 +230,29 @@ class BlossomSkinDetailShaderTest {
             "vec2 d = p.yz - uBackTip.yz;",
             "p.yz = uBackTip.yz + vec2(c * d.x - s * d.y, s * d.x + c * d.y);",
             "n = normalize(vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z));",
-            "if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);\n                if (uBackTip.w > 0.5) freeBack(pos, nrm);"
+            "if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);\n                if (uNeck.w > 0.5) freeNeck(pos, nrm);\n                if (uBackTip.w > 0.5) freeBack(pos, nrm);"
         )
         for (l in lines) assertTrue(l, vs.contains(l))
         assertTrue(vs.indexOf("if (uBackTip.w > 0.5) freeBack(pos, nrm);") < vs.indexOf("supportBend(p,n,vec2(1.5,0.2)"))
+    }
+
+    @Test
+    fun aFreePosesNeckTurnsHerHeadAsTheCpuDoes() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        // FreeNeck.draw, line for line, and its normals; before the lower back bends, off (mode 0) unless she lies.
+        val lines = listOf(
+            "uniform vec4 uNeck;",
+            "float t = clamp((p.y - 4.65) / 0.85, 0.0, 1.0);",
+            "if (uNeck.w < 1.5) a *= 1.0 - smoothstep(0.55, 0.85, abs(aBodyBindHole.x * 0.64));",
+            "vec3 k = vec3(uNeck.x, 0.0, uNeck.y);",
+            "vec3 v = p - vec3(0.0, 5.0, -0.99);",
+            "vec3 u = a * (6.0 * t * (1.0 - t) / 0.85) * cross(k, v);",
+            "n.y -= dot(u, n) / (1.0 + u.y);",
+            "a *= t * t * (3.0 - 2.0 * t);",
+            "p = vec3(0.0, 5.0, -0.99) + v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);",
+            "n = normalize(n * c + cross(k, n) * s + k * dot(k, n) * (1.0 - c));"
+        )
+        for (l in lines) assertTrue(l, vs.contains(l))
     }
 
     @Test
