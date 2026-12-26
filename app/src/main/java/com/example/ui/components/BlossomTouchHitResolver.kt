@@ -705,6 +705,8 @@ internal object BlossomTouchHitResolver {
             headPitch = deform.headPitch,
             headRollOffset = deform.headRollOffset
         )
+        // A free pose lying down lets her head down onto the ground ([FreeNeck]).
+        FreeLegPose.of(deform)?.neck?.draw(mouthChinWorld[0], mouthChinWorld[1], mouthChinWorld[2], 0f, mouthChinWorld)
         val p = projector.projectUnclamped(mouthChinWorld[0], mouthChinWorld[1], mouthChinWorld[2], headRigid = 1f) ?: return false
         if (p.x !in -0.15f..1.15f || p.y !in -0.15f..1.15f) return false
         val rx = (projector.projectRadiusX(0.32f, p.depth) + 0.018f).coerceIn(0.030f, 0.24f)

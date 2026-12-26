@@ -82,6 +82,9 @@ class FreeLegPose(
     /** Her lower back for this pose, or null with all three sliders at 0. */
     internal val back: FreeBack? by lazy { FreeBack.of(this) }
 
+    /** Lying, her neck bent so her head rests on the ground ([FreeNeck]), or null with her head in line with her back. */
+    internal val neck: FreeNeck? by lazy { FreeNeck.of(this) }
+
     fun copy(
         leftHipDeg: Float = this.leftHipDeg,
         rightHipDeg: Float = this.rightHipDeg,

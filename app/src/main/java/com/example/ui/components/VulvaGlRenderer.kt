@@ -253,6 +253,7 @@ class VulvaGlTextureView(
         val uFreePoseLoc = GLES20.glGetUniformLocation(programId, "uFreePose")
         val uBackAxisLoc = GLES20.glGetUniformLocation(programId, "uBackAxis")
         val uBackTipLoc = GLES20.glGetUniformLocation(programId, "uBackTip")
+        val uNeckLoc = GLES20.glGetUniformLocation(programId, "uNeck")
         val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
         val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
@@ -1736,6 +1737,7 @@ class VulvaGlTextureView(
         var lastOnBackTilt = -1
         var lastJoint = -1
         var lastBackMode = -1
+        var lastNeckMode = -1
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
@@ -1772,6 +1774,7 @@ class VulvaGlTextureView(
             lastOnBackTilt = -1
             lastJoint = -1
             lastBackMode = -1
+            lastNeckMode = -1
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
@@ -1872,7 +1875,10 @@ class VulvaGlTextureView(
         // Sitting up, whatever reaches above her hips is drawn bent up with her, off its unposed bounds.
         val sitUpOn = legsMode && SitUpBend.angle(currentDeform) > 0f
         // A free pose's lower back ([FreeBack]) bends and tips her: every mesh of hers, off its unposed bounds.
-        val freeBack = if (legsMode) FreeLegPose.of(currentDeform)?.back else null
+        val drawnPose = if (legsMode) FreeLegPose.of(currentDeform) else null
+        val freeBack = drawnPose?.back
+        // Lying down, its neck ([FreeNeck]) lets her head down onto the ground.
+        val freeNeck = drawnPose?.neck
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
@@ -1929,8 +1935,18 @@ class VulvaGlTextureView(
                     glMesh === mesh.examCushionMesh -> 0
                     else -> 3
                 }
+                // Its neck: 1 her body (not past her shoulders), 2 her head, face and hair; not her hands or what is no
+                // part of her.
+                val neckMode = when {
+                    freeNeck == null -> 0
+                    glMesh === mesh.blossomBodyMesh -> 1
+                    glMesh === mesh.blossomPalmsMesh || glMesh === mesh.blossomHandsMesh || materialType == 4f -> 0
+                    glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.vaginalCanalMesh || glMesh === mesh.examCushionMesh -> 0
+                    materialType == 1f || materialType == 8f || materialType in 10f..13f -> 0
+                    else -> 2
+                }
                 // A deformed mesh can extend beyond its unposed bounding box.
-                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && backMode == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
+                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && backMode == 0 && neckMode == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
                     !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)
                 ) {
                     continue
@@ -1974,6 +1990,10 @@ class VulvaGlTextureView(
                 if (h.uBackTipLoc >= 0 && lastBackMode != backMode) {
                     GLES20.glUniform4f(h.uBackTipLoc, freeBack?.settle ?: 0f, FreeBack.SH_Y, FreeBack.SH_Z, backMode.toFloat())
                     lastBackMode = backMode
+                }
+                if (h.uNeckLoc >= 0 && lastNeckMode != neckMode) {
+                    GLES20.glUniform4f(h.uNeckLoc, freeNeck?.nx ?: 1f, freeNeck?.nz ?: 0f, freeNeck?.angle ?: 0f, neckMode.toFloat())
+                    lastNeckMode = neckMode
                 }
                 if (h.uJointLoc >= 0 && lastJoint != joint) {
                     GLES20.glUniform4f(h.uJointLoc, PelvisJoint.ANGLE, PelvisJoint.PIVOT_Y, PelvisJoint.PIVOT_Z,
@@ -3670,6 +3690,8 @@ class VulvaGlTextureView(
             uniform float uFreePose;
             uniform vec4 uBackAxis;
             uniform vec4 uBackTip;
+            // Beta Lab free pose neck (FreeNeck): the bend's axis (x, z) and angle, mode (1 her body, 2 her head).
+            uniform vec4 uNeck;
             // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
             uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
@@ -4169,6 +4191,23 @@ class VulvaGlTextureView(
                 p += w * d;
             }
 
+            // Beta Lab free pose neck (FreeNeck mirrors this): lying down, her head turns about the base of her neck
+            // (y 5.0, z -0.99) toward the ground, the turn growing up her neck (drawn y 4.65 to 5.5) and, on her
+            // body's skin, ending at her shoulders (rest x 0.55 to 0.85).
+            void freeNeck(inout vec3 p, inout vec3 n) {
+                float t = clamp((p.y - 4.65) / 0.85, 0.0, 1.0);
+                float a = uNeck.z;
+                if (uNeck.w < 1.5) a *= 1.0 - smoothstep(0.55, 0.85, abs(aBodyBindHole.x * 0.64));
+                vec3 k = vec3(uNeck.x, 0.0, uNeck.y);
+                vec3 v = p - vec3(0.0, 5.0, -0.99);
+                vec3 u = a * (6.0 * t * (1.0 - t) / 0.85) * cross(k, v);
+                n.y -= dot(u, n) / (1.0 + u.y);
+                a *= t * t * (3.0 - 2.0 * t);
+                float c = cos(a), s = sin(a);
+                p = vec3(0.0, 5.0, -0.99) + v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+                n = normalize(n * c + cross(k, n) * s + k * dot(k, n) * (1.0 - c));
+            }
+
             // Beta Lab free pose lower back (FreeBack mirrors this): her spine bends from her waist (rest y 1.08) to her
             // chest (3.0) about uBackAxis.xyz by uBackAxis.w in all, the bend fading toward her chest, her pelvis below
             // it turning as one piece; then her whole body tips about her shoulders by uBackTip.x. uBackTip.w: 1 her
@@ -4373,6 +4412,7 @@ class VulvaGlTextureView(
                 }
                 if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
                 if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);
+                if (uNeck.w > 0.5) freeNeck(pos, nrm);
                 if (uBackTip.w > 0.5) freeBack(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);

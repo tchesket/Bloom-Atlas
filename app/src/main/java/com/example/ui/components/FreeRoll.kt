@@ -27,8 +27,8 @@ internal object FreeRoll {
     private const val ROUNDS = 100
 
     /** Her head for the balance: an ellipsoid at rest (0, 6.55, -0.75), radii 0.75 / 1.05 / 0.95. */
-    private val HEAD = floatArrayOf(0f, 6.55f, -0.75f)
-    private val HEAD_R = floatArrayOf(0.75f, 1.05f, 0.95f)
+    val HEAD = floatArrayOf(0f, 6.55f, -0.75f)
+    val HEAD_R = floatArrayOf(0.75f, 1.05f, 0.95f)
 
     /** What she rests on, apart from her skin: her head ellipsoid's axes (scaled) and centre, and her shoulder joints. */
     class Extras(val headCentre: Vec3, val headAxes: Array<Vec3>, val shoulders: Array<Vec3>)

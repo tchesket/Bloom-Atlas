@@ -61,6 +61,7 @@ internal class FreeSupport(
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val b = body.vertexBuffer
         val p = PelvisJoint.freePose(b.get(v * st), b.get(v * st + 1), b.get(v * st + 2), restX(v), restY(v), restZ(v), free.blend)
+        free.neck?.draw(p[0], p[1], p[2], restX(v), p)
         val back = free.back
         if (back != null) back.draw(p[0], p[1], p[2], FreeBack.MODE_BODY, restX(v), restY(v), out) else p.copyInto(out)
     }
