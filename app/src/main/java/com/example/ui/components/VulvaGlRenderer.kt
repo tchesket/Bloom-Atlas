@@ -3856,8 +3856,9 @@ class VulvaGlTextureView(
                 vec4 reach = afProduct(afProduct(side, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -1.9, -1.0));
                 if (!mattress) {
                     // A free pose's own fade (PelvisJoint.reach, free): the inner thigh wall hands over wider and
-                    // further forward and the turn reaches further down her thighs, read in 16 steps.
-                    vec4 freeSide = afProduct(one - afWindow(X, 0.50, 1.10),
+                    // further forward, the turn reaches further down her thighs and out to her sides, and its table
+                    // share is spread out across her cheeks, read in 16 steps.
+                    vec4 freeSide = afProduct(one - afWindow(X, 0.50, 1.40),
                                               one - afProduct(afProduct(afWindow(X, 0.35, 0.95), afWindow(Z, 0.10, 1.20)),
                                                               one - afWindow(Y, 0.6, 1.6)));
                     reach = afProduct(afProduct(freeSide, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -2.4, -1.0));
@@ -3879,7 +3880,7 @@ class VulvaGlTextureView(
                         vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);
                         vec4 ca = vec4(cos(a.x), -sin(a.x)*a.yzw);
                         vec4 zk = afValue(pivot.y) + afProduct(sa, ry) + afProduct(ca, rz);
-                        a += (0.0625*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));
+                        a += (0.0625*th) * afProduct(reach, afWindow(zk, -1.60, -0.40));
                     }
                 }
                 if (a.x <= 0.0) return;
@@ -4422,8 +4423,9 @@ class VulvaGlTextureView(
                         else alignPelvis(pos, nrm);
                         float freeTilt = vTiltA;
                         vTiltA = 0.0;
-                        // At the whole blend the turned end has no weight: left out, she is exactly the all-fours shape.
-                        if (uJoint.w > 0.5 && freeW < 1.0) turnJoint(pb, nb, false);
+                        // At the whole blend the turned end has no weight (nor where her knees fade the blend out): left
+                        // out, she is exactly the all-fours shape.
+                        if (uJoint.w > 0.5 && uFreePose < 1.0 && freeW < 1.0) turnJoint(pb, nb, false);
                         pos = mix(pb, pos, freeW);
                         nrm = normalize(mix(nb, nrm, freeW));
                         vTiltA = mix(vTiltA, freeTilt, freeW);

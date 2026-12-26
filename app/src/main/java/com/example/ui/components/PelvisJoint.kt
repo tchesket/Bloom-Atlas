@@ -76,6 +76,10 @@ internal object PelvisJoint {
     const val FREE_THIGH_Z_FULL = 1.20f
     const val FREE_FEET_NONE = -2.4f
     const val FREE_PATH_STEPS = 16
+    // With no table the turn still stops across the middle of her cheeks: spread out there, and wider at her sides.
+    const val FREE_X_NONE = 1.40f
+    const val FREE_TABLE_NONE = -1.60f
+    const val FREE_TABLE_FULL = -0.40f
 
     private val cosA = cos(ANGLE)
     private val sinA = sin(ANGLE)
@@ -94,9 +98,10 @@ internal object PelvisJoint {
         val thighZNone = if (free) FREE_THIGH_Z_NONE else THIGH_Z_NONE
         val thighZFull = if (free) FREE_THIGH_Z_FULL else THIGH_Z_FULL
         val feetNone = if (free) FREE_FEET_NONE else FEET_NONE
+        val xNone = if (free) FREE_X_NONE else X_NONE
         val thigh = ramp(abs(x), THIGH_X_NONE, thighXFull) * ramp(z, thighZNone, thighZFull) *
             (1f - ramp(y, THIGH_UP_FULL, THIGH_UP_NONE))
-        return (1f - ramp(abs(x), X_FULL, X_NONE)) * (1f - thigh) * (1f - ramp(y, HEAD_FULL, HEAD_NONE)) *
+        return (1f - ramp(abs(x), X_FULL, xNone)) * (1f - thigh) * (1f - ramp(y, HEAD_FULL, HEAD_NONE)) *
             ramp(y, feetNone, FEET_FULL)
     }
 
@@ -110,10 +115,12 @@ internal object PelvisJoint {
         val reach = reach(x, y, z, free)
         if (reach <= 0f) return 0f
         val steps = if (free) FREE_PATH_STEPS else PATH_STEPS
+        val tableNone = if (free) FREE_TABLE_NONE else TABLE_NONE
+        val tableFull = if (free) FREE_TABLE_FULL else TABLE_FULL
         var a = 0f
         repeat(steps) {
             val zz = PIVOT_Z + sin(a) * (py - PIVOT_Y) + cos(a) * (pz - PIVOT_Z)
-            a += ANGLE / steps * reach * ramp(zz, TABLE_NONE, TABLE_FULL)
+            a += ANGLE / steps * reach * ramp(zz, tableNone, tableFull)
         }
         return a
     }
@@ -229,7 +236,9 @@ internal object PelvisJoint {
      * body. The vertex shader mirrors this.
      */
     fun freePose(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float, u: Float): FloatArray {
-        val a = turned(x, y, z, bx, by, bz)
+        // At the whole blend the turned end is left out, as the shader leaves it: exactly the all-fours shape, also
+        // where her knees fade the blend out.
+        val a = if (u >= 1f) floatArrayOf(x, y, z) else turned(x, y, z, bx, by, bz)
         val b = allFoursTrunk(x, y, z, bx, by, bz, 0f, 0f)
         // Not below her knees (rest y -2.9 to -2.2): the trunk shape picks skin by where it is drawn, so with a knee
         // bent it would take her shins and feet too.

@@ -149,16 +149,21 @@ class BlossomSkinDetailShaderTest {
         assertEquals(-1.20f, PelvisJoint.TABLE_NONE)
         assertEquals(-0.70f, PelvisJoint.TABLE_FULL)
         // A free pose's own fade (PelvisJoint.reach and angle, free): the inner thigh wall and her thighs hand the turn
-        // over more gently, its table share read in 16 steps; on her back the values above stay.
+        // over more gently, it reaches further out to her sides, and its table share is spread out across her cheeks,
+        // read in 16 steps; on her back the values above stay.
         assertTrue(vs.contains("one - afProduct(afProduct(afWindow(X, 0.35, 0.95), afWindow(Z, 0.10, 1.20)),"))
         assertTrue(vs.contains("reach = afProduct(afProduct(freeSide, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -2.4, -1.0));"))
         assertTrue(vs.contains("for (int k = 0; k < 16; k++) {"))
-        assertTrue(vs.contains("a += (0.0625*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));"))
+        assertTrue(vs.contains("vec4 freeSide = afProduct(one - afWindow(X, 0.50, 1.40),"))
+        assertTrue(vs.contains("a += (0.0625*th) * afProduct(reach, afWindow(zk, -1.60, -0.40));"))
         assertEquals(0.95f, PelvisJoint.FREE_THIGH_X_FULL)
         assertEquals(0.10f, PelvisJoint.FREE_THIGH_Z_NONE)
         assertEquals(1.20f, PelvisJoint.FREE_THIGH_Z_FULL)
         assertEquals(-2.4f, PelvisJoint.FREE_FEET_NONE)
         assertEquals(16, PelvisJoint.FREE_PATH_STEPS)
+        assertEquals(1.40f, PelvisJoint.FREE_X_NONE)
+        assertEquals(-1.60f, PelvisJoint.FREE_TABLE_NONE)
+        assertEquals(-0.40f, PelvisJoint.FREE_TABLE_FULL)
         // Nothing turns down through the table top.
         assertTrue(vs.contains("float floorZ = min(p.z, -1.14);"))
         assertEquals(-1.14f, BlossomBodyBuilder.MATTRESS_TOP_Z)
@@ -197,14 +202,14 @@ class BlossomSkinDetailShaderTest {
         // the normals and the shading tilt the same way, the tilt from the joint's turn.
         assertTrue(vs.contains("uniform float uFreePose;"))
         assertTrue(vs.contains("if (uFreePose >= 0.0) {"))
-        assertTrue(vs.contains("if (uJoint.w > 0.5 && freeW < 1.0) turnJoint(pb, nb, false);"))
+        assertTrue(vs.contains("if (uJoint.w > 0.5 && uFreePose < 1.0 && freeW < 1.0) turnJoint(pb, nb, false);"))
         assertTrue(vs.contains("vTiltA = mix(vTiltA, freeTilt, freeW);"))
         // Its tilt is the skin's local turn, as the all-fours end's (the whole angle over her pelvis).
         assertTrue(vs.contains("if (!mattress) vTiltA = atan(pz.z - py.w, py.z + pz.w);"))
         assertTrue(vs.contains("if (mattress && pz.x < floorZ) pz = onTable ? afValue(-1.14) : vec4(floorZ, 0.0, 0.0, 1.0);"))
         assertTrue(vs.contains("void turnPelvisJoint(inout vec3 p, inout vec3 n) {\n                turnJoint(p, n, true);"))
         // The all-fours end is taken from the point as drawn, before the turn: the turn comes after it.
-        assertTrue(vs.indexOf("if (uJoint.w > 0.5 && freeW < 1.0) turnJoint(pb, nb, false);") >
+        assertTrue(vs.indexOf("if (uJoint.w > 0.5 && uFreePose < 1.0 && freeW < 1.0) turnJoint(pb, nb, false);") >
             vs.indexOf("if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);\n                        else alignPelvis(pos, nrm);"))
         // Not below her knees: the blend fades out from rest y -2.2 to -2.9 (PelvisJoint.freePose).
         assertTrue(vs.contains("float freeW = uFreePose * smoothstep(-2.9, -2.2, freeRestY);"))
