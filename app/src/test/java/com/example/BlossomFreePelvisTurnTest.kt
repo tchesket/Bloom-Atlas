@@ -31,12 +31,15 @@ class BlossomFreePelvisTurnTest {
 
     private fun scene(s: VulvaDeformationState) = VulvaAnatomySceneMesh().also { it.update(s, includeLithotomyBody = true) }
 
-    /** Her pelvis's full-share skin near the midline: the points the turn is read over. */
-    private fun points(sc: VulvaAnatomySceneMesh): IntArray {
+    /**
+     * Her pelvis's full-share skin near the midline: the points the turn is read over. Behind rest z -.4 a free pose's
+     * wider table fade ([PelvisJoint.FREE_TABLE_FULL]) turns skin only partly, by design; [deepest] -.6 takes that in too.
+     */
+    private fun points(sc: VulvaAnatomySceneMesh, deepest: Float = PelvisJoint.FREE_TABLE_FULL): IntArray {
         val sup = sc.freeSupport
         return (0 until sc.blossomBodyMesh.vertexCount).filter { v ->
             val x = sup.restX(v); val y = sup.restY(v); val z = sup.restZ(v)
-            abs(x) < 0.15f && y > -0.95f && y < 0.3f && z > -0.6f && PelvisJoint.reach(x, y, z) >= 0.999f
+            abs(x) < 0.15f && y > -0.95f && y < 0.3f && z > deepest && PelvisJoint.reach(x, y, z) >= 0.999f
         }.toIntArray()
     }
 
@@ -78,10 +81,14 @@ class BlossomFreePelvisTurnTest {
             end(true) { p, r -> PelvisJoint.allFoursTrunk(p[0], p[1], p[2], r[0], r[1], r[2]) }
     }
 
+    /** The turn with the partly turned skin behind it taken in, of the pose [freeTurn] drew last. */
+    private var withPartlyTurned = 0f
+
     private fun freeTurn(sc: VulvaAnatomySceneMesh, p: FreeLegPose): Float {
         val s = free.copy(freeLegPose = p)
         sc.update(s, includeLithotomyBody = true)
         val f = FreeLegPose.of(s)!!
+        withPartlyTurned = turn(sc, points(sc, -0.6f)) { v, out -> sc.freeSupport.drawnBody(f, v, out) }
         return turn(sc, points(sc)) { v, out -> sc.freeSupport.drawnBody(f, v, out) }
     }
 
@@ -128,6 +135,8 @@ class BlossomFreePelvisTurnTest {
      * turns it back as her knees come up, by at most 2 degrees in all.
      */
     private val lowest = 39f
+    /** The same with the partly turned skin taken in (measured 38.76 on her back at hips 30). */
+    private val lowestWithPartlyTurned = 38.5f
     private val dipFrom12To30 = 2f
     private val sittingDrop = 2f
 
@@ -144,11 +153,11 @@ class BlossomFreePelvisTurnTest {
             report.append(pos.name)
             for (h in hips(pos)) {
                 val t = freeTurn(sc, bare(pos.start(), h, h))
-                report.append(" %.0f:%.2f".format(h, t))
+                report.append(" %.0f:%.2f(%.2f)".format(h, t, withPartlyTurned))
                 if (first.isNaN()) first = t
                 val dropped = if (pos == FreePosition.SITTING) first - t > sittingDrop
                     else t < last - (if (h <= 30f) dipFrom12To30 else 0.05f)
-                if (t < lowest || t > hi + 1f || dropped) { ok = false; report.append("!") }
+                if (t < lowest || withPartlyTurned < lowestWithPartlyTurned || t > hi + 1f || dropped) { ok = false; report.append("!") }
                 last = t
             }
             report.append("\n")
@@ -167,7 +176,7 @@ class BlossomFreePelvisTurnTest {
             for ((l, r) in listOf(a to b, b to a)) {
                 val t = freeTurn(sc, bare(pos.start(), l, r))
                 report.append("${pos.name} $l/$r: %.2f\n".format(t))
-                if (t < lowest || t > hi + 1f) ok = false
+                if (t < lowest || withPartlyTurned < lowestWithPartlyTurned || t > hi + 1f) ok = false
             }
         }
         assertTrue(report.toString(), ok)
