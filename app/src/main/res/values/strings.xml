@@ -66,6 +66,8 @@
     <string name="settings_studio_heading">3D Studio &amp; Beta Lab</string>
     <string name="settings_show_extra_beta_title">Show Extra Beta Options</string>
     <string name="settings_show_extra_beta_desc">Reveals all beta tabs and toggles (Vulva, Life, Life+, Heads, and Astra) in the 3D viewport menu. When off, only the Show Heart Rate toggle stays directly available in the menu while all active defaults remain enabled.</string>
+    <string name="settings_pose_by_dragging_title">Pose by dragging</string>
+    <string name="settings_pose_by_dragging_desc">Adds a Pose button to the 3D view. While it is on, dots show what you can grab: drag one and she follows your finger. The sliders in the Movements menu stay either way.</string>
     <string name="settings_preferences_heading">Experience &amp; Reading</string>
     <string name="settings_haptics_title">Tactile Haptics</string>
     <string name="settings_haptics_desc">Feel region-specific touch sensations and rhythm pulses while interacting with the 3D model.</string>

@@ -309,6 +309,7 @@ private fun TabContentHost(
                 onSetShowAdvancedRenderingOptions = viewModel::setShowAdvancedRenderingOptions,
                 onSetTalkToBlossomAlphaEnabled = viewModel::setTalkToBlossomAlphaEnabled,
                 onSetFreeMovementAlphaEnabled = viewModel::setFreeMovementAlphaEnabled,
+                onSetPoseByDraggingEnabled = viewModel::setPoseByDraggingEnabled,
                 onSetTalkLlmProvider = viewModel::setTalkLlmProvider,
                 onSaveOpenAiApiKey = viewModel::saveOpenAiApiKey,
                 onRemoveOpenAiApiKey = viewModel::removeOpenAiApiKey,

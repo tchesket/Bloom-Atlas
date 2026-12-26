@@ -159,7 +159,15 @@ internal class PoseMode {
         return settings(PoseHandles.mirrored(from, s))
     }
 
-    /** Her position changed: what was done in the other one is gone. */
+    private var place: Any? = null
+
+    /** She is in [now]: from another position there is nothing to undo or mirror. */
+    fun inPlace(now: Any) {
+        if (place != null && place != now) startAfresh()
+        place = now
+    }
+
+    /** What was done so far is gone. */
     fun startAfresh() {
         letGo()
         past = emptyList()

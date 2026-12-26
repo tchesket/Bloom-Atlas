@@ -77,6 +77,7 @@ fun SettingsScreen(
     onSetShowAdvancedRenderingOptions: (Boolean) -> Unit = {},
     onSetTalkToBlossomAlphaEnabled: (Boolean) -> Unit = {},
     onSetFreeMovementAlphaEnabled: (Boolean) -> Unit = {},
+    onSetPoseByDraggingEnabled: (Boolean) -> Unit = {},
     onSetTalkLlmProvider: (BlossomLlmProvider) -> Unit = {},
     onSaveOpenAiApiKey: (String) -> Boolean = { false },
     onRemoveOpenAiApiKey: () -> Unit = {},
@@ -208,6 +209,52 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            role = Role.Switch,
+                            onClick = { onSetPoseByDraggingEnabled(!uiState.poseByDraggingEnabled) }
+                        )
+                        .testTag("settings_toggle_pose_by_dragging")
+                        .semantics {
+                            contentDescription = "Pose by dragging, " +
+                                if (uiState.poseByDraggingEnabled) "enabled" else "disabled"
+                        }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_pose_by_dragging_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_pose_by_dragging_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.poseByDraggingEnabled,
+                        onCheckedChange = null,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
                 }
             }
         }
