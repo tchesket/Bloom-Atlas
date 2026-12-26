@@ -1,0 +1,259 @@
+package com.example
+
+import com.example.ui.components.FreeLegPose
+import com.example.ui.components.FreePosition
+import com.example.ui.components.LegControls
+import com.example.ui.components.PoseFinger
+import com.example.ui.components.PoseHandle
+import com.example.ui.components.PoseMode
+import com.example.ui.components.PosePart
+import com.example.ui.components.PoseSettings
+import com.example.ui.components.PoseView
+import com.example.ui.components.VulvaAnatomySceneMesh
+import com.example.ui.components.VulvaCamera3D
+import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.VulvaRealism
+import com.example.ui.components.hipOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.hypot
+
+/** Pose mode's touch: what a finger takes hold of, what a drag changes, Undo and Mirror. */
+class BlossomPoseModeTest {
+    private val w = 1000f
+    private val h = 1160f
+    private val allFours = APP_DEFAULTS.copy(allFoursMode = true)
+    private val onBack = APP_DEFAULTS
+    private val rightKnee = PoseHandle(PosePart.KNEE, 1f)
+    private val leftKnee = PoseHandle(PosePart.KNEE, -1f)
+    private val rightFoot = PoseHandle(PosePart.FOOT, 1f)
+
+    /** The view as the canvas keeps it: her settings, changed by what Pose mode answers, and the camera. */
+    private inner class Screen(var state: VulvaDeformationState, val alpha: Boolean = false, val yaw: Float = 35f) {
+        val mode = PoseMode().apply { on = true }
+        var changes = 0
+        val view get() = PoseView(state, VulvaCamera3D(yawDeg = yaw, pitchDeg = 12f, zoom = 0.2f, targetY = if (state.allFoursMode) 0.6f else -0.6f,
+            targetZ = -0.3f, allFours = state.allFoursMode,
+            ground = FreeLegPose.of(state)?.position?.takeIf { it != FreePosition.ALL_FOURS }?.groundAt(0f)), w, h, reachPx = 80f, slopPx = 16f, alpha = alpha)
+
+        fun apply(p: PoseSettings?) {
+            if (p == null) return
+            changes++
+            state = if (state.allFoursMode) state.copy(
+                vulvaRealism = if (p.adjusted) LegControls.adjusting(state.vulvaRealism) else state.vulvaRealism.copy(freePose = false),
+                freeLegPose = p.free,
+                leftLegSpread = if (p.adjusted) 0f else p.leftApart, rightLegSpread = if (p.adjusted) 0f else p.rightApart)
+            else state.copy(leftLegSpread = p.leftApart, rightLegSpread = p.rightApart, leftLegExtend = p.leftStraight, rightLegExtend = p.rightStraight, frogLegs = p.kneesOut)
+        }
+
+        fun frames(n: Int) = repeat(n) { apply(mode.step(view, 1f / 60f)) }
+        fun dot(handle: PoseHandle) = mode.dots(view).first { it.first == handle }.second.let { it.x * w to it.y * h }
+
+        /** [handle] dragged by [dx], [dy] pixels, taken [offX] beside its middle; the finger stays down. */
+        fun hold(handle: PoseHandle, dx: Float, dy: Float, offX: Float = 0f, id: Long = 1L, others: List<PoseFinger> = emptyList()): PoseFinger {
+            val (x, y) = dot(handle)
+            var f = PoseFinger(id, x + offX, y)
+            assertTrue(mode.touch(others + f, view))
+            for (i in 1..12) {
+                f = PoseFinger(id, x + offX + dx * i / 12f, y + dy * i / 12f)
+                assertTrue(mode.touch(others + f, view))
+                frames(1)
+            }
+            frames(30)
+            return f
+        }
+
+        fun drag(handle: PoseHandle, dx: Float, dy: Float) { hold(handle, dx, dy); mode.release(); frames(30) }
+    }
+
+    private fun pose(s: VulvaDeformationState) = s.freeLegPose
+
+    @Test
+    fun aFingerOnADotMovesThatLegAndNothingElse() {
+        val v = Screen(allFours, yaw = 145f)
+        val (x, y) = v.dot(rightKnee)
+        val start = LegControls.start(allFours.leftLegSpread, allFours.rightLegSpread)
+        // Up off the table, seen from behind.
+        v.hold(rightKnee, dx = 60f, dy = -90f, offX = 20f)
+        val (nx, ny) = v.dot(rightKnee)
+        // The dot keeps its place under the finger, less the little way a touch may move before it counts.
+        assertTrue("went ${nx - x}, ${ny - y}", hypot(nx - x - 60f, ny - y + 90f) < 30f)
+        assertTrue(v.state.vulvaRealism.freePose)
+        assertEquals(start.hipOf(-1f), pose(v.state).hipOf(-1f), 0f)
+        assertEquals(start.outwardOf(-1f), pose(v.state).outwardOf(-1f), 1e-3f)
+        assertEquals(start.kneeOf(1f), pose(v.state).kneeOf(1f), 1e-3f)
+        assertEquals(setOf(rightKnee), v.mode.held)
+        assertTrue("her ground is never stored with the pose", pose(v.state).groundHeight.isNaN() && pose(v.state).balance == null)
+        v.mode.release()
+        assertTrue(v.mode.held.isEmpty())
+    }
+
+    @Test
+    fun aTouchBesideTheDotsIsLeftToTheCamera() {
+        val v = Screen(allFours)
+        assertFalse(v.mode.touch(listOf(PoseFinger(1, 5f, 5f)), v.view))
+        // Still the camera's when another finger comes down on a dot.
+        val (x, y) = v.dot(rightKnee)
+        assertFalse(v.mode.touch(listOf(PoseFinger(1, 5f, 5f), PoseFinger(2, x, y)), v.view))
+        v.frames(3)
+        assertEquals(0, v.changes)
+        v.mode.release()
+        assertTrue(v.mode.touch(listOf(PoseFinger(3, x, y)), v.view))
+    }
+
+    @Test
+    fun switchedOffItTakesNoTouch() {
+        val v = Screen(allFours)
+        val (x, y) = v.dot(rightKnee)
+        v.mode.on = false
+        assertFalse(v.mode.touch(listOf(PoseFinger(1, x, y)), v.view))
+    }
+
+    @Test
+    fun aTapChangesNothing() {
+        val v = Screen(allFours)
+        val (x, y) = v.dot(rightKnee)
+        v.mode.touch(listOf(PoseFinger(1, x, y)), v.view)
+        v.mode.touch(listOf(PoseFinger(1, x + 9f, y + 5f)), v.view)
+        v.frames(5)
+        v.mode.release()
+        v.frames(5)
+        assertEquals(0, v.changes)
+        assertFalse(v.mode.canUndo)
+        assertFalse(v.mode.canMirror)
+    }
+
+    @Test
+    fun aFingerHeldStillWorksNothingOut() {
+        val v = Screen(allFours)
+        v.hold(rightKnee, dx = -40f, dy = 60f)
+        v.changes = 0
+        v.frames(20)
+        assertEquals(0, v.changes)
+    }
+
+    @Test
+    fun twoFingersHoldTwoLegs() {
+        val v = Screen(onBack)
+        val first = v.hold(leftKnee, dx = -50f, dy = 40f)
+        val left = v.state.leftLegSpread to v.state.leftLegExtend
+        assertNotEquals(onBack.leftLegSpread, v.state.leftLegSpread)
+        v.hold(rightKnee, dx = 60f, dy = 30f, id = 2, others = listOf(first))
+        assertEquals(setOf(leftKnee, rightKnee), v.mode.held)
+        assertNotEquals(onBack.rightLegSpread, v.state.rightLegSpread)
+        assertEquals(left.first, v.state.leftLegSpread, 1e-3f)
+        // A finger on the held leg's other dot does not pull it two ways.
+        val (x, y) = v.dot(PoseHandle(PosePart.FOOT, -1f))
+        v.mode.touch(listOf(first, PoseFinger(3, x, y)), v.view)
+        assertEquals(setOf(leftKnee), v.mode.held)
+    }
+
+    @Test
+    fun aLimbLetGoFinishesItsSwing() {
+        val v = Screen(allFours)
+        val (x, y) = v.dot(rightFoot)
+        v.mode.touch(listOf(PoseFinger(1, x, y)), v.view)
+        v.mode.touch(listOf(PoseFinger(1, x + 20f, y)), v.view)
+        v.mode.touch(listOf(PoseFinger(1, x + 20f, y - 260f)), v.view)
+        v.frames(1)
+        v.mode.release()
+        v.frames(40)
+        val (nx, ny) = v.dot(rightFoot)
+        assertTrue("reached ${nx - x}, ${ny - y}", hypot(nx - x, ny - y + 260f) < 40f)
+        v.changes = 0
+        v.frames(5)
+        assertEquals(0, v.changes)
+    }
+
+    @Test
+    fun undoGoesBackOneDragAtATime() {
+        val v = Screen(allFours)
+        v.drag(rightKnee, -50f, 80f)
+        val one = pose(v.state)
+        v.drag(rightFoot, 0f, -120f)
+        assertNotEquals(one, pose(v.state))
+        v.apply(v.mode.undo(v.view))
+        assertEquals(one, pose(v.state))
+        v.apply(v.mode.undo(v.view))
+        assertFalse("as she was: not adjusted at all", v.state.vulvaRealism.freePose)
+        assertEquals(allFours.leftLegSpread, v.state.leftLegSpread, 0f)
+        assertFalse(v.mode.canUndo)
+        assertNull(v.mode.undo(v.view))
+    }
+
+    @Test
+    fun aResetCanBeUndone() {
+        val v = Screen(onBack)
+        v.drag(rightKnee, 50f, 40f)
+        val posed = v.state
+        v.mode.remember(v.view)
+        v.state = onBack
+        v.apply(v.mode.undo(v.view))
+        assertEquals(posed.rightLegSpread, v.state.rightLegSpread, 0f)
+        assertEquals(posed.rightLegExtend, v.state.rightLegExtend, 0f)
+    }
+
+    @Test
+    fun anotherPositionStartsAfresh() {
+        val v = Screen(allFours)
+        v.drag(rightKnee, -50f, 80f)
+        assertTrue(v.mode.canUndo && v.mode.canMirror)
+        v.mode.startAfresh()
+        assertFalse(v.mode.canUndo || v.mode.canMirror)
+        assertTrue("still posing", v.mode.on)
+    }
+
+    @Test
+    fun mirrorGivesTheOtherLegTheSamePose() {
+        val v = Screen(allFours)
+        v.drag(rightKnee, -50f, 80f)
+        val one = pose(v.state)
+        assertTrue(v.mode.canMirror)
+        v.apply(v.mode.mirror(v.view))
+        val p = pose(v.state)
+        assertEquals(p.hipOf(1f), p.hipOf(-1f), 1e-3f)
+        assertEquals(p.outwardOf(1f), p.outwardOf(-1f), 1e-3f)
+        assertEquals(one.hipOf(1f), p.hipOf(1f), 0f)
+        v.apply(v.mode.undo(v.view))
+        assertEquals(one, pose(v.state))
+    }
+
+    /** Pulled to two different places before, on all fours: taking hold of one leg leaves the other where it was. */
+    @Test
+    fun legsApartUnevenlyStayWhereTheyAre() {
+        val v = Screen(allFours.copy(leftLegSpread = 0.7f, rightLegSpread = -0.1f))
+        val s = LegControls.start(0.7f, -0.1f)
+        assertEquals(LegControls.start(0.7f, 0.7f).outwardOf(-1f), s.outwardOf(-1f), 1e-3f)
+        assertEquals(LegControls.start(-0.1f, -0.1f).outwardOf(1f), s.outwardOf(1f), 1e-3f)
+        val (x, y) = v.dot(leftKnee)
+        v.hold(rightKnee, dx = -40f, dy = 40f)
+        val (nx, ny) = v.dot(leftKnee)
+        assertTrue("moved ${nx - x}, ${ny - y}", hypot(nx - x, ny - y) < 0.02f * h)
+    }
+
+    @Test
+    fun handsAndBackAreOnlyThereWithTheAlpha() {
+        assertEquals(4, Screen(allFours).run { mode.dots(view).size })
+        assertEquals(7, Screen(allFours, alpha = true).run { mode.dots(view).size })
+        assertEquals(4, Screen(onBack, alpha = true).run { mode.dots(view).size })
+    }
+
+    /** Off all fours her ground is measured from her skin: until then there is nothing to show, then it is kept. */
+    @Test
+    fun offAllFoursTheDotsWaitForHerGround() {
+        val standing = allFours.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true, freePose = true),
+            freeLegPose = FreePosition.STANDING.start().copy(leanDeg = 3.21f))
+        val v = Screen(standing, alpha = true)
+        assertTrue(v.mode.dots(v.view).isEmpty())
+        VulvaAnatomySceneMesh().update(standing, includeLithotomyBody = true)
+        assertEquals(7, v.mode.dots(v.view).size)
+        v.drag(rightKnee, 30f, -150f)
+        assertEquals(FreePosition.STANDING, pose(v.state).position)
+        assertTrue(pose(v.state).hipOf(1f) > pose(v.state).hipOf(-1f) + 5f)
+        assertTrue(pose(v.state).groundHeight.isNaN())
+    }
+}

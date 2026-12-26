@@ -36,7 +36,13 @@ internal object LegControls {
         else FreeLegPose(p.leftHipDeg, p.rightHipDeg, p.outwardDeg, p.kneeDeg, outwardSplitDeg = p.outwardSplitDeg, kneeSplitDeg = p.kneeSplitDeg)
 
     /** Where the all-fours sliders start with her knees spread by [leftSpread] and [rightSpread], so nothing jumps. */
-    fun start(leftSpread: Float, rightSpread: Float): FreeLegPose = dragged(FreeLegPose(), 0.5f * (leftSpread + rightSpread))
+    fun start(leftSpread: Float, rightSpread: Float): FreeLegPose {
+        // As drawn: a spread from On Back can be wider than all fours goes.
+        fun drawn(v: Float) = v.coerceIn(BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD, BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD)
+        val l = drawn(leftSpread)
+        val r = drawn(rightSpread)
+        return dragged(FreeLegPose(), 0.5f * (l + r)).copy(outwardSplitDeg = 0.5f * OUTWARD_PER_SPREAD * (r - l))
+    }
 
     /** [p] after a knee is dragged sideways by [spread] (as the drag would have changed that leg's spread). */
     fun dragged(p: FreeLegPose, spread: Float): FreeLegPose =
