@@ -489,7 +489,7 @@ internal object BlossomTouchHitResolver {
 
         // 3. PRIORITY 3 — Snug 3D-Projected Head & Face Ellipse (allows persistent side-to-side face turning,
         //    plus press-and-hold lower mouth/chin drag to smoothly pull her mouth open or shut!)
-        val headDist = evaluateHeadEllipseDist(rawScreenNorm, projector)
+        val headDist = evaluateHeadEllipseDist(rawScreenNorm, projector, deform)
         if (headDist <= 1.0f) {
             val isMouthChin = evaluateLowerMouthChinHit(rawScreenNorm, projector, deform)
             return TouchHitResult(zone = TouchTargetZone.HEAD, isLowerMouthChin = isMouthChin)
@@ -673,13 +673,13 @@ internal object BlossomTouchHitResolver {
 
     private fun evaluateHeadEllipseDist(
         touch: Offset,
-        projector: BlossomCameraProjector
+        projector: BlossomCameraProjector,
+        deform: VulvaDeformationState
     ): Float {
-        val p = projector.projectUnclamped(
-            0f,
-            BlossomUpperBodyBuilder.HEAD_CENTER_Y - 0.04f,
-            BlossomUpperBodyBuilder.HEAD_CENTER_Z + 0.48f
-        ) ?: return Float.POSITIVE_INFINITY
+        val c = floatArrayOf(0f, BlossomUpperBodyBuilder.HEAD_CENTER_Y - 0.04f, BlossomUpperBodyBuilder.HEAD_CENTER_Z + 0.48f)
+        // A free pose lying down lets her head down onto the ground ([FreeNeck]).
+        FreeLegPose.of(deform)?.neck?.draw(c[0], c[1], c[2], 0f, c)
+        val p = projector.projectUnclamped(c[0], c[1], c[2]) ?: return Float.POSITIVE_INFINITY
         if (p.x !in -0.25f..1.25f || p.y !in -0.25f..1.25f) return Float.POSITIVE_INFINITY
         val rx = (projector.projectRadiusX(0.76f, p.depth) + 0.010f).coerceIn(0.032f, 0.34f)
         val ry = (projector.projectRadiusY(0.94f, p.depth) + 0.010f).coerceIn(0.038f, 0.42f)
