@@ -56,6 +56,10 @@ internal class FreeNeck private constructor(val nx: Float, val nz: Float, val an
         private const val HAND = 1.45f
         private const val ARM_STEPS = 12
 
+        /** Whether [a] and [b] bend her neck exactly alike ([draw]). */
+        fun sameBend(a: FreeNeck?, b: FreeNeck?): Boolean =
+            a === b || (a != null && b != null && a.nx == b.nx && a.nz == b.nz && a.angle == b.angle)
+
         /** A point's share of the bend, by the height it is drawn at. */
         fun share(y: Float) = smooth(BASE_Y, HEAD_Y, y)
 

@@ -66,6 +66,9 @@ internal class FreeSupport(
         if (back != null) back.draw(p[0], p[1], p[2], FreeBack.MODE_BODY, restX(v), restY(v), out) else p.copyInto(out)
     }
 
+    /** Her body's skin as drawn, kept between posings: what [drawnBody] gives, worked out only where it moved. */
+    val drawn = FreeDrawnSkin(body, this)
+
     /** Toes vertex [v] as drawn for [free], into [out]. */
     fun drawnToe(free: FreeLegPose, v: Int, out: FloatArray) {
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
@@ -78,14 +81,16 @@ internal class FreeSupport(
     /** Her skin that may rest on the ground (all but her arms, with her toes), as drawn for [free]: x, y, z per point. */
     fun drawnSkin(free: FreeLegPose): FloatArray {
         val parts = parts
-        val out = ArrayList<Float>(3 * body.vertexCount)
-        val q = FloatArray(3)
+        drawn.refresh(free)
+        val out = FloatArray(3 * (parts.count { it.toInt() != 0 } + toes.vertexCount))
+        var o = 0
         for (v in 0 until body.vertexCount) {
             if (parts[v].toInt() == 0) continue
-            drawnBody(free, v, q); out.add(q[0]); out.add(q[1]); out.add(q[2])
+            drawn.points.copyInto(out, o, 3 * v, 3 * v + 3); o += 3
         }
-        for (v in 0 until toes.vertexCount) { drawnToe(free, v, q); out.add(q[0]); out.add(q[1]); out.add(q[2]) }
-        return out.toFloatArray()
+        val q = FloatArray(3)
+        for (v in 0 until toes.vertexCount) { drawnToe(free, v, q); q.copyInto(out, o); o += 3 }
+        return out
     }
 
     /**
@@ -100,11 +105,12 @@ internal class FreeSupport(
         var lo = Float.MAX_VALUE
         val parts = parts
         val balanced = free.position.balanced
+        val p = drawn.points
+        drawn.refresh(free)
         for (v in 0 until body.vertexCount) {
             if (parts[v].toInt() and m == 0) continue
             if (balanced && !free.carries(if (restX(v) < 0f) -1f else 1f)) continue
-            drawnBody(free, v, q)
-            val c = g.clear(q[0], q[1], q[2])
+            val c = g.clear(p[3 * v], p[3 * v + 1], p[3 * v + 2])
             if (c < lo) lo = c
         }
         if (free.position.support == FreePosition.Support.TRUNK) {
@@ -180,7 +186,11 @@ internal class FreeSupport(
             }
             pushes[mesh] = maxOf(pushes[mesh] ?: 0f, largest)
         }
-        push(body) { v, out -> drawnBody(free, v, out) }
+        // Her body's skin from what is kept of it: a point is worked out again only once it was pushed (then the push
+        // has moved it from what is kept; before, redrawing it finds nothing to do).
+        drawn.refresh(free)
+        val scratch = FloatArray(3)
+        push(body) { v, out -> drawn.redraw(v, scratch); drawn.points.copyInto(out, 0, 3 * v, 3 * v + 3) }
         push(toes) { v, out -> drawnToe(free, v, out) }
         // Her hands and nails turn only with the back's tip ([FreeBack.MODE_TIP]).
         for (mesh in tipMeshes) push(mesh) { v, out ->

@@ -365,6 +365,10 @@ internal class FreeBack private constructor(pose: FreeLegPose) {
         fun of(pose: FreeLegPose): FreeBack? =
             if (pose.archDeg == 0f && pose.leanDeg == 0f && pose.twistDeg == 0f) null else FreeBack(pose)
 
+        /** Whether [a] and [b] draw her body exactly alike ([draw] in [MODE_BODY]: her spine's bend and the tip). */
+        fun sameBend(a: FreeBack?, b: FreeBack?): Boolean = a === b || (a != null && b != null && a.angle == b.angle &&
+            a.nx == b.nx && a.ny == b.ny && a.nz == b.nz && a.cs == b.cs && a.ss == b.ss)
+
         private fun sq(v: Float) = v * v
         private fun rad(d: Float) = d * (Math.PI.toFloat() / 180f)
         private fun deg(r: Float) = r * (180f / Math.PI.toFloat())
