@@ -100,6 +100,19 @@ class BlossomLegControlsPanelTest {
     }
 
     @Test
+    fun sittingAKneeComesUpWithItsLegSliderSoThereIsNoKneeBend() {
+        allFours = true
+        alpha = true
+        pose = FreePosition.SITTING.start()
+        show()
+        slide("legs_left", 0f)
+        val left = LegControls.side(left = true, allFours = true)
+        assertEquals(FreePosition.SITTING.hipMax, pose.hipOf(left), 0.01f)
+        assertEquals(FreePosition.SITTING.hipMin, pose.hipOf(-left), 0.01f)
+        assertAbsent("legs_knee_bend")
+    }
+
+    @Test
     fun resetAsksForAReset() {
         show()
         compose.onNodeWithTag("legs_reset").performClick()

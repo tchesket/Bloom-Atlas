@@ -68,11 +68,11 @@ class FreeLegPose(
     /** The knee angle her legs are posed with: the balance's when kneeling, else the slider. */
     val posedKneeDeg: Float get() = balance?.kneeDeg?.takeIf { !it.isNaN() } ?: kneeDeg
 
-    /** The left hip's bend, never below [HIP_MIN]. */
-    val leftHipDeg: Float = leftHipDeg.coerceAtLeast(HIP_MIN)
+    /** The left hip's bend, never below its position's least ([FreePosition.hipMin]); sitting, nor above its most. */
+    val leftHipDeg: Float = hipIn(position, leftHipDeg)
 
-    /** The right hip's bend, never below [HIP_MIN]. */
-    val rightHipDeg: Float = rightHipDeg.coerceAtLeast(HIP_MIN)
+    /** The right hip's bend, held as the left's. */
+    val rightHipDeg: Float = hipIn(position, rightHipDeg)
 
     /** Her lower back's arch (+) or rounding (-), lean and twist (degrees), each held to its slider's range. */
     val archDeg: Float = archDeg.coerceIn(ARCH_MIN, ARCH_MAX)
@@ -181,6 +181,12 @@ class FreeLegPose(
         /** The least hip bend (degrees) a free pose has, on its sliders and however else it is built. */
         const val HIP_MIN = 12f
         const val HIP_MAX = 90f
+
+        private fun hipIn(position: FreePosition, deg: Float) =
+            if (position == FreePosition.SITTING) deg.coerceIn(position.hipMin, position.hipMax) else deg.coerceAtLeast(HIP_MIN)
+        /** Sitting: how high each ankle joint is held above the floor, and by how far past [FreePosition.hipMin] the sole is flat. */
+        const val SITTING_ANKLE = 0.24f
+        const val SITTING_SOLE_FLAT = 15f
         /** Least clearance of the knee above the all-fours table, along its up direction ([BlossomLegIkRig]). */
         const val KNEE_CLEAR = 0.35f
         /** Least clearance of the ankle above the table, along its up direction. */

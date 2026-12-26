@@ -1783,7 +1783,7 @@ class VulvaAnatomySceneMesh(
             }
         }
         groundPasses()
-        // Lying and sitting, once she rests on her position's own ground: rolled until she balances ([FreeRoll]),
+        // Lying, once she rests on her position's own ground: rolled until she balances ([FreeRoll]),
         // her arms hanging for it, then brought down to the rolled ground and posed against it. What the old ground
         // pressed on is free of the new one, so she may roll on from there: again, until she lies still.
         val asked = FreeLegPose.of(requested) ?: return

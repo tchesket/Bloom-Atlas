@@ -5,7 +5,8 @@ import kotlin.math.sqrt
 /**
  * What a free pose ([FreeLegPose]) rests on: a plane, as the way up from it ([upX], [upY], [upZ], unit) and its
  * [height] term, so that [clear] is how far a point is above it along up. Her head's way along it is [fwdX]..
- * (her +y flattened onto the plane) and [sideX].. = up x forward completes the frame. On all fours this is the exam
+ * (her +y flattened onto the plane; near upright, where +y is up itself, her front +z, so standing the frame neither
+ * vanishes nor turns round as she tips past upright) and [sideX].. = up x forward completes the frame. On all fours this is the exam
  * table ([ALL_FOURS]); while it is, every user keeps its old table code ([isAllFours]), so nothing changes.
  */
 class Ground(upX: Float, upY: Float, upZ: Float, val height: Float) {
@@ -22,9 +23,12 @@ class Ground(upX: Float, upY: Float, upZ: Float, val height: Float) {
     init {
         val l = sqrt(upX * upX + upY * upY + upZ * upZ).coerceAtLeast(1e-6f)
         this.upX = upX / l; this.upY = upY / l; this.upZ = upZ / l
-        var fx = -this.upX * this.upY
-        var fy = 1f - this.upY * this.upY
-        var fz = -this.upZ * this.upY
+        val t = ((this.upY - FRONT_FROM) / (FRONT_BY - FRONT_FROM)).coerceIn(0f, 1f)
+        val front = t * t * (3f - 2f * t)
+        val along = (1f - front) * this.upY + front * this.upZ
+        var fx = -this.upX * along
+        var fy = 1f - front - this.upY * along
+        var fz = front - this.upZ * along
         val fl = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
         fx /= fl; fy /= fl; fz /= fl
         fwdX = fx; fwdY = fy; fwdZ = fz
@@ -78,6 +82,10 @@ class Ground(upX: Float, upY: Float, upZ: Float, val height: Float) {
     override fun toString(): String = "Ground(up=($upX, $upY, $upZ), height=$height)"
 
     companion object {
+        /** Up's y from which forward turns from her +y to her front, and by which it has. */
+        private const val FRONT_FROM = 0.55f
+        private const val FRONT_BY = 0.80f
+
         /** All fours: the exam table, z = 3.54 - 0.24 (y - 0.72), up (0, -0.233, -0.972). */
         val ALL_FOURS = Ground(0f, -0.23337296f, -0.9723873f, 3.6103f)
     }

@@ -116,7 +116,7 @@ class BlossomFreeBalanceTest {
     @Test
     fun lyingFlatAndSittingAreBalanced() {
         // Lying flat (12/12, out 5, knee 11, arch 20): 5.6 expects margin 1.4 with heels, seat, shoulders and head all
-        // touching; this build has 1.27, the seat and shins touching (reported). Sitting, every leg rule off: 5.6's
+        // touching; this build has 1.27, the seat and shins touching (reported). Sitting, 5.6's
         // margins at contact .10, 1.27 / 1.24 / .79 at arch 0 / 20 / -30, each within .10.
         val (fsc, ff) = posed(FreePosition.LYING_FLAT.start())
         assertTrue("lying flat margin", BalanceMargin.margin(fsc, ff)[0] >= 1.2f)
@@ -126,16 +126,16 @@ class BlossomFreeBalanceTest {
             assertEquals("sitting arch $arch margin", m, BalanceMargin.margin(sc, f, 0.10f)[0], 0.10f)
             val s = base.copy(freeLegPose = p)
             val legs = com.example.ui.components.BlossomLegIkRig.freePoseLegs(s)
-            assertEquals("sitting knee as the slider", p.kneeDeg, legs.left.freeAngles!![1], 0.01f)
-            assertEquals("sitting foot relaxed", 0f, legs.left.freeAngles!![2], 0.01f)
+            // Her legs lie on the floor ([BlossomSittingAndUprightTest]): straight but for what rests her heels on it.
+            assertTrue("sitting knee ${legs.left.freeAngles!![1]}", legs.left.freeAngles!![1] in 0f..12f)
         }
     }
 
     @Test
-    fun lyingAndSittingRollUntilBalanced() {
-        // 5.6's stage E: lying on her back, flat and sitting, at the start and with arch 20, arch -30 and twist 20, each
+    fun lyingSheRollsUntilBalanced() {
+        // 5.6's stage E: lying on her back and flat, at the start and with arch 20, arch -30 and twist 20, each
         // rolled from its position's own up until its margin is .30 or more, resting on the rolled ground.
-        for (pos in listOf(FreePosition.ON_BACK, FreePosition.LYING_FLAT, FreePosition.SITTING)) {
+        for (pos in listOf(FreePosition.ON_BACK, FreePosition.LYING_FLAT)) {
             val s0 = pos.start()
             for (p in listOf(s0, s0.copy(archDeg = 20f), s0.copy(archDeg = -30f), s0.copy(twistDeg = 20f))) {
                 val (sc, f) = posed(p)
@@ -145,8 +145,8 @@ class BlossomFreeBalanceTest {
                 assertTrue("$pos ground", com.example.ui.components.FreeSupport.settled(sc.freeSupport.lowest(f)))
             }
         }
-        // Already balanced at its own up, a position does not roll: on her back, lying flat and sitting at their starts.
-        for (pos in listOf(FreePosition.ON_BACK, FreePosition.LYING_FLAT, FreePosition.SITTING)) {
+        // Already balanced at its own up, a position does not roll: on her back and lying flat at their starts.
+        for (pos in listOf(FreePosition.ON_BACK, FreePosition.LYING_FLAT)) {
             val f = posed(pos.start()).second
             val l = kotlin.math.sqrt(pos.upX * pos.upX + pos.upY * pos.upY + pos.upZ * pos.upZ)
             assertTrue("$pos kept its up", angleDeg(f.balance!!, pos.upX / l, pos.upY / l, pos.upZ / l) < 0.5f)
@@ -167,11 +167,10 @@ class BlossomFreeBalanceTest {
             assertTrue("$name margin ${r[0]}", r[0] >= 0.10f)
             assertTrue("$name ground", com.example.ui.components.FreeSupport.settled(sc.freeSupport.lowest(f)))
         }
-        // Sitting leaning back past her balance (hips 60, arch -30) she falls all the way onto her back.
-        val sit = FreePosition.SITTING.start().copy(leftHipDeg = 60f, rightHipDeg = 60f, archDeg = -30f)
-        val (sc, f) = posed(sit)
-        assertTrue("leaning back margin", BalanceMargin.margin(sc, f)[0] >= 0.30f)
-        assertTrue("leaning back, her front turned up ${f.balance!!.upZ}", f.balance!!.upZ >= 0.80f)
+        // Sitting she holds herself up: a slider never tips her onto her back.
+        val sit = FreePosition.SITTING.start()
+        for (p in listOf(sit.copy(archDeg = -30f), sit.copy(leftHipDeg = 120f, rightHipDeg = 120f, archDeg = -30f)))
+            assertEquals("still upright", sit.ground.upY, posed(p).second.ground.upY, 1e-5f)
     }
 
     @Test

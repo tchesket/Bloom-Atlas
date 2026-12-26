@@ -63,15 +63,18 @@ internal fun LegControlsPanel(
         }
         if (allFoursMode) {
             for ((name, side) in listOf("Left leg" to left, "Right leg" to -left)) {
-                PanelSlider(
-                    name, LegControls.straightness(pose.hipOf(side)), 0f, 1f, if (side == left) "legs_left" else "legs_right",
-                    percentStraight(LegControls.straightness(pose.hipOf(side)))
-                ) { onPose(pose.withHip(side, LegControls.hipDeg(it))) }
+                val straight = LegControls.straightness(pose.hipOf(side), pose.position)
+                PanelSlider(name, straight, 0f, 1f, if (side == left) "legs_left" else "legs_right", percentStraight(straight)) {
+                    onPose(pose.withHip(side, LegControls.hipDeg(it, pose.position)))
+                }
             }
             PanelSlider("Legs apart", pose.outwardDeg, FreeLegPose.OUTWARD_MIN, FreeLegPose.OUTWARD_MAX, "legs_apart",
                 degrees(pose.outwardDeg)) { onPose(pose.copy(outwardDeg = it)) }
-            PanelSlider("Knee bend", pose.kneeDeg, 0f, FreeLegPose.KNEE_MAX, "legs_knee_bend", degrees(pose.kneeDeg)) {
-                onPose(pose.copy(kneeDeg = it))
+            // Sitting, each knee bends as its leg slider brings it up, the foot staying on the floor.
+            if (pose.position != FreePosition.SITTING) {
+                PanelSlider("Knee bend", pose.kneeDeg, 0f, FreeLegPose.KNEE_MAX, "legs_knee_bend", degrees(pose.kneeDeg)) {
+                    onPose(pose.copy(kneeDeg = it))
+                }
             }
             if (alpha) BackAndArms(pose, left, onPose)
         } else {

@@ -1004,8 +1004,8 @@ internal object BlossomLegIkRig {
             val hipSlider = free.hipDeg(side)
             freeHip = hipSlider
             // The knee and ankle rules keep the limbs that do not carry her above the ground ([FreePosition.support]):
-            // kneeling her knees, shins and feet rest on it, sitting her thighs. (The foot's turn below stays: it lays
-            // a foot along the shin, as a kneeling foot rests.)
+            // kneeling her knees, shins and feet rest on it. (The foot's turn below stays: it lays a foot along the shin,
+            // as a kneeling foot rests.) Sitting the hip and knee are solved together instead (below).
             // Kneeling and standing her balance decides ([FreeBalance]): a leg that carries her uses none of the rules
             // (its knee and foot come from the balance); one that does not keeps all three.
             val support = free.position.support
@@ -1025,8 +1025,35 @@ internal object BlossomLegIkRig {
                 }
                 freeHip = lo
             }
+            val seated = free.position == FreePosition.SITTING
+            if (seated) {
+                // Sitting: the hip bends as much more as keeps the knee and, with the leg straight, the ankle off the floor.
+                fun low(h: Float): Boolean {
+                    val k = free.knee(side, hip, femurLen, h)
+                    return clear(k) < FreeLegPose.KNEE_CLEAR ||
+                        clear(free.ankle(side, k, SHIN_LENGTH, h, 0f)) < FreeLegPose.SITTING_ANKLE
+                }
+                if (low(freeHip)) {
+                    var lo = freeHip
+                    var hi = freeHip + 60f
+                    repeat(28) { val mid = 0.5f * (lo + hi); if (low(mid)) lo = mid else hi = mid }
+                    freeHip = hi
+                }
+            }
             posedKnee = free.knee(side, hip, femurLen, freeHip)
             freeKnee = if (carrying) free.posedKneeDeg else free.kneeDeg
+            if (seated) {
+                // Then the knee bends until the foot rests on the floor.
+                fun ankleClear(k: Float) = clear(free.ankle(side, posedKnee, SHIN_LENGTH, freeHip, k))
+                var lo = 0f
+                var hi = 0f
+                while (hi < FreeLegPose.KNEE_LIMIT && ankleClear(hi) > FreeLegPose.SITTING_ANKLE) { lo = hi; hi += 5f }
+                if (hi > lo) repeat(24) {
+                    val mid = 0.5f * (lo + hi)
+                    if (ankleClear(mid) > FreeLegPose.SITTING_ANKLE) lo = mid else hi = mid
+                }
+                freeKnee = hi
+            }
             if (feetDown) {
                 // On her back, feet down: the knee bent so the ankle joint is FEET_DOWN_ANKLE above the ground. Above a hip
                 // bend of FEET_DOWN_HIP the knee stays at its solution there (the foot then lifts off).
@@ -1165,9 +1192,15 @@ internal object BlossomLegIkRig {
                 val c = back?.clear(posedAnkle.x, posedAnkle.y, posedAnkle.z) ?: free.ground.clear(posedAnkle.x, posedAnkle.y, posedAnkle.z)
                 val t = ((c - FreeLegPose.FEET_DOWN_ANKLE) / 0.4f).coerceIn(0f, 1f)
                 p = flat * (1f - t * t * (3f - 2f * t))
-            } else if (free.position.support == FreePosition.Support.SEAT_AND_THIGHS) {
-                // Sitting: the foot relaxed, no toe rule.
-                p = 0f
+            } else if (free.position == FreePosition.SITTING) {
+                // Sitting: the foot relaxed with the leg straight out, its sole flat on the floor once the knee is up.
+                val g = FloatArray(3)
+                val back = free.back
+                if (back != null) back.groundUpInPelvis(g) else { g[0] = free.ground.upX; g[1] = free.ground.upY; g[2] = free.ground.upZ }
+                val upV = Vec3(g[0], g[1], g[2])
+                val flat = atan2(y0.dot(upV), z0.dot(upV)).coerceIn(FreeBalance.FOOT_MIN * rd, FreeBalance.FOOT_MAX * rd)
+                val t = ((freeHip - FreePosition.SITTING.hipMin) / FreeLegPose.SITTING_SOLE_FLAT).coerceIn(0f, 1f)
+                p = flat * (t * t * (3f - 2f * t))
             } else if (toeClear(0f) < FreeLegPose.TOE_CLEAR) {
                 if (toeClear(pMax) < FreeLegPose.TOE_CLEAR) {
                     p = pMax
