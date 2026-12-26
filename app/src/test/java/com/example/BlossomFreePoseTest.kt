@@ -98,7 +98,7 @@ class BlossomFreePoseTest {
         // Only on all fours, with the pelvis joint and the switch on.
         assertNull(FreeLegPose.of(af.copy(freeLegPose = FreeLegPose(30f, 30f, 7f, 69f))))
         assertNull(FreeLegPose.of(free(30f, 30f, 7f, 69f).copy(allFoursMode = false)))
-        assertNull(FreeLegPose.of(free(30f, 30f, 7f, 69f).copy(vulvaRealism = VulvaRealism.DEFAULT.copy(freePose = true))))
+        assertNull(FreeLegPose.of(free(30f, 30f, 7f, 69f).copy(vulvaRealism = JOINT_OFF.copy(freePose = true))))
         assertTrue(VulvaRealism.DEFAULT.freePose.not() && VulvaRealism.ALL.freePose.not())
         // The angles alone (switch off) change nothing she is drawn with.
         val base = shot(af)

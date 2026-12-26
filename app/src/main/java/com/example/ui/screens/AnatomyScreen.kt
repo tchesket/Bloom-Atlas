@@ -258,6 +258,7 @@ fun AnatomyScreen(
                 showExtraBetaOptions = uiState.showExtraBetaOptions,
                 showAdvancedRenderingOptions = uiState.showAdvancedRenderingOptions,
                 sessionState = blossomViewportState,
+                freeMovementAlpha = uiState.freeMovementAlphaEnabled,
                 talkAlphaEnabled = uiState.talkToBlossomAlphaEnabled,
                 talkVoiceEnabled = uiState.talkToBlossomVoiceEnabled,
                 talkLlmProvider = uiState.talkLlmProvider,

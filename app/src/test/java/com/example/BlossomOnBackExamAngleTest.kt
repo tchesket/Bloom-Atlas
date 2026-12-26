@@ -22,8 +22,8 @@ import kotlin.math.sqrt
  */
 class BlossomOnBackExamAngleTest {
 
-    private val off = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
-    private val on = off.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(onBackExamAngle = true))
+    private val off = VulvaDeformationState(vulvaRealism = JOINT_OFF)
+    private val on = off.copy(vulvaRealism = JOINT_OFF.copy(onBackExamAngle = true))
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
 
     private fun copyOf(mesh: DynamicGlMesh) = mesh.vertexData.copyOf(mesh.vertexCount * st)

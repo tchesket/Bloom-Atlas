@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 
 class BlossomCanalToyTest {
 
-    private val base = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
+    private val base = VulvaDeformationState(vulvaRealism = JOINT_OFF)
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
     private val vib = BlossomCanalToyBuilder.VIBRATOR
     private val tamp = BlossomCanalToyBuilder.TAMPON
@@ -82,7 +82,7 @@ class BlossomCanalToyTest {
     @Test
     fun itemsShowTheCanalAndBuildFiniteMeshes() {
         val scene = VulvaAnatomySceneMesh()
-        val off = VulvaRealism.DEFAULT.copy(vaginalCanal = false)
+        val off = JOINT_OFF.copy(vaginalCanal = false)
         for (kind in intArrayOf(vib, tamp, dildo)) {
             for (insert in floatArrayOf(0f, 0.5f, 1f)) {
                 scene.update(toy(kind, insert).copy(vulvaRealism = off), includeLithotomyBody = true)

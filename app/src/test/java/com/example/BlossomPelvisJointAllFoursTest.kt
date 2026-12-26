@@ -77,7 +77,7 @@ class BlossomPelvisJointAllFoursTest {
 
     @Test
     fun withTheSwitchOffAllFoursIsTheApprovedShape() {
-        val off = af.copy(vulvaRealism = VulvaRealism.DEFAULT, leftLegSpread = 0.3f, rightLegSpread = -0.1f)
+        val off = af.copy(vulvaRealism = JOINT_OFF, leftLegSpread = 0.3f, rightLegSpread = -0.1f)
         for (pt in listOf(floatArrayOf(0f, -0.21f, -0.10f), floatArrayOf(0.4f, 1.5f, -0.9f), floatArrayOf(0f, 2.5f, 0.6f))) {
             assertArrayEquals(AllFoursPelvis.surface(pt[0], pt[1], pt[2], 0.3f, -0.1f),
                 PelvisJoint.allFoursSurface(off, pt[0], pt[1], pt[2]), 0f)
@@ -284,7 +284,7 @@ class BlossomPelvisJointAllFoursTest {
     @Test
     fun theCanalKeepsItsApprovedMount() {
         val scene = VulvaAnatomySceneMesh()
-        scene.update(af.copy(vulvaRealism = VulvaRealism.DEFAULT, showSpeculum = true, speculumInsert = 0.6f), includeLithotomyBody = true)
+        scene.update(af.copy(vulvaRealism = JOINT_OFF, showSpeculum = true, speculumInsert = 0.6f), includeLithotomyBody = true)
         val approved = BlossomSpeculumBuilder.publishedAnchor!!
         scene.update(af.copy(showSpeculum = true, speculumInsert = 0.6f), includeLithotomyBody = true)
         val joint = BlossomSpeculumBuilder.publishedAnchor!!

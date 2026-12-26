@@ -31,8 +31,11 @@ import kotlin.math.sqrt
  * The app's real defaults for her legs, glutes, seam, knees and volume (copied from [BlossomViewportSessionState]): with
  * them her leg rig moves the vulva patch, which [VulvaDeformationState]'s own defaults leave still.
  */
+/** The switches the app starts with, but her pelvis as it was before the pelvis joint: what the joint is compared with. */
+internal val JOINT_OFF = VulvaRealism.DEFAULT.copy(pelvisJoint = false)
+
 internal val APP_DEFAULTS = VulvaDeformationState(
-    vulvaRealism = VulvaRealism.DEFAULT, astra = AstraOptions.ALL,
+    vulvaRealism = JOINT_OFF, astra = AstraOptions.ALL,
     betaRealismHipThighSwing = true, betaRealismUpperThighPivot = false, betaRealismFullFrontThigh = true,
     betaRealismProximalMedialThighVolume = true, betaRealismProximalMedialThighVolumeStrength = 0.75f,
     betaRealismProximalMedialSuperiorReach = 0.10f, betaRealismProximalMedialFemoralInfluence = 0.20f,
@@ -126,8 +129,8 @@ class BlossomPelvisJointTest {
     private val legPoses = posesOf(off)
 
     @Test
-    fun itIsOffByDefaultOnlyActsOnHerBackAndWinsOverBothOtherSwitches() {
-        assertFalse(VulvaRealism.DEFAULT.pelvisJoint)
+    fun itIsOnByDefaultOnlyActsOnHerBackAndWinsOverBothOtherSwitches() {
+        assertTrue(VulvaRealism.DEFAULT.pelvisJoint)
         assertTrue(VulvaRealism.ALL.pelvisJoint)
         val on = joint(off)
         assertFalse(OnBackTilt.pelvisJoint(off))

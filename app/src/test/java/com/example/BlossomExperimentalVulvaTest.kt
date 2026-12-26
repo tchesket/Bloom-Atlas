@@ -46,7 +46,7 @@ class BlossomExperimentalVulvaTest {
         assertEquals(
             VulvaRealism.ALL.copy(
                 smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false,
-                onBackAllFoursPlacement = false, pelvisJoint = false
+                onBackAllFoursPlacement = false
             ),
             VulvaRealism.DEFAULT
         )

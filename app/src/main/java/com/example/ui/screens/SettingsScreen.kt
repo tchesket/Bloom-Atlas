@@ -76,6 +76,7 @@ fun SettingsScreen(
     onSetShowExtraBetaOptions: (Boolean) -> Unit,
     onSetShowAdvancedRenderingOptions: (Boolean) -> Unit = {},
     onSetTalkToBlossomAlphaEnabled: (Boolean) -> Unit = {},
+    onSetFreeMovementAlphaEnabled: (Boolean) -> Unit = {},
     onSetTalkLlmProvider: (BlossomLlmProvider) -> Unit = {},
     onSaveOpenAiApiKey: (String) -> Boolean = { false },
     onRemoveOpenAiApiKey: () -> Unit = {},
@@ -217,6 +218,69 @@ fun SettingsScreen(
                 heading = stringResource(R.string.settings_alpha_heading),
                 icon = Icons.Filled.AutoAwesome
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            role = Role.Switch,
+                            onClick = { onSetFreeMovementAlphaEnabled(!uiState.freeMovementAlphaEnabled) }
+                        )
+                        .testTag("settings_toggle_free_movement_alpha")
+                        .semantics {
+                            contentDescription = "Free movement Alpha, " +
+                                if (uiState.freeMovementAlphaEnabled) "enabled" else "disabled"
+                        }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_free_movement_alpha_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "ALPHA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_free_movement_alpha_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.freeMovementAlphaEnabled,
+                        onCheckedChange = null,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

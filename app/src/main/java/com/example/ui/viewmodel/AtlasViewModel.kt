@@ -133,6 +133,7 @@ data class AtlasUiState(
     val showExtraBetaOptions: Boolean = false,
     val showAdvancedRenderingOptions: Boolean = false,
     val talkToBlossomAlphaEnabled: Boolean = false,
+    val freeMovementAlphaEnabled: Boolean = false,
     val talkToBlossomVoiceEnabled: Boolean = true,
     val talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI,
     val openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.NOT_SET,
@@ -223,6 +224,7 @@ class AtlasViewModel private constructor(
                             showExtraBetaOptions = prefs.showExtraBetaOptions,
                             showAdvancedRenderingOptions = prefs.showAdvancedRenderingOptions,
                             talkToBlossomAlphaEnabled = prefs.talkToBlossomAlphaEnabled,
+                            freeMovementAlphaEnabled = prefs.freeMovementAlphaEnabled,
                             talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled,
                             talkLlmProvider = prefs.talkLlmProvider
                         )
@@ -567,6 +569,13 @@ class AtlasViewModel private constructor(
         }
         viewModelScope.launch {
             preferencesRepository.setTalkToBlossomAlphaEnabled(enabled)
+        }
+    }
+
+    fun setFreeMovementAlphaEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(freeMovementAlphaEnabled = enabled) }
+        viewModelScope.launch {
+            preferencesRepository.setFreeMovementAlphaEnabled(enabled)
         }
     }
 

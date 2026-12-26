@@ -87,13 +87,13 @@ data class VulvaRealism(
      */
     val pelvisJoint: Boolean = false,
     /**
-     * Beta (free pose, in progress; needs [pelvisJoint], on all fours): her legs posed by joint angles
+     * Not a Beta Lab switch: on while the leg sliders on all fours pose her ([LegControls]; needs [pelvisJoint], on all fours): her legs posed by joint angles
      * ([VulvaDeformationState.freeLegPose]) instead of the position's name, her body one blend between the pelvis joint
      * on her back and her trunk on all fours. See [FreeLegPose].
      */
     val freePose: Boolean = false,
 ) {
-    /** How many switches are on. */
+    /** How many switches are on ([freePose] is a pose, set from the Movements menu, not a switch). */
     val enabledCount: Int
         get() = listOf(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
@@ -101,7 +101,7 @@ data class VulvaRealism(
             legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
             seamlessInnerLabia, vestibuleDetail, smoothClitoralHood, fleshyLabialContours, organicVestibule,
             seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle, onBackAllFoursPlacement,
-            pelvisJoint, freePose
+            pelvisJoint
         ).count { it }
 
     companion object {
@@ -118,13 +118,12 @@ data class VulvaRealism(
         )
 
         /**
-         * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour, the
-         * two on-back placements (the exam angle and the all-fours placement) and the pelvis joint (the free pose is
-         * off too).
+         * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour and
+         * the two on-back placements (the exam angle and the all-fours placement), which the pelvis joint replaces
+         * (the free pose is off too).
          */
         val DEFAULT = ALL.copy(
-            smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false, onBackAllFoursPlacement = false,
-            pelvisJoint = false
+            smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false, onBackAllFoursPlacement = false
         )
     }
 }

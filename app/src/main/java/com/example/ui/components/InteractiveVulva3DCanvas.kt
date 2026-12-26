@@ -1191,6 +1191,7 @@ fun InteractiveVulva3DCanvas(
     showExtraBetaOptions: Boolean = false,
     showAdvancedRenderingOptions: Boolean = false,
     sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
+    freeMovementAlpha: Boolean = false,
     talkAlphaEnabled: Boolean = false,
     talkVoiceEnabled: Boolean = true,
     talkLlmProvider: com.example.data.ai.BlossomLlmProvider = com.example.data.ai.BlossomLlmProvider.OPENAI,
@@ -1974,6 +1975,49 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // The leg sliders on her back ([OnBackLegs]): the same settings as dragging a leg, under the same rules.
+    fun setOnBackLegs(next: OnBackLegs) {
+        if (allFoursMode || peakPreEventActive || peakEpisodeActive) return
+        if (next.left > 0.25f || next.kneesOut > 0f) sessionLeftFootPlanted = false
+        if (next.right > 0.25f || next.kneesOut > 0f) sessionRightFootPlanted = false
+        coroutineScope.launch {
+            if (next.left != leftLegExtend.value) leftLegExtend.snapTo(next.left)
+            if (next.right != rightLegExtend.value) rightLegExtend.snapTo(next.right)
+            if (next.kneesOut != frogLegs.value) frogLegs.snapTo(next.kneesOut)
+            if (next.left > 0.25f && peakKneeShiftL.value != 0f) peakKneeShiftL.snapTo(0f)
+            if (next.right > 0.25f && peakKneeShiftR.value != 0f) peakKneeShiftR.snapTo(0f)
+        }
+    }
+
+    // Both legs moved apart together; a leg slider leaves two legs dragged to different places as they are.
+    fun setOnBackApart(apart: Float) {
+        if (allFoursMode || peakPreEventActive || peakEpisodeActive) return
+        coroutineScope.launch {
+            leftLegSpread.snapTo(apart)
+            rightLegSpread.snapTo(apart)
+        }
+    }
+
+    // The all-fours sliders: her legs by joint angles ([FreeLegPose]) from the first touch, until Reset.
+    fun poseLegs(next: FreeLegPose) {
+        if (peakPreEventActive || peakEpisodeActive) return
+        vulvaRealism = LegControls.adjusting(vulvaRealism)
+        freeLegPose = next
+    }
+
+    fun stopAdjustingLegs() {
+        if (vulvaRealism.freePose) vulvaRealism = vulvaRealism.copy(freePose = false)
+        freeLegPose = FreeLegPose()
+    }
+
+    // With the free movement alpha off, only her legs stay adjusted.
+    LaunchedEffect(freeMovementAlpha) {
+        if (!freeMovementAlpha) {
+            val legs = LegControls.legsOnly(freeLegPose)
+            if (legs == FreeLegPose()) stopAdjustingLegs() else freeLegPose = legs
+        }
+    }
+
     // Frog-leg exam legs: the legs bend back to rest as the heels draw up together and the knees fall open.
     fun setFrogLegs(on: Boolean) {
         if (allFoursMode) return
@@ -2114,6 +2158,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { rightGluteY.animateTo(0f, gluteSpring) }
         // Only reset legs & head pose when explicitly requested (e.g., Reset button) — they are positional, not elastic
         if (resetLegs) {
+            stopAdjustingLegs()
             sessionState.toesTucked = allFoursMode
             sessionState.supportLevel = 0f
             clitoralRubRadiusScaleState.floatValue = 0f
@@ -2285,6 +2330,34 @@ fun InteractiveVulva3DCanvas(
             val targetPreset = activePreset ?: CameraAnglePreset.EXAM_FRONT
             activePresetOrdinal = targetPreset.ordinal
             snapCameraTo(resolveFramedPresetCamera(targetPreset, legsEnabled = showExperimentalLegs, allFours = false))
+        }
+    }
+
+    // On Back or All Fours from the menu: out of one of the alpha's positions first, whose ground is not this one's.
+    fun choosePosition(allFours: Boolean) {
+        val leavingAlphaPosition = allFoursMode && freeLegPose.position != FreePosition.ALL_FOURS
+        if (freeLegPose.position != FreePosition.ALL_FOURS) stopAdjustingLegs()
+        if (allFours && leavingAlphaPosition) animateToPreset(CameraAnglePreset.EXAM_FRONT)
+        setAllFoursPosition(allFours)
+    }
+
+    // One of the alpha's positions ([LegControls.ALPHA_POSITIONS]): posed on the all-fours path, on its own ground.
+    fun chooseAlphaPosition(position: FreePosition) {
+        vulvaRealism = LegControls.adjusting(vulvaRealism)
+        freeLegPose = position.start()
+        sessionState.supportLevel = 0f
+        if (allFoursMode) animateToPreset(CameraAnglePreset.EXAM_FRONT) else setAllFoursPosition(true)
+    }
+
+    // The sliders' Reset: back to how the position she is in starts.
+    fun resetLegs() {
+        val legSpring = spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow)
+        coroutineScope.launch { leftLegSpread.animateTo(0f, legSpring) }
+        coroutineScope.launch { rightLegSpread.animateTo(0f, legSpring) }
+        when {
+            !allFoursMode -> setLegExtension(leftTarget = 0f, rightTarget = 0f)
+            freeLegPose.position != FreePosition.ALL_FOURS -> freeLegPose = freeLegPose.position.start()
+            else -> stopAdjustingLegs()
         }
     }
 
@@ -5920,8 +5993,7 @@ fun InteractiveVulva3DCanvas(
                             )
                             // The vulva realism switches (on-back exam angle and unified placement among them) and the
                             // head picker are always here; the older experiments stay behind Settings -> Extra Beta Options.
-                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) },
-                                freeLegPose = freeLegPose, onFreeLegPose = { freeLegPose = it })
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -5980,8 +6052,7 @@ fun InteractiveVulva3DCanvas(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             )
                         } else if (betaMenuTab == 0) {
-                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) },
-                                freeLegPose = freeLegPose, onFreeLegPose = { freeLegPose = it })
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
@@ -8261,7 +8332,12 @@ fun InteractiveVulva3DCanvas(
                                             }
                                         }
 
-                                        if ((dLeftLeg != 0f || dRightLeg != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                        if (latestAllFoursMode && latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose && (dLeftLeg != 0f || dRightLeg != 0f)) {
+                                            // Her legs follow the sliders: dragging a knee turns both outward or in.
+                                            if (!latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                                sessionState.freeLegPose = LegControls.dragged(sessionState.freeLegPose, dLeftLeg + dRightLeg)
+                                            }
+                                        } else if ((dLeftLeg != 0f || dRightLeg != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
                                             val minLeg = if (latestAllFoursMode) BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD else BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
                                             val maxLeg = if (latestAllFoursMode) BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD else 1f
                                             val nextLL = (leftLegSpread.value + dLeftLeg).coerceIn(minLeg, maxLeg)
@@ -8690,11 +8766,7 @@ fun InteractiveVulva3DCanvas(
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
                                                 if (allFoursMode) {
-                                                    val relaxSpring = spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow)
-                                                    coroutineScope.launch {
-                                                        leftLegSpread.animateTo(0f, relaxSpring)
-                                                        rightLegSpread.animateTo(0f, relaxSpring)
-                                                    }
+                                                    resetLegs()
                                                 } else {
                                                     setTwoHandSpreadActive(false)
                                                     leftArmPose = BlossomArmPose.REST
@@ -8759,6 +8831,9 @@ fun InteractiveVulva3DCanvas(
                                     .padding(top = 6.dp, bottom = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                // Her legs follow the all-fours sliders; the alpha position she is in, if any.
+                                val legsAdjusted = allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose
+                                val alphaPosition = freeLegPose.position.takeIf { legsAdjusted && it != FreePosition.ALL_FOURS }
                                 Text(
                                     text = "Position",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
@@ -8774,22 +8849,52 @@ fun InteractiveVulva3DCanvas(
                                         selected = !allFoursMode,
                                         tag = "movements_position_on_back",
                                         onClick = {
-                                            setAllFoursPosition(false)
+                                            choosePosition(allFours = false)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
                                     MovementChoicePill(
                                         label = "All Fours",
-                                        selected = allFoursMode,
+                                        selected = allFoursMode && alphaPosition == null,
                                         tag = "movements_position_all_fours",
                                         onClick = {
-                                            setAllFoursPosition(true)
+                                            choosePosition(allFours = true)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+
+                                if (freeMovementAlpha) {
+                                    AlphaPositionPicker(
+                                        selected = alphaPosition,
+                                        onSelect = {
+                                            chooseAlphaPosition(it)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                }
+                                LegControlsPanel(
+                                    allFoursMode = allFoursMode,
+                                    alpha = freeMovementAlpha,
+                                    pose = if (legsAdjusted) freeLegPose else LegControls.start(leftLegSpread.targetValue, rightLegSpread.targetValue),
+                                    onBackLegs = {
+                                        OnBackLegs(
+                                            leftLegExtend.value, rightLegExtend.value,
+                                            0.5f * (leftLegSpread.value + rightLegSpread.value), frogLegs.value
+                                        )
+                                    },
+                                    onPose = { poseLegs(it) },
+                                    onOnBackLegs = {
+                                        if (it.apart != 0.5f * (leftLegSpread.value + rightLegSpread.value)) setOnBackApart(it.apart)
+                                        else setOnBackLegs(it)
+                                    },
+                                    onReset = {
+                                        resetLegs()
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    }
+                                )
 
                                 Text(
                                     text = "Quick Poses",
@@ -8844,72 +8949,80 @@ fun InteractiveVulva3DCanvas(
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
 
-                                    Text(
-                                        text = "Kneeling Stance",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFE7BDC6)
-                                    )
-                                    MovementChoicePill(
-                                        label = "Extended arms",
-                                        selected = sessionState.supportLevel == 1f,
-                                        tag = "movements_extended_arms",
-                                        onClick = { sessionState.supportLevel = if (sessionState.supportLevel == 1f) 0f else 1f },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    MovementChoicePill(
-                                        label = "Rest on forearms",
-                                        selected = sessionState.supportLevel == -1f,
-                                        tag = "movements_forearms",
-                                        onClick = { sessionState.supportLevel = if (sessionState.supportLevel == -1f) 0f else -1f },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    MovementChoicePill(
-                                        label = "Tuck toes",
-                                        selected = sessionState.toesTucked,
-                                        tag = "movements_tuck_toes",
-                                        onClick = { sessionState.toesTucked = !sessionState.toesTucked },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    val kneesNarrow = leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
-                                    val kneesWide = leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        MovementChoicePill(
-                                            label = "Narrow Knees",
-                                            selected = kneesNarrow,
-                                            tag = "movements_knees_narrow",
-                                            onClick = {
-                                                val target = if (kneesNarrow) 0f else BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD
-                                                val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
-                                                coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
-                                                coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            },
-                                            modifier = Modifier.weight(1f)
+                                    if (alphaPosition == null) {
+                                        Text(
+                                            text = "Kneeling Stance",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFE7BDC6)
                                         )
                                         MovementChoicePill(
-                                            label = "Wide Knees",
-                                            selected = kneesWide,
-                                            tag = "movements_knees_wide",
+                                            label = "Extended arms",
+                                            selected = sessionState.supportLevel == 1f,
+                                            tag = "movements_extended_arms",
+                                            onClick = { sessionState.supportLevel = if (sessionState.supportLevel == 1f) 0f else 1f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        MovementChoicePill(
+                                            label = "Rest on forearms",
+                                            selected = sessionState.supportLevel == -1f,
+                                            tag = "movements_forearms",
+                                            onClick = { sessionState.supportLevel = if (sessionState.supportLevel == -1f) 0f else -1f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        MovementChoicePill(
+                                            label = "Tuck toes",
+                                            selected = sessionState.toesTucked && !legsAdjusted,
+                                            tag = "movements_tuck_toes",
                                             onClick = {
-                                                val target = if (kneesWide) 0f else BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD
-                                                val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
-                                                coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
-                                                coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                // Her feet follow the leg sliders while those are in use.
+                                                sessionState.toesTucked = legsAdjusted || !sessionState.toesTucked
+                                                stopAdjustingLegs()
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        val kneesNarrow = !legsAdjusted && leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
+                                        val kneesWide = !legsAdjusted && leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            MovementChoicePill(
+                                                label = "Narrow Knees",
+                                                selected = kneesNarrow,
+                                                tag = "movements_knees_narrow",
+                                                onClick = {
+                                                    val target = if (kneesNarrow) 0f else BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD
+                                                    stopAdjustingLegs()
+                                                    val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
+                                                    coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
+                                                    coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
+                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            MovementChoicePill(
+                                                label = "Wide Knees",
+                                                selected = kneesWide,
+                                                tag = "movements_knees_wide",
+                                                onClick = {
+                                                    val target = if (kneesWide) 0f else BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD
+                                                    stopAdjustingLegs()
+                                                    val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
+                                                    coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
+                                                    coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
+                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Text(
+                                            text = "Drag either arm up or down to change height. Release to hold. Drag knees sideways to adjust stance. Drag either foot toward the knees to tuck both feet or away to release.",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                                            color = Color(0xFFE7BDC6).copy(alpha = 0.82f),
+                                            modifier = Modifier.padding(top = 2.dp)
                                         )
                                     }
-                                    Text(
-                                        text = "Drag either arm up or down to change height. Release to hold. Drag knees sideways to adjust stance. Drag either foot toward the knees to tuck both feet or away to release.",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                                        color = Color(0xFFE7BDC6).copy(alpha = 0.82f),
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    )
                                 } else {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -10668,9 +10781,7 @@ private class VulvaRealismRow(
 @Composable
 private fun VulvaRealismSection(
     realism: VulvaRealism,
-    onChange: (VulvaRealism) -> Unit,
-    freeLegPose: FreeLegPose = FreeLegPose(),
-    onFreeLegPose: (FreeLegPose) -> Unit = {}
+    onChange: (VulvaRealism) -> Unit
 ) {
     Text(
         text = "Vulva realism",
@@ -10803,14 +10914,7 @@ private fun VulvaRealismSection(
                 "and legs stay as they are and only her trunk changes: her spine bends along its length. Work in " +
                 "progress; overrides the two switches above",
             "toggle_vr_pelvis_joint", realism.pelvisJoint
-        ) { realism.copy(pelvisJoint = it) },
-        VulvaRealismRow(
-            "Free pose (in progress)", "On all fours, with the pelvis joint on: her legs posed by joint angles instead " +
-                "of the position's name (each hip's bend, how far both legs turn outward, both knees' bend), her body " +
-                "one shape between where her legs put her skin and kneeling on all fours. Her knees, ankles and toes " +
-                "stay clear of the table (the hip bends less or the knee more if needed); \"toes tucked\" is ignored",
-            "toggle_vr_free_pose", realism.freePose
-        ) { realism.copy(freePose = it) }
+        ) { realism.copy(pelvisJoint = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {
@@ -10826,135 +10930,6 @@ private fun VulvaRealismSection(
             tag = row.tag,
             compact = true,
             onToggle = { onChange(row.with(!row.checked)) }
-        )
-    }
-    if (realism.freePose) {
-        if (!realism.pelvisJoint) {
-            Text(
-                text = "Free pose needs the pelvis joint on",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-            )
-        }
-        // Her position ([FreePosition]): what she rests on and the sliders it starts from (both arms free off all fours).
-        Text(
-            text = "Position",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            for (position in FreePosition.values()) {
-                FilterChip(
-                    selected = freeLegPose.position == position,
-                    onClick = { if (freeLegPose.position != position) onFreeLegPose(position.start()) },
-                    label = { Text(position.label, fontSize = 8.sp) },
-                    modifier = Modifier.testTag("chip_free_position_${position.name.lowercase()}")
-                )
-            }
-        }
-        // On her back: her feet on the ground (knees solved, soles flat), or off as the knee slider sets them.
-        if (freeLegPose.position == FreePosition.ON_BACK) {
-            FilterChip(
-                selected = freeLegPose.feetDown,
-                onClick = { onFreeLegPose(freeLegPose.copy(feetDown = !freeLegPose.feetDown)) },
-                label = { Text("Feet on the ground", fontSize = 8.sp) },
-                modifier = Modifier.padding(horizontal = 12.dp).testTag("chip_free_feet_down")
-            )
-        }
-        FreePoseSlider("Left hip bend", freeLegPose.leftHipDeg, FreeLegPose.HIP_MIN, FreeLegPose.HIP_MAX, "slider_free_left_hip") {
-            onFreeLegPose(freeLegPose.copy(leftHipDeg = it))
-        }
-        FreePoseSlider("Right hip bend", freeLegPose.rightHipDeg, FreeLegPose.HIP_MIN, FreeLegPose.HIP_MAX, "slider_free_right_hip") {
-            onFreeLegPose(freeLegPose.copy(rightHipDeg = it))
-        }
-        FreePoseSlider("Outward (both legs)", freeLegPose.outwardDeg, FreeLegPose.OUTWARD_MIN, FreeLegPose.OUTWARD_MAX,
-            "slider_free_outward") { onFreeLegPose(freeLegPose.copy(outwardDeg = it)) }
-        FreePoseSlider("Knee bend (both legs)", freeLegPose.kneeDeg, 0f, FreeLegPose.KNEE_MAX, "slider_free_knee") {
-            onFreeLegPose(freeLegPose.copy(kneeDeg = it))
-        }
-        // Her lower back ([FreeBack]): all 0 is her back as before.
-        FreePoseSlider("Lower back arch (+) / round (-)", freeLegPose.archDeg, FreeLegPose.ARCH_MIN, FreeLegPose.ARCH_MAX,
-            "slider_free_back_arch") { onFreeLegPose(freeLegPose.copy(archDeg = it)) }
-        FreePoseSlider("Lower back lean", freeLegPose.leanDeg, -FreeLegPose.LEAN_MAX, FreeLegPose.LEAN_MAX,
-            "slider_free_back_lean") { onFreeLegPose(freeLegPose.copy(leanDeg = it)) }
-        FreePoseSlider("Lower back twist", freeLegPose.twistDeg, -FreeLegPose.TWIST_MAX, FreeLegPose.TWIST_MAX,
-            "slider_free_back_twist") { onFreeLegPose(freeLegPose.copy(twistDeg = it)) }
-        // Her arms ([FreeArm]): each hand on the table (as before) or free, posed by its own angles.
-        for ((side, name) in listOf(-1f to "Left", 1f to "Right")) {
-            val arm = freeLegPose.arm(side)
-            fun set(a: FreeArm?) = onFreeLegPose(if (side < 0f) freeLegPose.copy(leftArm = a) else freeLegPose.copy(rightArm = a))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "$name arm",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                // Off all fours there is no table for a hand to rest on ([FreePosition]): her arms are free there.
-                FilterChip(
-                    selected = arm == null,
-                    onClick = { set(null) },
-                    enabled = freeLegPose.position == FreePosition.ALL_FOURS,
-                    label = { Text("Hand on table", fontSize = 8.sp) },
-                    modifier = Modifier.testTag("chip_free_${name.lowercase()}_arm_table")
-                )
-                FilterChip(
-                    selected = arm != null,
-                    onClick = { if (arm == null) set(FreeArm()) },
-                    label = { Text("Free", fontSize = 8.sp) },
-                    modifier = Modifier.testTag("chip_free_${name.lowercase()}_arm_free")
-                )
-            }
-            if (arm != null) {
-                val tag = "slider_free_${name.lowercase()}_arm"
-                FreePoseSlider("$name arm raise", arm.raiseDeg, FreeArm.RAISE_MIN, FreeArm.RAISE_MAX, "${tag}_raise") { set(arm.copy(raiseDeg = it)) }
-                FreePoseSlider("$name arm out", arm.outDeg, 0f, FreeArm.OUT_MAX, "${tag}_out") { set(arm.copy(outDeg = it)) }
-                FreePoseSlider("$name elbow", arm.elbowDeg, 0f, FreeArm.ELBOW_MAX, "${tag}_elbow") { set(arm.copy(elbowDeg = it)) }
-                FreePoseSlider("$name forearm turn (+ in)", arm.turnDeg, FreeArm.TURN_MIN, FreeArm.TURN_MAX, "${tag}_turn") { set(arm.copy(turnDeg = it)) }
-                FreePoseSlider("$name palm", arm.palmDeg, FreeArm.PALM_MIN, FreeArm.PALM_MAX, "${tag}_palm") { set(arm.copy(palmDeg = it)) }
-            }
-        }
-    }
-}
-
-/** One Beta Lab free pose angle, in degrees. */
-@Composable
-private fun FreePoseSlider(label: String, value: Float, min: Float, max: Float, tag: String, onChange: (Float) -> Unit) {
-    Column(modifier = Modifier.padding(horizontal = 12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "${value.roundToInt()}°",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        Slider(
-            value = value.coerceIn(min, max),
-            onValueChange = onChange,
-            valueRange = min..max,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(tag)
-                .semantics { contentDescription = "$label, ${value.roundToInt()} degrees" }
         )
     }
 }

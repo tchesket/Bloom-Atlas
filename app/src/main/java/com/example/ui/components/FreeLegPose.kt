@@ -5,7 +5,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Beta Lab "Free pose" (in progress): her legs posed by joint angles instead of a named position. On all fours with the
+ * Her free pose, set by the leg sliders in the Movements menu ([LegControls]): her legs posed by joint angles instead of a named position. On all fours with the
  * pelvis joint on ([VulvaRealism.freePose], [VulvaRealism.pelvisJoint]), the leg rig runs its all-fours path with both
  * spreads 0 but takes its hip, knee and ankle from these angles ([knee], [ankle], [hip]), bending the hip less and the
  * knee more where needed to keep the knee and ankle clear of the table, and turns each foot down from relaxed only as

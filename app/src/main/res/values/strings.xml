@@ -74,6 +74,8 @@
     <string name="settings_alpha_heading">Alpha Lab</string>
     <string name="settings_talk_alpha_title">Talk to Blossom (Alpha)</string>
     <string name="settings_talk_alpha_desc">Experimental conversational mode over the 3D studio. Type or use the mic to talk with Blossom—she stays aware of your live pose and simulation state, replies in the moment, and can perform requested movements.</string>
+    <string name="settings_free_movement_alpha_title">Free movement (Alpha)</string>
+    <string name="settings_free_movement_alpha_desc">Adds experimental positions (kneeling up, standing, sitting, on her side) and back and arm sliders to the Movements menu. Some of it is still broken. The leg sliders are always there.</string>
     <string name="settings_llm_provider_title">AI provider</string>
     <string name="settings_llm_provider_desc">Choose which model powers Talk to Blossom. Switch between your OpenAI API key and built-in Gemini anytime.</string>
     <string name="settings_llm_provider_openai">OpenAI</string>

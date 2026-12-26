@@ -32,11 +32,11 @@ import kotlin.math.sqrt
  */
 class BlossomOnBackAllFoursPlacementTest {
 
-    private val off = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
-    private val on = off.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(onBackAllFoursPlacement = true))
-    private val exam = off.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(onBackExamAngle = true))
+    private val off = VulvaDeformationState(vulvaRealism = JOINT_OFF)
+    private val on = off.copy(vulvaRealism = JOINT_OFF.copy(onBackAllFoursPlacement = true))
+    private val exam = off.copy(vulvaRealism = JOINT_OFF.copy(onBackExamAngle = true))
     private val both = off.copy(
-        vulvaRealism = VulvaRealism.DEFAULT.copy(onBackExamAngle = true, onBackAllFoursPlacement = true)
+        vulvaRealism = JOINT_OFF.copy(onBackExamAngle = true, onBackAllFoursPlacement = true)
     )
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
 
