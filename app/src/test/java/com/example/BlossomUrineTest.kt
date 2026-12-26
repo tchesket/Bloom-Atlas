@@ -5,6 +5,7 @@ import com.example.ui.components.BlossomBodyBuilder
 import com.example.ui.components.BlossomUrineBuilder
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.FluidGround
+import com.example.ui.components.PelvisJoint
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.VulvaRealism
@@ -14,7 +15,8 @@ import org.junit.Test
 
 class BlossomUrineTest {
 
-    private val base = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
+    /** Measured along her pelvis as modelled; [BlossomPelvisJointTest] checks it all turns with the pelvis joint. */
+    private val base = VulvaDeformationState(vulvaRealism = JOINT_OFF)
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
 
     @Test
@@ -53,6 +55,24 @@ class BlossomUrineTest {
         // Stopping clears it once the puddle has soaked away.
         scene.update(base, includeLithotomyBody = true)
         assertTrue(scene.blossomUrineMeshes.isEmpty())
+    }
+
+    @Test
+    fun withThePelvisJointTheStreamStartsAtTheTurnedOpeningAndStillLands() {
+        val scene = VulvaAnatomySceneMesh()
+        val on = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT, urineFlow = 1f, urinePhase = 1.3f, urinePuddle = 0.5f)
+        assertTrue("the app starts with it on", on.vulvaRealism.pelvisJoint)
+        val last = (56 - 1) * 9 * st
+        scene.update(on, includeLithotomyBody = true)
+        val d = scene.blossomUrineMeshes.single().vertexData
+        val zRest = scene.sampleBodySurfaceZForTest(0f, VulvaAnatomySceneMesh.URETHRA_Y, on) + 0.004f
+        val o = PelvisJoint.onBack(0f, VulvaAnatomySceneMesh.URETHRA_Y, zRest)
+        assertEquals(o[1], d[1], 0.03f)
+        assertEquals(o[2], d[2], 0.03f)
+        assertEquals("on the mattress", BlossomBodyBuilder.mattressSurfaceZ(d[last + 1]), d[last + 2], 0.06f)
+        scene.update(on.copy(allFoursMode = true), includeLithotomyBody = true)
+        val a = scene.blossomUrineMeshes.single().vertexData
+        assertEquals("on the table", 0f, FluidGround.ALL_FOURS.height(a[last + 1], a[last + 2]), 0.06f)
     }
 
     @Test
