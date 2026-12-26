@@ -216,25 +216,29 @@ class BlossomFreeBackTest {
     fun creasesStayUnderTheMeasuredCeilings() {
         // The last two numbers: the crack's floor and the cheeks in contact ([cleftOrContact]), counted on their own with
         // the buttock shaping (FreePoseButtocks) closing the cheeks; 5.6's for back 0/0/0, measured here for the rest.
+        // Where the blend is below 1 (every row but four at 82/82) the counts are measured again with the pelvis note:
+        // the old ones were measured on the drawing whose pelvis lost the joint's turn. The old counts, in order:
+        // 20/82 34/0 12/3, 42/0 14/3, 5/0 10/3, 29/0 12/3, 35/0 12/3, 40/0 14/3; 82/82 back -30 (blend .73) 114/8 3/0;
+        // 56/56 23/0 1/0, 72/1 3/0, 1/0 8/0; 20/20 2/0 26/9 (all four).
         val cases = listOf(
-            "20/82 back 0/0/0" to (free(20f, 82f, 7f, 69f) to intArrayOf(34, 0, 12, 3)),
-            "20/82 back 20/0/0" to (free(20f, 82f, 7f, 69f, 20f) to intArrayOf(42, 0, 14, 3)),
-            "20/82 back -30/0/0" to (free(20f, 82f, 7f, 69f, -30f) to intArrayOf(5, 0, 10, 3)),
-            "20/82 back 0/0/20" to (free(20f, 82f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(29, 0, 12, 3)),
-            "20/82 back 0/0/-20" to (free(20f, 82f, 7f, 69f, 0f, 0f, -20f) to intArrayOf(35, 0, 12, 3)),
-            "20/82 back 20/20/20" to (free(20f, 82f, 7f, 69f, 20f, 20f, 20f) to intArrayOf(40, 0, 14, 3)),
+            "20/82 back 0/0/0" to (free(20f, 82f, 7f, 69f) to intArrayOf(86, 1, 13, 4)),
+            "20/82 back 20/0/0" to (free(20f, 82f, 7f, 69f, 20f) to intArrayOf(96, 1, 13, 4)),
+            "20/82 back -30/0/0" to (free(20f, 82f, 7f, 69f, -30f) to intArrayOf(29, 0, 10, 3)),
+            "20/82 back 0/0/20" to (free(20f, 82f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(77, 1, 12, 4)),
+            "20/82 back 0/0/-20" to (free(20f, 82f, 7f, 69f, 0f, 0f, -20f) to intArrayOf(87, 1, 13, 4)),
+            "20/82 back 20/20/20" to (free(20f, 82f, 7f, 69f, 20f, 20f, 20f) to intArrayOf(95, 1, 13, 4)),
             "82/82 back 0/0/0" to (free(82f, 82f, 7f, 69f) to intArrayOf(369, 78, 4, 0)),
             "82/82 back 20/0/0" to (free(82f, 82f, 7f, 69f, 20f) to intArrayOf(413, 93, 5, 2)),
-            "82/82 back -30/0/0" to (free(82f, 82f, 7f, 69f, -30f) to intArrayOf(114, 8, 3, 0)),
+            "82/82 back -30/0/0" to (free(82f, 82f, 7f, 69f, -30f) to intArrayOf(149, 20, 3, 0)),
             "82/82 back 0/20/0" to (free(82f, 82f, 7f, 69f, 0f, 20f) to intArrayOf(348, 72, 4, 0)),
             "82/82 back 20/20/20" to (free(82f, 82f, 7f, 69f, 20f, 20f, 20f) to intArrayOf(408, 93, 5, 2)),
-            "56/56 back 0/0/0" to (free(56f, 56f, 7f, 69f) to intArrayOf(23, 0, 1, 0)),
-            "56/56 back 20/0/0" to (free(56f, 56f, 7f, 69f, 20f) to intArrayOf(72, 1, 3, 0)),
-            "56/56 back -30/0/0" to (free(56f, 56f, 7f, 69f, -30f) to intArrayOf(1, 0, 8, 0)),
-            "20/20 back 0/0/0" to (free(20f, 20f, 7f, 69f) to intArrayOf(2, 0, 26, 9)),
-            "20/20 back 20/0/0" to (free(20f, 20f, 7f, 69f, 20f) to intArrayOf(2, 0, 26, 9)),
-            "20/20 back -30/0/0" to (free(20f, 20f, 7f, 69f, -30f) to intArrayOf(2, 0, 26, 9)),
-            "20/20 back 0/0/20" to (free(20f, 20f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(2, 0, 26, 9))
+            "56/56 back 0/0/0" to (free(56f, 56f, 7f, 69f) to intArrayOf(59, 1, 2, 0)),
+            "56/56 back 20/0/0" to (free(56f, 56f, 7f, 69f, 20f) to intArrayOf(98, 8, 1, 0)),
+            "56/56 back -30/0/0" to (free(56f, 56f, 7f, 69f, -30f) to intArrayOf(19, 0, 11, 0)),
+            "20/20 back 0/0/0" to (free(20f, 20f, 7f, 69f) to intArrayOf(17, 0, 32, 10)),
+            "20/20 back 20/0/0" to (free(20f, 20f, 7f, 69f, 20f) to intArrayOf(17, 0, 32, 10)),
+            "20/20 back -30/0/0" to (free(20f, 20f, 7f, 69f, -30f) to intArrayOf(17, 0, 32, 10)),
+            "20/20 back 0/0/20" to (free(20f, 20f, 7f, 69f, 0f, 0f, 20f) to intArrayOf(17, 0, 32, 10))
         )
         val report = StringBuilder()
         var ok = true

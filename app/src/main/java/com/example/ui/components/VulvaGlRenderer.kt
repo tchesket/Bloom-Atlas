@@ -3854,16 +3854,33 @@ class VulvaGlTextureView(
                                       one - afProduct(afProduct(afWindow(X, 0.35, 0.65), afWindow(Z, -0.1, 0.9)),
                                                       one - afWindow(Y, 0.6, 1.6)));
                 vec4 reach = afProduct(afProduct(side, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -1.9, -1.0));
+                if (!mattress) {
+                    // A free pose's own fade (PelvisJoint.reach, free): the inner thigh wall hands over wider and
+                    // further forward and the turn reaches further down her thighs, read in 16 steps.
+                    vec4 freeSide = afProduct(one - afWindow(X, 0.50, 1.10),
+                                              one - afProduct(afProduct(afWindow(X, 0.35, 0.95), afWindow(Z, 0.10, 1.20)),
+                                                              one - afWindow(Y, 0.6, 1.6)));
+                    reach = afProduct(afProduct(freeSide, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -2.4, -1.0));
+                }
                 if (reach.x <= 0.0) return;
                 // The table's share is read along the arc from where the point is drawn.
                 vec4 ry = vec4(p.y - pivot.x, 0.0, 1.0, 0.0);
                 vec4 rz = vec4(p.z - pivot.y, 0.0, 0.0, 1.0);
                 vec4 a = afValue(0.0);
-                for (int k = 0; k < 4; k++) {
-                    vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);
-                    vec4 ca = vec4(cos(a.x), -sin(a.x)*a.yzw);
-                    vec4 zk = afValue(pivot.y) + afProduct(sa, ry) + afProduct(ca, rz);
-                    a += (0.25*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));
+                if (mattress) {
+                    for (int k = 0; k < 4; k++) {
+                        vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);
+                        vec4 ca = vec4(cos(a.x), -sin(a.x)*a.yzw);
+                        vec4 zk = afValue(pivot.y) + afProduct(sa, ry) + afProduct(ca, rz);
+                        a += (0.25*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));
+                    }
+                } else {
+                    for (int k = 0; k < 16; k++) {
+                        vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);
+                        vec4 ca = vec4(cos(a.x), -sin(a.x)*a.yzw);
+                        vec4 zk = afValue(pivot.y) + afProduct(sa, ry) + afProduct(ca, rz);
+                        a += (0.0625*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));
+                    }
                 }
                 if (a.x <= 0.0) return;
                 vTiltA = a.x;

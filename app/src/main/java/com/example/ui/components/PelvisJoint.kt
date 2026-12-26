@@ -68,6 +68,15 @@ internal object PelvisJoint {
     /** Steps along each point's arc for the table's share. */
     const val PATH_STEPS = 4
 
+    // A free pose's own fade ([turned]): it has no table to lie on, so the turn is handed over to her thighs more
+    // gently: wider and further forward up the inner thigh wall, further down her thighs, its table share read in more
+    // steps. On her back the values above stay.
+    const val FREE_THIGH_X_FULL = 0.95f
+    const val FREE_THIGH_Z_NONE = 0.10f
+    const val FREE_THIGH_Z_FULL = 1.20f
+    const val FREE_FEET_NONE = -2.4f
+    const val FREE_PATH_STEPS = 16
+
     private val cosA = cos(ANGLE)
     private val sinA = sin(ANGLE)
 
@@ -76,12 +85,19 @@ internal object PelvisJoint {
         return t * t * (3f - 2f * t)
     }
 
-    /** The share of the turn a point resting at (x, y, z) has before the table: her sides, belly, back and thighs. */
-    fun reach(x: Float, y: Float, z: Float): Float {
-        val thigh = ramp(abs(x), THIGH_X_NONE, THIGH_X_FULL) * ramp(z, THIGH_Z_NONE, THIGH_Z_FULL) *
+    /**
+     * The share of the turn a point resting at (x, y, z) has before the table: her sides, belly, back and thighs. [free]:
+     * a free pose's own fade ([FREE_THIGH_X_FULL]).
+     */
+    fun reach(x: Float, y: Float, z: Float, free: Boolean = false): Float {
+        val thighXFull = if (free) FREE_THIGH_X_FULL else THIGH_X_FULL
+        val thighZNone = if (free) FREE_THIGH_Z_NONE else THIGH_Z_NONE
+        val thighZFull = if (free) FREE_THIGH_Z_FULL else THIGH_Z_FULL
+        val feetNone = if (free) FREE_FEET_NONE else FEET_NONE
+        val thigh = ramp(abs(x), THIGH_X_NONE, thighXFull) * ramp(z, thighZNone, thighZFull) *
             (1f - ramp(y, THIGH_UP_FULL, THIGH_UP_NONE))
         return (1f - ramp(abs(x), X_FULL, X_NONE)) * (1f - thigh) * (1f - ramp(y, HEAD_FULL, HEAD_NONE)) *
-            ramp(y, FEET_NONE, FEET_FULL)
+            ramp(y, feetNone, FEET_FULL)
     }
 
     /**
@@ -90,13 +106,14 @@ internal object PelvisJoint {
      * where it is drawn (her leg rig moves the skin under her buttocks against the table: read at rest, the table's
      * share let some of it turn down through skin beside it). A point at rest passes its rest heights as both.
      */
-    fun angle(x: Float, y: Float, z: Float, py: Float = y, pz: Float = z): Float {
-        val reach = reach(x, y, z)
+    fun angle(x: Float, y: Float, z: Float, py: Float = y, pz: Float = z, free: Boolean = false): Float {
+        val reach = reach(x, y, z, free)
         if (reach <= 0f) return 0f
+        val steps = if (free) FREE_PATH_STEPS else PATH_STEPS
         var a = 0f
-        repeat(PATH_STEPS) {
+        repeat(steps) {
             val zz = PIVOT_Z + sin(a) * (py - PIVOT_Y) + cos(a) * (pz - PIVOT_Z)
-            a += ANGLE / PATH_STEPS * reach * ramp(zz, TABLE_NONE, TABLE_FULL)
+            a += ANGLE / steps * reach * ramp(zz, TABLE_NONE, TABLE_FULL)
         }
         return a
     }
@@ -122,10 +139,11 @@ internal object PelvisJoint {
 
     /**
      * [onBack] without the mattress: where a point drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis
-     * has turned, nothing held at the table top. A free pose has no mattress: this is its straight-hip end ([freePose]).
+     * has turned, nothing held at the table top, the turn faded as a free pose fades it ([reach] free). A free pose has
+     * no mattress: this is its straight-hip end ([freePose]).
      */
     fun turned(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
-        val a = angle(bx, by, bz, y, z)
+        val a = angle(bx, by, bz, y, z, free = true)
         if (a <= 0f) return floatArrayOf(x, y, z)
         val c = cos(a)
         val s = sin(a)

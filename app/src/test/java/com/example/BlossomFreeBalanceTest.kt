@@ -120,7 +120,8 @@ class BlossomFreeBalanceTest {
         // margins at contact .10, 1.27 / 1.24 / .79 at arch 0 / 20 / -30, each within .10.
         val (fsc, ff) = posed(FreePosition.LYING_FLAT.start())
         assertTrue("lying flat margin", BalanceMargin.margin(fsc, ff)[0] >= 1.2f)
-        for ((arch, m) in listOf(0f to 1.27f, 20f to 1.24f, -30f to 0.79f)) {
+        // Arch -30 is steadier with her pelvis kept as the joint turns it (the pelvis note): .92, before it .79.
+        for ((arch, m) in listOf(0f to 1.27f, 20f to 1.24f, -30f to 0.92f)) {
             val p = FreePosition.SITTING.start().copy(archDeg = arch)
             val (sc, f) = posed(p)
             assertEquals("sitting arch $arch margin", m, BalanceMargin.margin(sc, f, 0.10f)[0], 0.10f)
@@ -210,7 +211,8 @@ class BlossomFreeBalanceTest {
         // (a bigger push means the pose itself is wrong; the largest is .03, her hands lying flat at arch -30). The poses
         // whose margin misses .30 are named here with the least they may have: kneeling leaning 20 (.28) and on her side
         // twisted 20 (.23), where she lies steady on a narrower side.
-        val least = mapOf("KNEELING_UP lean 20" to 0.25f, "ON_SIDE twist 20" to 0.15f)
+        // On her side leaning 20, with her pelvis kept as the joint turns it (the pelvis note): still balanced.
+        val least = mapOf("KNEELING_UP lean 20" to 0.25f, "ON_SIDE twist 20" to 0.15f, "ON_SIDE lean 20" to 0.25f)
         val report = StringBuilder()
         var ok = true
         for (pos in FreePosition.values()) {

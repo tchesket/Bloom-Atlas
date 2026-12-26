@@ -148,6 +148,17 @@ class BlossomSkinDetailShaderTest {
         assertEquals(-1.0f, PelvisJoint.FEET_FULL)
         assertEquals(-1.20f, PelvisJoint.TABLE_NONE)
         assertEquals(-0.70f, PelvisJoint.TABLE_FULL)
+        // A free pose's own fade (PelvisJoint.reach and angle, free): the inner thigh wall and her thighs hand the turn
+        // over more gently, its table share read in 16 steps; on her back the values above stay.
+        assertTrue(vs.contains("one - afProduct(afProduct(afWindow(X, 0.35, 0.95), afWindow(Z, 0.10, 1.20)),"))
+        assertTrue(vs.contains("reach = afProduct(afProduct(freeSide, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -2.4, -1.0));"))
+        assertTrue(vs.contains("for (int k = 0; k < 16; k++) {"))
+        assertTrue(vs.contains("a += (0.0625*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));"))
+        assertEquals(0.95f, PelvisJoint.FREE_THIGH_X_FULL)
+        assertEquals(0.10f, PelvisJoint.FREE_THIGH_Z_NONE)
+        assertEquals(1.20f, PelvisJoint.FREE_THIGH_Z_FULL)
+        assertEquals(-2.4f, PelvisJoint.FREE_FEET_NONE)
+        assertEquals(16, PelvisJoint.FREE_PATH_STEPS)
         // Nothing turns down through the table top.
         assertTrue(vs.contains("float floorZ = min(p.z, -1.14);"))
         assertEquals(-1.14f, BlossomBodyBuilder.MATTRESS_TOP_Z)

@@ -87,9 +87,12 @@ class BlossomFreePoseTest {
         for (u in listOf(0.4f, 1f)) for ((x, y, z) in listOf(Triple(0.8f, -1.2f, 2.9f), Triple(-0.6f, 0.4f, 3.3f), Triple(0.2f, -3.5f, 1.5f))) {
             val below = PelvisJoint.freePose(x, y, z, 0.7f, -3.1f, -0.5f, u)
             assertArrayEquals(floatArrayOf(x, y, z), below, 0f)
+            // Its straight-hip end is the point turned as the pelvis joint turns it (PelvisJoint.turned), not the point
+            // as drawn: that was the fault the pelvis note fixed.
             val full = PelvisJoint.freePose(x, y, z, 0.7f, -2.2f, -0.5f, u)
             val t = PelvisJoint.allFoursTrunk(x, y, z, 0.7f, -2.2f, -0.5f, 0f, 0f)
-            assertArrayEquals(floatArrayOf(x + u * (t[0] - x), y + u * (t[1] - y), z + u * (t[2] - z)), full, 1e-6f)
+            val a = PelvisJoint.turned(x, y, z, 0.7f, -2.2f, -0.5f)
+            assertArrayEquals(floatArrayOf((1f - u) * a[0] + u * t[0], (1f - u) * a[1] + u * t[1], (1f - u) * a[2] + u * t[2]), full, 1e-6f)
         }
     }
 
@@ -122,7 +125,7 @@ class BlossomFreePoseTest {
         assertEquals(1f, FreeLegPose(82f, 82f, 7f, 69f).blend, 0f)
         // The mix of the point turned as the pelvis joint turns it on her back and her trunk on all fours (from the
         // point as drawn, so nothing is turned twice), from one point and rest point.
-        val turn = PelvisJoint.angle(0.3f, -0.4f, -0.2f)
+        val turn = PelvisJoint.angle(0.3f, -0.4f, -0.2f, free = true)
         val ty = -0.4f - PelvisJoint.PIVOT_Y; val tz = -0.2f - PelvisJoint.PIVOT_Z
         val a = floatArrayOf(0.3f, PelvisJoint.PIVOT_Y + kotlin.math.cos(turn) * ty - kotlin.math.sin(turn) * tz,
             PelvisJoint.PIVOT_Z + kotlin.math.sin(turn) * ty + kotlin.math.cos(turn) * tz)
@@ -230,21 +233,26 @@ class BlossomFreePoseTest {
             // Hips start at 12 ([FreeLegPose.HIP_MIN]); 20 is measured as before.
             // The last two numbers: the crack's floor and the cheeks in contact ([cleftOrContact]), 5.6's count with
             // the buttock shaping (FreePoseButtocks) closing the cheeks; their own ceiling by the same rule.
-            Triple("hips 20", free(20f, 20f, 7f, 69f), intArrayOf(2, 0, 1, 0, 26, 9)),
-            Triple("hips 30", free(30f, 30f, 7f, 69f), intArrayOf(1, 0, 1, 0, 23, 9)),
-            Triple("hips 45", free(45f, 45f, 7f, 69f), intArrayOf(0, 0, 1, 0, 12, 0)),
-            Triple("hips 56", free(56f, 56f, 7f, 69f), intArrayOf(23, 0, 1, 0, 1, 0)),
-            Triple("hips 70", free(70f, 70f, 7f, 69f), intArrayOf(194, 33, 1, 0, 3, 0)),
+            // Where the blend is below 1 the counts are new with the pelvis note: the old ones were measured on the
+            // drawing whose pelvis lost the joint's turn (the fault). Hips and trunk are 5.6's, with a free pose's own
+            // fade (PelvisJoint.reach, free); the crack and cheeks as measured here. The old counts, in order: 20 2/0
+            // 26/9, 30 1/0 23/9, 45 0/0 12/0, 56 23/0 1/0, 70 194/33 3/0, 20/90 36/0 12/3, 20 out 2 7/0 29/9, 20/82
+            // 34/0 12/3, 20/60 3/0 11/3, 20 out 30 0/0 0/0, 82/20 45/0 13/5. Hips 82 and 90 (blend 1) keep theirs.
+            Triple("hips 20", free(20f, 20f, 7f, 69f), intArrayOf(17, 0, 1, 0, 32, 10)),
+            Triple("hips 30", free(30f, 30f, 7f, 69f), intArrayOf(27, 0, 1, 0, 28, 10)),
+            Triple("hips 45", free(45f, 45f, 7f, 69f), intArrayOf(9, 0, 1, 0, 14, 1)),
+            Triple("hips 56", free(56f, 56f, 7f, 69f), intArrayOf(59, 1, 1, 0, 2, 0)),
+            Triple("hips 70", free(70f, 70f, 7f, 69f), intArrayOf(215, 41, 1, 0, 3, 0)),
             Triple("hips 82", free(82f, 82f, 7f, 69f), intArrayOf(369, 78, 41, 17, 4, 0)),
             Triple("hips 90", free(90f, 90f, 7f, 69f), intArrayOf(367, 79, 42, 17, 4, 0)),
-            Triple("left 20, right 90, outward 10, knee 80", free(20f, 90f, 10f, 80f), intArrayOf(36, 0, 1, 0, 12, 3)),
-            Triple("hips 20, outward 2, knee 5", free(20f, 20f, 2f, 5f), intArrayOf(7, 0, 1, 0, 29, 9)),
+            Triple("left 20, right 90, outward 10, knee 80", free(20f, 90f, 10f, 80f), intArrayOf(75, 1, 1, 0, 12, 3)),
+            Triple("hips 20, outward 2, knee 5", free(20f, 20f, 2f, 5f), intArrayOf(42, 0, 1, 0, 33, 11)),
             // For these 5.6 gave the hips and trunk only (-1: the ankles are reported, not checked).
-            Triple("left 20, right 82", free(20f, 82f, 7f, 69f), intArrayOf(34, 0, -1, -1, 12, 3)),
-            Triple("left 20, right 60, knee 60", free(20f, 60f, 7f, 60f), intArrayOf(3, 0, -1, -1, 11, 3)),
-            Triple("hips 20, outward 30, knee 30", free(20f, 20f, 30f, 30f), intArrayOf(0, 0, -1, -1, 0, 0)),
+            Triple("left 20, right 82", free(20f, 82f, 7f, 69f), intArrayOf(86, 1, -1, -1, 13, 4)),
+            Triple("left 20, right 60, knee 60", free(20f, 60f, 7f, 60f), intArrayOf(21, 0, -1, -1, 12, 3)),
+            Triple("hips 20, outward 30, knee 30", free(20f, 20f, 30f, 30f), intArrayOf(19, 1, -1, -1, 5, 1)),
             // Measured here, not given by 5.6 (and the last two of hips 70 and 90).
-            Triple("left 82, right 20, knee 20", free(82f, 20f, 7f, 20f), intArrayOf(45, 0, -1, -1, 13, 5))
+            Triple("left 82, right 20, knee 20", free(82f, 20f, 7f, 20f), intArrayOf(84, 1, -1, -1, 12, 5))
         )
         val report = StringBuilder()
         var ok = true
@@ -264,36 +272,45 @@ class BlossomFreePoseTest {
     }
 
     /**
-     * How far [side]'s buttock sticks out past its thigh, toward her back: her body on that side resting at 0.5 < |x| <
-     * 0.95, facing back (rest nz < -0.1), y -2.2 to 1.4, sliced every 0.1 in drawn y (+-0.07) for its lowest z; the mean
-     * of the slices from y -1.6 to -1.1 minus the lowest of those from -0.7 to 0.9.
+     * 5.6's measure, which does not depend on which way her pelvis faces: in side view, how far [side]'s buttock stands
+     * off the straight line from her upper thigh to her lower back. Her skin on that side resting at 0.4 < |x| < 1.0,
+     * z < -0.15, facing back (rest nz < 0), not her arm; the line from the mean drawn (y, z) of the skin resting at y
+     * -1.75 to -1.35 to that of y 1.3 to 1.9; the largest distance outside it (toward her back) of the skin resting at y
+     * -1.2 to 1.2.
      */
     private fun buttockOut(sh: Shot, side: Float): Float {
-        val low = HashMap<Int, Float>()
-        for (i in 0 until sh.rest.size / 3) {
-            val x = sh.rest[3*i]; val y = sh.rest[3*i+1]
-            if (x * side <= 0f || abs(x) <= 0.5f || abs(x) >= 0.95f || sh.restNz[i] >= -0.1f || y < -2.2f || y > 1.4f) continue
-            val dy = sh.drawn[3*i+1]; val z = sh.drawn[3*i+2]
-            for (k in -30..20) if (abs(dy - k * 0.1f) <= 0.07f) low[k] = min(low[k] ?: Float.MAX_VALUE, z)
+        fun skin(i: Int) = sh.rest[3*i] * side > 0f && abs(sh.rest[3*i]) > 0.4f && abs(sh.rest[3*i]) < 1.0f &&
+            sh.rest[3*i+2] < -0.15f && sh.restNz[i] < 0f && i !in sh.arm
+        fun mean(y0: Float, y1: Float): FloatArray {
+            var y = 0.0; var z = 0.0; var n = 0
+            for (i in 0 until sh.rest.size / 3) if (skin(i) && sh.rest[3*i+1] in y0..y1) { y += sh.drawn[3*i+1]; z += sh.drawn[3*i+2]; n++ }
+            return floatArrayOf((y / n).toFloat(), (z / n).toFloat())
         }
-        val thigh = (-16..-11).mapNotNull { low[it] }
-        val buttock = (-7..9).mapNotNull { low[it] }
-        return thigh.average().toFloat() - buttock.minOrNull()!!
+        val a = mean(-1.75f, -1.35f); val b = mean(1.3f, 1.9f)
+        val dy = b[0] - a[0]; val dz = b[1] - a[1]; val l = sqrt(dy * dy + dz * dz)
+        // Outward: the line's normal turned toward her back (-z at rest, where the line runs up her back along +y).
+        val ny = dz / l; val nz = -dy / l
+        var out = -Float.MAX_VALUE
+        for (i in 0 until sh.rest.size / 3) if (skin(i) && sh.rest[3*i+1] in -1.2f..1.2f)
+            out = maxOf(out, (sh.drawn[3*i+1] - a[0]) * ny + (sh.drawn[3*i+2] - a[1]) * nz)
+        return out
     }
 
     @Test
     fun atLowHipBendsHerButtocksStayRound() {
-        // 5.6's measure on the low-bend side (the left where both match), at most 0.03 below 5.6's numbers.
+        // 5.6's measure on the low-bend side (the left where both match), at most 0.03 below 5.6's numbers. The measure
+        // and the numbers are new with the pelvis note: the old measure sliced along a fixed axis, which the pelvis's
+        // turn rotates. Her pelvis tucked as the joint tucks it flattens the line of her lower back and buttock a little
+        // (before the note, unturned: 0.79 0.89 0.77 0.38 0.37 0.39 0.51 1.16; the approved real On Back is 0.48).
         val cases = listOf(
-            // Hips below 20 now come out at 20: 0/0 and 10/10 are both 20/20 (the higher of their two limits is kept).
-            Triple("20/20", free(20f, 20f, 7f, 69f), -1f to 0.70f),
-            Triple("30/30", free(30f, 30f, 7f, 69f), -1f to 1.03f),
-            Triple("45/45", free(45f, 45f, 7f, 69f), -1f to 0.84f),
+            Triple("20/20", free(20f, 20f, 7f, 69f), -1f to 0.69f),
+            Triple("30/30", free(30f, 30f, 7f, 69f), -1f to 0.78f),
+            Triple("45/45", free(45f, 45f, 7f, 69f), -1f to 0.66f),
             Triple("20/82", free(20f, 82f, 7f, 69f), -1f to 0.31f),
-            Triple("82/20, knee 20", free(82f, 20f, 7f, 20f), 1f to 0.32f),
-            Triple("20/90, outward 10, knee 80", free(20f, 90f, 10f, 80f), -1f to 0.29f),
-            Triple("20/60, knee 60", free(20f, 60f, 7f, 60f), -1f to 0.73f),
-            Triple("82/82", free(82f, 82f, 7f, 69f), -1f to 0.46f)
+            Triple("82/20, knee 20", free(82f, 20f, 7f, 20f), 1f to 0.31f),
+            Triple("20/90, outward 10, knee 80", free(20f, 90f, 10f, 80f), -1f to 0.32f),
+            Triple("20/60, knee 60", free(20f, 60f, 7f, 60f), -1f to 0.45f),
+            Triple("82/82", free(82f, 82f, 7f, 69f), -1f to 1.16f)
         )
         val report = StringBuilder()
         var ok = true
