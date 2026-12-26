@@ -7,7 +7,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Lying and sitting ([FreePosition.rolled]): from her position's own up, the ground's up turned until she lies steady,
+ * Lying ([FreePosition.rolled]): from her position's own up, the ground's up turned until she lies steady,
  * as a body put down on the ground rolls. Over the points P that may touch (trunk, seat, thighs, lower legs and feet,
  * her head as an ellipsoid and each shoulder as a ball, not her arms), her centre of mass stands
  * h(up) = max (centre of mass - P) . up above the ground, and she rolls downhill: while its foot on the ground lies

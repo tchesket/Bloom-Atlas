@@ -19,13 +19,13 @@ internal object LegControls {
      */
     fun side(left: Boolean, allFours: Boolean): Float = if (left == allFours) 1f else -1f
 
-    /** A hip bend as the slider shows it: 0 fully bent, 1 as straight as it goes. */
-    fun straightness(hipDeg: Float): Float =
-        ((FreeLegPose.HIP_MAX - hipDeg) / (FreeLegPose.HIP_MAX - FreeLegPose.HIP_MIN)).coerceIn(0f, 1f)
+    /** A hip bend as the slider shows it in [position]: 0 fully bent, 1 as straight as it goes. */
+    fun straightness(hipDeg: Float, position: FreePosition = FreePosition.ALL_FOURS): Float =
+        ((position.hipMax - hipDeg) / (position.hipMax - position.hipMin)).coerceIn(0f, 1f)
 
-    /** The hip bend (degrees) for a slider at [straightness]. */
-    fun hipDeg(straightness: Float): Float =
-        FreeLegPose.HIP_MAX + (FreeLegPose.HIP_MIN - FreeLegPose.HIP_MAX) * straightness.coerceIn(0f, 1f)
+    /** The hip bend (degrees) for a slider at [straightness] in [position]. */
+    fun hipDeg(straightness: Float, position: FreePosition = FreePosition.ALL_FOURS): Float =
+        position.hipMax + (position.hipMin - position.hipMax) * straightness.coerceIn(0f, 1f)
 
     /** [r] with her legs following the all-fours sliders, which need the pelvis joint. */
     fun adjusting(r: VulvaRealism): VulvaRealism = r.copy(pelvisJoint = true, freePose = true)

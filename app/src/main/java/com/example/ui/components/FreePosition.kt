@@ -36,8 +36,15 @@ enum class FreePosition(
     /** Whether her balance places the ground ([FreeBalance]): kneeling and standing. */
     val balanced: Boolean get() = support == Support.KNEES_SHINS_FEET || support == Support.FEET
 
-    /** Whether her ground's up is rolled until she balances ([FreeRoll]): lying and sitting. */
-    val rolled: Boolean get() = support == Support.TRUNK || support == Support.SEAT_AND_THIGHS
+    /** Whether her ground's up is rolled until she balances ([FreeRoll]): lying. Sitting she holds herself up. */
+    val rolled: Boolean get() = support == Support.TRUNK
+
+    /**
+     * The hip bends (degrees) its leg sliders run between, straight to fully bent. Sitting, her thighs already lie on
+     * the floor in front of her at 90: from there a knee only comes up, its foot staying on the floor.
+     */
+    val hipMin: Float get() = if (this == SITTING) 90f else FreeLegPose.HIP_MIN
+    val hipMax: Float get() = if (this == SITTING) 120f else FreeLegPose.HIP_MAX
 
     /** The pose this position starts from: its sliders, its arms, her back straight. All fours: the default pose. */
     fun start(): FreeLegPose = if (this == ALL_FOURS) FreeLegPose() else
@@ -87,7 +94,7 @@ internal object FreeGroundHeights {
     }
     private var lastFlags = 0
 
-    /** Lying and sitting: each pose's rolled up ([FreeRoll]), by [key]. */
+    /** Lying: each pose's rolled up ([FreeRoll]), by [key]. */
     private val rolls = object : LinkedHashMap<FreeLegPose, FloatArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FreeLegPose, FloatArray>?) = size > 64
     }
