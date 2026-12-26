@@ -1912,8 +1912,9 @@ class VulvaGlTextureView(
                     else -> 0
                 }
                 // With the pelvis joint on, her pelvis turns as one piece; the canal turns rigidly with it.
+                // A free pose blends from the joint's turn too ([PelvisJoint.freePose]): the same meshes take it.
                 val joint = when {
-                    !jointOn -> 0
+                    !jointOn && drawnPose == null -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
                         glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
@@ -3829,7 +3830,8 @@ class VulvaGlTextureView(
             // so skin turning down toward the table slows before it overtakes the skin below. Nothing ends below the
             // table top. The normal
             // takes the turn's exact Jacobian. The canal turns rigidly by the whole angle.
-            void turnPelvisJoint(inout vec3 p, inout vec3 n) {
+            // The pelvis joint's turn ([PelvisJoint.onBack]); a free pose has no mattress ([PelvisJoint.turned]).
+            void turnJoint(inout vec3 p, inout vec3 n, bool mattress) {
                 float th = uJoint.x;
                 vec2 pivot = uJoint.yz;
                 if (uJoint.w > 1.5) {
@@ -3875,12 +3877,19 @@ class VulvaGlTextureView(
                 vec4 py = afValue(pivot.x) + afProduct(C, dy) - afProduct(S, dz);
                 vec4 pz = afValue(pivot.y) + afProduct(S, dy) + afProduct(C, dz);
                 // Lying on the table, nothing turns down through its top.
-                if (pz.x < floorZ) pz = onTable ? afValue(-1.14) : vec4(floorZ, 0.0, 0.0, 1.0);
+                if (mattress && pz.x < floorZ) pz = onTable ? afValue(-1.14) : vec4(floorZ, 0.0, 0.0, 1.0);
+                // A free pose's lights stay with the ground: the rig turns by the skin's own local turn (as trunkBlend's
+                // tilt), the whole angle over her pelvis, so where the turn fades the lights follow the bent skin.
+                if (!mattress) vTiltA = atan(pz.z - py.w, py.z + pz.w);
                 vec3 gx = vec3(1.0, py.y, pz.y);
                 vec3 gy = vec3(0.0, py.z, pz.z);
                 vec3 gz = vec3(0.0, py.w, pz.w);
                 p = vec3(p.x, py.x, pz.x);
                 n = normalize(n.x*cross(gy,gz) + n.y*cross(gz,gx) + n.z*cross(gx,gy));
+            }
+
+            void turnPelvisJoint(inout vec3 p, inout vec3 n) {
+                turnJoint(p, n, true);
             }
 
             // alignPelvis's Jacobian columns, and its normal before its shading touches, for placePelvisOnBack.
@@ -4382,20 +4391,25 @@ class VulvaGlTextureView(
                     // pelvis alone; the canal keeps its rigid mount.
                     if (uFreePose >= 0.0) {
                         // Beta Lab free pose (PelvisJoint.freePose mirrors this): one blend for the whole body, by
-                        // uFreePose, between where the point is drawn and her trunk on all fours (from the same point
-                        // and rest point); the normals blend the same way. The canal mixes its unturned mount with
-                        // its all-fours one; the shading tilt blends from 0.
+                        // uFreePose, between her pelvis turned as the joint turns it on her back, without the
+                        // mattress, and her trunk on all fours, each from the point as drawn (nothing turned twice);
+                        // the normals and the shading tilt blend the same way. The canal mixes its mount turned
+                        // rigidly with her pelvis with its all-fours one.
                         vec3 pb = pos;
                         vec3 nb = nrm;
-                        if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);
-                        else alignPelvis(pos, nrm);
                         // Not below her knees (rest y -2.9 to -2.2): the mix picks skin by where it is drawn, so a
                         // bent knee would hand it her shins and feet.
                         float freeRestY = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5) ? aBodyBindHole.y * 1.02 - 0.06 : pb.y;
                         float freeW = uFreePose * smoothstep(-2.9, -2.2, freeRestY);
+                        if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);
+                        else alignPelvis(pos, nrm);
+                        float freeTilt = vTiltA;
+                        vTiltA = 0.0;
+                        // At the whole blend the turned end has no weight: left out, she is exactly the all-fours shape.
+                        if (uJoint.w > 0.5 && freeW < 1.0) turnJoint(pb, nb, false);
                         pos = mix(pb, pos, freeW);
                         nrm = normalize(mix(nb, nrm, freeW));
-                        vTiltA *= freeW;
+                        vTiltA = mix(vTiltA, freeTilt, freeW);
                     }
                     else if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);
                     else if (uAfTrunk > 0.5 && uAfWarp.w < 1.5) trunkBlend(pos, nrm);
