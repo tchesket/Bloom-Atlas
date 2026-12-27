@@ -66,19 +66,46 @@ data class VulvaRealism(
     val naturalPubicHair: Boolean = false,
     /** Refined pelvic shading and bounded specular highlights preserving skin microtexture and pigmentation. */
     val refinedVulvaShading: Boolean = false,
+    /**
+     * Beta: on her back, the vulva and the vaginal canal sit as on an exam table: the vulva faces down toward her feet
+     * at about 40° and sits lower, close above the anus, and the canal runs up toward her lower back. See [OnBackTilt].
+     */
+    val onBackExamAngle: Boolean = false,
+    /**
+     * Beta: on her back, the vulva, perineum and vaginal canal sit where the all-fours pose puts them ([AllFoursPelvis],
+     * legs open): the vulva faces down toward her feet, just above the anus, and the canal runs toward her head and a
+     * little toward the table. Wins over [onBackExamAngle]. See [OnBackTilt.allFoursPlacement].
+     */
+    val onBackAllFoursPlacement: Boolean = false,
+    /**
+     * Beta (pelvis joint, in progress): one pelvis for every pose. On her back her pelvis (the vulva, perineum, anus,
+     * cleft and canal) turns as one piece toward her feet, and each point's share of the turn is read from where it
+     * lies at rest (its bind position), so a leg pose never drags skin into or out of it. On all fours her pelvis and
+     * legs stay exactly as the approved all-fours shape and only her trunk changes: blended toward her spine bent along
+     * its length ([PelvisJoint.allFoursTrunk]). Wins over [onBackExamAngle] and [onBackAllFoursPlacement]. See
+     * [PelvisJoint].
+     */
+    val pelvisJoint: Boolean = false,
+    /**
+     * Not a Beta Lab switch: on while the leg sliders on all fours pose her ([LegControls]; needs [pelvisJoint], on all fours): her legs posed by joint angles
+     * ([VulvaDeformationState.freeLegPose]) instead of the position's name, her body one blend between the pelvis joint
+     * on her back and her trunk on all fours. See [FreeLegPose].
+     */
+    val freePose: Boolean = false,
 ) {
-    /** How many switches are on. */
+    /** How many switches are on ([freePose] is a pose, set from the Movements menu, not a switch). */
     val enabledCount: Int
         get() = listOf(
             hoodedClitoris, lifelikeTissue, spreadKeepsAnatomy, followThrough, pressTogether,
             pullUnderFinger, smoothInnerLabia, ruffledEdges, openingDetail, closedOpening, fullerOuterLabia,
             legsMoveLabia, naturalHood, tissueTexture, analDetail, closerRest, vaginalCanal, shallowVestibule,
             seamlessInnerLabia, vestibuleDetail, smoothClitoralHood, fleshyLabialContours, organicVestibule,
-            seamlessTransitions, naturalPubicHair, refinedVulvaShading
+            seamlessTransitions, naturalPubicHair, refinedVulvaShading, onBackExamAngle, onBackAllFoursPlacement,
+            pelvisJoint
         ).count { it }
 
     companion object {
-        /** Every switch on. */
+        /** Every switch on, except the free pose ([freePose]), which changes her pose rather than her look. */
         val ALL = VulvaRealism(
             hoodedClitoris = true, lifelikeTissue = true, spreadKeepsAnatomy = true, followThrough = true,
             pressTogether = true, pullUnderFinger = true, smoothInnerLabia = true, ruffledEdges = true,
@@ -86,10 +113,18 @@ data class VulvaRealism(
             legsMoveLabia = true, naturalHood = true, tissueTexture = true, analDetail = true, closerRest = true,
             vaginalCanal = true, shallowVestibule = true, seamlessInnerLabia = true, vestibuleDetail = true,
             smoothClitoralHood = true, fleshyLabialContours = true, organicVestibule = true,
-            seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true
+            seamlessTransitions = true, naturalPubicHair = true, refinedVulvaShading = true, onBackExamAngle = true,
+            onBackAllFoursPlacement = true, pelvisJoint = true
         )
 
-        /** What the app starts with: every switch on except the smoother inner labia and organic vestibule contour. */
-        val DEFAULT = ALL.copy(smoothInnerLabia = false, organicVestibule = false)
+        /**
+         * What the app starts with: every switch on except the smoother inner labia, the organic vestibule contour and
+         * the two on-back placements (the exam angle and the all-fours placement), which the pelvis joint replaces
+         * (the free pose is off too).
+         */
+        val DEFAULT = ALL.copy(
+            smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false, onBackAllFoursPlacement = false
+        )
     }
 }
+// AI Studio sync refresh 2026-12-22

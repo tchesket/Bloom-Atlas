@@ -39,3 +39,4 @@ class BlossomFaceProportionTest {
         assertTrue("chin must be a little shorter (${chinLift / chins})", chinLift / chins in 0.018f..0.025f)
     }
 }
+// AI Studio sync refresh 2026-12-22

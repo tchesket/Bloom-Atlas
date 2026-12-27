@@ -52,3 +52,4 @@ def write_obj(path,V,VT,F,FT,N=None):
         for v in V: f.write('v %.6f %.6f %.6f\n'%tuple(v))
         for t in VT: f.write('vt %.6f %.6f\n'%tuple(t))
         for a,b in zip(F,FT): f.write('f '+' '.join('%d/%d'%(i+1,j+1) for i,j in zip(a,b))+'\n')
+# AI Studio sync refresh 2026-12-22

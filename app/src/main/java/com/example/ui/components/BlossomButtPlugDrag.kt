@@ -71,3 +71,4 @@ internal object BlossomButtPlugDrag {
         return (0.30f + 0.48f * stretchFraction(withdraw) + 0.22f * motion).coerceIn(0f, 1f)
     }
 }
+// AI Studio sync refresh 2026-12-22

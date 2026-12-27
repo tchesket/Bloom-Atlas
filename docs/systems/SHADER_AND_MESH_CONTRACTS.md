@@ -79,3 +79,4 @@ In `VulvaGlTextureView.drawFrameInternal`, depth/blend states and `uMaterialType
 | **Pass I** | `8.0` | `> 7.5` | `blossomButtPlugMeshes` | Satin plum-onyx silicone body (`cZone <= 4.5`) + faceted crystal gem base (`cZone > 4.5`). |
 | **Pass J** | `9.0` | `> 8.5` | `blossomBraMeshes` | Fitted lingerie bra: cups with underwire & scalloped floral lace (`bPart 0`), center gore & bow (`1`), ribbed wings (`2`), straps with brushed rose-gold rings (`3`). |
 | **Pass K** | `10.0` | `> 9.5` | `blossomSpeculumMeshes` | Blended (`GL_SRC_ALPHA`, `GL_ONE_MINUS_SRC_ALPHA`, `glDepthMask(false)`) clear polycarbonate duckbill speculum (`ZONE_CLEAR = 10.0` with Fresnel reflections & LED edge piping) + inner LED light housing (`ZONE_LIGHT = 11.0` glowing warm-white when `uSpecLight.w > 0`). |
+<!-- AI Studio sync refresh 2026-12-22 -->

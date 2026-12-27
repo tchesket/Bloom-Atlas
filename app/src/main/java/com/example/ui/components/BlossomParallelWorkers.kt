@@ -147,3 +147,4 @@ internal object BlossomParallelWorkers {
         return executor.submit(Callable { task() })
     }
 }
+// AI Studio sync refresh 2026-12-22

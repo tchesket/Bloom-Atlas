@@ -12,3 +12,4 @@ P,PVT,PF,PFT=fit_mhclo(Vf,MH+'eyes/high-poly/high-poly.mhclo')
 write_obj_n(f'out/eyes_{tag}.obj',P,PVT,PF,PFT,vertex_normals(P,PF))
 np.save(f'out/head_{tag}_verts.npy',SV)
 print(tag,'head verts',len(SV),'quads',len(SF))
+# AI Studio sync refresh 2026-12-22

@@ -23,6 +23,41 @@ internal object AllFoursPelvis {
     val axisY = ca*C - sa*S
     val axisZ = -sa*C - ca*S
 
+    // On her back with the all-fours placement: the share of [surface]'s move a rest point keeps ([onBackKeep]).
+    // The shader's afOnBackKeep repeats these numbers.
+    /**
+     * On all fours she arches her back and tips her pelvis up, so the vulva points up behind her. Lying on her back
+     * she does not: with the all-fours placement on her back the all-fours pelvis tips back down by [ARCH_OUT]
+     * (radians) about her hips ([ARCH_PIVOT_Y], [ARCH_PIVOT_Z], the leg rig's hip pivot), vulva, canal and all.
+     */
+    const val ARCH_OUT = 0.2617994f
+    const val ARCH_PIVOT_Y = BlossomSdfBodyBuilder.HIP_PIVOT_Y
+    const val ARCH_PIVOT_Z = BlossomSdfBodyBuilder.HIP_PIVOT_Z
+    private val archC = cos(ARCH_OUT)
+    private val archS = sin(ARCH_OUT)
+
+    /** A point tipped back down by [ARCH_OUT] about the hip pivot (her pelvis on her back, from its all-fours tilt). */
+    fun archOutY(y: Float, z: Float) = ARCH_PIVOT_Y + archC*(y - ARCH_PIVOT_Y) + archS*(z - ARCH_PIVOT_Z)
+    fun archOutZ(y: Float, z: Float) = ARCH_PIVOT_Z - archS*(y - ARCH_PIVOT_Y) + archC*(z - ARCH_PIVOT_Z)
+    /** A direction tipped back down by [ARCH_OUT]. */
+    fun archOutDirY(dy: Float, dz: Float) = archC*dy + archS*dz
+    fun archOutDirZ(dy: Float, dz: Float) = -archS*dy + archC*dz
+
+    /** How far the waist is drawn in on all fours, at its narrowest (the shader's alignPelvis repeats it). */
+    const val WAIST_IN = 0.08f
+
+    // Full over the vulva and outer lips only: further out the all-fours inner-thigh contour (shaped for kneeling)
+    // read as ridges down her thighs.
+    const val KEEP_X_FULL = 0.50f
+    const val KEEP_X_NONE = 1.10f
+    const val KEEP_HEAD_FULL = 0.55f
+    const val KEEP_HEAD_NONE = 1.15f
+    const val KEEP_FEET_NONE = -2.3f
+    const val KEEP_FEET_FULL = -1.6f
+    // Wide enough toward the table that the cheeks never fold where the two shapes meet.
+    const val KEEP_TABLE_NONE = -1.20f
+    const val KEEP_TABLE_FULL = -0.70f
+
     fun mountY(y: Float, z: Float) = ca*y - sa*z - C*REACH - S*LIFT
     fun mountZ(y: Float, z: Float) = sa*y + ca*z + S*REACH - C*LIFT
 
@@ -172,9 +207,10 @@ internal object AllFoursPelvis {
         // thigh. Both offsets release before the planted knee.
         val trim = ramp(rear, -0.94f, 0.86f) * ramp(height, -2.04f, -1.02f)
         val waist = ramp(rear, -1.76f, -0.36f) * ramp(height, -2.55f, -0.32f)
-        // Also draw the waist in from the lower ribs to the hips.
+        // Also draw the waist in a little from the lower ribs to the hips. On her back the table spreads her waist
+        // slightly; off it, it is about as wide as before (more than this reads as a pinched, alien waist).
         var lateral = ax + edge*(u + contact - ax - 0.17f*waist*ramp(u, 0.47f, 1.81f) -
-            0.27f*ramp(rear, -3.4f, -2.2f)*ramp(rear, -0.35f, -1.45f)*ramp(u, 0.25f, 1.35f)*ramp(height, -0.90f, -0.40f))
+            WAIST_IN*ramp(rear, -3.4f, -2.2f)*ramp(rear, -0.35f, -1.45f)*ramp(u, 0.25f, 1.35f)*ramp(height, -0.90f, -0.40f))
         val inner = 0.14f * bell((height + 1.42f)/0.47f) * ramp(u, 1.0f, 0.70f)
         rear -= trim * (PROFILE_REACH - REACH + 0.14f*ramp(height, 0.77f, 1.67f)) +
             inner * ramp(rear, 0.52f, 1.18f)
@@ -211,4 +247,28 @@ internal object AllFoursPelvis {
         rear -= (0.061f - 0.022f*open) * fold
         return floatArrayOf(if (x < 0f) -lateral else lateral, -C*rear - S*height, S*rear - C*height)
     }
+
+    /**
+     * On her back with the all-fours placement (Beta Lab): the share of [surface]'s move a rest point keeps, 0..1.
+     * Her pelvis is the all-fours one (the same vulva, perineum, anus and cleft, with the inner thighs and cheeks
+     * around them); the share fades out before her hips' outer side and her arms, up her lower belly and back, down
+     * her thighs and onto the table, so the rest of her body lies as it does without the switch.
+     */
+    fun onBackKeep(x: Float, y: Float, z: Float): Float =
+        (1f - ramp(abs(x), KEEP_X_FULL, KEEP_X_NONE)) * (1f - ramp(y, KEEP_HEAD_FULL, KEEP_HEAD_NONE)) *
+            ramp(y, KEEP_FEET_NONE, KEEP_FEET_FULL) * ramp(z, KEEP_TABLE_NONE, KEEP_TABLE_FULL)
+
+    /**
+     * Where a rest point of the skin is on her back with the all-fours placement: [surface], tipped back down by the
+     * arch ([archOutY]), kept by [onBackKeep].
+     */
+    fun onBack(x: Float, y: Float, z: Float): FloatArray {
+        val w = onBackKeep(x, y, z)
+        if (w <= 0f) return floatArrayOf(x, y, z)
+        val q = surface(x, y, z)
+        val qy = archOutY(q[1], q[2])
+        val qz = archOutZ(q[1], q[2])
+        return floatArrayOf(x + w*(q[0] - x), y + w*(qy - y), z + w*(qz - z))
+    }
 }
+// AI Studio sync refresh 2026-12-22

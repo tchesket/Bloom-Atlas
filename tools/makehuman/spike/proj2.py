@@ -85,3 +85,4 @@ fin=push_pull(np.where(cov[...,None],fin,0),cov.astype(float))
 rng=np.random.default_rng(1); n=ndi.gaussian_filter(rng.standard_normal((T,T)),1.2*sc+0.6)
 fin=fin*(1+0.018*n/n.std())[...,None]       # faint pore/grain variation everywhere
 Image.fromarray(np.clip(fin,0,255).astype(np.uint8)).save('out/skin_tex2.png'); print('saved skin_tex2')
+# AI Studio sync refresh 2026-12-22

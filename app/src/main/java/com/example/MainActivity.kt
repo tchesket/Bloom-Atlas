@@ -308,6 +308,8 @@ private fun TabContentHost(
                 onSetShowExtraBetaOptions = viewModel::setShowExtraBetaOptions,
                 onSetShowAdvancedRenderingOptions = viewModel::setShowAdvancedRenderingOptions,
                 onSetTalkToBlossomAlphaEnabled = viewModel::setTalkToBlossomAlphaEnabled,
+                onSetFreeMovementAlphaEnabled = viewModel::setFreeMovementAlphaEnabled,
+                onSetPoseByDraggingEnabled = viewModel::setPoseByDraggingEnabled,
                 onSetTalkLlmProvider = viewModel::setTalkLlmProvider,
                 onSaveOpenAiApiKey = viewModel::saveOpenAiApiKey,
                 onRemoveOpenAiApiKey = viewModel::removeOpenAiApiKey,
@@ -326,3 +328,4 @@ private fun tabIcon(tab: AtlasTab, selected: Boolean): ImageVector = when (tab) 
     AtlasTab.RESOURCES -> if (selected) Icons.Filled.Explore else Icons.Outlined.Explore
     AtlasTab.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
 }
+// AI Studio sync refresh 2026-12-22

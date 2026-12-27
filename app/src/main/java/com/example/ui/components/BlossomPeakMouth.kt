@@ -80,3 +80,4 @@ internal fun buildPeakMouthKeys(rng: Random, totalMs: Long): List<PeakMouthKey> 
     add(between(0.05f, 0.12f), ms(600, 800), 0)
     return keys
 }
+// AI Studio sync refresh 2026-12-22

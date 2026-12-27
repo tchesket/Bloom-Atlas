@@ -43,3 +43,4 @@ Use the five complete inventories under `docs/reference/`:
 - **3D Engine, Rigs, Audio, Touch, Canvases (`ui/components/`):** [`reference/FILES_UI_COMPONENTS_AND_3D_ENGINE.md`](reference/FILES_UI_COMPONENTS_AND_3D_ENGINE.md)
 - **Unit & Robolectric Regression Suites (`src/test/`):** [`reference/FILES_TESTS_AND_AUDITS.md`](reference/FILES_TESTS_AND_AUDITS.md)
 - **Android Resources, Voice Clips, MakeHuman Binary Assets & Scripts:** [`reference/FILES_ASSETS_RESOURCES_AND_TOOLS.md`](reference/FILES_ASSETS_RESOURCES_AND_TOOLS.md)
+<!-- AI Studio sync refresh 2026-12-22 -->

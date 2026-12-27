@@ -2,3 +2,4 @@
 eyeCentreL 0.288343 6.796061 1.114707
 eyeCentreR -0.288343 6.796061 1.114707
 skinMeanRgb 0.505432 0.242796 0.157281
+# AI Studio sync refresh 2026-12-22

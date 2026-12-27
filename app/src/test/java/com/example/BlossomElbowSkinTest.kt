@@ -87,3 +87,4 @@ class BlossomElbowSkinTest {
     private fun index(m: DynamicGlMesh, i: Int): Int =
         if (m.usesIntIndices) m.intIndexBuffer!!.get(i) else (m.indexBuffer.get(i).toInt() and 0xffff)
 }
+// AI Studio sync refresh 2026-12-22

@@ -341,3 +341,4 @@ tests in `app/src/test/java/com/example/`.
 - **Gaze:** eye-mesh rotation from the existing gaze signal.
 - **Mouth open:** MakeHuman teeth and tongue helpers. Until then, mouth-open is
   disabled while MakeHuman is selected.
+<!-- AI Studio sync refresh 2026-12-22 -->

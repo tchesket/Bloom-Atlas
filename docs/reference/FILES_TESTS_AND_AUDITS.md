@@ -68,3 +68,4 @@ Complete per-file reference for all **45 test & forensic audit files** inside `a
 | Test File | Lines | Scope & Notes |
 | :--- | :---: | :--- |
 | `app/src/androidTest/java/com/example/ExampleInstrumentedTest.kt` | 23 | Default AndroidJUnit4 device test template asserting `BuildConfig.APPLICATION_ID == appContext.packageName`. Local JVM & Robolectric tests (`src/test/`) are used instead in CI and headless cloud builds. |
+<!-- AI Studio sync refresh 2026-12-22 -->

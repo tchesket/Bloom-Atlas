@@ -258,6 +258,8 @@ fun AnatomyScreen(
                 showExtraBetaOptions = uiState.showExtraBetaOptions,
                 showAdvancedRenderingOptions = uiState.showAdvancedRenderingOptions,
                 sessionState = blossomViewportState,
+                freeMovementAlpha = uiState.freeMovementAlphaEnabled,
+                poseByDragging = uiState.poseByDraggingEnabled,
                 talkAlphaEnabled = uiState.talkToBlossomAlphaEnabled,
                 talkVoiceEnabled = uiState.talkToBlossomVoiceEnabled,
                 talkLlmProvider = uiState.talkLlmProvider,
@@ -277,3 +279,4 @@ fun AnatomyScreen(
         }
     }
 }
+// AI Studio sync refresh 2026-12-22

@@ -3357,3 +3357,4 @@ internal object BlossomCraniofacialV84Builder {
         return smoothStep(low - feather, low + feather, x) * (1f - smoothStep(high - feather, high + feather, x))
     }
 }
+// AI Studio sync refresh 2026-12-22

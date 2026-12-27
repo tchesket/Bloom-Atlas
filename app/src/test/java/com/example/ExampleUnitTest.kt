@@ -14,3 +14,4 @@ class ExampleUnitTest {
     assertEquals(4, 2 + 2)
   }
 }
+// AI Studio sync refresh 2026-12-22

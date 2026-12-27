@@ -28,3 +28,4 @@ Replaced fixed join probes with posed profiles across five heights, the thigh an
 - Tucking keeps the knees down, raises the heels and adds a small hip lift. Lateral knee travel is 50% wider than the original range.
 
 Check the hip contours under both lighting presets and test arm and foot drags from both sides on a device. The focused JVM tests cover geometry and gesture calculations.
+<!-- AI Studio sync refresh 2026-12-22 -->

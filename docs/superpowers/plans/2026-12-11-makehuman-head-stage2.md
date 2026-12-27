@@ -238,3 +238,4 @@
 ### Task 6: Owner check
 
 - [ ] Send the harness renders. Ask the owner to install the CI APK and check MakeHuman in the Heads tab: the look, the neck join while turning the head, and frame rate.
+<!-- AI Studio sync refresh 2026-12-22 -->

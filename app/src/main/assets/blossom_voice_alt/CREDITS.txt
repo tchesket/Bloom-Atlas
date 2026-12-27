@@ -7,3 +7,4 @@ Changes: split into single moans and short excerpts, trimmed, loudness matched, 
 Recordings used:
   https://freesound.org/s/795910/  "Fakemoan"
   https://freesound.org/s/796629/  "Moaning"
+# AI Studio sync refresh 2026-12-22

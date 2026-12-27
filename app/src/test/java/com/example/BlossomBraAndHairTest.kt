@@ -284,3 +284,4 @@ class BlossomBraAndHairTest {
         assertTrue("blossomBraMeshes must clear when showBra is toggled back OFF", scene.blossomBraMeshes.isEmpty())
     }
 }
+// AI Studio sync refresh 2026-12-22

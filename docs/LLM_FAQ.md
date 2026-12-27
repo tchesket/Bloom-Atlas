@@ -99,3 +99,4 @@ gradle :app:assembleDebug
 - **Warning:** Do **NOT** delete or edit `debug.keystore`, `debug.keystore.base64`, `signingConfigs`, `buildTypes` signing assignments, or `applicationId` (`com.aistudio.bloomatlas.vrmqtx`) in `app/build.gradle.kts`—AI Studio APK installs depend on them.
 - **Warning:** Never add `local.properties` or hardcode secrets; AI Studio injects secrets via `.env` / Secrets Gradle Plugin.
 - **Optimization:** When changing mesh code, also run the targeted performance/perf-audit tests (`BlossomLabiaPerfAuditTest`, `BlossomPerfAndBlinkBenchmarkTest`, `BlossomV84CraniofacialGeometryTest`, `BlossomExperimentalVulvaTest`, `BlossomSpeculumTest`)—all 45 test classes in `src/test/` run on JVM + Robolectric with **no emulator/ADB required**.
+<!-- AI Studio sync refresh 2026-12-22 -->

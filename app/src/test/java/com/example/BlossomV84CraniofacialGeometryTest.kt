@@ -1796,3 +1796,4 @@ class BlossomV84CraniofacialGeometryTest {
         assertTrue("lid-cheek junction must stay soft (rise $rise <= 0.052)", rise <= 0.052f)
     }
 }
+// AI Studio sync refresh 2026-12-22

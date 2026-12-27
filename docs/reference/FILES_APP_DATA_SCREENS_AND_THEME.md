@@ -68,3 +68,4 @@ Complete per-file reference for `AndroidManifest.xml`, `MainActivity.kt`, and al
 | `Color.kt` | Editorial botanical & anatomical Material 3 color palette tokens (`TerracottaPrimary`, `SageSecondary`, warm blush/cream surface containers, light & dark schemes). |
 | `Theme.kt` | `BloomAtlasTheme` configuring Material 3 `LightColorScheme` / `DarkColorScheme` (dynamic color disabled to preserve curated clinical warmth), `BloomTypography`, and status bar appearance. |
 | `Type.kt` | Defines `FrauncesFontFamily` (serif display headings from `res/font/fraunces.ttf`), `PlusJakartaSansFontFamily` (clean UI/body from `res/font/plus_jakarta_sans.ttf`), and the full Material 3 `BloomTypography` scale. |
+<!-- AI Studio sync refresh 2026-12-22 -->

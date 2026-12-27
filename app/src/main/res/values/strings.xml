@@ -66,6 +66,8 @@
     <string name="settings_studio_heading">3D Studio &amp; Beta Lab</string>
     <string name="settings_show_extra_beta_title">Show Extra Beta Options</string>
     <string name="settings_show_extra_beta_desc">Reveals all beta tabs and toggles (Vulva, Life, Life+, Heads, and Astra) in the 3D viewport menu. When off, only the Show Heart Rate toggle stays directly available in the menu while all active defaults remain enabled.</string>
+    <string name="settings_pose_by_dragging_title">Pose by dragging</string>
+    <string name="settings_pose_by_dragging_desc">Adds a Pose button to the 3D view. While it is on, dots show what you can grab: drag one and she follows your finger. The sliders in the Movements menu stay either way.</string>
     <string name="settings_preferences_heading">Experience &amp; Reading</string>
     <string name="settings_haptics_title">Tactile Haptics</string>
     <string name="settings_haptics_desc">Feel region-specific touch sensations and rhythm pulses while interacting with the 3D model.</string>
@@ -74,6 +76,8 @@
     <string name="settings_alpha_heading">Alpha Lab</string>
     <string name="settings_talk_alpha_title">Talk to Blossom (Alpha)</string>
     <string name="settings_talk_alpha_desc">Experimental conversational mode over the 3D studio. Type or use the mic to talk with Blossom—she stays aware of your live pose and simulation state, replies in the moment, and can perform requested movements.</string>
+    <string name="settings_free_movement_alpha_title">Free movement (Alpha)</string>
+    <string name="settings_free_movement_alpha_desc">Adds experimental positions (kneeling up, standing, sitting, on her side) and back and arm sliders to the Movements menu. Some of it is still broken. The leg sliders are always there.</string>
     <string name="settings_llm_provider_title">AI provider</string>
     <string name="settings_llm_provider_desc">Choose which model powers Talk to Blossom. Switch between your OpenAI API key and built-in Gemini anytime.</string>
     <string name="settings_llm_provider_openai">OpenAI</string>
@@ -122,3 +126,4 @@
     <string name="settings_show_advanced_rendering_title">Show Advanced Rendering Options</string>
     <string name="settings_show_advanced_rendering_desc">Reveals the Advanced rendering drop-down and Legacy vulva toggle below Blossom\'s controls.</string>
 </resources>
+<!-- AI Studio sync refresh 2026-12-22 -->

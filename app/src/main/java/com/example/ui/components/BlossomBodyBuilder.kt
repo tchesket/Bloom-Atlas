@@ -264,3 +264,4 @@ internal object BlossomBodyBuilder {
         return t * t * (3f - 2f * t)
     }
 }
+// AI Studio sync refresh 2026-12-22

@@ -30,3 +30,4 @@ for half,dens,ln in [(0,170,0.62),(1,110,0.7)]:
             x=int((u0+lean*y/L)*T); w=1.1*(1-0.6*y/L)
             x0=max(0,int(x-w)); x1=min(T,int(x+w)+1); A[T-1-j,x0:x1]=np.maximum(A[T-1-j,x0:x1],0.95*(1-0.5*y/L))
 img[...,3]=(A*255).astype(np.uint8); Image.fromarray(img).save('out/lash_tex.png'); print('lashes',len(outV))
+# AI Studio sync refresh 2026-12-22

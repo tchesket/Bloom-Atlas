@@ -21,3 +21,4 @@ o=Image.new('RGB',(W*3,H*3))
 for i,r in enumerate(rows):
     for j,im in enumerate(r): o.paste(im.resize((W,H)),(j*W,i*H))
 o.save(f'out/{tag}_cmp.png'); print('saved')
+# AI Studio sync refresh 2026-12-22

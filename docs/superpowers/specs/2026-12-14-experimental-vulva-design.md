@@ -33,3 +33,4 @@ An exploratory pass to see how much more realistic Blossom's vulva can look and 
 
 ## Left to the builder
 Exact constants, which existing masks to reuse, and how the switch reaches the shader.
+<!-- AI Studio sync refresh 2026-12-22 -->

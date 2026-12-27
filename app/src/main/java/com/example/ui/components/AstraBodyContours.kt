@@ -220,3 +220,4 @@ internal class AstraBodyContours(mesh: DynamicGlMesh, bind: FloatArray) {
         return mask * (knee * cap + smoothStep(-0.72f, 0.18f, dz) * quad + shin * ridge + calf)
     }
 }
+// AI Studio sync refresh 2026-12-22

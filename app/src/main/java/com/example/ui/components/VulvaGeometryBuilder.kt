@@ -291,9 +291,20 @@ data class VulvaDeformationState(
     val leftArmTransition: Float = 1f,
     val rightArmFromPose: BlossomArmPose = BlossomArmPose.REST,
     val rightArmTransition: Float = 1f,
+    // On her back, an arm posed by dragging ([BackArm]) in place of its ready-made pose (null: the ready-made pose)
+    val leftBackArm: BackArm? = null,
+    val rightBackArm: BackArm? = null,
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
     val leftLegExtend: Float = 0f,
     val rightLegExtend: Float = 0f,
+    // Frog-leg exam legs on her back (0 = off, 1 = heels drawn up together near the midline, knees fallen open)
+    val frogLegs: Float = 0f,
+    // Beta Lab free pose ([FreeLegPose]): her legs by joint angles, used only on all fours with the pelvis joint and the
+    // free pose switch on ([FreeLegPose.of]).
+    val freeLegPose: FreeLegPose = FreeLegPose(),
+    // On her back, how far she sits partly up (0 flat, 1 the full 40°), like an exam table's raised backrest:
+    // [SitUpBend]. Ignored on all fours.
+    val sitUp: Float = 0f,
     // 3D butt plug accessory toggle (default false so baseline scene & tests stay bit-identical)
     val showButtPlug: Boolean = false,
     // How far the plug is drawn out (0 = seated at the neck, 1 = widest bulb in the ring); press-and-hold drag
@@ -526,6 +537,17 @@ class VulvaAnatomySceneMesh(
     val blossomBodyBindHoleBuffer: FloatBuffer
     var blossomBodyBindHoleVersion: Int = 1
         private set
+    // The vulva patch's rest position per vertex, in the body's bind encoding with w = -3 marking the patch:
+    // vec4(x / PATCH_RX, (y - PATCH_CENTER_Y) / PATCH_RY, z, -3), from the leg rig's rest snapshot of the patch. Her leg
+    // rig moves the patch (with the full-front thigh, the app's default), so the pelvis joint ([PelvisJoint]) reads the
+    // patch's share of its turn on her back, and of its trunk blend on all fours, where it rests, as it does the body's,
+    // and the seam between them stays closed. Empty until the leg rig has that snapshot.
+    internal var blossomVulvaPatchBindData: FloatArray = FloatArray(0)
+        private set
+    var blossomVulvaPatchBindBuffer: FloatBuffer? = null
+        private set
+    var blossomVulvaPatchBindVersion: Int = 0
+        private set
     val blossomToesMesh: DynamicGlMesh
     val blossomPalmsMesh: DynamicGlMesh
     val blossomHandsMesh: DynamicGlMesh
@@ -579,6 +601,53 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedRightFootPlanted: Boolean? = null
     private var lastAppliedLeftLegExtend = Float.NaN
     private var lastAppliedRightLegExtend = Float.NaN
+    private var lastAppliedFrogLegs = Float.NaN
+    private var lastAppliedFreePose: FreeLegPose? = null
+    private var lastAppliedArmFreePose: FreeLegPose? = null
+    private var lastAppliedLeftBackArm: BackArm? = null
+    private var lastAppliedRightBackArm: BackArm? = null
+    private var lastAppliedBackArmThighs: List<BlossomArmIkRig.Vec3>? = null
+    /** The all-fours table as built, and the ground it was last laid on ([placeTable]). */
+    private var allFoursCushionRest: FloatArray? = null
+    private var lastTableGround: Ground = Ground.ALL_FOURS
+    private val TABLE_BELOW_GROUND = 0.006f
+    private val GROUND_PASSES = 5
+    /** The most rolls of a lying or sitting pose, and the cosine of a turn too small to pose her again for (.5 degrees). */
+    private val ROLLS = 4
+    private val STILL = 0.99996f
+
+    /**
+     * Lays the all-fours table on [g]: turned from the table's own frame onto the ground's and moved so the point of
+     * the plane under her pelvis stays under it; back as built on all fours.
+     */
+    private fun placeTable(mesh: DynamicGlMesh, g: Ground) {
+        val rest = allFoursCushionRest ?: mesh.vertexData.copyOf().also { allFoursCushionRest = it }
+        val d = mesh.vertexData
+        rest.copyInto(d)
+        if (!g.isAllFours) {
+            val r = FloatArray(9)
+            g.turnFromAllFours(r)
+            val a = Ground.ALL_FOURS
+            val ca = a.clear(0f, 0.5f, 0f)
+            // Just below the ground: what carries her touches the ground itself ([FreeSupport]).
+            val cg = g.clear(0f, 0.5f, 0f) + TABLE_BELOW_GROUND
+            val ax = -a.upX * ca; val ay = 0.5f - a.upY * ca; val az = -a.upZ * ca
+            val gx = -g.upX * cg; val gy = 0.5f - g.upY * cg; val gz = -g.upZ * cg
+            val st = DynamicGlMesh.FLOATS_PER_VERTEX
+            for (i in 0 until mesh.vertexCount) {
+                val o = i * st
+                val px = rest[o] - ax; val py = rest[o + 1] - ay; val pz = rest[o + 2] - az
+                d[o] = r[0] * px + r[1] * py + r[2] * pz + gx
+                d[o + 1] = r[3] * px + r[4] * py + r[5] * pz + gy
+                d[o + 2] = r[6] * px + r[7] * py + r[8] * pz + gz
+                val nx = rest[o + 3]; val ny = rest[o + 4]; val nz = rest[o + 5]
+                d[o + 3] = r[0] * nx + r[1] * ny + r[2] * nz
+                d[o + 4] = r[3] * nx + r[4] * ny + r[5] * nz
+                d[o + 5] = r[6] * nx + r[7] * ny + r[8] * nz
+            }
+        }
+        mesh.commitVertices()
+    }
     internal val blossomLegHeelTracker = BlossomLegIkRig.PlantedHeelTracker()
     @Volatile
     internal var legShadowContact: BlossomLegIkRig.LegShadowContact = BlossomLegIkRig.defaultRestLegShadowContact()
@@ -609,6 +678,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedArmRightBreastY = Float.NaN
     private var lastAppliedArmHeadTurn = Float.NaN
     private var lastAppliedArmHeadPitch = Float.NaN
+    private var lastAppliedArmSitUpAngle = 0f
     private var lastAppliedArmHeadRoll = Float.NaN
     private var lastAppliedClitoralRubAngleRad = Float.NaN
     private var lastAppliedClitoralRubRadiusScale = Float.NaN
@@ -736,6 +806,10 @@ class VulvaAnatomySceneMesh(
     private var lastChestBlend = false
     private var lastBodyRealism = false
     private val supportContours by lazy { AllFoursContours(blossomBodyMesh) }
+    private var freePoseButtocksBuilt: FreePoseButtocks? = null
+    /** Built from the rest array; built again when that array is rewritten ([syncBodyBindHoleFromMesh]). */
+    internal val freePoseButtocks: FreePoseButtocks
+        get() = freePoseButtocksBuilt ?: FreePoseButtocks(blossomBodyMesh, blossomBodyBindHoleData).also { freePoseButtocksBuilt = it }
     private val contours by lazy { AstraBodyContours(blossomBodyMesh, blossomBodyBindHoleData) }
     private var lastSoftShoulders = false
     private val shoulders by lazy { AstraShoulders(blossomBodyMesh, blossomBodyBindHoleData) }
@@ -1239,6 +1313,7 @@ class VulvaAnatomySceneMesh(
     private val canalToyMeshByKind = arrayOfNulls<DynamicGlMesh>(BlossomCanalToyBuilder.PENIS + 1)
     private val canalToyWall = FloatArray(2)
     private var lastVulvaCanalToy = 0
+    private var lastVulvaFreePose: FreeLegPose? = null
     private var lastVulvaCanalToyInsert = 0f
     private var lastCanalToyBuzz = 0f
     private var lastCanalToyStain = 0f
@@ -1254,6 +1329,8 @@ class VulvaAnatomySceneMesh(
     private var lastUrinePuddle = 0f
     private var urinePuddleY = Float.NaN
     private var urineAllFours = false
+    /** The on-back beta the puddle was placed under ([OnBackTilt.mode]). */
+    private var urineTilt = 0
 
     /**
      * The "Creampie" meshes (blended, legs view only): the film on the skin, then the flight off it (the spurts, and
@@ -1456,6 +1533,7 @@ class VulvaAnatomySceneMesh(
         mattressContact = BlossomMattressContact(blossomBodyMesh)
         seamTargetFuture.get()
         blossomVulvaPatchCache.copyFrom(baselineVulvaPatchCache)
+        syncVulvaPatchBind()
 
         if (startWithDefaultV84) {
             val stitchCache = stitchBuilt!!
@@ -1644,6 +1722,9 @@ class VulvaAnatomySceneMesh(
     }
 
     private fun syncBodyBindHoleFromMesh(onlyAnteriorPelvisCollar: Boolean) {
+        // The buttocks pass reads this array once (its masks, the hole edge, the 12/12 fold): rebuilt on next use.
+        freePoseButtocksBuilt = null
+        buttockFoldShapeKey = null
         val bData = blossomBodyMesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val invRx = 1f / BlossomSdfBodyBuilder.PATCH_RX
@@ -1679,8 +1760,86 @@ class VulvaAnatomySceneMesh(
         blossomBodyBindHoleVersion++
     }
 
+    /** What carries her in a free pose's position, as drawn ([FreeSupport]). */
+    private val freeSupportLazy = lazy {
+        FreeSupport(blossomBodyMesh, blossomBodyBindHoleData, blossomLegSkinCache, blossomToesMesh,
+            listOf(blossomHandsMesh, blossomPalmsMesh, blossomNailsMesh))
+    }
+    internal val freeSupport by freeSupportLazy
+
     fun update(requested: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
+        if (includeLithotomyBody) keepButtockFold(requested)
+        updateOnce(requested, includeLithotomyBody)
+        if (!includeLithotomyBody) return
+        // A rest-array rewrite during that update (the first build, a seam setting) drops the kept buttock fold: keep it
+        // again and pose once more, so this update already looks as every later one will.
+        if (keepButtockFold(requested)) updateOnce(requested, includeLithotomyBody)
+        // A free pose off all fours ([FreePosition]): its ground is brought to the lowest skin of what carries her and
+        // she is posed again against it (the other limbs' ground rules see it). A pose not yet measured starts with
+        // its ground far below, where no rule acts on what carries her, so the ground only ever comes up to her: most
+        // poses take one more pass; a foot turning as the ground comes up (kneeling, her back rounded) takes up to five.
+        fun groundPasses() {
+            repeat(GROUND_PASSES) {
+                val free = FreeLegPose.of(requested) ?: return
+                if (free.position == FreePosition.ALL_FOURS) return
+                val lowest = freeSupport.lowest(free)
+                if (FreeSupport.settled(lowest)) return
+                FreeGroundHeights.put(free, free.ground.height - lowest)
+                updateOnce(requested, includeLithotomyBody)
+            }
+        }
+        groundPasses()
+        // Lying, once she rests on her position's own ground: rolled until she balances ([FreeRoll]),
+        // her arms hanging for it, then brought down to the rolled ground and posed against it. What the old ground
+        // pressed on is free of the new one, so she may roll on from there: again, until she lies still.
+        val asked = FreeLegPose.of(requested) ?: return
+        if (!asked.position.rolled || FreeGroundHeights.hasRoll(asked)) return
+        var up = BlossomArmIkRig.Vec3(asked.position.upX, asked.position.upY, asked.position.upZ).normalized()
+        for (roll in 0 until ROLLS) {
+            val free = FreeLegPose.of(requested) ?: return
+            val legs = FreeBalance.legs(free, BlossomLegIkRig.freePoseLegs(requested))
+            val next = FreeRoll.roll(freeSupport.drawnSkin(free), FreeRoll.extras(free), FreeBalance.centreOfMass(free, legs), up)
+            if (roll > 0 && next.dot(up) >= STILL) return
+            up = next
+            FreeGroundHeights.putRoll(free, up.x, up.y, up.z)
+            groundPasses()
+        }
+    }
+
+    /** What her uploaded buttock shape depends on besides the pose: [FreePoseButtocks.fold12] is kept per this. */
+    private var buttockFoldShapeKey: Any? = null
+    private var capturingButtockFold = false
+
+    /**
+     * Below a hip bend of 20 the buttocks' fold softening ([FreePoseButtocks]) uses offsets found once at 12/12: the
+     * first time it is needed, and again whenever her body's shape changes, she is posed there once first.
+     */
+    /** Keeps the buttock fold from 12/12 when a hip is under 20 and none is kept for this shape; true if it did. */
+    private fun keepButtockFold(state: VulvaDeformationState): Boolean {
+        val free = FreeLegPose.of(state) ?: return false
+        if (minOf(free.hipDeg(-1f), free.hipDeg(1f)) >= 20f) return false
+        val key = listOf(state.leftGluteX, state.leftGluteY, state.rightGluteX, state.rightGluteY, state.astra.bodyRealism,
+            state.astra.softShoulders, state.astra.asymmetry, state.betaRealismHipThighSwing, state.betaRealismUpperThighPivot,
+            state.betaRealismFullFrontThigh, state.betaRealismGlutealFemoralContinuity, state.betaRealismInferomedialGlutealCoupling,
+            state.betaRealismDistributedGlutealVolume, state.betaRealismCoreMaskSmoothAndGluteCurve)
+        if (freePoseButtocks.fold12 != null && key == buttockFoldShapeKey) return false
+        // The intent lives here, not on the pass: a rest-array rewrite during this update replaces the pass.
+        capturingButtockFold = true
+        try {
+            updateOnce(state.copy(freeLegPose = FreeLegPose(12f, 12f, 5f, 3f)), true)
+        } finally {
+            capturingButtockFold = false
+        }
+        buttockFoldShapeKey = key
+        return true
+    }
+
+    private fun updateOnce(requested: VulvaDeformationState, includeLithotomyBody: Boolean) {
         val state = requested
+        // (The constructor's first update runs before this field is set.)
+        @Suppress("SENSELESS_COMPARISON", "UNNECESSARY_SAFE_CALL")
+        val support: Lazy<FreeSupport>? = freeSupportLazy
+        if (support != null && support.isInitialized()) support.value.startPosing()
         if (state.showSpeculum && speculumFrame != null) {
             speculumLight[6] = if (state.speculumLight) BlossomSpeculumBuilder.LIGHT_INTENSITY else 0f
         }
@@ -2396,6 +2555,8 @@ class VulvaAnatomySceneMesh(
                 (state.showSpeculum && state.speculumInsert != lastVulvaSpeculumInsert) ||
                 state.canalToy != lastVulvaCanalToy ||
                 (state.canalToy != 0 && state.canalToyInsert != lastVulvaCanalToyInsert) ||
+                // The canal's frame follows a free pose's blend, which its lower back changes too.
+                FreeLegPose.of(state)?.withoutArms != lastVulvaFreePose ||
                 rubContactChanged(state) ||
                 (effectiveTwoHandSpreadProgress(state) != lastVulvaSelfSpreadPose &&
                     (effectiveTwoHandSpreadProgress(state) > SELF_SPREAD_INDENT_POSE_START - 0.01f ||
@@ -2410,7 +2571,8 @@ class VulvaAnatomySceneMesh(
                 updateCanalToy(state)
             }
             if (state.urineFlow != lastUrineFlow || state.urinePhase != lastUrinePhase || state.urinePuddle != lastUrinePuddle ||
-                (blossomUrineMeshes.isNotEmpty() && state.allFoursMode != urineAllFours)
+                (blossomUrineMeshes.isNotEmpty() &&
+                    (state.allFoursMode != urineAllFours || OnBackTilt.mode(state) != urineTilt))
             ) {
                 updateUrine(state)
             }
@@ -2458,6 +2620,14 @@ class VulvaAnatomySceneMesh(
                     listOf(afMesh)
                 } else {
                     listOf(examCushionMesh)
+                }
+            }
+            // A free pose's ground ([Ground]): the table lies on it (moved rigidly from the all-fours table's frame).
+            if (state.allFoursMode) {
+                val tableGround = FreeLegPose.of(state)?.ground ?: Ground.ALL_FOURS
+                if (tableGround != lastTableGround) {
+                    allFoursExamCushionMesh?.let { placeTable(it, tableGround) }
+                    lastTableGround = tableGround
                 }
             }
             val asymmetryChanged = state.astra.asymmetry != lastAstraAsymmetry
@@ -2555,7 +2725,9 @@ class VulvaAnatomySceneMesh(
             val footPlantedChanged = state.leftFootPlanted != lastAppliedLeftFootPlanted ||
                 state.rightFootPlanted != lastAppliedRightFootPlanted
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
-                state.rightLegExtend != lastAppliedRightLegExtend
+                state.rightLegExtend != lastAppliedRightLegExtend ||
+                state.frogLegs != lastAppliedFrogLegs ||
+                FreeLegPose.of(state)?.withoutArms != lastAppliedFreePose
             val legsChanged = state.toesTucked != lastToesTucked || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
@@ -2579,6 +2751,7 @@ class VulvaAnatomySceneMesh(
                     abs(state.rightLegTremor) < 1e-4f &&
                     abs(state.leftLegExtend) < 1e-4f &&
                     abs(state.rightLegExtend) < 1e-4f &&
+                    abs(state.frogLegs) < 1e-4f &&
                     !state.leftFootPlanted &&
                     !state.rightFootPlanted
                 if (hipThighSwingChanged || legsAtExactRest) {
@@ -2636,7 +2809,9 @@ class VulvaAnatomySceneMesh(
                     useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
                     diagDeformStage = effDiagDeformStage,
                     toesTucked = state.toesTucked,
-                    allFoursMode = state.allFoursMode
+                    allFoursMode = state.allFoursMode,
+                    frogLegs = state.frogLegs,
+                    freePose = FreeLegPose.of(state)
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f
@@ -2707,6 +2882,9 @@ class VulvaAnatomySceneMesh(
                         useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume
                     )
                 }
+                if (state.allFoursMode && effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL) {
+                    smoothAllFoursFoldNormals()
+                }
                 // v51.0–v66.0 Authoritative post-body barycentric Seam D reconstruction (skipped in intermediate stage isolation)
                 if (state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f) {
                     if (effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL) {
@@ -2759,6 +2937,8 @@ class VulvaAnatomySceneMesh(
                 lastAppliedRightFootPlanted = state.rightFootPlanted
                 lastAppliedLeftLegExtend = state.leftLegExtend
                 lastAppliedRightLegExtend = state.rightLegExtend
+                lastAppliedFrogLegs = state.frogLegs
+                lastAppliedFreePose = FreeLegPose.of(state)?.withoutArms
                 lastAppliedLeftGluteX = state.leftGluteX
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
@@ -2783,7 +2963,9 @@ class VulvaAnatomySceneMesh(
                         leftExtend = state.leftLegExtend,
                         rightExtend = state.rightLegExtend,
                         toesTucked = state.toesTucked,
-                        allFoursMode = state.allFoursMode
+                        allFoursMode = state.allFoursMode,
+                        frog = state.frogLegs,
+                        freePose = FreeLegPose.of(state)
                     )
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -2867,7 +3049,20 @@ class VulvaAnatomySceneMesh(
                 (state.rightArmProgress > 0.001f && state.rightArmPose == BlossomArmPose.RUB_CLITORIS) ||
                 (leftTransitionActive && state.leftArmFromPose == BlossomArmPose.RUB_CLITORIS) ||
                 (rightTransitionActive && state.rightArmFromPose == BlossomArmPose.RUB_CLITORIS)
-            val armPoseNeedsUpdate = state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+            // Sitting up ([SitUpBend]): the arms are posed in her upper body's frame and written pre-bent.
+            val armSitUpAngle = if (includeLithotomyBody) SitUpBend.angle(state) else 0f
+            // A free pose: its lower back tips her whole body (her support wrists are reached back through the tip), its
+            // free arms stop at her body and legs: her arms follow its arms, legs and back.
+            val armFreePose = if (state.allFoursMode) FreeLegPose.of(state) else null
+            // An arm dragged on her back rests on her legs too.
+            val leftBackArm = state.backArm(-1f)
+            val rightBackArm = state.backArm(1f)
+            val backArmLegs = if (leftBackArm != null || rightBackArm != null) BlossomLegIkRig.legsOf(state) else null
+            val backArmThighs = backArmLegs?.let { listOf(it.left.hip, it.left.knee, it.right.hip, it.right.knee) }
+            val armPoseNeedsUpdate = leftBackArm != lastAppliedLeftBackArm || rightBackArm != lastAppliedRightBackArm || backArmThighs != lastAppliedBackArmThighs ||
+                state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+                armFreePose != lastAppliedArmFreePose ||
+                armSitUpAngle != lastAppliedArmSitUpAngle ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -2906,13 +3101,13 @@ class VulvaAnatomySceneMesh(
                         state.headRollOffset != lastAppliedArmHeadRoll))
             if (armPoseNeedsUpdate) {
                 val leftContact = if (anyLabiaArmActive) {
-                    computeOuterLabiaContactTarget(-1f, state, includeLithotomy = true)
+                    toPose(computeOuterLabiaContactTarget(-1f, state, includeLithotomy = true), state)
                 } else null
                 val rightContact = if (anyLabiaArmActive) {
-                    computeOuterLabiaContactTarget(+1f, state, includeLithotomy = true)
+                    toPose(computeOuterLabiaContactTarget(+1f, state, includeLithotomy = true), state)
                 } else null
                 val clitoralContact = if (anyClitoralRubActive) {
-                    computeClitoralRubTarget(state, includeLithotomy = true)
+                    toPose(computeClitoralRubTarget(state, includeLithotomy = true), state)
                 } else null
                 val toyGrip = speculumFrame?.let { f ->
                     val g = FloatArray(3)
@@ -2942,7 +3137,12 @@ class VulvaAnatomySceneMesh(
                         rightContactTarget = rightContact,
                         useJointVolumePreservation = state.betaRealismJointVolumePreservation,
                         supportLevel = state.supportLevel,
-                        allFoursMode = state.allFoursMode
+                        allFoursMode = state.allFoursMode,
+                        sitUpAngle = armSitUpAngle,
+                        freePose = armFreePose,
+                        freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
+                        leftBackArm = leftBackArm,
+                        rightBackArm = rightBackArm
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -3007,11 +3207,21 @@ class VulvaAnatomySceneMesh(
                         rightFromPose = state.rightArmFromPose,
                         rightTransition = state.rightArmTransition,
                         supportLevel = state.supportLevel,
-                        allFoursMode = state.allFoursMode
+                        allFoursMode = state.allFoursMode,
+                        sitUpAngle = armSitUpAngle,
+                        freePose = armFreePose,
+                        freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
+                        leftBackArm = leftBackArm,
+                        rightBackArm = rightBackArm
                     )
                 }
                 bodyMeshDirty = true
                 nailsMeshDirty = true
+                lastAppliedArmSitUpAngle = armSitUpAngle
+                lastAppliedArmFreePose = armFreePose
+                lastAppliedLeftBackArm = leftBackArm
+                lastAppliedRightBackArm = rightBackArm
+                lastAppliedBackArmThighs = backArmThighs
                 lastAppliedSelfSpreadPose = state.selfSpreadPose
                 lastAppliedLeftArmPose = state.leftArmPose
                 lastAppliedLeftArmProgress = state.leftArmProgress
@@ -3190,7 +3400,9 @@ class VulvaAnatomySceneMesh(
                             leftExtend = state.leftLegExtend,
                             rightExtend = state.rightLegExtend,
                             toesTucked = state.toesTucked,
-                            allFoursMode = state.allFoursMode
+                            allFoursMode = state.allFoursMode,
+                            frog = state.frogLegs,
+                            freePose = FreeLegPose.of(state)
                         )
                     } else {
                         null
@@ -3276,12 +3488,21 @@ class VulvaAnatomySceneMesh(
                     shoulderPass != null -> shoulderPass.commit(blossomBodyMesh)
                     else -> blossomBodyMesh.commitVertices()
                 }
-                if (state.allFoursMode) supportContours.smoothUpload()
+                if (state.allFoursMode) supportContours.smoothUpload(FreeLegPose.of(state)?.back, FreeLegPose.of(state), blossomBodyBindHoleData)
+                // Free pose: round her buttocks out at low hip bends, after the contour pass ([FreePoseButtocks]).
+                FreeLegPose.of(state)?.let { val pass = freePoseButtocks; pass.captureFold = capturingButtockFold; pass.apply(it) }
+                // Off all fours: nothing of her drawn through the ground ([FreeSupport.keepAbove]).
+                FreeLegPose.of(state)?.let { freeSupport.keepAbove(it) }
                 lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }
             if (nailsMeshDirty) {
                 blossomNailsMesh.commitVertices()
+                if (FreeLegPose.of(state) != null) freeSupport.recommitted(blossomNailsMesh)
+                // A free pose's lower back: her toenails turn with her pelvis though the nails mesh only tips.
+                FreeLegPose.of(state)?.back?.placeToenails(blossomNailsMesh, blossomLegSkinCache.toeNailStartVert)
+                // Off all fours nothing of her through the ground, the nails now committed too ([FreeSupport.keepAbove]).
+                FreeLegPose.of(state)?.let { freeSupport.keepAbove(it) }
             }
             val buttPlugNeedsUpdate = state.showButtPlug &&
                 (state.showButtPlug != lastAppliedButtPlugShow || bodyMeshDirty || vulvaNeedsUpdate || glutesChanged)
@@ -3488,6 +3709,7 @@ class VulvaAnatomySceneMesh(
         lastVulvaSpeculumShow = state.showSpeculum
         lastVulvaSpeculumInsert = state.speculumInsert
         lastVulvaCanalToy = state.canalToy
+        lastVulvaFreePose = FreeLegPose.of(state)?.withoutArms
         lastVulvaCanalToyInsert = state.canalToyInsert
         lastVulvaSelfSpreadPose = effectiveTwoHandSpreadProgress(state)
         val rubW = clitoralRubContactWeight(state)
@@ -3900,10 +4122,20 @@ class VulvaAnatomySceneMesh(
         // The posterior mount follows the surface tangent, then withdraws rigidly.
         var seatY = anusY + gluteShiftY
         var seatZ = baseZ + 0.012f
-        if (includeLithotomy && s.allFoursMode) {
-            val seat = AllFoursPelvis.surface(0f, seatY, seatZ)
-            val up = AllFoursPelvis.surface(0f, seatY + dy, zUp)
-            val down = AllFoursPelvis.surface(0f, seatY - dy, zDn)
+        if (includeLithotomy && (s.allFoursMode || OnBackTilt.active(s))) {
+            val free = FreeLegPose.of(s)
+            val pose: (Float, Float) -> FloatArray = if (free != null) {
+                { y, z -> PelvisJoint.freePose(0f, y, z, 0f, y, z, free.blend) }
+            } else if (s.allFoursMode && s.vulvaRealism.pelvisJoint) {
+                { y, z -> PelvisJoint.allFoursTrunk(0f, y, z, 0f, y, z) }
+            } else if (s.allFoursMode) {
+                { y, z -> AllFoursPelvis.surface(0f, y, z) }
+            } else {
+                { y, z -> OnBackTilt.surface(s, 0f, y, z) }
+            }
+            val seat = pose(seatY, seatZ)
+            val up = pose(seatY + dy, zUp)
+            val down = pose(seatY - dy, zDn)
             seatY = seat[1]
             seatZ = seat[2]
             val ty = up[1] - down[1]
@@ -4312,10 +4544,16 @@ class VulvaAnatomySceneMesh(
         val fleshy = s.vulvaRealism.fleshyLabialContours
         // Experimental (tissue texture): the skin texture is drawn per pixel; the mesh ripples read as stripes here.
         val rippleV = !s.vulvaRealism.tissueTexture
+        // Puffy outer labia (on her back): taller, flat-topped pillows with a clear fold beside the thigh, keeping more
+        // of their volume toward the two commissures. On all fours the pose already sets the lips flush with the
+        // cheeks, and a fold there reads as a raised rim, so they keep their earlier shape.
+        val puffyV = !s.allFoursMode
+        val fullerEnds = 1f + FULLER_END_FULLNESS * (1f - almondCurve)
         if (fullnessL > 1e-6f && lDist < 4.3f) {
             if (fullerV) {
-                dz += fullerCushionProfile(lDist, medial = x > w.leftCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT *
-                    (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
+                val profileL = if (puffyV) puffyCushionProfile(lDist, medial = x > w.leftCrestX) * FULLER_OUTER_HEIGHT * fullerEnds
+                    else fullerCushionProfile(lDist, medial = x > w.leftCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT_ALL_FOURS
+                dz += profileL * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
             } else {
                 val lProfD = if (fleshy && x > w.leftCrestX) lDist * 0.90f else lDist
                 dz += fastCushionProfile(lProfD) * (0.108f - s.leftOuter * 0.012f) * keepL * (1f + asymS * 0.068f) * fullnessL * suppressL
@@ -4334,8 +4572,9 @@ class VulvaAnatomySceneMesh(
         }
         if (fullnessR > 1e-6f && rDist < 4.3f) {
             if (fullerV) {
-                dz += fullerCushionProfile(rDist, medial = x < w.rightCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT *
-                    (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
+                val profileR = if (puffyV) puffyCushionProfile(rDist, medial = x < w.rightCrestX) * FULLER_OUTER_HEIGHT * fullerEnds
+                    else fullerCushionProfile(rDist, medial = x < w.rightCrestX, fleshy = fleshy) * FULLER_OUTER_HEIGHT_ALL_FOURS
+                dz += profileR * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
             } else {
                 val rProfD = if (fleshy && x < w.rightCrestX) rDist * 0.90f else rDist
                 dz += fastCushionProfile(rProfD) * (0.108f - s.rightOuter * 0.012f) * keepR * (1f - asymS * 0.052f).coerceAtLeast(0.76f) * fullnessR * suppressR
@@ -4828,10 +5067,26 @@ class VulvaAnatomySceneMesh(
      * Experimental (fuller outer labia): cross-section of an outer labium, 1 at its crest, by distance in widths. The
      * lateral side keeps the shipped cushion; the medial side stays full longer and then rolls down into the groove.
      */
+    /**
+     * Puffy outer labia: a flat-topped pillow. The top stays full toward the cleft, then rolls down into the slit;
+     * on the thigh's side it falls more steeply into the fold beside the thigh instead of trailing off across the groin.
+     * [d] is the distance from the crest in units of the labium's width.
+     */
     private fun fullerCushionProfile(d: Float, medial: Boolean, fleshy: Boolean = false): Float =
         if (medial) {
             if (fleshy) 0.55f * fastExpNeg(d * d * d) + 0.45f * fastCushionProfile(d) else fastExpNeg(d * d * d)
         } else fastCushionProfile(d)
+
+    private fun puffyCushionProfile(d: Float, medial: Boolean): Float {
+        val t = d * (if (medial) PUFFY_INV_MEDIAL_WIDTH else PUFFY_INV_LATERAL_WIDTH)
+        if (t <= 0f) return 1f
+        if (t >= CUSHION_LUT_MAX_D) return 0f
+        val lut = if (medial) PUFFY_MEDIAL_LUT else PUFFY_LATERAL_LUT
+        val f = t * CUSHION_LUT_SCALE
+        val idx = f.toInt()
+        val a = lut[idx]
+        return a + (lut[idx + 1] - a) * (f - idx)
+    }
 
     /**
      * Experimental (fuller outer labia): faint skin creases running across the labium, in broken patches rather than
@@ -5248,6 +5503,41 @@ class VulvaAnatomySceneMesh(
             betaPerinealProportion = s.betaRealismPerinealProportion,
             commitPatch = commitPatch
         )
+        syncVulvaPatchBind()
+    }
+
+    /** Refreshes [blossomVulvaPatchBindData] from the leg rig's rest snapshot of the patch when it has changed. */
+    private fun syncVulvaPatchBind() {
+        val cache = blossomVulvaPatchCache
+        val n = blossomVulvaPatchMesh.vertexCount
+        val snap = cache.posedRestPosNorm
+        if (!cache.hasPosedRestSnapshot || snap.size < n * 6) {
+            if (blossomVulvaPatchBindBuffer != null) {
+                blossomVulvaPatchBindBuffer = null
+                blossomVulvaPatchBindVersion++
+            }
+            return
+        }
+        if (blossomVulvaPatchBindData.size != n * 4) blossomVulvaPatchBindData = FloatArray(n * 4)
+        val d = blossomVulvaPatchBindData
+        var changed = blossomVulvaPatchBindBuffer == null
+        for (i in 0 until n) {
+            val bx = snap[i * 6] / BlossomSdfBodyBuilder.PATCH_RX
+            val by = (snap[i * 6 + 1] - BlossomSdfBodyBuilder.PATCH_CENTER_Y) / BlossomSdfBodyBuilder.PATCH_RY
+            val bz = snap[i * 6 + 2]
+            val o = i * 4
+            if (d[o] != bx || d[o + 1] != by || d[o + 2] != bz || d[o + 3] != -3f) {
+                d[o] = bx; d[o + 1] = by; d[o + 2] = bz; d[o + 3] = -3f
+                changed = true
+            }
+        }
+        if (!changed) return
+        val buf = blossomVulvaPatchBindBuffer ?: ByteBuffer.allocateDirect(n * 16).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().also { blossomVulvaPatchBindBuffer = it }
+        buf.position(0)
+        buf.put(d)
+        buf.position(0)
+        blossomVulvaPatchBindVersion++
     }
 
     // -------------------------------------------------------------------------
@@ -5271,6 +5561,14 @@ class VulvaAnatomySceneMesh(
         val mesh = blossomSpeculumMesh ?: BlossomSpeculumBuilder.createEmptySpeculumMesh().also { blossomSpeculumMesh = it }
         BlossomSpeculumBuilder.updateSpeculumMesh(mesh, frame, s.speculumInsert)
         BlossomSpeculumBuilder.writeLight(frame, s.speculumInsert, s.speculumLight, speculumLight)
+        // A free pose's lower back: the shader turns the speculum with her pelvis ([FreeBack.pelvis]); so does its light.
+        FreeLegPose.of(s)?.back?.let { b ->
+            val q = FloatArray(3)
+            b.pelvis(speculumLight[0], speculumLight[1], speculumLight[2], q)
+            speculumLight[0] = q[0]; speculumLight[1] = q[1]; speculumLight[2] = q[2]
+            b.pelvisDirection(speculumLight[3], speculumLight[4], speculumLight[5], q)
+            speculumLight[3] = q[0]; speculumLight[4] = q[1]; speculumLight[5] = q[2]
+        }
         BlossomSpeculumBuilder.publishedAnchor = BlossomSpeculumBuilder.anchorFor(frame, s.speculumInsert)
         if (blossomSpeculumMeshes.isEmpty()) blossomSpeculumMeshes = listOf(mesh)
     }
@@ -5335,15 +5633,19 @@ class VulvaAnatomySceneMesh(
         }
         val mesh = urineMesh ?: BlossomUrineBuilder.createEmptyMesh().also { urineMesh = it }
         val allFours = s.allFoursMode
-        val ground = FluidGround.forPose(allFours)
+        val ground = FluidGround.forState(s, allFours)
         val zRest = sampleBodySurfaceZ(0f, URETHRA_Y, s, true) + 0.004f
-        val o = if (allFours) AllFoursPelvis.surface(0f, URETHRA_Y, zRest) else floatArrayOf(0f, URETHRA_Y, zRest)
-        if (urinePuddleY.isNaN() || allFours != urineAllFours) {
+        // The stream keeps its way out (toward her feet, a little up); with an on-back beta on (the exam angle or the
+        // all-fours placement) it starts from the opening where that has taken it.
+        val tilt = OnBackTilt.mode(s)
+        val o = toPose(0f, URETHRA_Y, zRest, s)
+        if (urinePuddleY.isNaN() || allFours != urineAllFours || tilt != urineTilt) {
             // A new puddle: where the steady stream lands; it stays there until it has soaked away (or she moves).
             val land = FloatArray(2)
             BlossomUrineBuilder.landing(o[1], o[2], BlossomUrineBuilder.STEADY_FLOW, ground, land)
             urinePuddleY = land[1]
             urineAllFours = allFours
+            urineTilt = tilt
         }
         BlossomUrineBuilder.updateMesh(mesh, o[0], o[1], o[2], s.urineFlow, s.urinePhase, s.urinePuddle, urinePuddleY, ground)
         if (blossomUrineMeshes.isEmpty()) blossomUrineMeshes = listOf(mesh)
@@ -5369,9 +5671,25 @@ class VulvaAnatomySceneMesh(
     private fun creampieDripping(s: VulvaDeformationState): Boolean =
         s.allFoursMode && s.creampieAmount > 0.002f && s.creampieFront >= BlossomCreampieBuilder.DRIP_FRONT
 
-    /** A rest-shape point where it is in the pose: turned with the pelvis on all fours ([AllFoursPelvis.surface]). */
-    private fun toPose(x: Float, y: Float, z: Float, s: VulvaDeformationState): FloatArray =
-        if (s.allFoursMode) AllFoursPelvis.surface(x, y, z, s.leftLegSpread, s.rightLegSpread) else floatArrayOf(x, y, z)
+    /**
+     * A finger target on the rest-shape skin where that skin is on her back: moved with the vulva when an on-back beta
+     * is on (the exam angle or the all-fours placement). (On all fours her hands hold her up, so they do not reach
+     * these.)
+     */
+    private fun toPose(t: BlossomArmIkRig.Vec3, s: VulvaDeformationState): BlossomArmIkRig.Vec3 {
+        if (!OnBackTilt.active(s)) return t
+        val p = OnBackTilt.surface(s, t.x, t.y, t.z)
+        return BlossomArmIkRig.Vec3(p[0], p[1], p[2])
+    }
+
+    /**
+     * A rest-shape point where it is in the pose: turned with the pelvis on all fours ([AllFoursPelvis.surface]), or
+     * moved with the vulva on her back when an on-back beta is on ([OnBackTilt.surface]).
+     */
+    private fun toPose(x: Float, y: Float, z: Float, s: VulvaDeformationState): FloatArray = when {
+        s.allFoursMode -> PelvisJoint.allFoursSurface(s, x, y, z)
+        else -> OnBackTilt.surface(s, x, y, z)
+    }
 
     /**
      * Builds the "Creampie" pool at the opening and the run down from it on the live skin (down the perineum on her
@@ -5413,14 +5731,14 @@ class VulvaAnatomySceneMesh(
         }
         val drip = if (dripping) {
             val a = BlossomCreampieBuilder.dripAnchorRest(s.creampieAmount, s.creampieFront, true, surfaceZ)
-            val p = AllFoursPelvis.surface(a[0], a[1], a[2], s.leftLegSpread, s.rightLegSpread)
+            val p = PelvisJoint.allFoursSurface(s, a[0], a[1], a[2])
             BlossomCreampieBuilder.Drip(p[0], p[1], p[2], s.creampieAmount, s.creampiePulse, s.creampiePhase - creampieDripStart)
         } else {
             null
         }
         val poolY = if (allFours) BlossomCreampieBuilder.POOL_Y_ALL_FOURS else BlossomCreampieBuilder.POOL_Y
         val rest = toPose(0f, poolY, surfaceZ(0f, poolY) + 0.003f, s)
-        BlossomCreampieBuilder.updateFlight(flight, spurt, drip, FluidGround.forPose(allFours), rest)
+        BlossomCreampieBuilder.updateFlight(flight, spurt, drip, FluidGround.forState(s, allFours), rest)
         if (blossomCreampieMeshes.size != 2) blossomCreampieMeshes = listOf(film, flight)
     }
 
@@ -5435,8 +5753,13 @@ class VulvaAnatomySceneMesh(
         // It lands just past the opening on its low side, on the skin. On all fours the frame is already in the
         // pose, so the landing is taken from the opening's rest place and turned into the pose with the skin.
         val allFours = s.allFoursMode
-        val landX = if (allFours) canalMouthRest[0] else frame.cx
-        val landY = if (allFours) canalMouthRest[1] + 0.012f else frame.cy - 0.012f
+        val restFrame = !allFours && !OnBackTilt.active(s)
+        val landX = if (restFrame) frame.cx else canalMouthRest[0]
+        val landY = when {
+            allFours -> canalMouthRest[1] + 0.012f
+            restFrame -> frame.cy - 0.012f
+            else -> canalMouthRest[1] - 0.012f
+        }
         val land = toPose(landX, landY, sampleBodySurfaceZ(landX, landY, s, true) + 0.003f, s)
         return BlossomCreampieBuilder.Spurt(
             tipX = frame.cx, tipY = frame.cy + frame.dy * tip, tipZ = frame.cz + frame.dz * tip,
@@ -5554,9 +5877,11 @@ class VulvaAnatomySceneMesh(
 
         // The shader rotates the canal rigidly. Build its axis in local space
         // so the posed axis matches the table and the CPU attachment frame.
+        // The all-fours placement on her back mounts it exactly as on all fours.
+        val placed = s.allFoursMode || OnBackTilt.allFoursPlacement(s)
         val inv = 1f / sqrt(1f + CANAL_UP_TILT * CANAL_UP_TILT)
-        val dy = if (s.allFoursMode) AllFoursPelvis.axisY else CANAL_UP_TILT * inv
-        val dz = if (s.allFoursMode) AllFoursPelvis.axisZ else -inv
+        val dy = if (placed) AllFoursPelvis.axisY else CANAL_UP_TILT * inv
+        val dz = if (placed) AllFoursPelvis.axisZ else -inv
         val e2y = -dz
         val e2z = dy
         val open = p.introGape
@@ -5564,12 +5889,53 @@ class VulvaAnatomySceneMesh(
         val deepY = 0.011f + 0.060f * open
         val aoDeep = 0.42f
         canalMouthRest[0] = cx; canalMouthRest[1] = cy; canalMouthRest[2] = z0
+        val freeCanal = FreeLegPose.of(s)
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
-            if (s.allFoursMode) {
+            if (freeCanal != null) {
+                // Free pose: the canal's mouth and axis mixed, as the shader mixes the canal, between its mount turned
+                // rigidly with her pelvis by the joint's whole angle ([PelvisJoint.turnY]) and its all-fours one
+                // ([PelvisJoint.freePose]).
+                val u = freeCanal.blend
+                val my = AllFoursPelvis.mountY(cy, z0); val mz = AllFoursPelvis.mountZ(cy, z0)
+                val oy = PelvisJoint.turnY(cy, z0); val oz = PelvisJoint.turnZ(cy, z0)
+                val ty = PelvisJoint.turnDirY(dy, dz); val tz = PelvisJoint.turnDirZ(dy, dz)
+                var ay = ty + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Y - ty)
+                var az = tz + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Z - tz)
+                val al = sqrt(ay * ay + az * az).coerceAtLeast(1e-5f)
+                ay /= al; az /= al
+                BlossomSpeculumBuilder.SpeculumFrame(cx, oy + u * (my - oy), oz + u * (mz - oz), ay, az,
+                    flip = !spec && u >= 0.5f)
+            } else if (placed && s.allFoursMode) {
                 BlossomSpeculumBuilder.SpeculumFrame(
                     cx, AllFoursPelvis.mountY(cy, z0), AllFoursPelvis.mountZ(cy, z0),
                     BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z,
                     flip = !spec
+                )
+            } else if (placed) {
+                // On her back (the all-fours placement) the canal is mounted as on all fours, then tips back down with
+                // her pelvis by the arch she has on all fours ([AllFoursPelvis.archOutY]). The table is behind her, so
+                // an item's underside already hangs toward it: no half turn.
+                val my = AllFoursPelvis.mountY(cy, z0)
+                val mz = AllFoursPelvis.mountZ(cy, z0)
+                BlossomSpeculumBuilder.SpeculumFrame(
+                    cx, AllFoursPelvis.archOutY(my, mz), AllFoursPelvis.archOutZ(my, mz),
+                    AllFoursPelvis.archOutDirY(BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z),
+                    AllFoursPelvis.archOutDirZ(BlossomBodyBuilder.ALL_FOURS_FWD_Y, BlossomBodyBuilder.ALL_FOURS_FWD_Z),
+                    flip = false
+                )
+            } else if (OnBackTilt.pelvisJoint(s)) {
+                // With the pelvis joint the canal stays built along its rest axis and the shader turns it rigidly
+                // with her pelvis ([PelvisJoint]); whatever sits in it follows the turned mouth and axis.
+                BlossomSpeculumBuilder.SpeculumFrame(
+                    cx, PelvisJoint.turnY(cy, z0), PelvisJoint.turnZ(cy, z0),
+                    PelvisJoint.turnDirY(dy, dz), PelvisJoint.turnDirZ(dy, dz)
+                )
+            } else if (OnBackTilt.examAngle(s)) {
+                // The canal mesh stays built along its rest axis and the shader turns it rigidly with the vulva
+                // ([OnBackTilt]); whatever sits in it follows the turned mouth and axis.
+                BlossomSpeculumBuilder.SpeculumFrame(
+                    cx, OnBackTilt.turnY(cy, z0), OnBackTilt.turnZ(cy, z0),
+                    OnBackTilt.turnDirY(dy, dz), OnBackTilt.turnDirZ(dy, dz)
                 )
             } else {
                 BlossomSpeculumBuilder.SpeculumFrame(cx, cy, z0, dy, dz)
@@ -6724,6 +7090,82 @@ class VulvaAnatomySceneMesh(
         rebuildArchCoreAndSkirtIndices(archAlphaChanged)
     }
 
+    // All fours: the fold under each buttock (where it rolls onto the table on her back) is squeezed between the cheek
+    // and the back of the thigh, and its posed surface kinks there: a line across the tops of both cheeks, and a lump
+    // at the top of the cleft. Its normals are smoothed over three rings of neighbours, so the light turns across it;
+    // the shape itself is unchanged. The band is found once in the bind frame and stays on the skin.
+    private val FOLD_BAND_SMOOTH_PASSES = 3
+    private var foldBandVerts: IntArray? = null
+    private var foldBandWeights = FloatArray(0)
+    private var foldBandNbrStart = IntArray(0)
+    private var foldBandNbrs = IntArray(0)
+    private var foldBandScratch = FloatArray(0)
+
+    private fun buildFoldBand() {
+        val mesh = blossomBodyMesh
+        val bind = blossomBodyBindHoleData
+        val n = mesh.vertexCount
+        val weight = FloatArray(n)
+        for (v in 0 until n) {
+            val bz = bind[v * 4 + 2]
+            if (bz <= -1.85f) continue
+            weight[v] = foldBandWeight(bind[v * 4] * 0.64f, bind[v * 4 + 1] * 1.02f - 0.06f, bz)
+        }
+        val inBand = (0 until n).filter { weight[it] > 0.01f }.toIntArray()
+        val slot = IntArray(n) { -1 }
+        inBand.forEachIndexed { k, v -> slot[v] = k }
+        val nbrSets = Array(inBand.size) { LinkedHashSet<Int>(8) }
+        val ints = mesh.intIndexBuffer
+        fun index(i: Int): Int = if (mesh.usesIntIndices) ints!!.get(i) else mesh.indexBuffer.get(i).toInt() and 0xFFFF
+        var t = 0
+        while (t + 2 < mesh.indexCount) {
+            val a = index(t); val b = index(t + 1); val c = index(t + 2)
+            t += 3
+            for ((p, q, r) in arrayOf(Triple(a, b, c), Triple(b, c, a), Triple(c, a, b))) {
+                val k = slot[p]
+                if (k >= 0) { nbrSets[k].add(q); nbrSets[k].add(r) }
+            }
+        }
+        val start = IntArray(inBand.size + 1)
+        for (k in inBand.indices) start[k + 1] = start[k] + nbrSets[k].size
+        val nbrs = IntArray(start[inBand.size])
+        for (k in inBand.indices) nbrSets[k].forEachIndexed { j, u -> nbrs[start[k] + j] = u }
+        foldBandWeights = FloatArray(inBand.size) { weight[inBand[it]] }
+        foldBandNbrStart = start
+        foldBandNbrs = nbrs
+        foldBandScratch = FloatArray(inBand.size * 3)
+        foldBandVerts = inBand
+    }
+
+    private fun smoothAllFoursFoldNormals() {
+        val verts = foldBandVerts ?: run { buildFoldBand(); foldBandVerts!! }
+        if (verts.isEmpty()) return
+        val d = blossomBodyMesh.vertexData
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val out = foldBandScratch
+        repeat(FOLD_BAND_SMOOTH_PASSES) {
+            for (k in verts.indices) {
+                val o = verts[k] * st
+                var sx = d[o + 3]; var sy = d[o + 4]; var sz = d[o + 5]
+                for (j in foldBandNbrStart[k] until foldBandNbrStart[k + 1]) {
+                    val q = foldBandNbrs[j] * st
+                    sx += d[q + 3]; sy += d[q + 4]; sz += d[q + 5]
+                }
+                val sl = sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-6f)
+                val w = foldBandWeights[k] * 0.85f
+                val mx = d[o + 3] + (sx / sl - d[o + 3]) * w
+                val my = d[o + 4] + (sy / sl - d[o + 4]) * w
+                val mz = d[o + 5] + (sz / sl - d[o + 5]) * w
+                val ml = sqrt(mx * mx + my * my + mz * mz).coerceAtLeast(1e-6f)
+                out[k * 3] = mx / ml; out[k * 3 + 1] = my / ml; out[k * 3 + 2] = mz / ml
+            }
+            for (k in verts.indices) {
+                val o = verts[k] * st
+                d[o + 3] = out[k * 3]; d[o + 4] = out[k * 3 + 1]; d[o + 5] = out[k * 3 + 2]
+            }
+        }
+    }
+
     private fun matchArchSkirtNormals(data: FloatArray, s: VulvaDeformationState, includeLithotomy: Boolean) {
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
         val eps = 0.012f
@@ -7089,7 +7531,14 @@ class VulvaAnatomySceneMesh(
         private const val FRENULUM_WIDTH = 0.012f
         private const val FRENULUM_HEIGHT = 0.0115f
         /** Fuller outer labia: cushion height over the shipped one, and the depth of the skin creases across it. */
-        private const val FULLER_OUTER_HEIGHT = 1.22f
+        /** Puffy outer labia: taller (1.75, was 1.22), flat-topped, with a clear fold beside the thigh, fuller toward both ends. */
+        private const val FULLER_OUTER_HEIGHT = 1.75f
+        private const val FULLER_OUTER_HEIGHT_ALL_FOURS = 1.22f
+        private const val FULLER_END_FULLNESS = 0.25f
+        private const val PUFFY_INV_MEDIAL_WIDTH = 1f / 1.0f
+        private const val PUFFY_MEDIAL_POWER = 3.2
+        private const val PUFFY_INV_LATERAL_WIDTH = 1f / 0.85f
+        private const val PUFFY_LATERAL_POWER = 2.6
         private const val FULLER_CREASE_DEPTH = 0.0009f
         /** Strength of the ruffled edges and frenulum folds (1.3: a third stronger than first shipped). */
         private const val RUFFLE_GAIN = 1.3f
@@ -7115,6 +7564,12 @@ class VulvaAnatomySceneMesh(
                 val skewed = sin(Math.pow(t.toDouble(), 0.85).toFloat() * PI.toFloat())
                 (0.45f * sVal + 0.55f * skewed).coerceIn(0f, 1f)
             }
+        }
+        private val PUFFY_MEDIAL_LUT = FloatArray(LUT_STEPS + 1) { i ->
+            exp(-Math.pow((i.toDouble() / LUT_STEPS) * CUSHION_LUT_MAX_D, PUFFY_MEDIAL_POWER)).toFloat()
+        }
+        private val PUFFY_LATERAL_LUT = FloatArray(LUT_STEPS + 1) { i ->
+            exp(-Math.pow((i.toDouble() / LUT_STEPS) * CUSHION_LUT_MAX_D, PUFFY_LATERAL_POWER)).toFloat()
         }
         private val CUSHION_PROFILE_LUT = FloatArray(LUT_STEPS + 1) { i ->
             val d = (i.toDouble() / LUT_STEPS) * CUSHION_LUT_MAX_D
@@ -7285,6 +7740,20 @@ class VulvaAnatomySceneMesh(
         private val CONTACT_LEFT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 3.8f + 0.55f)
         private val CONTACT_RIGHT_SIN: Float = sin(BlossomArmIkRig.LABIAL_CONTACT_Y * 4.3f - 1.15f)
 
+        /**
+         * How much of the squeezed fold band at the tops of the buttocks on all fours a body vertex at bind position
+         * (x, y, z) is: the dorsal skin where each buttock rolls onto the table on her back, off the cleft's groove.
+         */
+        internal fun foldBandWeight(x: Float, y: Float, z: Float): Float {
+            fun ss(e0: Float, e1: Float, v: Float): Float {
+                val t = ((v - e0) / (e1 - e0)).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
+            }
+            val ax = abs(x)
+            return ss(-1.38f, -1.22f, y) * (1f - ss(-0.94f, -0.80f, y)) *
+                (1f - ss(-0.55f, -0.38f, z)) * ss(0.07f, 0.16f, ax) * (1f - ss(1.20f, 1.42f, ax))
+        }
+
         fun computeLandmark3D(partId: String, s: VulvaDeformationState): FloatArray {
             val point = when (partId) {
                 "ext_mons" -> floatArrayOf(0f, 0.72f, 0.28f)
@@ -7297,7 +7766,10 @@ class VulvaAnatomySceneMesh(
                 "ext_perineum" -> floatArrayOf(0f, -0.64f, 0.04f)
                 else -> floatArrayOf(0f, 0f, 0.12f)
             }
-            return if (s.allFoursMode) AllFoursPelvis.surface(point[0], point[1], point[2], s.leftLegSpread, s.rightLegSpread) else point
+            return when {
+                s.allFoursMode -> PelvisJoint.allFoursSurface(s, point[0], point[1], point[2])
+                else -> OnBackTilt.surface(s, point[0], point[1], point[2])
+            }
         }
     }
 }
@@ -7329,3 +7801,5 @@ internal fun analCreaseGlsl(): String = ANAL_FOLD_ANGLE.indices.joinToString("\n
         "t = d * max(aR, 0.12) / (${ANAL_FOLD_WIDTH[k]} * (0.55 + 0.65 * aR)); " +
         "h += ${ANAL_FOLD_DEPTH[k]} * (1.0 - smoothstep(${0.40f * ANAL_FOLD_LENGTH[k]}, ${ANAL_FOLD_LENGTH[k]}, aR)) * exp(-t * t);"
 }
+// AI Studio sync refresh 2026-12-22
+// AI Studio sync refresh 2 2026-12-22

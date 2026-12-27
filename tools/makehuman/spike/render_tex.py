@@ -17,3 +17,4 @@ for j,(v,_) in enumerate(views):
     o.paste(Image.open(R+v+'.png').convert('RGB').crop(crop).resize((W,H)),(j*W,0))
     o.paste(Image.open(f'out/{out}_{v}.png').convert('RGB').crop(crop).resize((W,H)),(j*W,H))
 o.save(f'out/{out}_cmp.png'); print('saved')
+# AI Studio sync refresh 2026-12-22

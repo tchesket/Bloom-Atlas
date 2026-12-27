@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,6 +106,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -853,23 +855,71 @@ private enum class CameraAnglePreset(
     RIGHT_34("3/4 Right", 30f, 10f, 0.92f),
     LOW_ANGLE("Low Angle", 0f, -24f, 1.02f);
 
-    fun resolveCamera(blossomBodyEnabled: Boolean, allFours: Boolean = false): VulvaCamera3D {
+    fun resolveCamera(
+        blossomBodyEnabled: Boolean,
+        allFours: Boolean = false,
+        examAngle: Boolean = false,
+        allFoursPlacement: Boolean = false,
+        sitUpAngle: Float = 0f,
+        pelvisJoint: Boolean = false,
+        freeBlend: Float = -1f,
+        freePose: FreeLegPose? = null
+    ): VulvaCamera3D {
         if (!blossomBodyEnabled) {
             return VulvaCamera3D(yawDeg = yawDeg, pitchDeg = pitchDeg, zoom = zoom)
         }
+        if (pelvisJoint && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
+            // The pelvis joint turns her pelvis toward her feet ([PelvisJoint]): look at the vulva from her feet along
+            // that turn, aimed where it has gone. Low Angle drops a little less, onto the anus.
+            val base = resolveCamera(blossomBodyEnabled = true)
+            val t = PelvisJoint.onBack(base.targetX, base.targetY, base.targetZ)
+            val drop = if (this == LOW_ANGLE) 30f else PelvisJoint.ANGLE * (180f / PI.toFloat())
+            return base.copy(pitchDeg = base.pitchDeg - drop, targetY = t[1], targetZ = t[2])
+        }
+        if (allFoursPlacement && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
+            // The all-fours placement on her back ([OnBackTilt.allFoursPlacement]) faces the vulva toward her feet,
+            // turned by the all-fours pitch: look at it from her feet along that turn, aimed where it has gone. Low
+            // Angle drops less, so it still looks up her body.
+            val base = resolveCamera(blossomBodyEnabled = true)
+            val t = AllFoursPelvis.surface(base.targetX, base.targetY, base.targetZ)
+            val drop = if (this == LOW_ANGLE) PLACEMENT_LOW_ANGLE_DROP_DEG else AllFoursPelvis.PITCH * (180f / PI.toFloat())
+            return base.copy(pitchDeg = base.pitchDeg - drop, targetY = t[1], targetZ = t[2])
+        }
+        if (examAngle && !allFours && (this == EXAM_FRONT || this == CLOSE_UP || this == LOW_ANGLE)) {
+            // The on-back exam angle turns the vulva toward her feet ([OnBackTilt]): look at it from her feet, as on
+            // an exam table, aimed where the turn has taken it. Low Angle drops a little less, onto the anus.
+            val base = resolveCamera(blossomBodyEnabled = true, allFours = false, examAngle = false)
+            val t = OnBackTilt.surface(base.targetX, base.targetY, base.targetZ)
+            val drop = if (this == LOW_ANGLE) 30f else OnBackTilt.ANGLE * (180f / PI.toFloat())
+            return base.copy(pitchDeg = base.pitchDeg - drop, targetY = t[1], targetZ = t[2])
+        }
         if (allFours) {
+            // The vulva on all fours, where the all-fours pelvis mounts it; with the pelvis joint, moved as much as the
+            // joint's trunk blend moves the skin there ([PelvisJoint.allFoursTrunk]).
+            val vy = AllFoursPelvis.mountY(-0.12f, 0.05f)
+            val vz = AllFoursPelvis.mountZ(-0.12f, 0.05f)
+            val shift = if (!pelvisJoint) floatArrayOf(0f, 0f, 0f) else {
+                // In a free pose, moved as much as the free pose's blend moves the skin there ([PelvisJoint.freePose]).
+                val t = if (freeBlend >= 0f) PelvisJoint.freePose(0f, -0.12f, 0.05f, 0f, -0.12f, 0.05f, freeBlend)
+                else PelvisJoint.allFoursTrunk(0f, -0.12f, 0.05f, 0f, -0.12f, 0.05f)
+                // Its lower back turns and tips her pelvis ([FreeBack.pelvis]).
+                if (freeBlend >= 0f) freePose?.back?.pelvis(t[0], t[1], t[2], t)
+                val o = AllFoursPelvis.surface(0f, -0.12f, 0.05f)
+                floatArrayOf(t[0] - o[0], t[1] - o[1], t[2] - o[2])
+            }
             return when (this) {
-                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 0.88f, targetY = AllFoursPelvis.mountY(-0.12f, 0.05f), targetZ = AllFoursPelvis.mountZ(-0.12f, 0.05f), allFours = true)
+                EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 0.88f, targetX = shift[0], targetY = vy + shift[1], targetZ = vz + shift[2], allFours = true)
                 FULL_LEGS -> VulvaCamera3D(yawDeg = -34f, pitchDeg = 12f, zoom = 0.165f, targetY = 1.95f, targetZ = 0.85f, allFours = true)
                 UPPER_BODY -> VulvaCamera3D(yawDeg = -88f, pitchDeg = 6f, zoom = 0.185f, targetY = 2.20f, targetZ = 0.90f, allFours = true)
                 FACE_CLOSE -> VulvaCamera3D(yawDeg = 166f, pitchDeg = -4f, zoom = 0.72f, targetY = 6.35f, targetZ = -0.60f, allFours = true)
-                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 1.48f, targetY = AllFoursPelvis.mountY(-0.12f, 0.05f), targetZ = AllFoursPelvis.mountZ(-0.12f, 0.05f), allFours = true)
+                CLOSE_UP -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -3f, zoom = 1.48f, targetX = shift[0], targetY = vy + shift[1], targetZ = vz + shift[2], allFours = true)
                 LEFT_34 -> VulvaCamera3D(yawDeg = -46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 8f, zoom = 0.18f, targetY = 1.40f, targetZ = 0.60f, allFours = true)
                 LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -36f, zoom = 0.62f, targetY = -0.08f, targetZ = 0.20f, allFours = true)
             }
         }
-        return when (this) {
+        // Sitting up ([SitUpBend]), the views of her upper body move with her; those of her vulva and legs stay.
+        return SitUpBend.follow(when (this) {
             EXAM_FRONT -> VulvaCamera3D(yawDeg = 0f, pitchDeg = 5f, zoom = 1.02f, targetY = 0.02f, targetZ = 0.08f)
             FULL_LEGS -> VulvaCamera3D(yawDeg = 0f, pitchDeg = 13f, zoom = 0.140f, targetY = 1.05f, targetZ = -0.62f)
             UPPER_BODY -> VulvaCamera3D(yawDeg = 0f, pitchDeg = 6f, zoom = 0.37f, targetY = 4.54f, targetZ = -0.82f)
@@ -878,7 +928,12 @@ private enum class CameraAnglePreset(
             LEFT_34 -> VulvaCamera3D(yawDeg = -46f, pitchDeg = 17f, zoom = 0.160f, targetY = 1.05f, targetZ = -0.62f)
             RIGHT_34 -> VulvaCamera3D(yawDeg = 46f, pitchDeg = 17f, zoom = 0.160f, targetY = 1.05f, targetZ = -0.62f)
             LOW_ANGLE -> VulvaCamera3D(yawDeg = 0f, pitchDeg = -28f, zoom = 0.32f, targetY = -0.24f, targetZ = 0.04f)
-        }
+        }, sitUpAngle)
+    }
+
+    private companion object {
+        /** How much further Low Angle looks up from her feet with the all-fours placement on her back. */
+        const val PLACEMENT_LOW_ANGLE_DROP_DEG = 34f
     }
 }
 
@@ -1044,6 +1099,8 @@ private data class Pointer3DTrack(
     var footDrag: FootDrag = FootDrag.Pending,
     var armDragging: Boolean = false,
     val legExtendScreenDir: Offset = Offset(0f, 1f),
+    /** Where a unit of the touched breast's drag offset moves it on screen ([TouchHitResult.breastDragAxes]). */
+    val breastDragAxes: FloatArray? = null,
     var lastSnappedArmPose: BlossomArmPose? = null,
     var headModeLocked: Boolean = false,
     var mouthHoldActive: Boolean = false,
@@ -1135,6 +1192,8 @@ fun InteractiveVulva3DCanvas(
     showExtraBetaOptions: Boolean = false,
     showAdvancedRenderingOptions: Boolean = false,
     sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
+    freeMovementAlpha: Boolean = false,
+    poseByDragging: Boolean = true,
     talkAlphaEnabled: Boolean = false,
     talkVoiceEnabled: Boolean = true,
     talkLlmProvider: com.example.data.ai.BlossomLlmProvider = com.example.data.ai.BlossomLlmProvider.OPENAI,
@@ -1211,6 +1270,10 @@ fun InteractiveVulva3DCanvas(
     val rightLegSpread = remember(sessionState) { Animatable(sessionState.rightLegSpread) }
     val leftLegExtend = remember(sessionState) { Animatable(sessionState.leftLegExtend) }
     val rightLegExtend = remember(sessionState) { Animatable(sessionState.rightLegExtend) }
+    // Frog-leg exam legs on her back (0 off .. 1 heels together, knees fallen open)
+    val frogLegs = remember(sessionState) { Animatable(sessionState.frogLegs) }
+    // Sitting partly up on her back (0 flat .. 1 the full 40°, like an exam table's raised backrest): [SitUpBend]
+    val sitUp = remember(sessionState) { Animatable(sessionState.sitUp) }
     val headTurn = remember(sessionState) { Animatable(sessionState.headTurn) }
     val headPitch = remember(sessionState) { Animatable(sessionState.headPitch) }
     val manualMouthOpen = remember(sessionState) { Animatable(sessionState.manualMouthOpen) }
@@ -1368,11 +1431,16 @@ fun InteractiveVulva3DCanvas(
     val rightArmProgress = remember(sessionState) { Animatable(sessionState.rightArmProgress) }
     val leftArmTransition = remember(sessionState) { Animatable(sessionState.leftArmTransition) }
     val rightArmTransition = remember(sessionState) { Animatable(sessionState.rightArmTransition) }
+    // Her arms on her back as posed by dragging ([BackArm]), and their way back to her ready-made poses.
+    val leftBackArm by sessionState.leftBackArmState
+    val rightBackArm by sessionState.rightBackArmState
+    val backArmReleases = remember(sessionState) { arrayOfNulls<Job>(2) }
     val clitoralRubAngleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubAngleRad) }
     val clitoralRubRadiusScaleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubRadiusScale) }
     var showMovementsMenu by sessionState.showMovementsMenuState
     var eyesHeldClosed by sessionState.eyesHeldClosedState
     var allFoursMode by sessionState.allFoursModeState
+    var freeLegPose by sessionState.freeLegPoseState
 
     // Live Blossom appearance customization: Hair color (default Chestnut Brown), Eye color (default Ocean Blue), Breast size (default Medium), Pubic hair (default Natural 0.45)
     var hairStyleIndex by sessionState.hairStyleIndexState
@@ -1527,6 +1595,10 @@ fun InteractiveVulva3DCanvas(
     val camTargetY = remember(sessionState) { Animatable(sessionState.camTargetY) }
     val camTargetZ = remember(sessionState) { Animatable(sessionState.camTargetZ) }
     val camFovDeg = remember(sessionState) { Animatable(sessionState.cameraFovDeg) }
+    // The camera's up (C3): a free pose's ground's, eased when her position changes ([easedCameraGround]).
+    val camUpX = remember(sessionState) { Animatable(Ground.ALL_FOURS.upX) }
+    val camUpY = remember(sessionState) { Animatable(Ground.ALL_FOURS.upY) }
+    val camUpZ = remember(sessionState) { Animatable(Ground.ALL_FOURS.upZ) }
 
     fun persistAnimatablesToSession() {
         sessionState.leftOuterSpread = leftOuterSpread.value
@@ -1542,6 +1614,8 @@ fun InteractiveVulva3DCanvas(
         sessionState.rightLegSpread = rightLegSpread.value
         sessionState.leftLegExtend = leftLegExtend.value
         sessionState.rightLegExtend = rightLegExtend.value
+        sessionState.frogLegs = frogLegs.value
+        sessionState.sitUp = sitUp.value
         sessionState.headTurn = headTurn.value
         sessionState.headPitch = headPitch.value
         sessionState.manualMouthOpen = manualMouthOpen.value
@@ -1668,6 +1742,8 @@ fun InteractiveVulva3DCanvas(
             rightLegSpread = rightLegSpread,
             leftLegExtend = leftLegExtend,
             rightLegExtend = rightLegExtend,
+            frogLegs = frogLegs,
+            sitUp = sitUp,
             headTurn = headTurn,
             headPitch = headPitch,
             manualMouthOpen = manualMouthOpen,
@@ -1756,6 +1832,9 @@ fun InteractiveVulva3DCanvas(
             camTargetY = camTargetY,
             camTargetZ = camTargetZ,
             camFovDeg = camFovDeg,
+            camUpX = camUpX,
+            camUpY = camUpY,
+            camUpZ = camUpZ,
             touchGlowXState = touchGlowXState,
             touchGlowYState = touchGlowYState,
             touchGlowColorState = touchGlowColorState,
@@ -1778,6 +1857,17 @@ fun InteractiveVulva3DCanvas(
     val latestRightArmPose by rememberUpdatedState(rightArmPose)
     val latestEyesHeldClosed by rememberUpdatedState(eyesHeldClosed)
     val latestAllFoursMode by rememberUpdatedState(allFoursMode)
+    // A free pose's ground ([Ground]): the camera's up eases to it ([easedCameraGround]); panning on all fours runs
+    // along it.
+    val freeGroundTarget = if (allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.ground else null
+    val latestFreeGroundTarget by rememberUpdatedState(freeGroundTarget)
+    LaunchedEffect(freeGroundTarget?.upX, freeGroundTarget?.upY, freeGroundTarget?.upZ) {
+        val t = freeGroundTarget ?: Ground.ALL_FOURS
+        launch { camUpX.animateTo(t.upX, tween(CAMERA_UP_EASE_MS)) }
+        launch { camUpY.animateTo(t.upY, tween(CAMERA_UP_EASE_MS)) }
+        launch { camUpZ.animateTo(t.upZ, tween(CAMERA_UP_EASE_MS)) }
+    }
+    fun latestFreeGround(): Ground? = easedCameraGround(latestFreeGroundTarget, camUpX.value, camUpY.value, camUpZ.value)
     // Note: touchStimulus & heartRateBpm are intentionally read directly from sessionState inside
     // coroutines/callbacks and scoped HUD composables so 20 Hz physiological ticks never recompose the root canvas.
     val latestBetaLifeDoubleBlinking by rememberUpdatedState(betaLifeDoubleBlinking)
@@ -1813,6 +1903,86 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Her as Pose mode sees her: what her limbs are placed by.
+    fun poseState(): VulvaDeformationState {
+        val adjusted = allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose
+        return VulvaDeformationState(
+            leftLegSpread = if (adjusted) 0f else leftLegSpread.value,
+            rightLegSpread = if (adjusted) 0f else rightLegSpread.value,
+            leftKneeShift = min(peakKneeShiftL.value, squeezedKneeShift(leftLegSpread.value)),
+            rightKneeShift = min(peakKneeShiftR.value, squeezedKneeShift(rightLegSpread.value)),
+            leftLegExtend = leftLegExtend.value,
+            rightLegExtend = rightLegExtend.value,
+            frogLegs = if (allFoursMode) 0f else frogLegs.value,
+            freeLegPose = freeLegPose,
+            sitUp = if (allFoursMode) 0f else sitUp.value,
+            vulvaRealism = vulvaRealism,
+            leftFootPlanted = sessionState.leftFootPlanted,
+            rightFootPlanted = sessionState.rightFootPlanted,
+            betaRealismHipThighSwing = sessionState.betaRealismHipThighSwing,
+            betaRealismUpperThighPivot = sessionState.betaRealismUpperThighPivot,
+            betaRealismFullFrontThigh = sessionState.betaRealismFullFrontThigh,
+            // What her hands on her back are placed by.
+            leftOuter = leftOuterSpread.value,
+            rightOuter = rightOuterSpread.value,
+            leftBreastX = leftBreastX.value,
+            leftBreastY = leftBreastY.value,
+            rightBreastX = rightBreastX.value,
+            rightBreastY = rightBreastY.value,
+            breastSize = breastSize,
+            betaBreastSizeBoost = latestBetaBreastSizeBoost,
+            selfSpreadPose = selfSpreadPose.value,
+            leftArmPose = if (leftArmProgress.value > 0.0001f) leftArmActivePose else BlossomArmPose.REST,
+            leftArmProgress = leftArmProgress.value,
+            rightArmPose = if (rightArmProgress.value > 0.0001f) rightArmActivePose else BlossomArmPose.REST,
+            rightArmProgress = rightArmProgress.value,
+            leftArmFromPose = leftArmFromPose,
+            leftArmTransition = leftArmTransition.value,
+            rightArmFromPose = rightArmFromPose,
+            rightArmTransition = rightArmTransition.value,
+            leftBackArm = leftBackArm,
+            rightBackArm = rightBackArm,
+            headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
+            headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
+            toesTucked = allFoursMode && sessionState.toesTucked && !adjusted,
+            supportLevel = if (allFoursMode) sessionState.supportLevel else 0f,
+            allFoursMode = allFoursMode
+        )
+    }
+
+    fun clearBackArm(isLeft: Boolean) {
+        backArmReleases[if (isLeft) 0 else 1]?.cancel()
+        sessionState.setBackArm(isLeft, null)
+    }
+
+    // A dragged arm goes back to her ready-made pose.
+    fun releaseBackArm(isLeft: Boolean) {
+        val arm = PoseHandles.lettingGo(if (isLeft) -1f else 1f, poseState()) ?: return clearBackArm(isLeft)
+        val i = if (isLeft) 0 else 1
+        backArmReleases[i]?.cancel()
+        backArmReleases[i] = coroutineScope.launch {
+            Animatable(arm.share).animateTo(0f, tween(700, easing = FastOutSlowInEasing)) { sessionState.setBackArm(isLeft, arm.copy(share = value)) }
+            sessionState.setBackArm(isLeft, null)
+        }
+    }
+
+    fun releaseBackArms() {
+        releaseBackArm(true)
+        releaseBackArm(false)
+    }
+
+    // At once, where her arms are not seen lying on her back.
+    fun clearBackArms() {
+        clearBackArm(true)
+        clearBackArm(false)
+    }
+
+    // A ready-made pose takes over from a dragged arm, whoever asks for it.
+    LaunchedEffect(leftArmPose) { if (leftArmPose != BlossomArmPose.REST) releaseBackArm(true) }
+    LaunchedEffect(rightArmPose) { if (rightArmPose != BlossomArmPose.REST) releaseBackArm(false) }
+    // One left half way (the view closed on it) goes back too.
+    LaunchedEffect(sessionState) { for (left in listOf(true, false)) if ((sessionState.backArm(left)?.share ?: 1f) < 1f) releaseBackArm(left) }
+
     fun setTwoHandSpreadActive(active: Boolean) {
         if (allFoursMode && active) return
         sessionState.eventGestureController.onUserBothArmsCommand()
@@ -1827,8 +1997,10 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
-    fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose) {
+    // [dragged]: her arm is posed by dragging instead, and stays so.
+    fun setSideArmPose(isLeft: Boolean, targetPose: BlossomArmPose, dragged: Boolean = false) {
         if (allFoursMode && targetPose != BlossomArmPose.REST) return
+        if (!dragged) releaseBackArm(isLeft)
         sessionState.eventGestureController.onUserArmCommand(isLeft)
         val (nextLeft, nextRight, nextTwoHand) = resolveSideArmPoseTransition(
             currentLeft = leftArmPose,
@@ -1869,6 +2041,10 @@ fun InteractiveVulva3DCanvas(
     fun setLegExtension(leftTarget: Float? = null, rightTarget: Float? = null) {
         if (allFoursMode) return
         val extSpec = tween<Float>(durationMillis = 950, easing = FastOutSlowInEasing)
+        // Straightening a leg, or bending both back to rest, leaves frog legs
+        if ((leftTarget ?: 0f) > 0.25f || (rightTarget ?: 0f) > 0.25f || (leftTarget != null && rightTarget != null)) {
+            if (frogLegs.targetValue > 0f) coroutineScope.launch { frogLegs.animateTo(0f, tween(1100, easing = FastOutSlowInEasing)) }
+        }
         leftTarget?.let { target ->
             val clamped = target.coerceIn(0f, 1f)
             if (clamped > 0.25f) {
@@ -1885,6 +2061,125 @@ fun InteractiveVulva3DCanvas(
             }
             coroutineScope.launch { rightLegExtend.animateTo(clamped, extSpec) }
         }
+    }
+
+    // The leg sliders on her back ([OnBackLegs]): the same settings as dragging a leg, under the same rules.
+    fun setOnBackLegs(next: OnBackLegs) {
+        if (allFoursMode || peakPreEventActive || peakEpisodeActive) return
+        if (next.left > 0.25f || next.kneesOut > 0f) sessionLeftFootPlanted = false
+        if (next.right > 0.25f || next.kneesOut > 0f) sessionRightFootPlanted = false
+        coroutineScope.launch {
+            if (next.left != leftLegExtend.value) leftLegExtend.snapTo(next.left)
+            if (next.right != rightLegExtend.value) rightLegExtend.snapTo(next.right)
+            if (next.kneesOut != frogLegs.value) frogLegs.snapTo(next.kneesOut)
+            if (next.left > 0.25f && peakKneeShiftL.value != 0f) peakKneeShiftL.snapTo(0f)
+            if (next.right > 0.25f && peakKneeShiftR.value != 0f) peakKneeShiftR.snapTo(0f)
+        }
+    }
+
+    // Both legs moved apart together; a leg slider leaves two legs dragged to different places as they are.
+    fun setOnBackApart(apart: Float) {
+        if (allFoursMode || peakPreEventActive || peakEpisodeActive) return
+        coroutineScope.launch {
+            leftLegSpread.snapTo(apart)
+            rightLegSpread.snapTo(apart)
+        }
+    }
+
+    // The all-fours sliders: her legs by joint angles ([FreeLegPose]) from the first touch, until Reset.
+    fun poseLegs(next: FreeLegPose) {
+        if (peakPreEventActive || peakEpisodeActive) return
+        vulvaRealism = LegControls.adjusting(vulvaRealism)
+        freeLegPose = next
+    }
+
+    fun stopAdjustingLegs() {
+        if (vulvaRealism.freePose) vulvaRealism = vulvaRealism.copy(freePose = false)
+        freeLegPose = FreeLegPose()
+    }
+
+    // Posing her by dragging ([PoseMode], Settings > Pose by dragging): what its dots and gestures see of her, and her
+    // settings as it answers them. A peak keeps her to itself.
+    val poseMode = sessionState.poseMode
+    val poseDensity = LocalDensity.current
+    fun poseView(width: Float, height: Float): PoseView {
+        return PoseView(
+            state = poseState(),
+            cam = VulvaCamera3D(
+                yawDeg = camYaw.value, pitchDeg = camPitch.value, zoom = camZoom.value,
+                targetY = camTargetY.value, targetZ = camTargetZ.value, targetX = camTargetX.value,
+                fovDeg = camFovDeg.value, allFours = allFoursMode, ground = latestFreeGround()
+            ),
+            width = width, height = height,
+            reachPx = with(poseDensity) { 28.dp.toPx() }, slopPx = with(poseDensity) { 6.dp.toPx() },
+            alpha = freeMovementAlpha
+        )
+    }
+
+    // One arm on her back as Pose mode has it: dragged ([arm]), back in the ready-made [pose] it was in, or left alone.
+    fun applyArm(isLeft: Boolean, arm: BackArm?, pose: BlossomArmPose?) {
+        val named = if (isLeft) leftArmPose else rightArmPose
+        when {
+            arm == null -> if (pose != null) { if (pose == named) releaseBackArm(isLeft) else setSideArmPose(isLeft, pose) }
+            arm != sessionState.backArm(isLeft) -> {
+                backArmReleases[if (isLeft) 0 else 1]?.cancel()
+                sessionState.eventGestureController.onUserArmCommand(isLeft)
+                sessionState.setBackArm(isLeft, arm)
+                // Under a dragged arm her ready-made one lies at rest.
+                if (arm.share == 1f && named != BlossomArmPose.REST) setSideArmPose(isLeft, BlossomArmPose.REST, dragged = true)
+            }
+        }
+    }
+
+    fun applyPose(p: PoseSettings) {
+        if (peakPreEventActive || peakEpisodeActive) return
+        if (allFoursMode && p.adjusted) {
+            poseLegs(p.free)
+            return
+        }
+        if (allFoursMode) stopAdjustingLegs() else {
+            setOnBackLegs(OnBackLegs(p.leftStraight, p.rightStraight, 0f, p.kneesOut))
+            applyArm(true, p.leftArm, p.leftPose)
+            applyArm(false, p.rightArm, p.rightPose)
+        }
+        coroutineScope.launch {
+            if (p.leftApart != leftLegSpread.value || leftLegSpread.isRunning) leftLegSpread.snapTo(p.leftApart)
+            if (p.rightApart != rightLegSpread.value || rightLegSpread.isRunning) rightLegSpread.snapTo(p.rightApart)
+        }
+    }
+    val latestPoseView by rememberUpdatedState<(Float, Float) -> PoseView> { w, h -> poseView(w, h) }
+    // In Pose mode a drag beside the dots turns the view, whatever the orbit button says.
+    val latestPosing by rememberUpdatedState(poseByDragging && showExperimentalLegs && poseMode.on)
+    val latestPosable by rememberUpdatedState(!peakPreEventActive && !peakEpisodeActive)
+    LaunchedEffect(poseByDragging) { if (!poseByDragging) poseMode.on = false }
+
+    // With the free movement alpha off, only her legs stay adjusted.
+    LaunchedEffect(freeMovementAlpha) {
+        if (!freeMovementAlpha) {
+            val legs = LegControls.legsOnly(freeLegPose)
+            if (legs == FreeLegPose()) stopAdjustingLegs() else freeLegPose = legs
+        }
+    }
+
+    // Frog-leg exam legs: the legs bend back to rest as the heels draw up together and the knees fall open.
+    fun setFrogLegs(on: Boolean) {
+        if (allFoursMode) return
+        val frogSpec = tween<Float>(durationMillis = 1400, easing = FastOutSlowInEasing)
+        if (on) {
+            sessionLeftFootPlanted = false
+            sessionRightFootPlanted = false
+            coroutineScope.launch { leftLegExtend.animateTo(0f, frogSpec) }
+            coroutineScope.launch { rightLegExtend.animateTo(0f, frogSpec) }
+            coroutineScope.launch { frogLegs.animateTo(1f, frogSpec) }
+        } else {
+            coroutineScope.launch { frogLegs.animateTo(0f, frogSpec) }
+        }
+    }
+
+    // Sitting partly up on her back, like an exam table's backrest rising under her ([SitUpBend]).
+    fun setSitUp(on: Boolean) {
+        if (allFoursMode) return
+        coroutineScope.launch { sitUp.animateTo(if (on) 1f else 0f, tween(1600, easing = FastOutSlowInEasing)) }
     }
 
     fun registerPhysiologicalStimulus(level: Float, isDragMotion: Boolean = false) {
@@ -2006,6 +2301,7 @@ fun InteractiveVulva3DCanvas(
         coroutineScope.launch { rightGluteY.animateTo(0f, gluteSpring) }
         // Only reset legs & head pose when explicitly requested (e.g., Reset button) — they are positional, not elastic
         if (resetLegs) {
+            stopAdjustingLegs()
             sessionState.toesTucked = allFoursMode
             sessionState.supportLevel = 0f
             clitoralRubRadiusScaleState.floatValue = 0f
@@ -2017,6 +2313,8 @@ fun InteractiveVulva3DCanvas(
             coroutineScope.launch { rightLegSpread.animateTo(0f, positionalSpring) }
             coroutineScope.launch { leftLegExtend.animateTo(0f, positionalSpring) }
             coroutineScope.launch { rightLegExtend.animateTo(0f, positionalSpring) }
+            coroutineScope.launch { frogLegs.animateTo(0f, positionalSpring) }
+            coroutineScope.launch { sitUp.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headTurn.animateTo(0f, positionalSpring) }
             coroutineScope.launch { headPitch.animateTo(0f, positionalSpring) }
             coroutineScope.launch { manualMouthOpen.animateTo(0f, positionalSpring) }
@@ -2061,12 +2359,20 @@ fun InteractiveVulva3DCanvas(
         legsEnabled: Boolean = showExperimentalLegs,
         allFours: Boolean = allFoursMode
     ): VulvaCamera3D {
-        val base = preset.resolveCamera(legsEnabled, allFours = allFours && legsEnabled).copy(fovDeg = cameraFovDeg)
+        // Where she will be once a sit-up under way has finished, so the camera moves with her.
+        val sitUpAngle = if (legsEnabled && !allFours) SitUpBend.ANGLE * sitUp.targetValue.coerceIn(0f, 1f) else 0f
+        val base = preset.resolveCamera(
+            legsEnabled, allFours = allFours && legsEnabled, examAngle = vulvaRealism.onBackExamAngle,
+            allFoursPlacement = vulvaRealism.onBackAllFoursPlacement, sitUpAngle = sitUpAngle,
+            pelvisJoint = vulvaRealism.pelvisJoint,
+            freeBlend = if (vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose.blend else -1f,
+            freePose = if (vulvaRealism.pelvisJoint && vulvaRealism.freePose) freeLegPose else null
+        ).copy(fovDeg = cameraFovDeg)
         if (!responsiveCameraFraming) return base
         val panelOpen = showBetaMenu || showMovementsMenu || showItemsMenu || showCameraSettings
         return if (legsEnabled && !allFours && (preset == CameraAnglePreset.FULL_LEGS ||
                 preset == CameraAnglePreset.LEFT_34 || preset == CameraAnglePreset.RIGHT_34)) {
-            frameBlossomFullBody(base, viewportAspect, panelOpen && viewportWidthDp < 720f, talkAlphaEnabled)
+            frameBlossomFullBody(base, viewportAspect, panelOpen && viewportWidthDp < 720f, talkAlphaEnabled, sitUpAngle)
         } else {
             computeResponsiveCameraFraming(
                 base = base,
@@ -2131,6 +2437,7 @@ fun InteractiveVulva3DCanvas(
             rightArmActivePose = BlossomArmPose.REST
             leftArmFromPose = BlossomArmPose.REST
             rightArmFromPose = BlossomArmPose.REST
+            clearBackArms()
             clitoralRubRadiusScaleState.floatValue = 0f
             sessionLeftFootPlanted = false
             sessionRightFootPlanted = false
@@ -2150,6 +2457,8 @@ fun InteractiveVulva3DCanvas(
                 rightArmTransition.snapTo(1f)
                 leftLegExtend.snapTo(0f)
                 rightLegExtend.snapTo(0f)
+                frogLegs.snapTo(0f)
+                sitUp.snapTo(0f)
                 leftLegSpread.snapTo(clampedL)
                 rightLegSpread.snapTo(clampedR)
             }
@@ -2165,6 +2474,34 @@ fun InteractiveVulva3DCanvas(
             val targetPreset = activePreset ?: CameraAnglePreset.EXAM_FRONT
             activePresetOrdinal = targetPreset.ordinal
             snapCameraTo(resolveFramedPresetCamera(targetPreset, legsEnabled = showExperimentalLegs, allFours = false))
+        }
+    }
+
+    // On Back or All Fours from the menu: out of one of the alpha's positions first, whose ground is not this one's.
+    fun choosePosition(allFours: Boolean) {
+        val leavingAlphaPosition = allFoursMode && freeLegPose.position != FreePosition.ALL_FOURS
+        if (freeLegPose.position != FreePosition.ALL_FOURS) stopAdjustingLegs()
+        if (allFours && leavingAlphaPosition) animateToPreset(CameraAnglePreset.EXAM_FRONT)
+        setAllFoursPosition(allFours)
+    }
+
+    // One of the alpha's positions ([LegControls.ALPHA_POSITIONS]): posed on the all-fours path, on its own ground.
+    fun chooseAlphaPosition(position: FreePosition) {
+        vulvaRealism = LegControls.adjusting(vulvaRealism)
+        freeLegPose = position.start()
+        sessionState.supportLevel = 0f
+        if (allFoursMode) animateToPreset(CameraAnglePreset.EXAM_FRONT) else setAllFoursPosition(true)
+    }
+
+    // The sliders' Reset: back to how the position she is in starts.
+    fun resetLegs() {
+        val legSpring = spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow)
+        coroutineScope.launch { leftLegSpread.animateTo(0f, legSpring) }
+        coroutineScope.launch { rightLegSpread.animateTo(0f, legSpring) }
+        when {
+            !allFoursMode -> setLegExtension(leftTarget = 0f, rightTarget = 0f)
+            freeLegPose.position != FreePosition.ALL_FOURS -> freeLegPose = freeLegPose.position.start()
+            else -> stopAdjustingLegs()
         }
     }
 
@@ -2187,6 +2524,10 @@ fun InteractiveVulva3DCanvas(
         hasManualCameraAdjustment,
         showExperimentalLegs,
         allFoursMode,
+        vulvaRealism.onBackExamAngle,
+        vulvaRealism.onBackAllFoursPlacement,
+        vulvaRealism.pelvisJoint,
+        sitUp.targetValue,
         viewportAspect,
         viewportWidthDp,
         showBetaMenu,
@@ -3172,7 +3513,7 @@ fun InteractiveVulva3DCanvas(
                 delay(OTHER_HAND_WAIT_MIN_MS + rng.nextLong(OTHER_HAND_WAIT_JITTER_MS))
                 if (peakPreEventActive || peakEpisodeActive) continue
                 val current = if (otherLeft) leftArmPose else rightArmPose
-                if (current != BlossomArmPose.REST && current != mine) continue
+                if ((current != BlossomArmPose.REST && current != mine) || sessionState.backArm(otherLeft) != null) continue
                 val roll = rng.nextFloat()
                 val next = when {
                     current != BlossomArmPose.REST -> BlossomArmPose.REST
@@ -3290,7 +3631,7 @@ fun InteractiveVulva3DCanvas(
                 val nextAng = (ang + omega * dtSec) % twoPi
                 clitoralRubAngleState.floatValue = nextAng
 
-                val anyManualTissueTouch = !latestOrbitMode && activePointerCount > 0
+                val anyManualTissueTouch = !latestOrbitMode && !latestPosing && activePointerCount > 0
                 val otherHoldingHood = latestHoldOpen ||
                     latestLeftArmPose == BlossomArmPose.SPREAD_LABIA_1H_V ||
                     latestRightArmPose == BlossomArmPose.SPREAD_LABIA_1H_V
@@ -3344,6 +3685,7 @@ fun InteractiveVulva3DCanvas(
             blossomSpreadPoseActive = false
             leftArmPose = BlossomArmPose.REST
             rightArmPose = BlossomArmPose.REST
+            releaseBackArms()
             eyesHeldClosed = false
             springBackTissue(resetLegs = true)
             animateToPreset(
@@ -5261,6 +5603,7 @@ fun InteractiveVulva3DCanvas(
                 }
                 BlossomActionType.RELAX_HANDS -> {
                     setTwoHandSpreadActive(false)
+                    releaseBackArms()
                     leftArmPose = BlossomArmPose.REST
                     rightArmPose = BlossomArmPose.REST
                 }
@@ -5371,6 +5714,7 @@ fun InteractiveVulva3DCanvas(
                 }
                 BlossomActionType.RESET_POSE -> {
                     setTwoHandSpreadActive(false)
+                    releaseBackArms()
                     leftArmPose = BlossomArmPose.REST
                     rightArmPose = BlossomArmPose.REST
                     eyesHeldClosed = false
@@ -5534,7 +5878,8 @@ fun InteractiveVulva3DCanvas(
             (if (betaLife2LivingWarmth) 1 else 0) +
             (if (betaLife2ShowHeartRate) 1 else 0) +
             activeVisualRealismCount
-        val displayedVulvaBetaCount = if (showExtraBetaOptions) activeVulvaBetaCount else 0
+        // The vulva realism switches stay in the Beta Lab with Extra Beta Options off, so they count either way.
+        val displayedVulvaBetaCount = if (showExtraBetaOptions) activeVulvaBetaCount else vulvaRealism.enabledCount
         val displayedLifelikeBetaCount = if (showExtraBetaOptions) activeLifelikeBetaCount else 0
         val displayedLifelike2BetaCount = if (showExtraBetaOptions) {
             activeLifelike2BetaCount
@@ -5545,7 +5890,7 @@ fun InteractiveVulva3DCanvas(
             displayedVulvaBetaCount + displayedLifelikeBetaCount +
                 displayedLifelike2BetaCount + sessionState.astra.activeCount
         } else {
-            if (betaLife2ShowHeartRate) 1 else 0
+            (if (betaLife2ShowHeartRate) 1 else 0) + vulvaRealism.enabledCount
         }
 
         // Floating Hamburger Button anchored top-right over the 3D viewport (48dp touch target)
@@ -5788,6 +6133,38 @@ fun InteractiveVulva3DCanvas(
                                     betaLife2ShowHeartRate = !betaLife2ShowHeartRate
                                     if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                 }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            // The vulva realism switches (on-back exam angle and unified placement among them) and the
+                            // head picker are always here; the older experiments stay behind Settings -> Extra Beta Options.
+                            VulvaRealismSection(realism = vulvaRealism, onChange = { setVulvaRealism(it) })
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            )
+                            Text(
+                                text = "Heads",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            HeadVariantPicker(
+                                selected = headVariantFor(
+                                    betaV84CraniofacialSdf,
+                                    betaV83AnatomicalFaceSculpt,
+                                    betaV84Original,
+                                    betaMakeHumanHead,
+                                    betaV84RefinedBaseline
+                                ),
+                                onSelect = { v ->
+                                    sessionState.selectHeadVariant(v)
+                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                },
+                                modifier = Modifier.padding(vertical = 4.dp)
                             )
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -7216,7 +7593,9 @@ fun InteractiveVulva3DCanvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .semantics {
-                            contentDescription = if (isOrbitMode) {
+                            contentDescription = if (latestPosing) {
+                                "Pose mode. Drag a dot to move her. Drag anywhere else to turn the view, pinch to zoom. The Movements menu has the same controls as sliders."
+                            } else if (isOrbitMode) {
                                 "3D gynecological vulva simulator in Orbit mode. Drag to rotate in 3D or pinch to zoom out to full legs or close-up."
                             } else {
                                 "3D gynecological vulva simulator in Touch Tissue mode. Spread outer and inner labia with one or two fingers, lift the clitoral hood upward, or glide across to explore sensitivity."
@@ -7305,6 +7684,7 @@ fun InteractiveVulva3DCanvas(
 
                                         if (pressed.isEmpty()) {
                                             sessionState.clearOngoingTouch()
+                                            poseMode.release()
                                             lastPinchDist = -1f
                                             lastPinchMidX = -1f
                                             lastPinchMidY = -1f
@@ -7317,7 +7697,13 @@ fun InteractiveVulva3DCanvas(
                                             break
                                         }
 
-                                    if (latestOrbitMode) {
+                                    if (latestPosing && latestPosable && poseMode.touch(
+                                            pressed.map { PoseFinger(it.id.value, it.position.x, it.position.y) }, latestPoseView(w, h)
+                                        )
+                                    ) {
+                                        // Her limbs follow frame by frame ([PoseModeOverlay]).
+                                        pressed.forEach { it.consume() }
+                                    } else if (latestOrbitMode || latestPosing) {
                                         activePresetOrdinal = null
                                         hasManualCameraAdjustment = true
                                         val minZoom = if (latestShowFullBody) 0.10f else 0.42f
@@ -7344,13 +7730,18 @@ fun InteractiveVulva3DCanvas(
                                                     val yawRad = Math.toRadians(camYaw.value.toDouble())
                                                     val cosY = cos(yawRad).toFloat()
                                                     val sinY = sin(yawRad).toFloat()
-                                                    // Pan horizontally along camera right and vertically along ALL_FOURS_UP
-                                                    val rightX = -cosY
-                                                    val rightY = -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Y
-                                                    val rightZ = -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Z
-                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX * rightX).coerceIn(-2.4f, 2.4f)
-                                                    val nextTargetY = (camTargetY.value - panDx * panSpanX * rightY + panDy * panSpanY * BlossomBodyBuilder.ALL_FOURS_UP_Y).coerceIn(-3.2f, 8.2f)
-                                                    val nextTargetZ = (camTargetZ.value - panDx * panSpanX * rightZ + panDy * panSpanY * BlossomBodyBuilder.ALL_FOURS_UP_Z).coerceIn(-2.0f, 3.0f)
+                                                    // Pan horizontally along camera right and vertically along ALL_FOURS_UP (a free
+                                                    // pose's ground: along its side, forward and up).
+                                                    val pg = latestFreeGround()?.takeIf { !it.isAllFours }
+                                                    val rightX = if (pg != null) -cosY * pg.sideX - sinY * pg.fwdX else -cosY
+                                                    val rightY = if (pg != null) -cosY * pg.sideY - sinY * pg.fwdY else -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Y
+                                                    val rightZ = if (pg != null) -cosY * pg.sideZ - sinY * pg.fwdZ else -sinY * BlossomBodyBuilder.ALL_FOURS_FWD_Z
+                                                    val upPanX = pg?.upX ?: 0f
+                                                    val upPanY = pg?.upY ?: BlossomBodyBuilder.ALL_FOURS_UP_Y
+                                                    val upPanZ = pg?.upZ ?: BlossomBodyBuilder.ALL_FOURS_UP_Z
+                                                    val nextTargetX = (camTargetX.value - panDx * panSpanX * rightX + panDy * panSpanY * upPanX).coerceIn(-2.4f, 2.4f)
+                                                    val nextTargetY = (camTargetY.value - panDx * panSpanX * rightY + panDy * panSpanY * upPanY).coerceIn(-3.2f, 8.2f)
+                                                    val nextTargetZ = (camTargetZ.value - panDx * panSpanX * rightZ + panDy * panSpanY * upPanZ).coerceIn(-2.0f, 3.0f)
                                                     coroutineScope.launch {
                                                         camTargetX.snapTo(nextTargetX)
                                                         camTargetY.snapTo(nextTargetY)
@@ -7446,7 +7837,8 @@ fun InteractiveVulva3DCanvas(
                                                 targetZ = camTargetZ.value,
                                                 targetX = camTargetX.value,
                                                 fovDeg = camFovDeg.value,
-                                                allFours = latestAllFoursMode && latestShowFullBody
+                                                allFours = latestAllFoursMode && latestShowFullBody,
+                                                ground = latestFreeGround()
                                             ).also { cachedLiveCam = it }
                                         }
                                         var cachedLiveDeform: VulvaDeformationState? = null
@@ -7482,12 +7874,16 @@ fun InteractiveVulva3DCanvas(
                                                 rightBreastY = rightBreastY.value,
                                                 breastSize = breastSize,
                                                 betaBreastSizeBoost = latestBetaBreastSizeBoost,
-                                                leftLegSpread = leftLegSpread.value,
-                                                rightLegSpread = rightLegSpread.value,
+                                                leftLegSpread = if (latestAllFoursMode && latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose) 0f else leftLegSpread.value,
+                                                rightLegSpread = if (latestAllFoursMode && latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose) 0f else rightLegSpread.value,
                                                 leftKneeShift = peakKneeShiftL.value,
                                                 rightKneeShift = peakKneeShiftR.value,
                                                 leftLegExtend = leftLegExtend.value,
                                                 rightLegExtend = rightLegExtend.value,
+                                                frogLegs = if (latestAllFoursMode) 0f else frogLegs.value,
+                                                freeLegPose = sessionState.freeLegPose,
+                                                sitUp = if (latestAllFoursMode) 0f else sitUp.value,
+                                                vulvaRealism = latestVulvaRealism,
                                                 leftFootPlanted = sessionState.leftFootPlanted,
                                                 rightFootPlanted = sessionState.rightFootPlanted,
                                                 betaRealismHipThighSwing = sessionState.betaRealismHipThighSwing,
@@ -7502,6 +7898,8 @@ fun InteractiveVulva3DCanvas(
                                                 leftArmTransition = leftArmTransition.value,
                                                 rightArmFromPose = sessionState.rightArmFromPose,
                                                 rightArmTransition = rightArmTransition.value,
+                                                leftBackArm = sessionState.leftBackArm,
+                                                rightBackArm = sessionState.rightBackArm,
                                                 clitoralRubAngleRad = clitoralRubAngleState.floatValue,
                                                 clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue,
                                                 headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
@@ -7535,7 +7933,8 @@ fun InteractiveVulva3DCanvas(
                                                 creampiePhase = creampiePhase.floatValue,
                                                 penisSpurtT = penisSpurtT.floatValue,
                                                 showBra = showBra,
-                                                toesTucked = latestAllFoursMode && sessionState.toesTucked,
+                                                toesTucked = latestAllFoursMode && sessionState.toesTucked &&
+                                                    !(latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose),
                                                 supportLevel = if (latestAllFoursMode) sessionState.supportLevel else 0f,
                                                 allFoursMode = latestAllFoursMode && latestShowFullBody
                                             ).also { cachedLiveDeform = it }
@@ -7588,6 +7987,7 @@ fun InteractiveVulva3DCanvas(
                                                     isLowerMouthChin = hitResult.isLowerMouthChin,
                                                     isLowerLegFoot = hitResult.isLowerLegFoot,
                                                     legExtendScreenDir = hitResult.legExtendScreenDir,
+                                                    breastDragAxes = hitResult.breastDragAxes,
                                                     lastSnappedArmPose = when (zone) {
                                                         TouchTargetZone.LEFT_HAND -> sessionState.leftArmPose
                                                         TouchTargetZone.RIGHT_HAND -> sessionState.rightArmPose
@@ -7764,9 +8164,19 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.LEFT_BREAST -> {
                                                         val breastGain = (1.65f / zoomScale.coerceAtLeast(0.22f)).coerceIn(2.6f, 7.5f)
-                                                        val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
-                                                        dLeftBreastX += rawDx * viewXSign * breastGain
-                                                        dLeftBreastY += -rawDy * breastGain
+                                                        val axes = existing.breastDragAxes
+                                                        if (latestAllFoursMode && axes != null) {
+                                                            // On all fours her chest is turned away from the screen's axes: split the drag along
+                                                            // where the breast's offsets move it on screen, so it follows the finger and a drag it
+                                                            // cannot follow (toward the table, seen from the side) no longer slides it sideways.
+                                                            val d = breastDragDelta(axes, rawDx, rawDy, breastGain)
+                                                            dLeftBreastX += d.x
+                                                            dLeftBreastY += d.y
+                                                        } else {
+                                                            val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            dLeftBreastX += rawDx * viewXSign * breastGain
+                                                            dLeftBreastY += -rawDy * breastGain
+                                                        }
                                                         if (hypot(rawDx, rawDy) > 0.002f) {
                                                             registerPhysiologicalStimulus(0.58f, isDragMotion = true)
                                                         }
@@ -7780,9 +8190,19 @@ fun InteractiveVulva3DCanvas(
                                                     }
                                                     TouchTargetZone.RIGHT_BREAST -> {
                                                         val breastGain = (1.65f / zoomScale.coerceAtLeast(0.22f)).coerceIn(2.6f, 7.5f)
-                                                        val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
-                                                        dRightBreastX += rawDx * viewXSign * breastGain
-                                                        dRightBreastY += -rawDy * breastGain
+                                                        val axes = existing.breastDragAxes
+                                                        if (latestAllFoursMode && axes != null) {
+                                                            // On all fours her chest is turned away from the screen's axes: split the drag along
+                                                            // where the breast's offsets move it on screen, so it follows the finger and a drag it
+                                                            // cannot follow (toward the table, seen from the side) no longer slides it sideways.
+                                                            val d = breastDragDelta(axes, rawDx, rawDy, breastGain)
+                                                            dRightBreastX += d.x
+                                                            dRightBreastY += d.y
+                                                        } else {
+                                                            val viewXSign = if (latestAllFoursMode && cos(Math.toRadians(camYaw.value.toDouble())) >= 0.0) -1f else 1f
+                                                            dRightBreastX += rawDx * viewXSign * breastGain
+                                                            dRightBreastY += -rawDy * breastGain
+                                                        }
                                                         if (hypot(rawDx, rawDy) > 0.002f) {
                                                             registerPhysiologicalStimulus(0.58f, isDragMotion = true)
                                                         }
@@ -7861,6 +8281,8 @@ fun InteractiveVulva3DCanvas(
                                                                 existing.armDragging = true
                                                                 sessionState.supportLevel = (sessionState.supportLevel - rawDy * 4f).coerceIn(-1f, 1f)
                                                             }
+                                                        } else if (sessionState.backArm(existing.zone == TouchTargetZone.LEFT_HAND) != null) {
+                                                            // A dragged arm ([BackArm]) stays where it was put: Pose mode moves it, Rest takes it back.
                                                         } else if (!latestPeakPreEventActive && !latestPeakEpisodeActive) {
                                                             val movedPx = hypot(pos.x - existing.startPos.x, pos.y - existing.startPos.y)
                                                             if (movedPx >= handDragSlopPx) {
@@ -8070,7 +8492,12 @@ fun InteractiveVulva3DCanvas(
                                             }
                                         }
 
-                                        if ((dLeftLeg != 0f || dRightLeg != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                        if (latestAllFoursMode && latestVulvaRealism.pelvisJoint && latestVulvaRealism.freePose && (dLeftLeg != 0f || dRightLeg != 0f)) {
+                                            // Her legs follow the sliders: dragging a knee turns both outward or in.
+                                            if (!latestPeakPreEventActive && !latestPeakEpisodeActive) {
+                                                sessionState.freeLegPose = LegControls.dragged(sessionState.freeLegPose, dLeftLeg + dRightLeg)
+                                            }
+                                        } else if ((dLeftLeg != 0f || dRightLeg != 0f) && !latestPeakPreEventActive && !latestPeakEpisodeActive) {
                                             val minLeg = if (latestAllFoursMode) BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD else BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
                                             val maxLeg = if (latestAllFoursMode) BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD else 1f
                                             val nextLL = (leftLegSpread.value + dLeftLeg).coerceIn(minLeg, maxLeg)
@@ -8158,6 +8585,7 @@ fun InteractiveVulva3DCanvas(
                                 }
                                 } finally {
                                     sessionState.clearOngoingTouch()
+                                    poseMode.release()
                                 }
                             }
                         }
@@ -8177,9 +8605,29 @@ fun InteractiveVulva3DCanvas(
                         surfaceColor = surfaceColor,
                         tone = tone,
                         allFours = allFoursMode && showExperimentalLegs,
+                        vulvaRealism = vulvaRealism,
+                        freeGround = freeGroundTarget,
                         onPinClick = { part, normX, normY ->
                             trigger3DSensory(part, normX, normY, isDrag = false)
                         }
+                    )
+                }
+
+                // Pose mode: the dots on her, its button and its bar (Settings > Pose by dragging)
+                if (poseByDragging && showExperimentalLegs) {
+                    PoseModeOverlay(
+                        mode = poseMode,
+                        place = (if (allFoursMode) freeLegPose.position else null) to freeMovementAlpha,
+                        view = { w, h -> poseView(w, h) },
+                        onApply = { applyPose(it) },
+                        onReset = {
+                            resetLegs()
+                            releaseBackArms()
+                        },
+                        onTap = { if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE) },
+                        // Raised with the orbit button above the Talk input pill.
+                        bottomInset = if (talkAlphaEnabled) 84.dp else 8.dp,
+                        enabled = !peakPreEventActive && !peakEpisodeActive
                     )
                 }
 
@@ -8497,13 +8945,10 @@ fun InteractiveVulva3DCanvas(
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
                                                 if (allFoursMode) {
-                                                    val relaxSpring = spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow)
-                                                    coroutineScope.launch {
-                                                        leftLegSpread.animateTo(0f, relaxSpring)
-                                                        rightLegSpread.animateTo(0f, relaxSpring)
-                                                    }
+                                                    resetLegs()
                                                 } else {
                                                     setTwoHandSpreadActive(false)
+                                                    releaseBackArms()
                                                     leftArmPose = BlossomArmPose.REST
                                                     rightArmPose = BlossomArmPose.REST
                                                     setLegExtension(leftTarget = 0f, rightTarget = 0f)
@@ -8566,6 +9011,9 @@ fun InteractiveVulva3DCanvas(
                                     .padding(top = 6.dp, bottom = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                // Her legs follow the all-fours sliders; the alpha position she is in, if any.
+                                val legsAdjusted = allFoursMode && vulvaRealism.pelvisJoint && vulvaRealism.freePose
+                                val alphaPosition = freeLegPose.position.takeIf { legsAdjusted && it != FreePosition.ALL_FOURS }
                                 Text(
                                     text = "Position",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
@@ -8581,22 +9029,52 @@ fun InteractiveVulva3DCanvas(
                                         selected = !allFoursMode,
                                         tag = "movements_position_on_back",
                                         onClick = {
-                                            setAllFoursPosition(false)
+                                            choosePosition(allFours = false)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
                                     MovementChoicePill(
                                         label = "All Fours",
-                                        selected = allFoursMode,
+                                        selected = allFoursMode && alphaPosition == null,
                                         tag = "movements_position_all_fours",
                                         onClick = {
-                                            setAllFoursPosition(true)
+                                            choosePosition(allFours = true)
                                             if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+
+                                if (freeMovementAlpha) {
+                                    AlphaPositionPicker(
+                                        selected = alphaPosition,
+                                        onSelect = {
+                                            chooseAlphaPosition(it)
+                                            if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                        }
+                                    )
+                                }
+                                LegControlsPanel(
+                                    allFoursMode = allFoursMode,
+                                    alpha = freeMovementAlpha,
+                                    pose = if (legsAdjusted) freeLegPose else LegControls.start(leftLegSpread.targetValue, rightLegSpread.targetValue),
+                                    onBackLegs = {
+                                        OnBackLegs(
+                                            leftLegExtend.value, rightLegExtend.value,
+                                            0.5f * (leftLegSpread.value + rightLegSpread.value), frogLegs.value
+                                        )
+                                    },
+                                    onPose = { poseLegs(it) },
+                                    onOnBackLegs = {
+                                        if (it.apart != 0.5f * (leftLegSpread.value + rightLegSpread.value)) setOnBackApart(it.apart)
+                                        else setOnBackLegs(it)
+                                    },
+                                    onReset = {
+                                        resetLegs()
+                                        if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                    }
+                                )
 
                                 Text(
                                     text = "Quick Poses",
@@ -8651,72 +9129,80 @@ fun InteractiveVulva3DCanvas(
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
 
-                                    Text(
-                                        text = "Kneeling Stance",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFFE7BDC6)
-                                    )
-                                    MovementChoicePill(
-                                        label = "Extended arms",
-                                        selected = sessionState.supportLevel == 1f,
-                                        tag = "movements_extended_arms",
-                                        onClick = { sessionState.supportLevel = if (sessionState.supportLevel == 1f) 0f else 1f },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    MovementChoicePill(
-                                        label = "Rest on forearms",
-                                        selected = sessionState.supportLevel == -1f,
-                                        tag = "movements_forearms",
-                                        onClick = { sessionState.supportLevel = if (sessionState.supportLevel == -1f) 0f else -1f },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    MovementChoicePill(
-                                        label = "Tuck toes",
-                                        selected = sessionState.toesTucked,
-                                        tag = "movements_tuck_toes",
-                                        onClick = { sessionState.toesTucked = !sessionState.toesTucked },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    val kneesNarrow = leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
-                                    val kneesWide = leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        MovementChoicePill(
-                                            label = "Narrow Knees",
-                                            selected = kneesNarrow,
-                                            tag = "movements_knees_narrow",
-                                            onClick = {
-                                                val target = if (kneesNarrow) 0f else BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD
-                                                val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
-                                                coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
-                                                coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
-                                            },
-                                            modifier = Modifier.weight(1f)
+                                    if (alphaPosition == null) {
+                                        Text(
+                                            text = "Kneeling Stance",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFE7BDC6)
                                         )
                                         MovementChoicePill(
-                                            label = "Wide Knees",
-                                            selected = kneesWide,
-                                            tag = "movements_knees_wide",
+                                            label = "Extended arms",
+                                            selected = sessionState.supportLevel == 1f,
+                                            tag = "movements_extended_arms",
+                                            onClick = { sessionState.supportLevel = if (sessionState.supportLevel == 1f) 0f else 1f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        MovementChoicePill(
+                                            label = "Rest on forearms",
+                                            selected = sessionState.supportLevel == -1f,
+                                            tag = "movements_forearms",
+                                            onClick = { sessionState.supportLevel = if (sessionState.supportLevel == -1f) 0f else -1f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        MovementChoicePill(
+                                            label = "Tuck toes",
+                                            selected = sessionState.toesTucked && !legsAdjusted,
+                                            tag = "movements_tuck_toes",
                                             onClick = {
-                                                val target = if (kneesWide) 0f else BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD
-                                                val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
-                                                coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
-                                                coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
-                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                // Her feet follow the leg sliders while those are in use.
+                                                sessionState.toesTucked = legsAdjusted || !sessionState.toesTucked
+                                                stopAdjustingLegs()
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        val kneesNarrow = !legsAdjusted && leftLegSpread.targetValue < -0.18f && rightLegSpread.targetValue < -0.18f
+                                        val kneesWide = !legsAdjusted && leftLegSpread.targetValue > 0.25f && rightLegSpread.targetValue > 0.25f
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            MovementChoicePill(
+                                                label = "Narrow Knees",
+                                                selected = kneesNarrow,
+                                                tag = "movements_knees_narrow",
+                                                onClick = {
+                                                    val target = if (kneesNarrow) 0f else BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD
+                                                    stopAdjustingLegs()
+                                                    val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
+                                                    coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
+                                                    coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
+                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            MovementChoicePill(
+                                                label = "Wide Knees",
+                                                selected = kneesWide,
+                                                tag = "movements_knees_wide",
+                                                onClick = {
+                                                    val target = if (kneesWide) 0f else BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD
+                                                    stopAdjustingLegs()
+                                                    val stanceSpec = tween<Float>(durationMillis = 520, easing = FastOutSlowInEasing)
+                                                    coroutineScope.launch { leftLegSpread.animateTo(target, stanceSpec) }
+                                                    coroutineScope.launch { rightLegSpread.animateTo(target, stanceSpec) }
+                                                    if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Text(
+                                            text = "Drag either arm up or down to change height. Release to hold. Drag knees sideways to adjust stance. Drag either foot toward the knees to tuck both feet or away to release.",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
+                                            color = Color(0xFFE7BDC6).copy(alpha = 0.82f),
+                                            modifier = Modifier.padding(top = 2.dp)
                                         )
                                     }
-                                    Text(
-                                        text = "Drag either arm up or down to change height. Release to hold. Drag knees sideways to adjust stance. Drag either foot toward the knees to tuck both feet or away to release.",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp, lineHeight = 12.sp),
-                                        color = Color(0xFFE7BDC6).copy(alpha = 0.82f),
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    )
                                 } else {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -8802,7 +9288,7 @@ fun InteractiveVulva3DCanvas(
                                     ) {
                                         MovementChoicePill(
                                             label = "Rest",
-                                            selected = !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST,
+                                            selected = !blossomSpreadPoseActive && leftArmPose == BlossomArmPose.REST && leftBackArm == null,
                                             tag = "movements_left_rest",
                                             onClick = {
                                                 setSideArmPose(isLeft = true, BlossomArmPose.REST)
@@ -8912,7 +9398,7 @@ fun InteractiveVulva3DCanvas(
                                     ) {
                                         MovementChoicePill(
                                             label = "Rest",
-                                            selected = !blossomSpreadPoseActive && rightArmPose == BlossomArmPose.REST,
+                                            selected = !blossomSpreadPoseActive && rightArmPose == BlossomArmPose.REST && rightBackArm == null,
                                             tag = "movements_right_rest",
                                             onClick = {
                                                 setSideArmPose(isLeft = false, BlossomArmPose.REST)
@@ -9012,6 +9498,8 @@ fun InteractiveVulva3DCanvas(
 
                                     val leftLegIsExtended = leftLegExtend.targetValue > 0.5f
                                     val rightLegIsExtended = rightLegExtend.targetValue > 0.5f
+                                    val frogLegsOn = frogLegs.targetValue > 0.5f
+                                    val sitUpOn = sitUp.targetValue > 0.5f
                                     Text(
                                         text = "Legs",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
@@ -9059,10 +9547,35 @@ fun InteractiveVulva3DCanvas(
                                         )
                                         MovementChoicePill(
                                             label = "Bend Legs",
-                                            selected = !leftLegIsExtended && !rightLegIsExtended,
+                                            selected = !leftLegIsExtended && !rightLegIsExtended && !frogLegsOn,
                                             tag = "movements_bend_both_legs",
                                             onClick = {
                                                 setLegExtension(leftTarget = 0f, rightTarget = 0f)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MovementChoicePill(
+                                            label = "Frog Legs",
+                                            selected = frogLegsOn,
+                                            tag = "movements_frog_legs",
+                                            onClick = {
+                                                setFrogLegs(!frogLegsOn)
+                                                if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        MovementChoicePill(
+                                            label = if (sitUpOn) "Lie Back" else "Sit Up",
+                                            selected = sitUpOn,
+                                            tag = "movements_sit_up",
+                                            onClick = {
+                                                setSitUp(!sitUpOn)
                                                 if (hapticsEnabled) hapticsEngine.triggerTap(SensitivityTier.MODERATE)
                                             },
                                             modifier = Modifier.weight(1f)
@@ -9420,8 +9933,8 @@ fun InteractiveVulva3DCanvas(
                 item {
                     val activeMoves =
                         (if (allFoursMode) 1 else 0) +
-                            (if (!allFoursMode && leftArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
-                            (if (!allFoursMode && rightArmPose != BlossomArmPose.REST && !blossomSpreadPoseActive) 1 else 0) +
+                            (if (!allFoursMode && (leftArmPose != BlossomArmPose.REST || leftBackArm != null) && !blossomSpreadPoseActive) 1 else 0) +
+                            (if (!allFoursMode && (rightArmPose != BlossomArmPose.REST || rightBackArm != null) && !blossomSpreadPoseActive) 1 else 0) +
                             (if (!allFoursMode && leftLegExtend.targetValue > 0.5f) 1 else 0) +
                             (if (!allFoursMode && rightLegExtend.targetValue > 0.5f) 1 else 0) +
                             (if (eyesHeldClosed) 1 else 0)
@@ -9530,6 +10043,7 @@ fun InteractiveVulva3DCanvas(
                             rightArmPose = BlossomArmPose.REST
                             leftArmFromPose = BlossomArmPose.REST
                             rightArmFromPose = BlossomArmPose.REST
+                            clearBackArms()
                             showMovementsMenu = false
                             eyesHeldClosed = false
                             over100AudioArmed = false
@@ -10446,7 +10960,10 @@ private class VulvaRealismRow(
 
 /** Beta Lab "Vulva realism": one switch per change, so each can be tried and kept on its own. Starts on [VulvaRealism.DEFAULT]. */
 @Composable
-private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) -> Unit) {
+private fun VulvaRealismSection(
+    realism: VulvaRealism,
+    onChange: (VulvaRealism) -> Unit
+) {
     Text(
         text = "Vulva realism",
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 11.sp),
@@ -10560,7 +11077,25 @@ private fun VulvaRealismSection(realism: VulvaRealism, onChange: (VulvaRealism) 
         VulvaRealismRow(
             "Refined vulva shading", "Softens harsh specular glints and shadow transitions while keeping skin microtexture and pigmentation",
             "toggle_vr_refined_vulva_shading", realism.refinedVulvaShading
-        ) { realism.copy(refinedVulvaShading = it) }
+        ) { realism.copy(refinedVulvaShading = it) },
+        VulvaRealismRow(
+            "On-back exam angle", "On her back, the vulva faces down toward her feet and sits lower, just above the anus, " +
+                "and the vaginal canal runs up toward her lower back, as on an exam table",
+            "toggle_vr_onback_exam_angle", realism.onBackExamAngle
+        ) { realism.copy(onBackExamAngle = it) },
+        VulvaRealismRow(
+            "All-fours pelvis on back", "On her back, her pelvis is the all-fours one (vulva, perineum, anus, cleft and " +
+                "canal), tipped back down by the arch she has on all fours; the rest of her body stays as it lies. " +
+                "Overrides the exam angle",
+            "toggle_vr_onback_all_fours_placement", realism.onBackAllFoursPlacement
+        ) { realism.copy(onBackAllFoursPlacement = it) },
+        VulvaRealismRow(
+            "Pelvis joint (in progress)", "One pelvis for every pose. On her back, her pelvis turns as one piece " +
+                "toward her feet, and posing her legs no longer drags skin into or out of it. On all fours her pelvis " +
+                "and legs stay as they are and only her trunk changes: her spine bends along its length. Work in " +
+                "progress; overrides the two switches above",
+            "toggle_vr_pelvis_joint", realism.pelvisJoint
+        ) { realism.copy(pelvisJoint = it) }
     )
     rows.forEachIndexed { i, row ->
         if (i > 0) {
@@ -10927,6 +11462,10 @@ internal fun computeBlinkIntervalRangeMs(stimulus: Float): LongRange {
     return minMs..maxMs
 }
 
+/** How far a knee shifts with her legs squeezed together past [spread] -0.25. */
+private fun squeezedKneeShift(spread: Float): Float =
+    if (spread < -0.25f) ((spread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f) * -1.08f else 0f
+
 /**
  * Stable bundle of all high-frequency Compose [Animatable] and touch-glow state handles used
  * by [BlossomGlViewportSync] and [Blossom3DLabelsOverlay]. Isolating `.value` reads inside those
@@ -10960,6 +11499,8 @@ private class BlossomViewportAnimatables(
     val rightLegSpread: Animatable<Float, AnimationVector1D>,
     val leftLegExtend: Animatable<Float, AnimationVector1D>,
     val rightLegExtend: Animatable<Float, AnimationVector1D>,
+    val frogLegs: Animatable<Float, AnimationVector1D>,
+    val sitUp: Animatable<Float, AnimationVector1D>,
     val headTurn: Animatable<Float, AnimationVector1D>,
     val headPitch: Animatable<Float, AnimationVector1D>,
     val manualMouthOpen: Animatable<Float, AnimationVector1D>,
@@ -11048,6 +11589,9 @@ private class BlossomViewportAnimatables(
     val camTargetY: Animatable<Float, AnimationVector1D>,
     val camTargetZ: Animatable<Float, AnimationVector1D>,
     val camFovDeg: Animatable<Float, AnimationVector1D>,
+    val camUpX: Animatable<Float, AnimationVector1D>,
+    val camUpY: Animatable<Float, AnimationVector1D>,
+    val camUpZ: Animatable<Float, AnimationVector1D>,
     val touchGlowXState: MutableFloatState,
     val touchGlowYState: MutableFloatState,
     val touchGlowColorState: MutableState<Color>,
@@ -11085,6 +11629,8 @@ private fun BlossomGlViewportSync(
         BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD
     }
     val activeAllFours = sessionState.allFoursMode && sessionState.showExperimentalLegs
+    // Beta Lab free pose: on all fours with the pelvis joint, her legs by joint angles, both spreads 0.
+    val freePoseActive = activeAllFours && sessionState.vulvaRealism.pelvisJoint && sessionState.vulvaRealism.freePose
     val effectiveLegMin = if (activeAllFours) BlossomLegIkRig.ALL_FOURS_MIN_LEG_SPREAD else activeLegMinSpread
     val effectiveLegMax = if (activeAllFours) BlossomLegIkRig.ALL_FOURS_MAX_LEG_SPREAD else 1f
     // When 2-bone IK leg rig is active, route tremor separately into knee target BEFORE contact constraints
@@ -11135,8 +11681,8 @@ private fun BlossomGlViewportSync(
         rightBreastX = animatables.rightBreastX.value,
         rightBreastY = animatables.rightBreastY.value,
         breastSize = sessionState.breastSize,
-        leftLegSpread = effectiveLeftLegSpread,
-        rightLegSpread = effectiveRightLegSpread,
+        leftLegSpread = if (freePoseActive) 0f else effectiveLeftLegSpread,
+        rightLegSpread = if (freePoseActive) 0f else effectiveRightLegSpread,
         selfSpreadPose = animatables.selfSpreadPose.value,
         headTurn = (
             animatables.headTurn.value + animatables.idleHeadTurn.value +
@@ -11195,17 +11741,13 @@ private fun BlossomGlViewportSync(
         leftKneeShift = (
             min(
                 animatables.peakKneeShiftL.value,
-                if (effectiveLeftLegSpread < -0.25f) {
-                    (((effectiveLeftLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
-                } else 0f
+                squeezedKneeShift(effectiveLeftLegSpread)
             ) + animatables.idleKneeShiftL.value
             ).coerceIn(-1.15f, 0.35f),
         rightKneeShift = (
             min(
                 animatables.peakKneeShiftR.value,
-                if (effectiveRightLegSpread < -0.25f) {
-                    (((effectiveRightLegSpread + 0.25f) / (BlossomSdfBodyBuilder.MANUAL_MIN_LEG_SPREAD + 0.25f)).coerceIn(0f, 1f)) * -1.08f
-                } else 0f
+                squeezedKneeShift(effectiveRightLegSpread)
             ) + animatables.idleKneeShiftR.value
             ).coerceIn(-1.15f, 0.35f),
         leftToeWiggle = (animatables.peakToeWiggleL.value + animatables.idleToeWiggleL.value).coerceIn(0f, 1f),
@@ -11282,6 +11824,8 @@ private fun BlossomGlViewportSync(
         leftArmTransition = animatables.leftArmTransition.value,
         rightArmFromPose = sessionState.rightArmFromPose,
         rightArmTransition = animatables.rightArmTransition.value,
+        leftBackArm = sessionState.leftBackArm,
+        rightBackArm = sessionState.rightBackArm,
         clitoralRubAngleRad = animatables.clitoralRubAngleState.floatValue,
         clitoralRubRadiusScale = animatables.clitoralRubRadiusScaleState.floatValue,
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,
@@ -11290,6 +11834,9 @@ private fun BlossomGlViewportSync(
         rightFootPlanted = sessionState.rightFootPlanted,
         leftLegExtend = animatables.leftLegExtend.value,
         rightLegExtend = animatables.rightLegExtend.value,
+        frogLegs = if (activeAllFours) 0f else animatables.frogLegs.value,
+        freeLegPose = sessionState.freeLegPose,
+        sitUp = if (activeAllFours) 0f else animatables.sitUp.value,
         showButtPlug = sessionState.showButtPlug,
         buttPlugWithdraw = if (sessionState.showButtPlug) animatables.buttPlugWithdraw.value else 0f,
         showSpeculum = sessionState.showSpeculum,
@@ -11311,7 +11858,7 @@ private fun BlossomGlViewportSync(
         creampiePhase = animatables.creampiePhase.floatValue,
         penisSpurtT = animatables.penisSpurtT.floatValue,
         showBra = sessionState.showBra,
-        toesTucked = activeAllFours && sessionState.toesTucked,
+        toesTucked = activeAllFours && sessionState.toesTucked && !freePoseActive,
         supportLevel = if (activeAllFours) sessionState.supportLevel else 0f,
         allFoursMode = activeAllFours
     )
@@ -11323,7 +11870,10 @@ private fun BlossomGlViewportSync(
         targetZ = animatables.camTargetZ.value,
         targetX = animatables.camTargetX.value,
         fovDeg = animatables.camFovDeg.value,
-        allFours = activeAllFours
+        allFours = activeAllFours,
+        // A free pose's ground ([Ground]): the camera's up and forward follow it, eased ([easedCameraGround]).
+        ground = easedCameraGround(if (freePoseActive) sessionState.freeLegPose.ground else null,
+            animatables.camUpX.value, animatables.camUpY.value, animatables.camUpZ.value)
     )
     val currentGlow = VulvaTouchGlow(
         normX = animatables.touchGlowXState.floatValue,
@@ -11414,14 +11964,23 @@ private fun Blossom3DLabelsOverlay(
     surfaceColor: Color,
     tone: VulvaToneStyle,
     allFours: Boolean = false,
+    vulvaRealism: VulvaRealism = VulvaRealism.DEFAULT,
+    /** A free pose's ground ([Ground]), or null: the pins' camera follows it as the view's does. */
+    freeGround: Ground? = null,
     onPinClick: (AnatomyPart, Float, Float) -> Unit
 ) {
+    // The pins sit where the vulva is drawn: moved and turned with it on all fours (and by the leg spread there),
+    // and by the on-back exam angle or all-fours placement from the Beta Lab.
     val labelDeform = VulvaDeformationState(
         leftOuter = animatables.leftOuterSpread.value,
         rightOuter = animatables.rightOuterSpread.value,
         leftInner = animatables.leftInnerOpen.value,
         rightInner = animatables.rightInnerOpen.value,
-        hoodRetract = animatables.hoodRetraction.value
+        hoodRetract = animatables.hoodRetraction.value,
+        allFoursMode = allFours,
+        leftLegSpread = animatables.leftLegSpread.value,
+        rightLegSpread = animatables.rightLegSpread.value,
+        vulvaRealism = vulvaRealism
     )
     val labelCam = VulvaCamera3D(
         yawDeg = animatables.camYaw.value,
@@ -11431,7 +11990,8 @@ private fun Blossom3DLabelsOverlay(
         targetZ = animatables.camTargetZ.value,
         targetX = animatables.camTargetX.value,
         fovDeg = animatables.camFovDeg.value,
-        allFours = allFours
+        allFours = allFours,
+        ground = easedCameraGround(freeGround, animatables.camUpX.value, animatables.camUpY.value, animatables.camUpZ.value)
     )
     val vestibuleExposure = ((labelDeform.leftInner + labelDeform.rightInner) * 0.5f).coerceIn(0f, 1f)
     // Compute the camera MVP matrix ONCE per frame into reusable scratch buffers instead of
@@ -11734,3 +12294,18 @@ private fun BlossomTalkOverlayHost(
     )
 }
 
+// AI Studio sync refresh 2026-12-22
+
+/** How long the camera's up takes to follow a change of her position's ground (C3). */
+private const val CAMERA_UP_EASE_MS = 700
+
+/**
+ * The camera's ground (C3): [target] (a free pose's ground, or null for the all-fours table) once the camera's up
+ * ([x], [y], [z]) has eased to it, else a ground with that up on its way there. Settled on the table it is exactly
+ * [target], so the camera is as before.
+ */
+internal fun easedCameraGround(target: Ground?, x: Float, y: Float, z: Float): Ground? {
+    val t = target ?: Ground.ALL_FOURS
+    if (x == t.upX && y == t.upY && z == t.upZ) return target
+    return Ground(x, y, z, t.height)
+}

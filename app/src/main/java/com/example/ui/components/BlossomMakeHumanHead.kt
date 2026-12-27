@@ -515,3 +515,4 @@ internal fun makeHumanTexMode(isHeadMesh: Boolean, isLashMesh: Boolean, deform: 
         else -> 0f
     }
 }
+// AI Studio sync refresh 2026-12-22

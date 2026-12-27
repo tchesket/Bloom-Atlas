@@ -30,3 +30,4 @@ internal object BlossomClitoralRubTempo {
     /** Stimulus pushed to the heart-rate model while the fingers are in contact. */
     fun stimulusLevel(elapsedSec: Float): Float = 0.55f + 0.45f * ramp(elapsedSec)
 }
+// AI Studio sync refresh 2026-12-22

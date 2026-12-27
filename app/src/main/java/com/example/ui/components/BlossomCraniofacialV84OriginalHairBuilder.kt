@@ -756,3 +756,4 @@ internal object BlossomCraniofacialV84OriginalHairBuilder {
         return mesh
     }
 }
+// AI Studio sync refresh 2026-12-22

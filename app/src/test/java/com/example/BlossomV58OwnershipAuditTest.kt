@@ -529,3 +529,4 @@ class BlossomV58OwnershipAuditTest {
         assertTrue("v58 anterior-medial downward weight reversal ($maxV58Reversal) must stay tiny (<0.05)", maxV58Reversal < 0.05f)
     }
 }
+// AI Studio sync refresh 2026-12-22

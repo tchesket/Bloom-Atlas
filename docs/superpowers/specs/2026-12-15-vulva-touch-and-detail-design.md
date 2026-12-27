@@ -34,3 +34,4 @@ today's touch behaviour, unchanged.
 
 ## Left to the builder
 Exact amounts, falloff widths, and detail shapes, tuned against renders.
+<!-- AI Studio sync refresh 2026-12-22 -->

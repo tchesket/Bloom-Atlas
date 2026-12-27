@@ -170,3 +170,4 @@ class BlossomPeakFacialChoreographyTest {
         assertTrue("Head mesh must restore bit-identically when facial expression channels return to 0", restHead.contentEquals(scene.blossomHeadMesh.vertexData))
     }
 }
+// AI Studio sync refresh 2026-12-22

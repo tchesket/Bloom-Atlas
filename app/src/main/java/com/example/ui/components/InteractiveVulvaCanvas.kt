@@ -1298,3 +1298,4 @@ private fun DrawScope.drawDeformableOuterLabium(
     }
     drawPath(medialBorder, color = sssWarmBounce.copy(alpha = 0.22f), style = Stroke(w * 0.022f, cap = StrokeCap.Round))
 }
+// AI Studio sync refresh 2026-12-22

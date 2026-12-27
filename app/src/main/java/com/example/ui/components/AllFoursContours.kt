@@ -24,23 +24,60 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
         return t * t * (3f - 2f * t)
     }
 
-    fun smoothUpload() {
+    /** Per vertex: -1 or 1 for the side of the arm it rests in ([PelvisJoint.isArm]), 0 for the rest of her. */
+    private var armSide: ByteArray? = null
+
+    /**
+     * [back]: a free pose's lower back, which tilts the table in her unturned frame ([FreeBack.tableZ]). [free] and
+     * [bind] (her body's bind data): the skin of a free arm ([FreeLegPose.leftArm], [FreeLegPose.rightArm]) is left as
+     * the arm rig posed it; arms on the table are smoothed as before.
+     */
+    fun smoothUpload(back: FreeBack? = null, free: FreeLegPose? = null, bind: FloatArray? = null) {
         val data = mesh.vertexBuffer
+        // The table's frame (along it toward her head, and up from it); off all fours the pose's own ground.
+        val ground = free?.ground ?: Ground.ALL_FOURS
+        val af = ground.isAllFours
         val c = BlossomBodyBuilder.ALL_FOURS_FWD_Y
         val s = -BlossomBodyBuilder.ALL_FOURS_FWD_Z
+        val hOffset = Ground.ALL_FOURS.height
+        val lifted = FloatArray(3)
+        val skipLeft = free?.leftArm != null && bind != null
+        val skipRight = free?.rightArm != null && bind != null
+        val sides = if (skipLeft || skipRight) armSide ?: ByteArray(mesh.vertexCount) { v ->
+            val x = bind!![4 * v] * BlossomSdfBodyBuilder.PATCH_RX
+            val y = bind[4 * v + 1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y
+            if (PelvisJoint.isArm(x, y)) (if (x < 0f) -1 else 1).toByte() else 0
+        }.also { armSide = it } else null
         for (v in 0 until mesh.vertexCount) {
             for (j in 0..5) scratch[v * 6 + j] = data[v * stride + j]
         }
         for (v in 0 until mesh.vertexCount) {
+            if (sides != null) {
+                val a = sides[v].toInt()
+                if ((a < 0 && skipLeft) || (a > 0 && skipRight)) continue
+            }
             val i = 6 * v
             val ax = abs(scratch[i])
+            // d and h place the skin in her body (the regions smoothed below): they stay in the all-fours table's
+            // frame whatever she rests on.
             val d = -c * scratch[i+1] + s * scratch[i+2]
             val h = -s * scratch[i+1] - c * scratch[i+2]
             // Final contour relief can displace a grounded knee past the pad.
             // The arms use their own tilted support plane in torso coordinates.
-            if (d > -0.5f && h < -3f) {
-                val limit = BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1]) - 0.004f
-                if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
+            if (af) {
+                if (d > -0.5f && h < -3f) {
+                    val limit = (back?.tableZ(scratch[i], scratch[i+1]) ?: BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1])) - 0.004f
+                    if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
+                }
+            } else if (d > -0.5f) {
+                // Off all fours: her lower body's skin within the same 0.61 of the pose's ground, pushed along its up.
+                val clear = back?.clear(scratch[i], scratch[i+1], scratch[i+2]) ?: ground.clear(scratch[i], scratch[i+1], scratch[i+2])
+                if (clear < hOffset - 3f) {
+                    // Kept at the ground, not above it ([BlossomLegIkRig.liftOffGround]).
+                    if (back != null) back.lift(scratch[i], scratch[i+1], scratch[i+2], 0f, lifted)
+                    else ground.lift(scratch[i], scratch[i+1], scratch[i+2], 0f, lifted)
+                    data.put(v * stride, lifted[0]); data.put(v * stride + 1, lifted[1]); data.put(v * stride + 2, lifted[2])
+                }
             }
             val back = ramp((h - 0.38f) * 2f) * ramp((d + 3.8f) * 1.5f)
             val thigh = ramp((ax - 0.46f) * 4f) * ramp((d + 1.9f) * 2f)
@@ -84,3 +121,5 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
         }
     }
 }
+// AI Studio sync refresh 2026-12-22
+// AI Studio sync refresh 2 2026-12-22

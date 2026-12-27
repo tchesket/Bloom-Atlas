@@ -959,3 +959,4 @@ internal fun plugMoanGapMs(intensity: Float, jitterMs: Int): Long =
 internal const val TOUCH_MOAN_JITTER_MS = 3800
 internal const val TOUCH_MOAN_FIRST_MIN_MS = 700L
 internal const val TOUCH_MOAN_FIRST_JITTER_MS = 1800
+// AI Studio sync refresh 2026-12-22

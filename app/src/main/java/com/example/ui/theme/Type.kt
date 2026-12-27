@@ -112,3 +112,4 @@ val BloomTypography = Typography(
         letterSpacing = 0.4.sp
     )
 )
+// AI Studio sync refresh 2026-12-22

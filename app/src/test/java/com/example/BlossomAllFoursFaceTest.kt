@@ -70,3 +70,4 @@ class BlossomAllFoursFaceTest {
         assertTrue(dist(bent, spineTurned(neck, 1f)) > 0.03f)
     }
 }
+// AI Studio sync refresh 2026-12-22

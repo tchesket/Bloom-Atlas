@@ -72,3 +72,4 @@ fun configureAppCheck(context: Context, intent: Intent?) {
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }
+// AI Studio sync refresh 2026-12-22
