@@ -12,8 +12,9 @@ be direct again: take hold of a part and move it.
 ## What it does
 
 - A round **Pose** button in the viewport, above the orbit button. On, dots show on what can be moved: her knees and
-  feet in every position, her hands and elbows on her back; with the free movement alpha also her lower back and her
-  hands in the other positions, and the elbow of an arm that is free.
+  feet in every position, her hands and elbows on her back; with the free movement alpha also her lower back (on
+  her back the dot is at the top of her breastbone) and her hands in the other positions, and the elbow of an arm that
+  is free.
 - Her arms on her back (added 2026-12-27, "Yeah I mean if you think it's a good idea"): a hand or elbow dragged takes
   the arm over from the ready-made pose it is in, from where it is. It lies on the bed and on her, never in them. An
   elbow is aimed with the hand held in place. The ready-made poses stay as they are; choosing one, Rest, Relax or

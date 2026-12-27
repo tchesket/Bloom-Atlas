@@ -116,6 +116,9 @@ class BlossomViewportSessionState {
         if (isLeft) leftBackArmState.value = arm else rightBackArmState.value = arm
         if (isLeft) eventGestureController.leftDragged = arm != null else eventGestureController.rightDragged = arm != null
     }
+    /** Her lower back bent on her back (Alpha Lab "Free movement"); null: straight. */
+    internal val lyingBackState = mutableStateOf<LyingBack?>(null)
+    var lyingBack: LyingBack? by lyingBackState
     var clitoralRubAngleRad: Float = 0f
     var clitoralRubRadiusScale: Float = 0f
     internal val showMovementsMenuState = mutableStateOf(false)

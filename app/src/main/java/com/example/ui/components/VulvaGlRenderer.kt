@@ -465,6 +465,10 @@ class VulvaGlTextureView(
     private val supportUniform = FloatArray(3)
     private val groundTurnUniform = FloatArray(9)
     private val groundTurnScratch = FloatArray(9)
+    /** Her elbows and wrists (left, right each) as written, and where the bed is shaded for them ([LyingBend.shadowOnBed]). */
+    private val drawnArms = FloatArray(12)
+    private val lyingArms = FloatArray(12)
+    private val armShadowScratch = FloatArray(3)
     private val identityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
     init {
@@ -1159,6 +1163,15 @@ class VulvaGlTextureView(
         val rightElbow = armCache.lastRightElbowPos
         val leftWrist = armCache.lastLeftWristPos
         val rightWrist = armCache.lastRightWristPos
+        // Her lower back bent on her back ([LyingBend]).
+        val lyingBend = if (legsMode) LyingBend.of(currentDeform) else null
+        if (lyingBend != null) {
+            for ((i, p) in arrayOf(leftElbow, rightElbow, leftWrist, rightWrist).withIndex()) {
+                drawnArms[3 * i] = p.x; drawnArms[3 * i + 1] = p.y; drawnArms[3 * i + 2] = p.z
+                lyingBend.shadowOnBed(p.x, p.y, p.z, armShadowScratch)
+                armShadowScratch.copyInto(lyingArms, 3 * i)
+            }
+        }
         val leftPalm = armCache.lastLeftPalmPos
         val rightPalm = armCache.lastRightPalmPos
         evaluateRigidHandBreathingOffsetInto(
@@ -1247,9 +1260,11 @@ class VulvaGlTextureView(
             if (h.uFreePoseLoc >= 0) GLES20.glUniform1f(h.uFreePoseLoc, freePose?.blend ?: -1f)
             // Its lower back ([FreeBack]): the bend's axis and angle (0: straight). The tip and each mesh's mode are
             // set per mesh (uBackTip).
+            // On her back, that position's own ([LyingBend]).
             val back = freePose?.back
             if (h.uBackAxisLoc >= 0) {
-                if (back != null) GLES20.glUniform4f(h.uBackAxisLoc, back.nx, back.ny, back.nz, back.angle)
+                if (lyingBend != null) GLES20.glUniform4f(h.uBackAxisLoc, lyingBend.nx, lyingBend.ny, lyingBend.nz, lyingBend.angle)
+                else if (back != null) GLES20.glUniform4f(h.uBackAxisLoc, back.nx, back.ny, back.nz, back.angle)
                 else GLES20.glUniform4f(h.uBackAxisLoc, 1f, 0f, 0f, 0f)
             }
             if (h.uAfLegsLoc >= 0) {
@@ -1879,8 +1894,8 @@ class VulvaGlTextureView(
         // A free pose's lower back ([FreeBack]) bends and tips her: every mesh of hers, off its unposed bounds.
         val drawnPose = if (legsMode) FreeLegPose.of(currentDeform) else null
         val freeBack = drawnPose?.back
-        // Lying down, its neck ([FreeNeck]) lets her head down onto the ground.
-        val freeNeck = drawnPose?.neck
+        // Lying down, its neck ([FreeNeck]) lets her head down onto the ground; on her back it keeps it on the pillow.
+        val freeNeck = drawnPose?.neck ?: lyingBend?.neck
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
@@ -1927,6 +1942,7 @@ class VulvaGlTextureView(
                 // sits in it (with her pelvis), 3 her other meshes (by where they are drawn), 4 her hands and nails (tip
                 // only), 0 fluids, drape, table.
                 val backMode = when {
+                    lyingBend != null -> LyingBend.modeOf(mesh, glMesh, materialType)
                     freeBack == null -> 0
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh -> 1
                     glMesh === mesh.vaginalCanalMesh || materialType == 8f || materialType == 10f || materialType == 11f -> 2
@@ -1991,7 +2007,15 @@ class VulvaGlTextureView(
                     lastOnBackTilt = onBackTilt
                 }
                 if (h.uBackTipLoc >= 0 && lastBackMode != backMode) {
-                    GLES20.glUniform4f(h.uBackTipLoc, freeBack?.settle ?: 0f, FreeBack.SH_Y, FreeBack.SH_Z, backMode.toFloat())
+                    GLES20.glUniform4f(h.uBackTipLoc, lyingBend?.raise ?: freeBack?.settle ?: 0f, FreeBack.SH_Y, FreeBack.SH_Z, backMode.toFloat())
+                    // Her arms' shadows on the bed fall where her arms come.
+                    if (lyingBend != null) {
+                        val arms = if (backMode == LyingBend.MODE_BED) lyingArms else drawnArms
+                        if (h.uLeftElbowPosLoc >= 0) GLES20.glUniform3f(h.uLeftElbowPosLoc, arms[0], arms[1], arms[2])
+                        if (h.uRightElbowPosLoc >= 0) GLES20.glUniform3f(h.uRightElbowPosLoc, arms[3], arms[4], arms[5])
+                        if (h.uLeftWristPosLoc >= 0) GLES20.glUniform3f(h.uLeftWristPosLoc, arms[6], arms[7], arms[8])
+                        if (h.uRightWristPosLoc >= 0) GLES20.glUniform3f(h.uRightWristPosLoc, arms[9], arms[10], arms[11])
+                    }
                     lastBackMode = backMode
                 }
                 if (h.uNeckLoc >= 0 && lastNeckMode != neckMode) {
@@ -4301,6 +4325,57 @@ class VulvaGlTextureView(
                 n = normalize(vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z));
             }
 
+            // Beta Lab free movement on her back (LyingBend mirrors this): her pelvis and legs stay and her spine bends
+            // up from her waist (y 1.08) over 2.32 about uBackAxis.xyz by -uBackAxis.w, rising by uBackTip.x over the
+            // bend; above it her chest goes as one piece. uBackTip.w: 5 her body (by where it rests, her arms with her
+            // chest), 6 her other meshes (by where they are drawn), 7 her hands and nails (with her chest), 8 the bed.
+            float lyingGrow(float u) { return u * u * (3.0 - 2.0 * u); }
+            void lyingStep(float x, float wgt, float hf, inout vec2 cs) {
+                float a = -uBackAxis.w * lyingGrow(hf * (x + 1.0));
+                cs += 2.32 * hf * wgt * vec2(cos(a), sin(a));
+            }
+            vec3 lyingSpine(float u) {
+                float hf = 0.5 * u;
+                vec2 cs = vec2(0.0);
+                lyingStep(-0.9324695, 0.1713245, hf, cs);
+                lyingStep(-0.6612094, 0.3607616, hf, cs);
+                lyingStep(-0.2386192, 0.4679139, hf, cs);
+                lyingStep(0.2386192, 0.4679139, hf, cs);
+                lyingStep(0.6612094, 0.3607616, hf, cs);
+                lyingStep(0.9324695, 0.1713245, hf, cs);
+                vec3 k = uBackAxis.xyz;
+                float q = (2.32 * u - cs.x) * k.y;
+                return vec3(q * k.x - cs.y * k.z, 1.08 + cs.x + q * k.y, -0.65 + cs.y * k.x + q * k.z + uBackTip.x * lyingGrow(u));
+            }
+            void lyingBack(inout vec3 p, inout vec3 n) {
+                float by = p.y;
+                bool chest = uBackTip.w > 6.5;
+                if (uBackTip.w < 5.5) {
+                    float rx = aBodyBindHole.x * 0.64, ry = aBodyBindHole.y * 1.02 - 0.06;
+                    by = min(by, ry);
+                    chest = ry > -0.6 && abs(rx) + 0.26 * ry > 2.10;
+                }
+                float u = chest ? 1.0 : clamp((by - 1.08) / 2.32, 0.0, 1.0);
+                if (u <= 0.0) return;
+                vec3 v = vec3(p.x, p.y - 1.08 - u * 2.32, p.z + 0.65);
+                float ar = -uBackAxis.w * lyingGrow(u);
+                p = lyingSpine(u) + backRot(v, ar);
+                float slope = 6.0 * u * (1.0 - u) / 2.32;
+                vec3 a = -uBackAxis.w * slope * cross(uBackAxis.xyz, v) + backRot(vec3(0.0, 0.0, uBackTip.x * slope), -ar);
+                n = normalize(backRot(vec3(n.x * (1.0 + a.y), n.y - n.x * a.x - n.z * a.z, n.z * (1.0 + a.y)), ar));
+            }
+            // The bed under her: its pillow and dents go with her spine, its edges and head end stay (LyingBend.bed).
+            vec3 lyingBed(vec3 p) {
+                float u = clamp((p.y - 1.08) / 2.32, 0.0, 1.0);
+                if (u <= 0.0) return p;
+                vec3 c = lyingSpine(u) + backRot(vec3(0.0, p.y - 1.08 - u * 2.32, 0.0), -uBackAxis.w * lyingGrow(u));
+                float end = 1.0 - smoothstep(7.5, 8.5, p.y);
+                c.x *= end;
+                p.x += c.x * clamp((2.55 - abs(p.x)) / max(1.6 * abs(c.x), 1.0), 0.0, 1.0);
+                p.y += end * (c.y - p.y);
+                return p;
+            }
+
             // Angle varies along the table. Apply the inverse transpose of the
             // bend Jacobian to normals so the blend regions shade continuously.
             // rigid lifts part of the ramp as one piece: 1 on her skull and face.
@@ -4455,7 +4530,10 @@ class VulvaGlTextureView(
                 if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
                 if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);
                 if (uNeck.w > 0.5) freeNeck(pos, nrm);
-                if (uBackTip.w > 0.5) freeBack(pos, nrm);
+                if (uBackTip.w > 4.5) {
+                    // The bed is only drawn with her: it is shaded where it lies.
+                    if (uBackTip.w < 7.5) lyingBack(pos, nrm);
+                } else if (uBackTip.w > 0.5) freeBack(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;
@@ -4511,6 +4589,7 @@ class VulvaGlTextureView(
                     vBodyBindHole = vec4(2.0, 2.0, -2.0, cervical);
                 }
                 vUv = aUv;
+                if (uBackTip.w > 7.5) pos = lyingBed(pos);
                 gl_Position = uMvp * vec4(sitUpBend(pos), 1.0);
             }
         """

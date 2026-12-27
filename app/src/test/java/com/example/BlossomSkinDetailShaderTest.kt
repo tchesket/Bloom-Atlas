@@ -255,10 +255,51 @@ class BlossomSkinDetailShaderTest {
             "vec2 d = p.yz - uBackTip.yz;",
             "p.yz = uBackTip.yz + vec2(c * d.x - s * d.y, s * d.x + c * d.y);",
             "n = normalize(vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z));",
-            "if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);\n                if (uNeck.w > 0.5) freeNeck(pos, nrm);\n                if (uBackTip.w > 0.5) freeBack(pos, nrm);"
+            "if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);\n                if (uNeck.w > 0.5) freeNeck(pos, nrm);",
+            "} else if (uBackTip.w > 0.5) freeBack(pos, nrm);"
         )
         for (l in lines) assertTrue(l, vs.contains(l))
-        assertTrue(vs.indexOf("if (uBackTip.w > 0.5) freeBack(pos, nrm);") < vs.indexOf("supportBend(p,n,vec2(1.5,0.2)"))
+        assertTrue(vs.indexOf("} else if (uBackTip.w > 0.5) freeBack(pos, nrm);") < vs.indexOf("supportBend(p,n,vec2(1.5,0.2)"))
+    }
+
+    @Test
+    fun onHerBackHerLowerBackBendsAsTheCpuDoes() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        // LyingBend, line for line (BlossomLyingBackTest.shaderLyingBack and LyingBend.bed transcribe these).
+        val lines = listOf(
+            "float lyingGrow(float u) { return u * u * (3.0 - 2.0 * u); }",
+            "float a = -uBackAxis.w * lyingGrow(hf * (x + 1.0));",
+            "cs += 2.32 * hf * wgt * vec2(cos(a), sin(a));",
+            "float hf = 0.5 * u;",
+            "lyingStep(-0.9324695, 0.1713245, hf, cs);",
+            "lyingStep(-0.6612094, 0.3607616, hf, cs);",
+            "lyingStep(-0.2386192, 0.4679139, hf, cs);",
+            "lyingStep(0.2386192, 0.4679139, hf, cs);",
+            "lyingStep(0.6612094, 0.3607616, hf, cs);",
+            "lyingStep(0.9324695, 0.1713245, hf, cs);",
+            "float q = (2.32 * u - cs.x) * k.y;",
+            "return vec3(q * k.x - cs.y * k.z, 1.08 + cs.x + q * k.y, -0.65 + cs.y * k.x + q * k.z + uBackTip.x * lyingGrow(u));",
+            "bool chest = uBackTip.w > 6.5;",
+            "if (uBackTip.w < 5.5) {\n                    float rx = aBodyBindHole.x * 0.64, ry = aBodyBindHole.y * 1.02 - 0.06;\n                    by = min(by, ry);\n                    chest = ry > -0.6 && abs(rx) + 0.26 * ry > 2.10;\n                }",
+            "float u = chest ? 1.0 : clamp((by - 1.08) / 2.32, 0.0, 1.0);",
+            "if (u <= 0.0) return;",
+            "vec3 v = vec3(p.x, p.y - 1.08 - u * 2.32, p.z + 0.65);",
+            "float ar = -uBackAxis.w * lyingGrow(u);",
+            "p = lyingSpine(u) + backRot(v, ar);",
+            "float slope = 6.0 * u * (1.0 - u) / 2.32;",
+            "vec3 a = -uBackAxis.w * slope * cross(uBackAxis.xyz, v) + backRot(vec3(0.0, 0.0, uBackTip.x * slope), -ar);",
+            "n = normalize(backRot(vec3(n.x * (1.0 + a.y), n.y - n.x * a.x - n.z * a.z, n.z * (1.0 + a.y)), ar));",
+            "vec3 c = lyingSpine(u) + backRot(vec3(0.0, p.y - 1.08 - u * 2.32, 0.0), -uBackAxis.w * lyingGrow(u));",
+            "float end = 1.0 - smoothstep(7.5, 8.5, p.y);",
+            "c.x *= end;",
+            "p.x += c.x * clamp((2.55 - abs(p.x)) / max(1.6 * abs(c.x), 1.0), 0.0, 1.0);",
+            "p.y += end * (c.y - p.y);",
+            "if (uNeck.w > 0.5) freeNeck(pos, nrm);\n                if (uBackTip.w > 4.5) {\n                    // The bed is only drawn with her: it is shaded where it lies.\n                    if (uBackTip.w < 7.5) lyingBack(pos, nrm);\n                } else if (uBackTip.w > 0.5) freeBack(pos, nrm);",
+            "if (uBackTip.w > 7.5) pos = lyingBed(pos);\n                gl_Position = uMvp * vec4(sitUpBend(pos), 1.0);"
+        )
+        for (l in lines) assertTrue(l, vs.contains(l))
+        assertTrue(vs.indexOf("lyingBack(pos, nrm);") < vs.indexOf("vWorldPos = worldPos.xyz;"))
+        assertTrue(vs.indexOf("vWorldPos = worldPos.xyz;") < vs.indexOf("pos = lyingBed(pos);"))
     }
 
     @Test

@@ -15,21 +15,42 @@ internal fun VulvaDeformationState.withBackArm(side: Float, arm: BackArm?): Vulv
 
 /**
  * The bed under her on her back, turned up with her upper body as she sits up by [angle], and her own body, as they
- * stop a dragged arm. Points are in her upper body's frame ([SitUpBend.upper]).
+ * stop a dragged arm. Points are in her upper body's frame ([SitUpBend.upper], and before it [LyingBend.chest] with her
+ * lower back bent).
  */
-internal class BackBed(private val angle: Float) {
+internal class BackBed(private val angle: Float, private val lying: LyingBend? = null) {
     private val q = FloatArray(3)
+
+    /** Up from the bed, as her upper body sees it. */
+    val up: BlossomArmIkRig.Vec3 = if (lying == null) BlossomArmIkRig.Vec3(0f, 0f, 1f) else {
+        lying.chestTurnBack(0f, 0f, 1f, q); BlossomArmIkRig.Vec3(q[0], q[1], q[2])
+    }
+
+    /** Out to her [side] along the bed. */
+    fun out(side: Float): BlossomArmIkRig.Vec3 = BlossomArmIkRig.Vec3(side, 0f, 0f) - up * (side * up.x)
+
+    /** The part of [v] along the bed. */
+    fun along(v: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 = v - up * v.dot(up)
+
+    /** [along] as a direction; where [v] is straight up or down, out to her [side]. */
+    fun way(v: BlossomArmIkRig.Vec3, side: Float): BlossomArmIkRig.Vec3 = along(v).let { if (it.len() < 1e-4f) out(side).normalized() else it.normalized() }
+
+    private fun place(p: BlossomArmIkRig.Vec3) {
+        if (lying == null) { SitUpBend.upper(p.x, p.y, p.z, angle, q); return }
+        lying.chest(p.x, p.y, p.z, q)
+        SitUpBend.upper(q[0], q[1], q[2], angle, q)
+    }
 
     /** Where [p] is drawn. */
     fun drawn(p: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 {
-        if (angle <= 0f) return p
-        SitUpBend.upper(p.x, p.y, p.z, angle, q)
+        if (angle <= 0f && lying == null) return p
+        place(p)
         return BlossomArmIkRig.Vec3(q[0], q[1], q[2])
     }
 
     /** How far [p] is above the bed. */
     fun clear(p: BlossomArmIkRig.Vec3): Float {
-        SitUpBend.upper(p.x, p.y, p.z, angle, q)
+        place(p)
         SitUpBend.unbend(q[0], q[1], q[2], angle, q)
         return q[2] - BlossomBodyBuilder.mattressSurfaceZ(q[1])
     }
@@ -47,12 +68,39 @@ internal class BackBed(private val angle: Float) {
     /** Her hand from the wrist at [w] along [d] lies on the bed or above it. */
     fun handRests(w: BlossomArmIkRig.Vec3, d: BlossomArmIkRig.Vec3): Boolean = (1..HAND_SAMPLES).all { clear(w + d * (HAND_LEN * it / HAND_SAMPLES)) >= HAND }
 
+    /** How far [p] is off her trunk; far off at her neck and head. */
+    fun offTrunk(p: BlossomArmIkRig.Vec3): Float {
+        q[0] = p.x; q[1] = p.y; q[2] = p.z
+        if (lying != null) { lying.chest(p.x, p.y, p.z, q); lying.unbend(q[0], q[1], q[2], q) }
+        return if (q[1] < NECK) BlossomArmIkRig.evaluateTorsoOnlySdfApprox(q[0], q[1], q[2]) else Float.MAX_VALUE
+    }
+
+    /**
+     * How far (as a part of its length to how far out it reaches) her upper arm let down to the side from the shoulder at
+     * [p] leans down to lie on the bed: with her back curled up off it, further than lying straight ([SAG]).
+     */
+    fun sag(p: BlossomArmIkRig.Vec3): Float {
+        if (lying == null) return SAG
+        val c = ((clear(p) - ELBOW) / BlossomArmIkRig.UPPER_ARM_LEN + 0.03f).coerceIn(0f, 0.8f)
+        return (c / kotlin.math.sqrt(1f - c * c)).coerceAtLeast(SAG)
+    }
+
+    /** Her forearm along [d] from the elbow [el], [share] of the way let down onto the bed where her bent back holds it up. */
+    fun laidDown(d: BlossomArmIkRig.Vec3, el: BlossomArmIkRig.Vec3, share: Float): BlossomArmIkRig.Vec3 {
+        if (lying == null || share <= 0f) return d
+        val lies = ((clear(el) - HAND) / BlossomArmIkRig.FOREARM_LEN).coerceIn(-0.5f, 0.5f)
+        return (d - up * ((lies + d.dot(up)).coerceAtLeast(0f) * share)).normalized()
+    }
+
     /** The forearm's middle at [p] is clear of her trunk and her head. */
     fun clearOfHer(p: BlossomArmIkRig.Vec3): Boolean {
-        if (p.y < NECK && BlossomArmIkRig.evaluateTorsoOnlySdfApprox(p.x, p.y, p.z) < TRUNK) return false
-        val hx = (p.x - FreeRoll.HEAD[0]) / (FreeRoll.HEAD_R[0] + SKIN)
-        val hy = (p.y - FreeRoll.HEAD[1]) / (FreeRoll.HEAD_R[1] + SKIN)
-        val hz = (p.z - FreeRoll.HEAD[2]) / (FreeRoll.HEAD_R[2] + SKIN)
+        // Her trunk below her chest and her head may be bent from where her chest has them.
+        if (offTrunk(p) < TRUNK) return false
+        q[0] = p.x; q[1] = p.y; q[2] = p.z
+        lying?.neck?.undo(p.x, p.y, p.z, q)
+        val hx = (q[0] - FreeRoll.HEAD[0]) / (FreeRoll.HEAD_R[0] + SKIN)
+        val hy = (q[1] - FreeRoll.HEAD[1]) / (FreeRoll.HEAD_R[1] + SKIN)
+        val hz = (q[2] - FreeRoll.HEAD[2]) / (FreeRoll.HEAD_R[2] + SKIN)
         return hx * hx + hy * hy + hz * hz >= 1f
     }
 

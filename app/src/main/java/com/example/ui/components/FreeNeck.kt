@@ -21,6 +21,15 @@ internal class FreeNeck private constructor(val nx: Float, val nz: Float, val an
         turn(x, y, z, angle * share(y) * (1f - smooth(SHOULDER_IN, SHOULDER_OUT, abs(restX))), out)
     }
 
+    /** Where a point carried with her head was before her neck bent, into [out]. */
+    fun undo(x: Float, y: Float, z: Float, out: FloatArray) = turn(x, y, z, -angle, out)
+
+    /** A direction (x, y, z) on her head, hair or neck, drawn at height [at] and [restX] from the middle, turned with it, into [out]. */
+    fun turned(x: Float, y: Float, z: Float, at: Float, restX: Float, out: FloatArray) {
+        turn(x, y + PIVOT_Y, z + PIVOT_Z, angle * share(at) * (1f - smooth(SHOULDER_IN, SHOULDER_OUT, abs(restX))), out)
+        out[1] -= PIVOT_Y; out[2] -= PIVOT_Z
+    }
+
     private fun turn(x: Float, y: Float, z: Float, a: Float, out: FloatArray) {
         val c = cos(a); val s = sin(a)
         val vy = y - PIVOT_Y; val vz = z - PIVOT_Z
@@ -77,19 +86,42 @@ internal class FreeNeck private constructor(val nx: Float, val nz: Float, val an
             if (lying <= 0f || l < 1e-4f) return null
             // Turning about y x down takes her head toward the ground.
             val nx = -g.upZ / l; val nz = g.upX / l
+            val a = lower(g, nx, nz, lying, HAIR)
+            val rests = if (a > 0f) ontoArm(pose, nx, nz, a) else a
+            return if (abs(rests) < 1e-4f) null else FreeNeck(nx, nz, rests)
+        }
+
+        /** The turn about (nx, 0, nz) that leaves her skull [high] above [g], or as near as [lying] of her neck's limits allows. */
+        private fun lower(g: Ground, nx: Float, nz: Float, lying: Float, high: Float): Float {
+            val l = sqrt(g.upX * g.upX + g.upZ * g.upZ)
             val most = lying * limit(-g.upX / l, -g.upZ / l)
             val least = -lying * limit(g.upX / l, g.upZ / l)
             var lo = least; var hi = most
-            val a = when {
-                height(g, nx, nz, most) >= HAIR -> most
-                height(g, nx, nz, least) <= HAIR -> least
+            return when {
+                height(g, nx, nz, most) >= high -> most
+                height(g, nx, nz, least) <= high -> least
                 else -> {
-                    repeat(STEPS) { val mid = 0.5f * (lo + hi); if (height(g, nx, nz, mid) > HAIR) lo = mid else hi = mid }
+                    repeat(STEPS) { val mid = 0.5f * (lo + hi); if (height(g, nx, nz, mid) > high) lo = mid else hi = mid }
                     0.5f * (lo + hi)
                 }
             }
-            val rests = if (a > 0f) ontoArm(pose, nx, nz, a) else a
-            return if (abs(rests) < 1e-4f) null else FreeNeck(nx, nz, rests)
+        }
+
+        /** Her neck as she lies on her back with her lower back bent ([LyingBend]): her skull from [low] to [high] above the bed [g] under it. */
+        fun onBed(g: Ground, low: Float, high: Float): FreeNeck? {
+            val l = sqrt(g.upX * g.upX + g.upZ * g.upZ)
+            val nx = -g.upZ / l; val nz = g.upX / l
+            val a = lower(g, nx, nz, 1f, above(g).coerceIn(low, high))
+            return if (abs(a) < 1e-3f) null else FreeNeck(nx, nz, a)
+        }
+
+        /** How far her skull is above [g] with her head in line with her back. */
+        fun above(g: Ground): Float = height(g, 1f, 0f, 0f)
+
+        /** How far her skull is above [g] with her head held off it as far as her neck goes. */
+        fun highest(g: Ground): Float {
+            val l = sqrt(g.upX * g.upX + g.upZ * g.upZ)
+            return height(g, -g.upZ / l, g.upX / l, -limit(g.upX / l, g.upZ / l))
         }
 
         /** The most her neck bends toward (x, z), a unit direction across her body: an ellipse of the three limits. */

@@ -294,6 +294,8 @@ data class VulvaDeformationState(
     // On her back, an arm posed by dragging ([BackArm]) in place of its ready-made pose (null: the ready-made pose)
     val leftBackArm: BackArm? = null,
     val rightBackArm: BackArm? = null,
+    /** Her lower back bent on her back (Alpha Lab "Free movement", [LyingBend]); null: straight. */
+    val lyingBack: LyingBack? = null,
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
     val leftLegExtend: Float = 0f,
     val rightLegExtend: Float = 0f,
@@ -679,6 +681,7 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedArmHeadTurn = Float.NaN
     private var lastAppliedArmHeadPitch = Float.NaN
     private var lastAppliedArmSitUpAngle = 0f
+    private var lastAppliedArmLying: LyingBend? = null
     private var lastAppliedArmHeadRoll = Float.NaN
     private var lastAppliedClitoralRubAngleRad = Float.NaN
     private var lastAppliedClitoralRubRadiusScale = Float.NaN
@@ -3059,10 +3062,12 @@ class VulvaAnatomySceneMesh(
             val rightBackArm = state.backArm(1f)
             val backArmLegs = if (leftBackArm != null || rightBackArm != null) BlossomLegIkRig.legsOf(state) else null
             val backArmThighs = backArmLegs?.let { listOf(it.left.hip, it.left.knee, it.right.hip, it.right.knee) }
+            // Her lower back bent: her arms follow it ([LyingBend]).
+            val armLying = if (includeLithotomyBody) LyingBend.of(state) else null
             val armPoseNeedsUpdate = leftBackArm != lastAppliedLeftBackArm || rightBackArm != lastAppliedRightBackArm || backArmThighs != lastAppliedBackArmThighs ||
                 state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 armFreePose != lastAppliedArmFreePose ||
-                armSitUpAngle != lastAppliedArmSitUpAngle ||
+                armSitUpAngle != lastAppliedArmSitUpAngle || armLying != lastAppliedArmLying ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
                 state.leftArmPose != lastAppliedLeftArmPose ||
                 state.leftArmProgress != lastAppliedLeftArmProgress ||
@@ -3142,7 +3147,8 @@ class VulvaAnatomySceneMesh(
                         freePose = armFreePose,
                         freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
                         leftBackArm = leftBackArm,
-                        rightBackArm = rightBackArm
+                        rightBackArm = rightBackArm,
+                        lying = armLying
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -3212,12 +3218,14 @@ class VulvaAnatomySceneMesh(
                         freePose = armFreePose,
                         freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
                         leftBackArm = leftBackArm,
-                        rightBackArm = rightBackArm
+                        rightBackArm = rightBackArm,
+                        lying = armLying
                     )
                 }
                 bodyMeshDirty = true
                 nailsMeshDirty = true
                 lastAppliedArmSitUpAngle = armSitUpAngle
+                lastAppliedArmLying = armLying
                 lastAppliedArmFreePose = armFreePose
                 lastAppliedLeftBackArm = leftBackArm
                 lastAppliedRightBackArm = rightBackArm
@@ -3501,6 +3509,8 @@ class VulvaAnatomySceneMesh(
                 if (FreeLegPose.of(state) != null) freeSupport.recommitted(blossomNailsMesh)
                 // A free pose's lower back: her toenails turn with her pelvis though the nails mesh only tips.
                 FreeLegPose.of(state)?.back?.placeToenails(blossomNailsMesh, blossomLegSkinCache.toeNailStartVert)
+                // Her lower back bent on her back: her fingernails go with her chest, her toenails stay on her toes.
+                LyingBend.of(state)?.placeToenails(blossomNailsMesh, blossomLegSkinCache.toeNailStartVert)
                 // Off all fours nothing of her through the ground, the nails now committed too ([FreeSupport.keepAbove]).
                 FreeLegPose.of(state)?.let { freeSupport.keepAbove(it) }
             }

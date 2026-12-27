@@ -31,11 +31,11 @@ internal object PoseHandles {
     private const val TIE = 0.3f
 
     /**
-     * The dots to show: her knees and feet; on her back also her hands and elbows; with the alpha, off her back, her
-     * hands, her lower back and the elbow of each arm she does not lean on.
+     * The dots to show: her knees and feet; on her back also her hands and elbows; with the alpha, her lower back, and off
+     * her back her hands and the elbow of each arm she does not lean on.
      */
     fun available(s: VulvaDeformationState, alpha: Boolean): List<PoseHandle> = when {
-        !s.allFoursMode -> LEGS + HANDS + ELBOWS
+        !s.allFoursMode -> if (alpha) LEGS + HANDS + ELBOWS + BACK else LEGS + HANDS + ELBOWS
         alpha -> LEGS + HANDS + ELBOWS.filter { FreeLegPose.of(s)?.arm(it.side) != null } + BACK
         else -> LEGS
     }
@@ -75,10 +75,10 @@ internal object PoseHandles {
             PosePart.HAND, PosePart.ELBOW -> {
                 val a = arm(h.side, s)
                 val p = if (h.part == PosePart.ELBOW) a.elbow else a.wrist + a.poseHand.axisY * 0.5f
-                if (!s.allFoursMode) BlossomArmIkRig.sitUpRest(p, SitUpBend.angle(s)).let { out[0] = it.x; out[1] = it.y; out[2] = it.z }
+                if (!s.allFoursMode) BlossomArmIkRig.sitUpRest(p, SitUpBend.angle(s), LyingBend.of(s)).let { out[0] = it.x; out[1] = it.y; out[2] = it.z }
                 else if (back == null) { out[0] = p.x; out[1] = p.y; out[2] = p.z } else back.tip(p.x, p.y, p.z, out)
             }
-            PosePart.BACK -> {
+            PosePart.BACK -> if (!s.allFoursMode) { out[1] = FRONT_Y; out[2] = FRONT_Z } else {
                 val p = FreeBalance.trunkPoint(free ?: FreeLegPose(), back, 0f, BACK_Y, BACK_Z)
                 out[0] = p.x; out[1] = p.y; out[2] = p.z
             }
@@ -99,10 +99,20 @@ internal object PoseHandles {
     /** The small of her back, where she rests: the dot her back is dragged by. */
     private const val BACK_Y = 1.3f
     private const val BACK_Z = -1.35f
+    /** On her back that is under her: the dot is at the top of her breastbone there, which her lower back carries. */
+    private const val FRONT_Y = 4.8f
+    private const val FRONT_Z = -0.82f
 
     /** Where [h] is on screen, or null behind the camera. */
     fun screen(h: PoseHandle, s: VulvaDeformationState, cam: VulvaCamera3D, aspect: Float): ProjectedScreenPoint? =
-        BlossomTouchHitResolver.posedProjector(cam, aspect, s).projectUnclamped(point(h, s))
+        seen(h, s, BlossomTouchHitResolver.posedProjector(cam, aspect, s))
+
+    /** Where [h] is on screen in [s] through [projector], which bends points as she was: her back's own dot goes with her bend in [s]. */
+    fun seen(h: PoseHandle, s: VulvaDeformationState, projector: BlossomCameraProjector): ProjectedScreenPoint? {
+        val p = point(h, s)
+        return if (h.part == PosePart.BACK && !s.allFoursMode) projector.projectUnclamped(p[0], p[1], p[2], lying = LyingBend.of(s))
+        else projector.projectUnclamped(p)
+    }
 
     /** The dot of [dots] (each with where it is) within [reachPx] of a finger at [x], [y] (pixels); of two there, the nearer to her front. */
     fun hit(dots: List<Pair<PoseHandle, ProjectedScreenPoint>>, x: Float, y: Float, w: Float, hPx: Float, reachPx: Float): PoseHandle? {
@@ -147,6 +157,13 @@ internal object PoseHandles {
                 arm(0f, FreeArm.OUT_MAX, 1f, { it.outDeg }, { a, v -> a.copy(outDeg = v) }),
                 arm(0f, FreeArm.elbowMax(!s.allFoursMode), 0.8f, { it.elbowDeg }, { a, v -> a.copy(elbowDeg = v) }),
                 arm(FreeArm.TURN_MIN, FreeArm.turnMax(!s.allFoursMode), 0.3f, { it.turnDeg }, { a, v -> a.copy(turnDeg = v) }))
+        }
+        if (h.part == PosePart.BACK && !s.allFoursMode) {
+            fun back(min: Float, max: Float, w: Float, get: (LyingBack) -> Float, set: (LyingBack, Float) -> LyingBack) =
+                Dial(min, max, w, 1f, { get(it.lyingBack ?: LyingBack()) }, { d, v -> d.copy(lyingBack = set(d.lyingBack ?: LyingBack(), v).takeUnless { it.straight }) })
+            return listOf(back(FreeLegPose.ARCH_MIN, FreeLegPose.ARCH_MAX, 1f, { it.archDeg }, { b, v -> b.copy(archDeg = v) }),
+                back(-FreeLegPose.LEAN_MAX, FreeLegPose.LEAN_MAX, 1f, { it.leanDeg }, { b, v -> b.copy(leanDeg = v) }),
+                back(-FreeLegPose.TWIST_MAX, FreeLegPose.TWIST_MAX, 0.3f, { it.twistDeg }, { b, v -> b.copy(twistDeg = v) }))
         }
         if (!s.allFoursMode) {
             // On her back: that position's own leg settings ([OnBackLegs]), a full range about as far as a joint turns.
@@ -222,7 +239,7 @@ internal object PoseHandles {
     private class Seen(val state: VulvaDeformationState, val at: ProjectedScreenPoint) {
         companion object {
             fun of(projector: BlossomCameraProjector, h: PoseHandle, s: VulvaDeformationState): Seen? =
-                projector.projectUnclamped(point(h, s))?.let { Seen(s, it) }
+                seen(h, s, projector)?.let { Seen(s, it) }
         }
     }
 
@@ -333,16 +350,17 @@ internal object PoseHandles {
     /** The free arm nearest [side]'s arm as she is drawn on her back: a drag takes over from a ready-made pose there. */
     fun armAsDrawn(side: Float, s: VulvaDeformationState): FreeArm {
         val angle = SitUpBend.angle(s)
+        val lying = LyingBend.of(s)
         val drawn = BlossomArmIkRig.liveBackArm(side, s)
         val legs = BlossomLegIkRig.legsOf(s)
         val hand = drawn.wrist + drawn.poseHand.axisY * 0.5f
         fun off(a: FreeArm): Float {
-            val b = BlossomArmIkRig.solveBackArm(side, a, legs, angle)
+            val b = BlossomArmIkRig.solveBackArm(side, a, legs, angle, lying)
             val h = b.wrist + b.poseHand.axisY * 0.5f - hand
             val e = b.elbow - drawn.elbow
             return h.dot(h) + ELBOW_COUNTS * e.dot(e)
         }
-        var best = BlossomArmIkRig.freeArmLike(drawn, angle)
+        var best = BlossomArmIkRig.freeArmLike(drawn, angle, lying)
         var least = off(best)
         var by = 16f
         while (by > 0.5f) {
@@ -358,7 +376,7 @@ internal object PoseHandles {
             }
             if (!better) by *= 0.5f
         }
-        return BlossomArmIkRig.withPalmLike(best, drawn, legs, angle)
+        return BlossomArmIkRig.withPalmLike(best, drawn, legs, angle, lying)
     }
 
     /** How much of her elbow's place counts beside her hand's. */
@@ -436,7 +454,7 @@ internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
     /** Aims for the finger at [target] on screen (0..1 each way), her other joints as in [live]. */
     fun aim(live: VulvaDeformationState, cam: VulvaCamera3D, aspect: Float, target: Offset) {
         val projector = BlossomTouchHitResolver.posedProjector(cam, aspect, live)
-        fun miss(s: VulvaDeformationState): Float = projector.projectUnclamped(PoseHandles.point(handle, s))
+        fun miss(s: VulvaDeformationState): Float = PoseHandles.seen(handle, s, projector)
             ?.let { hypot((target.x - it.x) * aspect, target.y - it.y) } ?: Float.MAX_VALUE
         var best = PoseHandles.solve(handle, dials, with(live, goal), projector, aspect, target)
         var left = miss(best)

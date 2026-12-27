@@ -23,6 +23,12 @@ has. Everything else becomes an alpha, off by default, that they can try when th
   (kneeling up, standing, sitting, on her side) and the back and arm sliders. Off, they are gone and she is back in a
   plain position with at most her legs adjusted.
 - The alpha has no "on her back" positions of its own: On Back is the real one (straight legs: both leg sliders).
+- On her back the alpha's "Back and arms" sliders work too (added 2026-12-27, "when the alpha pose setting is turned on,
+  and she's on her back, I don't get the back/arms/etc alpha controls available. I need those"): arch, lean and twist of
+  her lower back, and for each arm Raise, Out, Elbow, Forearm and Palm. Her pelvis and legs stay exactly where On Back
+  puts them; her spine bends up from her waist (`LyingBack`, `LyingBend`), her chest, arms and head go with it, and the
+  bed holds her shoulders, elbows and hands. The close views of her face and chest follow her. All fours, alpha off and
+  Reset straighten her again.
 - The free pose controls leave the Beta Lab.
 
 ## Non-goals

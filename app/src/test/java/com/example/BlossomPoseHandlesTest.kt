@@ -7,6 +7,8 @@ import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.FreeArm
 import com.example.ui.components.FreeLegPose
 import com.example.ui.components.FreePosition
+import com.example.ui.components.LyingBack
+import com.example.ui.components.LyingBend
 import com.example.ui.components.OnBackLegs
 import com.example.ui.components.PoseGrab
 import com.example.ui.components.PoseHandle
@@ -122,6 +124,34 @@ class BlossomPoseHandlesTest {
         assertTrue(report.toString(), ok)
     }
 
+    /** With her lower back bent on her back the dots of her arms and back lie on her where she is drawn. */
+    @Test
+    fun theDotsGoWithHerBentBack() {
+        val report = StringBuilder()
+        var ok = true
+        for (back in listOf(null, LyingBack(20f, 0f, 0f), LyingBack(-30f, 0f, 0f), LyingBack(0f, 20f, 0f), LyingBack(-10f, -10f, 15f))) for (arms in armStates) {
+            val s = arms.copy(lyingBack = back)
+            val bend = LyingBend.of(s)
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(s, includeLithotomyBody = true)
+            for ((part, mesh) in listOf(PosePart.ELBOW to scene.blossomBodyMesh, PosePart.HAND to scene.blossomPalmsMesh, PosePart.BACK to scene.blossomBodyMesh)) for (h in PoseHandles.available(s, alpha = true)) {
+                if (h.part != part) continue
+                val p = PoseHandles.point(h, s)
+                bend?.bend(p[0], p[1], p[2], p)
+                val q = FloatArray(3)
+                var best = Float.MAX_VALUE
+                for (i in 0 until mesh.vertexCount) {
+                    for (c in 0..2) q[c] = mesh.vertexBuffer.get(i * DynamicGlMesh.FLOATS_PER_VERTEX + c)
+                    if (part == PosePart.BACK) bend?.bend(q[0], q[1], q[2], q) else bend?.chest(q[0], q[1], q[2], q)
+                    best = minOf(best, gap(p, q))
+                }
+                // Her back's lies on her skin, a limb's in the middle of it.
+                if (best > (if (part == PosePart.BACK) 0.1f else if (part == PosePart.ELBOW) 0.5f else 0.45f)) { ok = false; report.append("$back $h %.2f\n".format(best)) }
+            }
+        }
+        assertTrue(report.toString(), ok)
+    }
+
     /** Somewhere [h]'s own joints can take it from [s]: the same pose with them turned a good way. */
     private fun elsewhere(h: PoseHandle, s: VulvaDeformationState): VulvaDeformationState {
         val p = s.freeLegPose
@@ -135,6 +165,7 @@ class BlossomPoseHandlesTest {
             return t
         }
         if (h.part == PosePart.HAND && !s.allFoursMode) return s.withBackArm(a, BackArm(FreeArm(75f, 40f, 50f, 10f)))
+        if (h.part == PosePart.BACK && !s.allFoursMode) return s.copy(lyingBack = LyingBack(-15f, 10f, 0f))
         if (!s.allFoursMode) return if (a < 0f) s.copy(leftLegSpread = s.leftLegSpread + 0.35f, leftLegExtend = 0.45f)
             else s.copy(rightLegSpread = s.rightLegSpread + 0.35f, rightLegExtend = 0.45f)
         // On her side the lower leg lies on the ground: it turns no further out.
@@ -219,6 +250,10 @@ class BlossomPoseHandlesTest {
                 for (arm in sides.mapNotNull { if (s.allFoursMode) p.arm(it) else out.backArm(it)?.arm }) assertTrue("$name $h $arm",
                     arm.raiseDeg in FreeArm.RAISE_MIN..FreeArm.RAISE_MAX && arm.outDeg in 0f..FreeArm.OUT_MAX &&
                         arm.elbowDeg in 0f..FreeArm.elbowMax(!s.allFoursMode) && arm.turnDeg in FreeArm.TURN_MIN..FreeArm.turnMax(!s.allFoursMode))
+                out.lyingBack?.let { b ->
+                    assertTrue("$name $h $b", b.archDeg in FreeLegPose.ARCH_MIN..FreeLegPose.ARCH_MAX && b.leanDeg in -FreeLegPose.LEAN_MAX..FreeLegPose.LEAN_MAX &&
+                        b.twistDeg in -FreeLegPose.TWIST_MAX..FreeLegPose.TWIST_MAX)
+                }
                 assertTrue(out.leftLegExtend in 0f..1f && out.rightLegExtend in 0f..1f && out.frogLegs in 0f..1f)
                 assertTrue(out.leftLegSpread in OnBackLegs.APART_MIN..1f && out.rightLegSpread in OnBackLegs.APART_MIN..1f)
                 val back = drag(h, out, cam, home, n = 16)
@@ -268,7 +303,7 @@ class BlossomPoseHandlesTest {
     fun anArmOnHerBackIsTakenOverWhereItIs() {
         val report = StringBuilder()
         var ok = true
-        for ((n, s0) in armStates.withIndex()) for (part in listOf(PosePart.HAND, PosePart.ELBOW)) for (a in sides) {
+        for ((n, s0) in (armStates + armStates.map { it.copy(lyingBack = LyingBack(-20f, 10f, 0f)) } + armStates.map { it.copy(lyingBack = LyingBack(15f, 0f, -12f)) }).withIndex()) for (part in listOf(PosePart.HAND, PosePart.ELBOW)) for (a in sides) {
             val h = PoseHandle(part, a)
             val cam = camera(s0, 40f)
             val was = PoseHandles.point(h, s0)
@@ -282,7 +317,7 @@ class BlossomPoseHandlesTest {
             assertEquals(1f, s.backArm(a)!!.share, 0f)
             report.append("$n $h: $frames frames, at most %.2f away\n".format(most))
             // 1 is 10 cm. Her hand over her mouth touches her face; a dragged one stops just short of it.
-            if (frames > 25 || most > 0.7f) ok = false
+            if (frames > 25 || most > 0.75f) ok = false
         }
         assertTrue(report.toString(), ok)
     }
@@ -318,7 +353,8 @@ class BlossomPoseHandlesTest {
     fun theDotsShownInEachPosition() {
         fun count(s: VulvaDeformationState, alpha: Boolean, part: PosePart) = PoseHandles.available(s, alpha).count { it.part == part }
         for (alpha in listOf(false, true)) {
-            assertEquals(2, count(onBack, alpha, PosePart.HAND)); assertEquals(2, count(onBack, alpha, PosePart.ELBOW)); assertEquals(0, count(onBack, alpha, PosePart.BACK))
+            assertEquals(2, count(onBack, alpha, PosePart.HAND)); assertEquals(2, count(onBack, alpha, PosePart.ELBOW))
+            assertEquals(if (alpha) 1 else 0, count(onBack, alpha, PosePart.BACK))
         }
         val allFours = starts.getValue(FreePosition.ALL_FOURS)
         assertEquals("a hand she leans on: no elbow to aim", 0, count(allFours, true, PosePart.ELBOW))

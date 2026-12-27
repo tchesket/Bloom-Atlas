@@ -22,7 +22,9 @@ internal class PoseView(val state: VulvaDeformationState, val cam: VulvaCamera3D
 internal data class PoseSettings(val adjusted: Boolean, val free: FreeLegPose, val leftApart: Float, val rightApart: Float,
                                  val leftStraight: Float, val rightStraight: Float, val kneesOut: Float,
                                  val leftArm: BackArm? = null, val rightArm: BackArm? = null,
-                                 val leftPose: BlossomArmPose? = null, val rightPose: BlossomArmPose? = null)
+                                 val leftPose: BlossomArmPose? = null, val rightPose: BlossomArmPose? = null,
+                                 /** Her lower back on her back; null: straight. */
+                                 val lyingBack: LyingBack? = null)
 
 /**
  * Posing her by dragging the dots on her ([PoseHandles]): what each finger holds, the limbs following it, Undo and
@@ -212,7 +214,8 @@ internal class PoseMode {
     private fun adjusted(s: VulvaDeformationState) = s.allFoursMode && s.vulvaRealism.pelvisJoint && s.vulvaRealism.freePose
 
     private fun settings(s: VulvaDeformationState) = PoseSettings(adjusted(s), s.freeLegPose.copy(groundHeight = Float.NaN, balance = null),
-        s.leftLegSpread, s.rightLegSpread, s.leftLegExtend, s.rightLegExtend, s.frogLegs, s.backArm(-1f), s.backArm(1f))
+        s.leftLegSpread, s.rightLegSpread, s.leftLegExtend, s.rightLegExtend, s.frogLegs, s.backArm(-1f), s.backArm(1f),
+        lyingBack = if (s.allFoursMode) null else s.lyingBack)
 
     private companion object {
         /** Two dots on one limb: one finger holds it. */

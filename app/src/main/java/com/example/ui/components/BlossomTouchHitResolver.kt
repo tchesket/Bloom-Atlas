@@ -116,7 +116,9 @@ internal class BlossomCameraProjector(
     private val supportLevel: Float = 0f,
     private val toesTucked: Boolean = false,
     /** How far she sits up on her back ([SitUpBend.angle]): points are bent with her before they are projected. */
-    private val sitUpAngle: Float = 0f
+    private val sitUpAngle: Float = 0f,
+    /** Her lower back bent on her back: points go with her trunk there, those on her face with her neck too. */
+    private val lying: LyingBend? = null
 ) {
     private val safeAspect = aspect.coerceAtLeast(0.1f)
     private val fov = cam.fovDeg.coerceIn(VulvaGlTextureView.MIN_FOV_DEG, VulvaGlTextureView.MAX_FOV_DEG)
@@ -225,19 +227,25 @@ internal class BlossomCameraProjector(
      * Returns `null` if the point lies behind or on the camera near plane.
      */
     /** [headRigid] is 1 for points on her skull or face, which lift with her head as one piece on all fours. */
-    private val sitUpScratch = FloatArray(3)
+    private val drawnScratch = FloatArray(3)
 
-    fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f): ProjectedScreenPoint? {
-        val dx = wx - eyeX
+    fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f, lying: LyingBend? = this.lying): ProjectedScreenPoint? {
         val support = if (supportLevel != 0f || toesTucked) {
             val p = BlossomArmIkRig.Vec3(wx, wy, wz)
             AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel, headRigid)
         } else null
+        // With her lower back bent on her back the renderer draws her trunk bent with it, and her head with her neck.
+        val at = drawnScratch
+        at[0] = wx; at[1] = support?.y ?: wy; at[2] = support?.z ?: wz
+        if (lying != null) {
+            if (headRigid > 0f) lying.neck?.draw(at[0], at[1], at[2], 0f, at)
+            lying.bend(at[0], at[1], at[2], at)
+        }
         // Sitting up, the renderer draws everything above her hips bent up with her ([SitUpBend]).
-        val bent = sitUpAngle > 0f && support == null && wy > SitUpBend.Y0
-        if (bent) SitUpBend.bend(wx, wy, wz, sitUpAngle, sitUpScratch)
-        val dy = (if (bent) sitUpScratch[1] else support?.y ?: wy) - eyeY
-        val dz = (if (bent) sitUpScratch[2] else support?.z ?: wz) - eyeZ
+        if (sitUpAngle > 0f && support == null) SitUpBend.bend(at[0], at[1], at[2], sitUpAngle, at)
+        val dx = at[0] - eyeX
+        val dy = at[1] - eyeY
+        val dz = at[2] - eyeZ
 
         val depth = dx * fwdX + dy * fwdY + dz * fwdZ
         if (depth <= 0.12f) return null
@@ -277,7 +285,7 @@ internal object BlossomTouchHitResolver {
      */
     internal fun posedProjector(cam: VulvaCamera3D, aspect: Float, deform: VulvaDeformationState) =
         BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f,
-            deform.allFoursMode && deform.toesTucked, SitUpBend.angle(deform))
+            deform.allFoursMode && deform.toesTucked, SitUpBend.angle(deform), LyingBend.of(deform))
 
     /**
      * When a touch lands on the butt plug's flared base, the screen-normalized displacement of the base over the

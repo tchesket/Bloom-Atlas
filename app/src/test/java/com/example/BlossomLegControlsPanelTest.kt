@@ -6,11 +6,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,10 +23,13 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.repository.PreferencesRepository
 import com.example.ui.components.AlphaPositionPicker
+import com.example.ui.components.BackAndArmsControls
+import com.example.ui.components.FreeArm
 import com.example.ui.components.FreeLegPose
 import com.example.ui.components.FreePosition
 import com.example.ui.components.LegControls
 import com.example.ui.components.LegControlsPanel
+import com.example.ui.components.LyingBack
 import com.example.ui.components.OnBackLegs
 import com.example.ui.components.hipOf
 import kotlinx.coroutines.flow.first
@@ -50,12 +56,24 @@ class BlossomLegControlsPanelTest {
     private var onBack by mutableStateOf(OnBackLegs(0f, 0f, 0f, 0f))
     private var resets = 0
 
+    /** Her on her back: the left arm rests, the right is in a ready-made pose. */
+    private val body = object : BackAndArmsControls {
+        override var back by mutableStateOf(LyingBack())
+        val arms = mutableStateMapOf<Float, FreeArm>()
+        val rests = mutableStateMapOf(-1f to true, 1f to false)
+        override fun arm(side: Float) = arms[side]
+        override fun setArm(side: Float, to: FreeArm) { arms[side] = to }
+        override fun resting(side: Float) = arms[side] == null && rests[side] == true
+        override fun free(side: Float) { arms[side] = FreeArm(12f, 34f, 56f, 20f, 5f); rests[side] = false }
+        override fun rest(side: Float) { arms.remove(side); rests[side] = true }
+    }
+
     private fun show() = compose.setContent {
         MaterialTheme {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 LegControlsPanel(
                     allFoursMode = allFours, alpha = alpha, pose = pose, onBackLegs = { onBack },
-                    onPose = { pose = it }, onOnBackLegs = { onBack = it }, onReset = { resets++ }
+                    onPose = { pose = it }, onOnBackLegs = { onBack = it }, onReset = { resets++ }, onBackBody = body
                 )
             }
         }
@@ -120,7 +138,7 @@ class BlossomLegControlsPanelTest {
     }
 
     @Test
-    fun theBackAndArmsShowOnlyWithTheAlphaOnAndOffHerBack() {
+    fun offHerBackTheAlphaSetsHerBackAndArms() {
         allFours = true
         show()
         assertAbsent("legs_back_and_arms")
@@ -134,7 +152,43 @@ class BlossomLegControlsPanelTest {
         slide("slider_free_left_arm_elbow", 45f)
         // The arm on the left of the screen, as the legs.
         assertEquals(45f, pose.arm(LegControls.side(left = true, allFours = true))!!.elbowDeg, 0.01f)
-        allFours = false
+        assertEquals("her back on her back is its own", LyingBack(), body.back)
+        assertTrue(body.arms.isEmpty())
+    }
+
+    /** On her back too, once the alpha is on: her back bends and each arm has the same angles. */
+    @Test
+    fun onHerBackTheAlphaSetsHerBackAndArmsToo() {
+        show()
+        assertAbsent("legs_back_and_arms")
+        alpha = true
+        compose.waitForIdle()
+        assertAbsent("slider_free_back_arch")
+        compose.onNodeWithTag("legs_back_and_arms").performScrollTo().performClick()
+        slide("slider_free_back_arch", -25f)
+        slide("slider_free_back_lean", 10f)
+        slide("slider_free_back_twist", -5f)
+        assertEquals(LyingBack(-25f, 10f, -5f), body.back)
+        assertAbsent("slider_free_left_arm_elbow")
+        compose.onNodeWithTag("chip_free_left_arm_table").performScrollTo().assertIsSelected()
+        for (chip in listOf("table", "free")) compose.onNodeWithTag("chip_free_right_arm_$chip").performScrollTo().assertIsNotSelected()
+        compose.onNodeWithTag("chip_free_left_arm_free").performScrollTo().performClick()
+        assertEquals("from where it is, not from the start", FreeArm(12f, 34f, 56f, 20f, 5f), body.arm(-1f))
+        slide("slider_free_left_arm_raise", 80f)
+        slide("slider_free_left_arm_out", 40f)
+        // Her arm on her back bends and turns further than off it.
+        slide("slider_free_left_arm_elbow", 130f)
+        slide("slider_free_left_arm_turn", 100f)
+        slide("slider_free_left_arm_palm", -20f)
+        assertEquals(FreeArm(80f, 40f, 130f, 100f, -20f), body.arm(-1f))
+        assertEquals("only the arm on the left of the screen", setOf(-1f), body.arms.keys.toSet())
+        compose.onNodeWithTag("chip_free_left_arm_table").performScrollTo().performClick()
+        assertEquals(null, body.arm(-1f))
+        compose.waitForIdle()
+        assertAbsent("slider_free_left_arm_elbow")
+        assertEquals("her all-fours pose is left alone", FreeLegPose(), pose)
+        assertEquals(OnBackLegs(0f, 0f, 0f, 0f), onBack)
+        alpha = false
         compose.waitForIdle()
         assertAbsent("legs_back_and_arms")
         assertAbsent("slider_free_back_arch")

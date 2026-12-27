@@ -35,10 +35,23 @@ import kotlin.math.roundToInt
 private val Heading = Color(0xFFE7BDC6)
 private val Label = Color(0xFFF6DDE3)
 
+/** Her lower back and arms as the alpha's sliders read and set them; the sides are -1 and +1 along x. */
+internal interface BackAndArmsControls {
+    var back: LyingBack
+    /** [side]'s arm posed by its own angles; null: it is not. */
+    fun arm(side: Float): FreeArm?
+    fun setArm(side: Float, to: FreeArm)
+    /** Whether [side]'s arm rests. */
+    fun resting(side: Float): Boolean
+    /** Takes [side]'s arm over from where it is, or rests it. */
+    fun free(side: Float)
+    fun rest(side: Float)
+}
+
 /**
  * "Adjust legs" in the Movements menu ([LegControls]). On her back the sliders set that position's own legs
  * ([onBackLegs], read here so dragging one redraws only this panel); on all fours, or in one of the alpha's positions,
- * they set [pose]. With the [alpha] on, her back and arms follow, folded away until asked for.
+ * they set [pose]. With the [alpha] on, her back and arms follow ([onBackBody] on her back), folded away until asked for.
  */
 @Composable
 internal fun LegControlsPanel(
@@ -49,9 +62,11 @@ internal fun LegControlsPanel(
     onPose: (FreeLegPose) -> Unit,
     onOnBackLegs: (OnBackLegs) -> Unit,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBackBody: BackAndArmsControls? = null
 ) {
     val left = LegControls.side(left = true, allFours = allFoursMode)
+    var open by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -76,7 +91,8 @@ internal fun LegControlsPanel(
                     onPose(pose.copy(kneeDeg = it))
                 }
             }
-            if (alpha) BackAndArms(pose, left, onPose)
+            // Off all fours there is no table for a hand to rest on: her arms are free there.
+            if (alpha) BackAndArms(FreePoseBody(pose, onPose), left, canRest = pose.position == FreePosition.ALL_FOURS, onHerBack = false, open) { open = it }
         } else {
             val legs = onBackLegs()
             for ((name, side) in listOf("Left leg" to left, "Right leg" to -left)) {
@@ -89,6 +105,7 @@ internal fun LegControlsPanel(
             PanelSlider("Knees out", legs.kneesOut, 0f, 1f, "legs_knees_out", percent(legs.kneesOut)) {
                 onOnBackLegs(onBackLegs().withKneesOut(it))
             }
+            if (alpha && onBackBody != null) BackAndArms(onBackBody, left, canRest = true, onHerBack = true, open) { open = it }
         }
     }
 }
@@ -113,43 +130,55 @@ internal fun AlphaPositionPicker(selected: FreePosition?, onSelect: (FreePositio
     }
 }
 
-/** The alpha's lower back ([FreeBack]) and arm ([FreeArm]) sliders. */
+/** Her back and arms in a free pose: part of [pose]. */
+private class FreePoseBody(private val pose: FreeLegPose, private val onPose: (FreeLegPose) -> Unit) : BackAndArmsControls {
+    override var back: LyingBack
+        get() = LyingBack(pose.archDeg, pose.leanDeg, pose.twistDeg)
+        set(to) = onPose(pose.copy(archDeg = to.archDeg, leanDeg = to.leanDeg, twistDeg = to.twistDeg))
+    override fun arm(side: Float) = pose.arm(side)
+    override fun setArm(side: Float, to: FreeArm) = set(side, to)
+    override fun resting(side: Float) = pose.arm(side) == null
+    override fun free(side: Float) { if (pose.arm(side) == null) set(side, FreeArm()) }
+    override fun rest(side: Float) = set(side, null)
+    private fun set(side: Float, to: FreeArm?) = onPose(if (side < 0f) pose.copy(leftArm = to) else pose.copy(rightArm = to))
+}
+
+/** The alpha's lower back ([FreeBack], [LyingBend] on her back) and arm ([FreeArm]) sliders. */
 @Composable
-private fun BackAndArms(pose: FreeLegPose, left: Float, onPose: (FreeLegPose) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun BackAndArms(body: BackAndArmsControls, left: Float, canRest: Boolean, onHerBack: Boolean, open: Boolean, onOpen: (Boolean) -> Unit) {
     PanelAction(if (open) "Hide back and arms" else "Back and arms (alpha)", if (open) "Hide back and arms" else "Show back and arms",
-        "legs_back_and_arms") { open = !open }
+        "legs_back_and_arms") { onOpen(!open) }
     if (!open) return
-    PanelSlider("Back arch", pose.archDeg, FreeLegPose.ARCH_MIN, FreeLegPose.ARCH_MAX, "slider_free_back_arch",
-        degrees(pose.archDeg)) { onPose(pose.copy(archDeg = it)) }
-    PanelSlider("Back lean", pose.leanDeg, -FreeLegPose.LEAN_MAX, FreeLegPose.LEAN_MAX, "slider_free_back_lean",
-        degrees(pose.leanDeg)) { onPose(pose.copy(leanDeg = it)) }
-    PanelSlider("Back twist", pose.twistDeg, -FreeLegPose.TWIST_MAX, FreeLegPose.TWIST_MAX, "slider_free_back_twist",
-        degrees(pose.twistDeg)) { onPose(pose.copy(twistDeg = it)) }
+    val back = body.back
+    PanelSlider("Back arch", back.archDeg, FreeLegPose.ARCH_MIN, FreeLegPose.ARCH_MAX, "slider_free_back_arch",
+        degrees(back.archDeg)) { body.back = body.back.copy(archDeg = it) }
+    PanelSlider("Back lean", back.leanDeg, -FreeLegPose.LEAN_MAX, FreeLegPose.LEAN_MAX, "slider_free_back_lean",
+        degrees(back.leanDeg)) { body.back = body.back.copy(leanDeg = it) }
+    PanelSlider("Back twist", back.twistDeg, -FreeLegPose.TWIST_MAX, FreeLegPose.TWIST_MAX, "slider_free_back_twist",
+        degrees(back.twistDeg)) { body.back = body.back.copy(twistDeg = it) }
     for ((name, side) in listOf("Left" to left, "Right" to -left)) {
-        val arm = pose.arm(side)
+        val arm = body.arm(side)
         val tag = "free_${name.lowercase()}_arm"
-        fun set(a: FreeArm?) = onPose(if (side < 0f) pose.copy(leftArm = a) else pose.copy(rightArm = a))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PanelText("$name arm", Label, modifier = Modifier.weight(1f))
-            // Off all fours there is no table for a hand to rest on: her arms are free there.
-            if (pose.position == FreePosition.ALL_FOURS) {
-                FilterChip(selected = arm == null, onClick = { set(null) }, label = { Text("Resting", fontSize = 10.sp) },
+            if (canRest) {
+                FilterChip(selected = body.resting(side), onClick = { body.rest(side) }, label = { Text("Resting", fontSize = 10.sp) },
                     modifier = Modifier.testTag("chip_${tag}_table"))
-                FilterChip(selected = arm != null, onClick = { if (arm == null) set(FreeArm()) },
+                FilterChip(selected = arm != null, onClick = { body.free(side) },
                     label = { Text("Free", fontSize = 10.sp) }, modifier = Modifier.testTag("chip_${tag}_free"))
             }
         }
         if (arm == null) continue
-        PanelSlider("Raise", arm.raiseDeg, FreeArm.RAISE_MIN, FreeArm.RAISE_MAX, "slider_${tag}_raise", degrees(arm.raiseDeg), name) { set(arm.copy(raiseDeg = it)) }
-        PanelSlider("Out", arm.outDeg, 0f, FreeArm.OUT_MAX, "slider_${tag}_out", degrees(arm.outDeg), name) { set(arm.copy(outDeg = it)) }
-        PanelSlider("Elbow", arm.elbowDeg, 0f, FreeArm.ELBOW_MAX, "slider_${tag}_elbow", degrees(arm.elbowDeg), name) { set(arm.copy(elbowDeg = it)) }
-        PanelSlider("Forearm", arm.turnDeg, FreeArm.TURN_MIN, FreeArm.TURN_MAX, "slider_${tag}_turn", degrees(arm.turnDeg), name) { set(arm.copy(turnDeg = it)) }
-        PanelSlider("Palm", arm.palmDeg, FreeArm.PALM_MIN, FreeArm.PALM_MAX, "slider_${tag}_palm", degrees(arm.palmDeg), name) { set(arm.copy(palmDeg = it)) }
+        fun set(change: (FreeArm) -> FreeArm) = body.setArm(side, change(body.arm(side) ?: arm))
+        PanelSlider("Raise", arm.raiseDeg, FreeArm.RAISE_MIN, FreeArm.RAISE_MAX, "slider_${tag}_raise", degrees(arm.raiseDeg), name) { v -> set { it.copy(raiseDeg = v) } }
+        PanelSlider("Out", arm.outDeg, 0f, FreeArm.OUT_MAX, "slider_${tag}_out", degrees(arm.outDeg), name) { v -> set { it.copy(outDeg = v) } }
+        PanelSlider("Elbow", arm.elbowDeg, 0f, FreeArm.elbowMax(onHerBack), "slider_${tag}_elbow", degrees(arm.elbowDeg), name) { v -> set { it.copy(elbowDeg = v) } }
+        PanelSlider("Forearm", arm.turnDeg, FreeArm.TURN_MIN, FreeArm.turnMax(onHerBack), "slider_${tag}_turn", degrees(arm.turnDeg), name) { v -> set { it.copy(turnDeg = v) } }
+        PanelSlider("Palm", arm.palmDeg, FreeArm.PALM_MIN, FreeArm.PALM_MAX, "slider_${tag}_palm", degrees(arm.palmDeg), name) { v -> set { it.copy(palmDeg = v) } }
     }
 }
 

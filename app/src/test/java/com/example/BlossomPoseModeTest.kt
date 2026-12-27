@@ -49,7 +49,7 @@ class BlossomPoseModeTest {
                 freeLegPose = p.free,
                 leftLegSpread = if (p.adjusted) 0f else p.leftApart, rightLegSpread = if (p.adjusted) 0f else p.rightApart)
             else state.copy(leftLegSpread = p.leftApart, rightLegSpread = p.rightApart, leftLegExtend = p.leftStraight, rightLegExtend = p.rightStraight, frogLegs = p.kneesOut,
-                leftBackArm = p.leftArm, rightBackArm = p.rightArm,
+                leftBackArm = p.leftArm, rightBackArm = p.rightArm, lyingBack = p.lyingBack,
                 leftArmPose = if (p.leftArm != null) BlossomArmPose.REST else p.leftPose ?: state.leftArmPose,
                 rightArmPose = if (p.rightArm != null) BlossomArmPose.REST else p.rightPose ?: state.rightArmPose,
                 leftArmProgress = if (p.leftArm != null) 0f else 1f, rightArmProgress = if (p.rightArm != null) 0f else 1f)
@@ -227,6 +227,26 @@ class BlossomPoseModeTest {
         assertFalse(v.mode.canUndo)
     }
 
+    /** Her back on her back: its dot follows the finger, nothing else is set, and Undo straightens it again. */
+    @Test
+    fun aFingerBendsHerBackAsSheLiesOnIt() {
+        val v = Screen(onBack, alpha = true, yaw = 0f)
+        val back = PoseHandle(PosePart.BACK, 0f)
+        val (x, y) = v.dot(back)
+        v.drag(back, 90f, 0f)
+        val (nx, ny) = v.dot(back)
+        assertTrue("went ${nx - x}, ${ny - y}", hypot(nx - x - 90f, ny - y) < 25f)
+        val bent = v.state.lyingBack!!
+        assertEquals("nothing but her back", onBack.copy(leftArmProgress = 1f, rightArmProgress = 1f, lyingBack = bent), v.state)
+        assertFalse("it has no other side", v.mode.canMirror)
+        v.drag(rightKnee, 50f, 40f)
+        assertEquals("a leg leaves it bent", bent, v.state.lyingBack)
+        v.apply(v.mode.undo(v.view))
+        assertEquals(bent, v.state.lyingBack)
+        v.apply(v.mode.undo(v.view))
+        assertNull(v.state.lyingBack)
+    }
+
     /** What a drag answers for the arm it does not hold: as it is, its ready-made pose untouched. */
     @Test
     fun draggingALegSaysNothingAboutHerArms() {
@@ -318,7 +338,7 @@ class BlossomPoseModeTest {
         assertEquals(4, Screen(allFours).run { mode.dots(view).size })
         assertEquals(7, Screen(allFours, alpha = true).run { mode.dots(view).size })
         assertEquals("her arms on her back need no alpha", 8, Screen(onBack).run { mode.dots(view).size })
-        assertEquals(8, Screen(onBack, alpha = true).run { mode.dots(view).size })
+        assertEquals("and her back with it", 9, Screen(onBack, alpha = true).run { mode.dots(view).size })
     }
 
     /** Off all fours her ground is measured from her skin: until then there is nothing to show, then it is kept. */

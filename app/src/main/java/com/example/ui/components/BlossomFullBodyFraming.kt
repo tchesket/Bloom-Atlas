@@ -17,7 +17,9 @@ internal fun frameBlossomFullBody(
     hasSidePanel: Boolean,
     hasBottomOverlay: Boolean,
     /** How far she sits up ([SitUpBend.angle]): her head and arms are framed where the bend draws them. */
-    sitUpAngle: Float = 0f
+    sitUpAngle: Float = 0f,
+    /** Her lower back bent on her back: they are framed where that takes them. */
+    lying: LyingBend? = null
 ): VulvaCamera3D {
     val yaw = Math.toRadians(base.yawDeg.toDouble())
     val pitch = Math.toRadians(base.pitchDeg.toDouble())
@@ -41,8 +43,11 @@ internal fun frameBlossomFullBody(
     var t = 0f
     var b = 0f
     val bent = FloatArray(3)
-    fun include(x0: Float, y0: Float, z0: Float, radius: Float) {
-        SitUpBend.bend(x0, y0, z0, sitUpAngle, bent)
+    fun include(x0: Float, y0: Float, z0: Float, radius: Float, head: Boolean = false) {
+        bent[0] = x0; bent[1] = y0; bent[2] = z0
+        if (head) lying?.neck?.draw(x0, y0, z0, 0f, bent)
+        lying?.bend(bent[0], bent[1], bent[2], bent)
+        SitUpBend.bend(bent[0], bent[1], bent[2], sitUpAngle, bent)
         val x = bent[0]
         val y = bent[1]
         val z = bent[2]
@@ -56,7 +61,7 @@ internal fun frameBlossomFullBody(
         b = max(b, -height + depth * bottom + radius * sqrt(1f + bottom * bottom))
     }
 
-    include(0f, 6.52f, -1.00f, 1.03f) // crown and hair
+    include(0f, 6.52f, -1.00f, 1.03f, head = true) // crown and hair
     for (side in -1..1 step 2) {
         include(side * 1.75f, -5.39f, -1.03f, 0.30f) // toes
         include(side * 2.51f, -0.28f, -0.95f, 0.34f) // hands
