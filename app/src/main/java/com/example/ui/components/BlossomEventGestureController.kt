@@ -88,6 +88,10 @@ class BlossomEventGestureController {
     var userOwnedRight: Boolean = false
         private set
 
+    /** An arm posed by dragging ([BackArm]) is the user's, as one in a ready-made pose is. */
+    var leftDragged: Boolean = false
+    var rightDragged: Boolean = false
+
     var autoControlledLeft: Boolean = false
         private set
 
@@ -405,8 +409,8 @@ class BlossomEventGestureController {
         preferredArmIsLeft: Boolean?,
         rng: Random
     ): Boolean? {
-        userOwnedLeft = twoHandSpreadActive || leftCurrentPose != BlossomArmPose.REST
-        userOwnedRight = twoHandSpreadActive || rightCurrentPose != BlossomArmPose.REST
+        userOwnedLeft = twoHandSpreadActive || leftDragged || leftCurrentPose != BlossomArmPose.REST
+        userOwnedRight = twoHandSpreadActive || rightDragged || rightCurrentPose != BlossomArmPose.REST
 
         val leftFree = !userOwnedLeft
         val rightFree = !userOwnedRight

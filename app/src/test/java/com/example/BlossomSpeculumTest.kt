@@ -21,7 +21,8 @@ import kotlin.math.sqrt
 
 class BlossomSpeculumTest {
 
-    private val base = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
+    /** Measured along her pelvis as modelled; [BlossomPelvisJointTest] checks it all turns with the pelvis joint. */
+    private val base = VulvaDeformationState(vulvaRealism = JOINT_OFF)
     private fun spec(insert: Float, light: Boolean = true) =
         base.copy(showSpeculum = true, speculumInsert = insert, speculumLight = light)
 
@@ -93,7 +94,7 @@ class BlossomSpeculumTest {
     @Test
     fun theSpeculumShowsTheCanalEvenWithItsSwitchOff() {
         val scene = VulvaAnatomySceneMesh()
-        val off = VulvaRealism.DEFAULT.copy(vaginalCanal = false)
+        val off = JOINT_OFF.copy(vaginalCanal = false)
         scene.update(base.copy(vulvaRealism = off), includeLithotomyBody = true)
         assertFalse(scene.vaginalCanalVisible)
         scene.update(spec(0f).copy(vulvaRealism = off), includeLithotomyBody = true)

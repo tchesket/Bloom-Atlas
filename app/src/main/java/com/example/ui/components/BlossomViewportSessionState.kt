@@ -42,6 +42,9 @@ class BlossomViewportSessionState {
     var rightLegSpread: Float = 0f
     var leftLegExtend: Float = 0f
     var rightLegExtend: Float = 0f
+    var frogLegs: Float = 0f
+    // On her back, how far she sits partly up (0 flat .. 1 the full 40°): [SitUpBend]
+    var sitUp: Float = 0f
     var headTurn: Float = 0f
     var headPitch: Float = 0f
     var manualMouthOpen: Float = 0f
@@ -103,6 +106,16 @@ class BlossomViewportSessionState {
     var rightArmProgress: Float = 0f
     var leftArmTransition: Float = 1f
     var rightArmTransition: Float = 1f
+    /** Her arms on her back as posed by dragging ([BackArm]); null: in her ready-made poses. */
+    internal val leftBackArmState = mutableStateOf<BackArm?>(null)
+    val leftBackArm: BackArm? by leftBackArmState
+    internal val rightBackArmState = mutableStateOf<BackArm?>(null)
+    val rightBackArm: BackArm? by rightBackArmState
+    fun backArm(isLeft: Boolean): BackArm? = if (isLeft) leftBackArm else rightBackArm
+    fun setBackArm(isLeft: Boolean, arm: BackArm?) {
+        if (isLeft) leftBackArmState.value = arm else rightBackArmState.value = arm
+        if (isLeft) eventGestureController.leftDragged = arm != null else eventGestureController.rightDragged = arm != null
+    }
     var clitoralRubAngleRad: Float = 0f
     var clitoralRubRadiusScale: Float = 0f
     internal val showMovementsMenuState = mutableStateOf(false)
@@ -115,6 +128,11 @@ class BlossomViewportSessionState {
     var supportLevel by mutableStateOf(0f)
     internal val allFoursModeState = mutableStateOf(false)
     var allFoursMode: Boolean by allFoursModeState
+    /** Beta Lab free pose ([FreeLegPose]): her hip, outward and knee angles, used with [VulvaRealism.freePose]. */
+    /** Posing her by dragging: whether it is on, and what can be undone. */
+    internal val poseMode = PoseMode()
+    internal val freeLegPoseState = mutableStateOf(FreeLegPose())
+    var freeLegPose: FreeLegPose by freeLegPoseState
     var breathPhase: Float = 0f
 
     // --- Physiology & heart-rate continuity ---
@@ -811,11 +829,15 @@ class BlossomViewportSessionState {
             selectedPartName = selectedPartName,
             isFullBodyView = showExperimentalLegs,
             camZoom = camZoom,
-            leftArmPose = leftArmPose.wireLabel,
-            rightArmPose = rightArmPose.wireLabel,
+            leftArmPose = if (leftBackArm != null && !allFoursMode) "posed" else leftArmPose.wireLabel,
+            rightArmPose = if (rightBackArm != null && !allFoursMode) "posed" else rightArmPose.wireLabel,
             clitoralEngorgement = clitoralEngorgement,
             leftLegExtended = leftLegExtend > 0.45f,
-            rightLegExtended = rightLegExtend > 0.45f
+            rightLegExtended = rightLegExtend > 0.45f,
+            allFours = allFoursMode,
+            sitUp = if (allFoursMode) 0f else sitUp.coerceIn(0f, 1f),
+            frogLegs = if (allFoursMode) 0f else frogLegs.coerceIn(0f, 1f),
+            toesTucked = allFoursMode && toesTucked
         )
     }
 }

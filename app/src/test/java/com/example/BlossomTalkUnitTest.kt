@@ -1195,6 +1195,30 @@ class BlossomTalkUnitTest {
         assertTrue(physBlock.contains("arousal_wetness=93%"))
     }
 
+    @Test
+    fun poseContextNamesHerBodyPosition() {
+        // She can be on all fours, sitting partly up or in frog legs; the pose line said none of it.
+        val base = defaultRestingSnapshot()
+        val sel = BlossomTalkEngine.selectContextForMessage("What position are you in?", base)
+        assertTrue(sel.includePose)
+        assertTrue(base.toContextBlock(sel).contains("Pose: body=lying on back,"))
+        assertTrue(base.copy(allFours = true, toesTucked = true).toContextBlock(sel)
+            .contains("body=on all fours (hands and knees, toes tucked)"))
+        assertTrue(base.copy(sitUp = 1f).toContextBlock(sel).contains("body=lying back, sitting partly up"))
+        assertTrue(base.copy(frogLegs = 1f).toContextBlock(sel).contains("legs in frog-leg position"))
+        assertFalse(base.copy(allFours = true, frogLegs = 1f).toContextBlock(sel).contains("frog-leg"))
+        assertTrue(BlossomTalkEngine.selectContextForMessage("Are you on all fours?", base).includePose)
+        assertTrue(BlossomTalkEngine.selectContextForMessage("Can you sit up?", base).includePose)
+
+        val session = BlossomViewportSessionState()
+        session.allFoursMode = true
+        session.toesTucked = true
+        session.sitUp = 1f
+        val snap = session.captureBodyContextSnapshot(nowMs = 1_000L)
+        assertTrue(snap.allFours && snap.toesTucked)
+        assertEquals("sitting up does not apply on all fours", 0f, snap.sitUp, 0f)
+    }
+
     // --- Helpers ---
 
     private fun defaultRestingSnapshot(): BlossomBodyContextSnapshot = BlossomBodyContextSnapshot(

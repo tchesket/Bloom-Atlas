@@ -25,6 +25,8 @@ data class UserPreferencesState(
     val showExtraBetaOptions: Boolean = false,
     val showAdvancedRenderingOptions: Boolean = false,
     val talkToBlossomAlphaEnabled: Boolean = false,
+    val freeMovementAlphaEnabled: Boolean = false,
+    val poseByDraggingEnabled: Boolean = true,
     val talkToBlossomVoiceEnabled: Boolean = true,
     val talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI
 )
@@ -39,6 +41,8 @@ class PreferencesRepository(private val context: Context) {
         val SHOW_EXTRA_BETA_OPTIONS = booleanPreferencesKey("show_extra_beta_options")
         val SHOW_ADVANCED_RENDERING_OPTIONS = booleanPreferencesKey("show_advanced_rendering_options")
         val TALK_TO_BLOSSOM_ALPHA_ENABLED = booleanPreferencesKey("talk_to_blossom_alpha_enabled")
+        val FREE_MOVEMENT_ALPHA_ENABLED = booleanPreferencesKey("free_movement_alpha_enabled")
+        val POSE_BY_DRAGGING_ENABLED = booleanPreferencesKey("pose_by_dragging_enabled")
         val TALK_TO_BLOSSOM_VOICE_ENABLED = booleanPreferencesKey("talk_to_blossom_voice_enabled")
         val TALK_LLM_PROVIDER = stringPreferencesKey("talk_to_blossom_llm_provider")
     }
@@ -55,6 +59,8 @@ class PreferencesRepository(private val context: Context) {
         val showExtraBetaOptions = prefs[Keys.SHOW_EXTRA_BETA_OPTIONS] ?: false
         val showAdvancedRenderingOptions = prefs[Keys.SHOW_ADVANCED_RENDERING_OPTIONS] ?: false
         val talkToBlossomAlphaEnabled = prefs[Keys.TALK_TO_BLOSSOM_ALPHA_ENABLED] ?: false
+        val freeMovementAlphaEnabled = prefs[Keys.FREE_MOVEMENT_ALPHA_ENABLED] ?: false
+        val poseByDraggingEnabled = prefs[Keys.POSE_BY_DRAGGING_ENABLED] ?: true
         val talkToBlossomVoiceEnabled = prefs[Keys.TALK_TO_BLOSSOM_VOICE_ENABLED] ?: true
         val talkLlmProvider = BlossomLlmProvider.fromWireName(prefs[Keys.TALK_LLM_PROVIDER])
         UserPreferencesState(
@@ -65,6 +71,8 @@ class PreferencesRepository(private val context: Context) {
             showExtraBetaOptions = showExtraBetaOptions,
             showAdvancedRenderingOptions = showAdvancedRenderingOptions,
             talkToBlossomAlphaEnabled = talkToBlossomAlphaEnabled,
+            freeMovementAlphaEnabled = freeMovementAlphaEnabled,
+            poseByDraggingEnabled = poseByDraggingEnabled,
             talkToBlossomVoiceEnabled = talkToBlossomVoiceEnabled,
             talkLlmProvider = talkLlmProvider
         )
@@ -115,6 +123,18 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setTalkToBlossomAlphaEnabled(enabled: Boolean) {
         context.bloomDataStore.edit { prefs ->
             prefs[Keys.TALK_TO_BLOSSOM_ALPHA_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setFreeMovementAlphaEnabled(enabled: Boolean) {
+        context.bloomDataStore.edit { prefs ->
+            prefs[Keys.FREE_MOVEMENT_ALPHA_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setPoseByDraggingEnabled(enabled: Boolean) {
+        context.bloomDataStore.edit { prefs ->
+            prefs[Keys.POSE_BY_DRAGGING_ENABLED] = enabled
         }
     }
 

@@ -42,8 +42,14 @@ class BlossomExperimentalVulvaTest {
         // The renderer's own default stays the shipped vulva; the app session turns the realism on.
         assertEquals(VulvaRealism(), VulvaDeformationState().vulvaRealism)
         assertEquals(0, VulvaRealism().enabledCount)
-        assertEquals(26, VulvaRealism.ALL.enabledCount)
-        assertEquals(VulvaRealism.ALL.copy(smoothInnerLabia = false, organicVestibule = false), VulvaRealism.DEFAULT)
+        assertEquals(29, VulvaRealism.ALL.enabledCount)
+        assertEquals(
+            VulvaRealism.ALL.copy(
+                smoothInnerLabia = false, organicVestibule = false, onBackExamAngle = false,
+                onBackAllFoursPlacement = false
+            ),
+            VulvaRealism.DEFAULT
+        )
         val session = BlossomViewportSessionState()
         assertEquals(VulvaRealism.DEFAULT, session.vulvaRealism)
         session.vulvaRealism = VulvaRealism.ALL
@@ -183,8 +189,9 @@ class BlossomExperimentalVulvaTest {
         // hood, tissue texture and anus detail went in, re-recorded for the deeper anus and the canal's softer opening shadow,
         // and again for the shut slit opening, the shallower vestibule and the stronger rub, and for the seamless inner-labia
         // roots and the larger opening, for the longer outer fade of the finger pull, and for the six-switch anatomical
-        // refinement pass, and for the puffier outer labia on her back; re-record only for an intended change.
-        val recorded = doubleArrayOf(267987.28062853863, 280284.09664321353, 270696.7023744914, 267961.78850001405, 272080.4247913799, 270415.2250171905)
+        // refinement pass, and for the puffier outer labia on her back, and for the cleft's shadow ending where the cheeks meet;
+        // re-record only for an intended change.
+        val recorded = doubleArrayOf(268499.292428716, 280795.00275609305, 271208.54477100394, 268473.79839147185, 272592.4365915572, 270925.8964652498)
         characterisationStates(hoodWith(VulvaRealism.ALL)).forEachIndexed { k, st ->
             val got = meshFingerprint(scene, st)
             assertEquals(
@@ -1338,6 +1345,21 @@ class BlossomExperimentalVulvaTest {
         }
         assertTrue("basal glans AO tapers ($baseAo < $tipAo)", baseAo < tipAo)
         assertTrue("basal glans wetness tapers ($baseWet < $tipWet)", baseWet < tipWet)
+    }
+
+    @Test
+    fun theOnBackExamAngleTurnsTheSkinAndTheCanalInTheVertexShader() {
+        val vs = VulvaGlTextureView.VERTEX_SHADER
+        assertTrue(vs.contains("void tiltOnBack(inout vec3 p, inout vec3 n)"))
+        assertTrue(vs.contains("if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);"))
+        // After the all-fours warp (which is off on her back), before the world transform.
+        assertTrue(vs.indexOf("tiltOnBack(pos, nrm);") > vs.indexOf("alignPelvis(pos, nrm);"))
+        assertTrue(vs.indexOf("tiltOnBack(pos, nrm);") < vs.indexOf("vec4 worldPos = uModel * vec4(pos, 1.0);"))
+        // The light rig turns with the skin by the angle each vertex turned, so the turned vulva keeps its shading.
+        assertTrue(vs.indexOf("vTiltA = 0.0;") in 0 until vs.indexOf("tiltOnBack(pos, nrm);"))
+        val fs = VulvaGlTextureView.FRAGMENT_SHADER
+        assertTrue(fs.contains("varying float vTiltA;"))
+        for (light in listOf("Lkey", "Lfill", "Lrim")) assertTrue(light, fs.contains("$light.yz = tiltR * $light.yz;"))
     }
 
     @Test

@@ -15,7 +15,9 @@ internal fun frameBlossomFullBody(
     base: VulvaCamera3D,
     aspect: Float,
     hasSidePanel: Boolean,
-    hasBottomOverlay: Boolean
+    hasBottomOverlay: Boolean,
+    /** How far she sits up ([SitUpBend.angle]): her head and arms are framed where the bend draws them. */
+    sitUpAngle: Float = 0f
 ): VulvaCamera3D {
     val yaw = Math.toRadians(base.yawDeg.toDouble())
     val pitch = Math.toRadians(base.pitchDeg.toDouble())
@@ -38,7 +40,12 @@ internal fun frameBlossomFullBody(
     var l = 0f
     var t = 0f
     var b = 0f
-    fun include(x: Float, y: Float, z: Float, radius: Float) {
+    val bent = FloatArray(3)
+    fun include(x0: Float, y0: Float, z0: Float, radius: Float) {
+        SitUpBend.bend(x0, y0, z0, sitUpAngle, bent)
+        val x = bent[0]
+        val y = bent[1]
+        val z = bent[2]
         val lateral = (x - base.targetX) * cy - (z - base.targetZ) * sy
         val forward = (x - base.targetX) * sy + (z - base.targetZ) * cy
         val height = (y - base.targetY) * cp - forward * sp

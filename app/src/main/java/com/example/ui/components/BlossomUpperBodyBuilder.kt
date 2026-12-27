@@ -295,6 +295,8 @@ internal object BlossomUpperBodyBuilder {
     const val FINGER_COLS = 24
     const val FINGER_ROWS = 36
     const val NAIL_COLS = 10
+    /** Her fingernails come first in the nails mesh, her toenails after them. */
+    val FINGERNAIL_VERTS: Int by lazy { BLOSSOM_FINGER_SPECS.size * 2 * NAIL_COLS * NAIL_ROWS }
     const val NAIL_ROWS = 8
 
     // Precomputed finger cross-section trig & squircle tables (bit-identical to per-vertex evaluation)
@@ -1551,7 +1553,7 @@ internal object BlossomUpperBodyBuilder {
         val fingerSpecs = BLOSSOM_FINGER_SPECS
         val toeSpecs = BlossomSdfBodyBuilder.BLOSSOM_TOE_SPECS
         val totalNails = (fingerSpecs.size + toeSpecs.size) * 2
-        val toeNailStartVert = fingerSpecs.size * 2 * vertsPerNail
+        val toeNailStartVert = FINGERNAIL_VERTS
 
         val mesh = DynamicGlMesh(vertsPerNail * totalNails, trisPerNail * totalNails)
         val indices = ShortArray(trisPerNail * totalNails)
@@ -1985,7 +1987,10 @@ internal object BlossomUpperBodyBuilder {
             val nySizeTerm = 0.006f + 0.014f * sizeNorm
             val pzShiftCoeff = medialGather * 0.06f - abs(sx) * 0.025f
             val supineLatBase = side * (0.006f + 0.076f * effSupineLatMob)
-            val lowerGravBase = -(0.018f + 0.026f * sizeNorm)
+            // The lower pole's drag along her body: toward her feet on her back (the table's slope), but toward her
+            // head on all fours, where her chest is lower than her hips and gravity runs a little up her body
+            // (ALL_FOURS_UP has y = -0.233) while the breasts hang to the table.
+            val lowerGravBase = if (allFours) 0.010f + 0.024f * sizeNorm else -(0.018f + 0.026f * sizeNorm)
             val upperSlopeGain = 0.08f + 0.05f * effSupineLatMob
             val medialSupineGain = 0.14f * effSupineLatMob * (1f - armSqueeze)
             val lowerPlushGain = 0.04f + 0.07f * sizeNorm

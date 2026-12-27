@@ -6,9 +6,13 @@ import com.example.ui.components.BlossomCameraProjector
 import com.example.ui.components.BlossomSdfBodyBuilder
 import com.example.ui.components.BlossomTouchHitResolver
 import com.example.ui.components.BlossomUpperBodyBuilder
+import com.example.ui.components.FreeLegPose
+import com.example.ui.components.FreePosition
 import com.example.ui.components.TouchTargetZone
+import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaCamera3D
 import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.VulvaRealism
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -160,6 +164,34 @@ class BlossomTouchHitResolverTest {
             "Front view touch right of anus must NOT resolve to glute zone (got $rightPerianalZone)",
             rightPerianalZone != TouchTargetZone.LEFT_GLUTE && rightPerianalZone != TouchTargetZone.RIGHT_GLUTE
         )
+    }
+
+    @Test
+    fun lyingOnHerSideATapFollowsHerHeadDownToTheGround() {
+        // A free pose on her side: her neck lets her head down ([FreeNeck]), so her face is no longer in line with her.
+        val deform = APP_DEFAULTS.copy(
+            vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true, freePose = true), allFoursMode = true,
+            betaV84CraniofacialSdf = true, freeLegPose = FreePosition.ON_SIDE.start()
+        )
+        VulvaAnatomySceneMesh().update(deform, includeLithotomyBody = true)
+        val neck = FreeLegPose.of(deform)!!.neck!!
+        val cam = VulvaCamera3D(yawDeg = 0f, pitchDeg = 4f, zoom = 0.37f, targetY = 5.9f, targetZ = -0.60f)
+        val projector = BlossomCameraProjector(cam, aspect)
+        /** A tap on a point of her head given where it is in line with her. */
+        fun tap(x: Float, y: Float, z: Float): Offset {
+            val q = FloatArray(3)
+            neck.draw(x, y, z, 0f, q)
+            return projector.projectUnclamped(q[0], q[1], q[2])!!.toOffset()
+        }
+        val y = BlossomUpperBodyBuilder.HEAD_CENTER_Y
+        val z = BlossomUpperBodyBuilder.HEAD_CENTER_Z + 0.48f
+        for ((x, dy) in listOf(0f to 0f, -0.55f to 0f, 0.55f to 0f, 0f to 0.7f, -0.35f to 0.5f, 0.35f to 0.5f)) {
+            val hit = BlossomTouchHitResolver.resolveTouchZone(tap(x, y + dy, z), cam, aspect, deform, showFullBody = true)
+            assertEquals("a tap on her face at ($x, $dy)", TouchTargetZone.HEAD, hit.zone)
+        }
+        val chin = BlossomUpperBodyBuilder.transformHeadPoint(0f, -0.54f, 0.60f, 0f)
+        for (x in floatArrayOf(-0.25f, 0f, 0.25f))
+            assertTrue("a tap on her chin at $x", BlossomTouchHitResolver.evaluateLowerMouthChinHit(tap(x, chin[1], chin[2]), projector, deform))
     }
 
     private fun resolve(pt: Offset, cam: VulvaCamera3D): TouchTargetZone =

@@ -69,8 +69,33 @@ internal data class TouchHitResult(
     val vulvaFrame: ProjectedVulvaFrame? = null,
     val isLowerMouthChin: Boolean = false,
     val isLowerLegFoot: Boolean = false,
-    val legExtendScreenDir: Offset = Offset(0f, 1f)
+    val legExtendScreenDir: Offset = Offset(0f, 1f),
+    /**
+     * For a breast: where one unit of its drag offset moves it on screen (x then y offset, each a screen x, y pair),
+     * so a drag can be turned into the offset that follows the finger from any camera.
+     */
+    val breastDragAxes: FloatArray? = null
 )
+
+/**
+ * Turns a screen drag on a breast into its drag offset (x, y) from the screen directions its offset axes take
+ * ([TouchHitResult.breastDragAxes]). The drag is split along those directions at the usual [gain]; an axis seen nearly
+ * end-on (it runs into the screen) takes none of it, so a drag the breast cannot follow moves it nowhere instead of
+ * sideways. With both axes seen square on this is the plain screen x/y mapping.
+ */
+internal fun breastDragDelta(axes: FloatArray, rawDx: Float, rawDy: Float, gain: Float): Offset {
+    val lx = hypot(axes[0], axes[1])
+    val ly = hypot(axes[2], axes[3])
+    val longest = maxOf(lx, ly)
+    if (longest < 1e-6f) return Offset.Zero
+    fun visible(len: Float): Float {
+        val t = ((len / longest - 0.15f) / 0.30f).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+    val du = if (lx > 1e-6f) (rawDx * axes[0] + rawDy * axes[1]) / lx * visible(lx) else 0f
+    val dv = if (ly > 1e-6f) (rawDx * axes[2] + rawDy * axes[3]) / ly * visible(ly) else 0f
+    return Offset(du * gain, dv * gain)
+}
 
 internal data class ProjectedScreenPoint(
     val x: Float,
@@ -89,7 +114,9 @@ internal class BlossomCameraProjector(
     cam: VulvaCamera3D,
     aspect: Float,
     private val supportLevel: Float = 0f,
-    private val toesTucked: Boolean = false
+    private val toesTucked: Boolean = false,
+    /** How far she sits up on her back ([SitUpBend.angle]): points are bent with her before they are projected. */
+    private val sitUpAngle: Float = 0f
 ) {
     private val safeAspect = aspect.coerceAtLeast(0.1f)
     private val fov = cam.fovDeg.coerceIn(VulvaGlTextureView.MIN_FOV_DEG, VulvaGlTextureView.MAX_FOV_DEG)
@@ -120,7 +147,27 @@ internal class BlossomCameraProjector(
         val sinPitch = sin(pitchRad)
         val sinYaw = sin(yawRad)
         val cosYaw = cos(yawRad)
-        if (cam.allFours) {
+        val g = cam.ground
+        if (cam.allFours && g != null && !g.isAllFours) {
+            // Another ground ([Ground]): as the renderer's camera.
+            eyeX = cam.targetX - radius * cosPitch * (sinYaw * g.sideX + cosYaw * g.fwdX) + radius * sinPitch * g.upX
+            eyeY = cam.targetY - radius * cosPitch * (sinYaw * g.sideY + cosYaw * g.fwdY) + radius * sinPitch * g.upY
+            eyeZ = cam.targetZ - radius * cosPitch * (sinYaw * g.sideZ + cosYaw * g.fwdZ) + radius * sinPitch * g.upZ
+            val fx = cam.targetX - eyeX
+            val fy = cam.targetY - eyeY
+            val fz = cam.targetZ - eyeZ
+            val fLen = sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
+            fwdX = fx / fLen
+            fwdY = fy / fLen
+            fwdZ = fz / fLen
+            val rx = fwdY * g.upZ - fwdZ * g.upY
+            val ry = fwdZ * g.upX - fwdX * g.upZ
+            val rz = fwdX * g.upY - fwdY * g.upX
+            val rLen = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-6f)
+            rightX = rx / rLen
+            rightY = ry / rLen
+            rightZ = rz / rLen
+        } else if (cam.allFours) {
             val upWy = BlossomBodyBuilder.ALL_FOURS_UP_Y
             val upWz = BlossomBodyBuilder.ALL_FOURS_UP_Z
             val fwdWy = BlossomBodyBuilder.ALL_FOURS_FWD_Y
@@ -178,14 +225,19 @@ internal class BlossomCameraProjector(
      * Returns `null` if the point lies behind or on the camera near plane.
      */
     /** [headRigid] is 1 for points on her skull or face, which lift with her head as one piece on all fours. */
+    private val sitUpScratch = FloatArray(3)
+
     fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f): ProjectedScreenPoint? {
         val dx = wx - eyeX
         val support = if (supportLevel != 0f || toesTucked) {
             val p = BlossomArmIkRig.Vec3(wx, wy, wz)
             AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel, headRigid)
         } else null
-        val dy = (support?.y ?: wy) - eyeY
-        val dz = (support?.z ?: wz) - eyeZ
+        // Sitting up, the renderer draws everything above her hips bent up with her ([SitUpBend]).
+        val bent = sitUpAngle > 0f && support == null && wy > SitUpBend.Y0
+        if (bent) SitUpBend.bend(wx, wy, wz, sitUpAngle, sitUpScratch)
+        val dy = (if (bent) sitUpScratch[1] else support?.y ?: wy) - eyeY
+        val dz = (if (bent) sitUpScratch[2] else support?.z ?: wz) - eyeZ
 
         val depth = dx * fwdX + dy * fwdY + dz * fwdZ
         if (depth <= 0.12f) return null
@@ -225,7 +277,7 @@ internal object BlossomTouchHitResolver {
      */
     internal fun posedProjector(cam: VulvaCamera3D, aspect: Float, deform: VulvaDeformationState) =
         BlossomCameraProjector(cam, aspect, if (deform.allFoursMode) deform.supportLevel else 0f,
-            deform.allFoursMode && deform.toesTucked)
+            deform.allFoursMode && deform.toesTucked, SitUpBend.angle(deform))
 
     /**
      * When a touch lands on the butt plug's flared base, the screen-normalized displacement of the base over the
@@ -300,7 +352,9 @@ internal object BlossomTouchHitResolver {
             vulvaHitDistSq = uHit * uHit + vHit * vHit
             // In side views both projected axes can become parallel. Bound the
             // hit area so the resulting strip cannot capture distant feet or arms.
-            val withinBounds = !deform.allFoursMode || relX*relX + relY*relY <=
+            // (The all-fours placement on her back turns the vulva the same way.)
+            val withinBounds = !(deform.allFoursMode || OnBackTilt.allFoursPlacement(deform)) ||
+                relX*relX + relY*relY <=
                 vulvaFrame.hitRx*vulvaFrame.hitRx + vulvaFrame.hitRy*vulvaFrame.hitRy
             if (withinBounds && vulvaHitDistSq <= 1.0f) {
                 vulvaHitCandidate = TouchHitResult(
@@ -317,9 +371,24 @@ internal object BlossomTouchHitResolver {
 
         if (deform.allFoursMode && vulvaHitCandidate == null) {
             fun armDistance(side: Float): Float {
-                val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel)
-                fun segment(a: BlossomArmIkRig.Vec3, b: BlossomArmIkRig.Vec3, radius: Float) =
-                    evaluateProjectedSegmentDist(rawScreenNorm, projector, a.x, a.y, a.z, b.x, b.y, b.z, radius, radius)
+                val free = FreeLegPose.of(deform)
+                val back = free?.back
+                // The same solution her arms are drawn with: planted, or a free pose's free arm.
+                val arm = BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = deform.supportLevel, back = back,
+                    free = free?.arm(side), legs = if (free?.arm(side) != null) BlossomLegIkRig.freePoseLegs(deform) else null,
+                    ground = free?.ground ?: Ground.ALL_FOURS, offAllFours = free != null && free.position != FreePosition.ALL_FOURS)
+                // A free pose's lower back tips her whole body about her shoulders: her arms are drawn tipped.
+                val tipped = FloatArray(3)
+                fun drawn(v: BlossomArmIkRig.Vec3): BlossomArmIkRig.Vec3 {
+                    if (back == null) return v
+                    back.tip(v.x, v.y, v.z, tipped)
+                    return BlossomArmIkRig.Vec3(tipped[0], tipped[1], tipped[2])
+                }
+                fun segment(a0: BlossomArmIkRig.Vec3, b0: BlossomArmIkRig.Vec3, radius: Float): Float {
+                    val a = drawn(a0)
+                    val b = drawn(b0)
+                    return evaluateProjectedSegmentDist(rawScreenNorm, projector, a.x, a.y, a.z, b.x, b.y, b.z, radius, radius)
+                }
                 return minOf(
                     segment(arm.shoulder, arm.elbow, 0.32f),
                     segment(arm.elbow, arm.wrist, 0.24f),
@@ -336,9 +405,9 @@ internal object BlossomTouchHitResolver {
         // Evaluate posed hands early so an actively raised hand resting on the breast, mouth, or outer vulva
         // rim can still be grabbed and dragged back to rest or to another predefined pose without breaking
         // inner-vulva touch priority. Disabled in All Fours because hands bear weight on the table.
-        val leftHandPosed = !deform.allFoursMode && (deform.leftArmPose != BlossomArmPose.REST && deform.leftArmProgress > 0.15f ||
+        val leftHandPosed = !deform.allFoursMode && ((deform.backArm(-1f)?.share ?: 0f) > 0.15f || deform.leftArmPose != BlossomArmPose.REST && deform.leftArmProgress > 0.15f ||
             (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f))
-        val rightHandPosed = !deform.allFoursMode && (deform.rightArmPose != BlossomArmPose.REST && deform.rightArmProgress > 0.15f ||
+        val rightHandPosed = !deform.allFoursMode && ((deform.backArm(1f)?.share ?: 0f) > 0.15f || deform.rightArmPose != BlossomArmPose.REST && deform.rightArmProgress > 0.15f ||
             (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f))
 
         // Inner vulva always wins over hands so spreading/touching labia never misfires.
@@ -403,17 +472,24 @@ internal object BlossomTouchHitResolver {
             worldRadius = worldBreastR
         )
         if (leftBreastDist <= 1.0f || rightBreastDist <= 1.0f) {
-            val zone = if (leftBreastDist <= rightBreastDist) {
-                TouchTargetZone.LEFT_BREAST
-            } else {
-                TouchTargetZone.RIGHT_BREAST
-            }
-            return TouchHitResult(zone = zone)
+            val isLeft = leftBreastDist <= rightBreastDist
+            val zone = if (isLeft) TouchTargetZone.LEFT_BREAST else TouchTargetZone.RIGHT_BREAST
+            // Where a unit of each drag offset moves this breast on screen (it moves 0.22 across and 0.20 along her body).
+            val bx = if (isLeft) -(BlossomUpperBodyBuilder.BREAST_CENTER_AX + supineShiftX) + deform.leftBreastX * 0.22f
+                else (BlossomUpperBodyBuilder.BREAST_CENTER_AX + supineShiftX) + deform.rightBreastX * 0.22f
+            val by = BlossomUpperBodyBuilder.BREAST_CENTER_Y + (if (isLeft) deform.leftBreastY else deform.rightBreastY) * 0.20f
+            val p0 = projector.projectUnclamped(bx, by, breastZ)
+            val px = projector.projectUnclamped(bx + 0.22f, by, breastZ)
+            val py = projector.projectUnclamped(bx, by + 0.20f, breastZ)
+            val axes = if (p0 != null && px != null && py != null) {
+                floatArrayOf(px.x - p0.x, px.y - p0.y, py.x - p0.x, py.y - p0.y)
+            } else null
+            return TouchHitResult(zone = zone, breastDragAxes = axes)
         }
 
         // 3. PRIORITY 3 — Snug 3D-Projected Head & Face Ellipse (allows persistent side-to-side face turning,
         //    plus press-and-hold lower mouth/chin drag to smoothly pull her mouth open or shut!)
-        val headDist = evaluateHeadEllipseDist(rawScreenNorm, projector)
+        val headDist = evaluateHeadEllipseDist(rawScreenNorm, projector, deform)
         if (headDist <= 1.0f) {
             val isMouthChin = evaluateLowerMouthChinHit(rawScreenNorm, projector, deform)
             return TouchHitResult(zone = TouchTargetZone.HEAD, isLowerMouthChin = isMouthChin)
@@ -429,7 +505,8 @@ internal object BlossomTouchHitResolver {
             deform.leftLegExtend.coerceIn(0f, 1f) > 1e-4f ||
             deform.rightLegExtend.coerceIn(0f, 1f) > 1e-4f ||
             kotlin.math.abs(deform.leftKneeShift) > 1e-4f ||
-            kotlin.math.abs(deform.rightKneeShift) > 1e-4f
+            kotlin.math.abs(deform.rightKneeShift) > 1e-4f ||
+            (!deform.allFoursMode && deform.frogLegs > 1e-4f)
         val sharedPairSol = if (useLegIk) {
             BlossomLegIkRig.solveLegPairIk(
                 leftSpread = deform.leftLegSpread,
@@ -445,7 +522,9 @@ internal object BlossomTouchHitResolver {
                 leftExtend = deform.leftLegExtend,
                 rightExtend = deform.rightLegExtend,
                 toesTucked = deform.toesTucked,
-                allFoursMode = deform.allFoursMode
+                allFoursMode = deform.allFoursMode,
+                frog = if (deform.allFoursMode) 0f else deform.frogLegs,
+                freePose = FreeLegPose.of(deform)
             )
         } else null
         val leftLegHit = evaluateLegCapsuleHit(rawScreenNorm, projector, side = -1f, deform = deform, sharedPairSol = sharedPairSol)
@@ -538,9 +617,11 @@ internal object BlossomTouchHitResolver {
     ): ProjectedVulvaFrame? {
         val leftHalfW = 0.44f + deform.leftOuter.coerceIn(0f, 1f) * 0.16f
         val rightHalfW = 0.44f + deform.rightOuter.coerceIn(0f, 1f) * 0.16f
-        fun project(x: Float, y: Float, z: Float) = if (deform.allFoursMode) {
-            projector.projectUnclamped(AllFoursPelvis.surface(x, y, z, deform.leftLegSpread, deform.rightLegSpread))
-        } else projector.projectUnclamped(x, y, z)
+        fun project(x: Float, y: Float, z: Float) = when {
+            deform.allFoursMode -> projector.projectUnclamped(PelvisJoint.allFoursSurface(deform, x, y, z))
+            OnBackTilt.active(deform) -> projector.projectUnclamped(OnBackTilt.surface(deform, x, y, z))
+            else -> projector.projectUnclamped(x, y, z)
+        }
         val centerP = project(0f, 0.04f, 0.12f) ?: return null
         val leftP = project(-leftHalfW, 0.02f, 0.14f) ?: return null
         val rightP = project(rightHalfW, 0.02f, 0.14f) ?: return null
@@ -592,13 +673,13 @@ internal object BlossomTouchHitResolver {
 
     private fun evaluateHeadEllipseDist(
         touch: Offset,
-        projector: BlossomCameraProjector
+        projector: BlossomCameraProjector,
+        deform: VulvaDeformationState
     ): Float {
-        val p = projector.projectUnclamped(
-            0f,
-            BlossomUpperBodyBuilder.HEAD_CENTER_Y - 0.04f,
-            BlossomUpperBodyBuilder.HEAD_CENTER_Z + 0.48f
-        ) ?: return Float.POSITIVE_INFINITY
+        val c = floatArrayOf(0f, BlossomUpperBodyBuilder.HEAD_CENTER_Y - 0.04f, BlossomUpperBodyBuilder.HEAD_CENTER_Z + 0.48f)
+        // A free pose lying down lets her head down onto the ground ([FreeNeck]).
+        FreeLegPose.of(deform)?.neck?.draw(c[0], c[1], c[2], 0f, c)
+        val p = projector.projectUnclamped(c[0], c[1], c[2]) ?: return Float.POSITIVE_INFINITY
         if (p.x !in -0.25f..1.25f || p.y !in -0.25f..1.25f) return Float.POSITIVE_INFINITY
         val rx = (projector.projectRadiusX(0.76f, p.depth) + 0.010f).coerceIn(0.032f, 0.34f)
         val ry = (projector.projectRadiusY(0.94f, p.depth) + 0.010f).coerceIn(0.038f, 0.42f)
@@ -624,6 +705,8 @@ internal object BlossomTouchHitResolver {
             headPitch = deform.headPitch,
             headRollOffset = deform.headRollOffset
         )
+        // A free pose lying down lets her head down onto the ground ([FreeNeck]).
+        FreeLegPose.of(deform)?.neck?.draw(mouthChinWorld[0], mouthChinWorld[1], mouthChinWorld[2], 0f, mouthChinWorld)
         val p = projector.projectUnclamped(mouthChinWorld[0], mouthChinWorld[1], mouthChinWorld[2], headRigid = 1f) ?: return false
         if (p.x !in -0.15f..1.15f || p.y !in -0.15f..1.15f) return false
         val rx = (projector.projectRadiusX(0.32f, p.depth) + 0.018f).coerceIn(0.030f, 0.24f)
@@ -684,7 +767,9 @@ internal object BlossomTouchHitResolver {
             useUpperThighPivot = deform.betaRealismUpperThighPivot,
             useFullFrontThigh = deform.betaRealismFullFrontThigh,
             leftExtend = if (isLeft) extLo else deform.leftLegExtend,
-            rightExtend = if (isLeft) deform.rightLegExtend else extLo
+            rightExtend = if (isLeft) deform.rightLegExtend else extLo,
+            frog = if (deform.allFoursMode) 0f else deform.frogLegs,
+                freePose = FreeLegPose.of(deform)
         )
         val pairHi = BlossomLegIkRig.solveLegPairIk(
             leftSpread = deform.leftLegSpread,
@@ -694,7 +779,9 @@ internal object BlossomTouchHitResolver {
             useUpperThighPivot = deform.betaRealismUpperThighPivot,
             useFullFrontThigh = deform.betaRealismFullFrontThigh,
             leftExtend = if (isLeft) extHi else deform.leftLegExtend,
-            rightExtend = if (isLeft) deform.rightLegExtend else extHi
+            rightExtend = if (isLeft) deform.rightLegExtend else extHi,
+            frog = if (deform.allFoursMode) 0f else deform.frogLegs,
+                freePose = FreeLegPose.of(deform)
         )
         val solLo = if (isLeft) pairLo.left else pairLo.right
         val solHi = if (isLeft) pairHi.left else pairHi.right
@@ -726,17 +813,24 @@ internal object BlossomTouchHitResolver {
 
         if (sharedPairSol != null) {
             val sol = if (isLeft) sharedPairSol.left else sharedPairSol.right
+            // A free pose's lower back turns her legs with her pelvis ([FreeBack.pelvis]): the capsules as drawn.
+            val back = sol.free?.back
+            fun drawn(x: Float, y: Float, z: Float): FloatArray =
+                FloatArray(3).also { if (back == null) { it[0] = x; it[1] = y; it[2] = z } else back.pelvis(x, y, z, it) }
             // Start upper thigh slightly distal to hip so vulva & iliac basin stay cleanly isolated
-            tsX = sol.hip.x + (sol.knee.x - sol.hip.x) * 0.26f
-            tsY = sol.hip.y + (sol.knee.y - sol.hip.y) * 0.26f
-            tsZ = sol.hip.z + (sol.knee.z - sol.hip.z) * 0.26f
-            knX = sol.knee.x; knY = sol.knee.y; knZ = sol.knee.z
-            anX = sol.ankle.x; anY = sol.ankle.y; anZ = sol.ankle.z
+            val ts = drawn(sol.hip.x + (sol.knee.x - sol.hip.x) * 0.26f, sol.hip.y + (sol.knee.y - sol.hip.y) * 0.26f,
+                sol.hip.z + (sol.knee.z - sol.hip.z) * 0.26f)
+            tsX = ts[0]; tsY = ts[1]; tsZ = ts[2]
+            val kn = drawn(sol.knee.x, sol.knee.y, sol.knee.z)
+            knX = kn[0]; knY = kn[1]; knZ = kn[2]
+            val an = drawn(sol.ankle.x, sol.ankle.y, sol.ankle.z)
+            anX = an[0]; anY = an[1]; anZ = an[2]
             val reach = if (sol.toesTucked) 1.08f else if (deform.allFoursMode) 1.24f else 0.72f
             val roll = if (sol.toesTucked) 0.38f else 0f
-            toX = sol.poseFoot.origin.x + sol.poseFoot.axisY.x * reach + sol.poseFoot.axisZ.x * roll
-            toY = sol.poseFoot.origin.y + sol.poseFoot.axisY.y * reach + sol.poseFoot.axisZ.y * roll
-            toZ = sol.poseFoot.origin.z + sol.poseFoot.axisY.z * reach + sol.poseFoot.axisZ.z * roll
+            val to = drawn(sol.poseFoot.origin.x + sol.poseFoot.axisY.x * reach + sol.poseFoot.axisZ.x * roll,
+                sol.poseFoot.origin.y + sol.poseFoot.axisY.y * reach + sol.poseFoot.axisZ.y * roll,
+                sol.poseFoot.origin.z + sol.poseFoot.axisY.z * reach + sol.poseFoot.axisZ.z * roll)
+            toX = to[0]; toY = to[1]; toZ = to[2]
             extendScreenDir = if (deform.allFoursMode) {
                 val knee = projector.projectUnclamped(knX, knY, knZ)
                 val ankle = projector.projectUnclamped(anX, anY, anZ)

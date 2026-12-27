@@ -17,6 +17,8 @@ import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaCamera3D
 import com.example.ui.components.VulvaDeformationState
+import com.example.ui.components.breastDragDelta
+import com.example.ui.components.BlossomUpperBodyBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -205,17 +207,76 @@ class BlossomAllFoursTest {
         // slope across the waist at the spine and on both sides of it. The
         // lumbar sway bends every section evenly by about 0.02 at this step;
         // a kink sharper than about 14 degrees still fails.
-        for (offset in listOf(0f, 0.5f, 0.8f)) {
-            val heights = (0..11).map { step ->
-                val depth = -3.4f + 0.2f*step
-                points.asSequence()
-                    .filter { abs(abs(it.x)-offset) < 0.10f && abs(it.depth-depth) < 0.08f }
-                    .maxOf { it.height }
+        // The back's profile at a set distance from the spine, sliced from the posed surface itself: at each depth,
+        // the highest point where the plane x = const crosses a posed triangle. (The highest vertex in a strip jumps
+        // between mesh rows whenever the waist changes width, which reads as a ridge that is not on the surface.)
+        val posed = listOf(scene.blossomBodyMesh, scene.blossomVulvaPatchMesh).map { mesh ->
+            val v = mesh.vertexBuffer
+            val q = FloatArray(mesh.vertexCount * 3)
+            for (i in 0 until mesh.vertexCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                val p = AllFoursPelvis.surface(v[k], v[k+1], v[k+2])
+                q[i*3] = p[0]; q[i*3+1] = -c*p[1]+s*p[2]; q[i*3+2] = -s*p[1]-c*p[2]
             }
+            mesh to q
+        }
+        fun backHeight(x: Float, depth: Float): Float {
+            var best = Float.NEGATIVE_INFINITY
+            for ((mesh, q) in posed) {
+                val ints = mesh.intIndexBuffer
+                fun index(j: Int) = if (mesh.usesIntIndices) ints!!.get(j) else mesh.indexBuffer.get(j).toInt() and 0xFFFF
+                var t = 0
+                while (t + 2 < mesh.indexCount) {
+                    val ids = intArrayOf(index(t), index(t+1), index(t+2))
+                    t += 3
+                    var n = 0
+                    var d0 = 0f; var h0 = 0f; var d1 = 0f; var h1 = 0f
+                    for (e in 0 until 3) {
+                        val a = ids[e]; val b = ids[(e+1)%3]
+                        val xa = q[a*3]; val xb = q[b*3]
+                        if ((xa - x)*(xb - x) < 0f) {
+                            val u = (x - xa)/(xb - xa)
+                            val d = q[a*3+1] + u*(q[b*3+1] - q[a*3+1])
+                            val h = q[a*3+2] + u*(q[b*3+2] - q[a*3+2])
+                            if (n == 0) { d0 = d; h0 = h } else { d1 = d; h1 = h }
+                            n++
+                        }
+                    }
+                    if (n == 2 && d1 != d0 && depth >= minOf(d0, d1) && depth <= maxOf(d0, d1)) {
+                        best = maxOf(best, h0 + (depth - d0)/(d1 - d0)*(h1 - h0))
+                    }
+                }
+            }
+            return best
+        }
+        for (x in listOf(0.02f, 0.5f, -0.5f, 0.8f, -0.8f)) {
+            val heights = (0..11).map { step -> backHeight(x, -3.4f + 0.2f*step) }
             for (i in 1 until heights.lastIndex) {
                 val change = heights[i-1] - 2f*heights[i] + heights[i+1]
-                assertTrue("Back ridge at offset $offset, section $i", abs(change) < 0.05f)
+                assertTrue("Back ridge at x $x, section $i: $change", abs(change) < 0.05f)
             }
+        }
+    }
+
+    @Test
+    fun allFoursKeepsHerWaistCloseToItsWidthOnHerBack() {
+        // Off the table her waist is about as wide as when she lies on it (the table spreads it a little). Drawn in
+        // much further it read as a pinched, alien waist between her ribs and her hips.
+        val scene = VulvaAnatomySceneMesh()
+        scene.update(astraPose(), includeLithotomyBody = true)
+        val skin = scene.blossomBodyMesh
+        val v = skin.vertexBuffer
+        for (y0 in floatArrayOf(1.6f, 2.0f, 2.5f)) {
+            var rest = 0f
+            var fours = 0f
+            for (i in 0 until skin.vertexCount) {
+                val k = i * DynamicGlMesh.FLOATS_PER_VERTEX
+                if (abs(v[k]) >= 1.5f || abs(v[k+1] - y0) >= 0.1f) continue
+                rest = maxOf(rest, abs(v[k]))
+                fours = maxOf(fours, abs(AllFoursPelvis.surface(v[k], v[k+1], v[k+2])[0]))
+            }
+            assertTrue("waist at rest y $y0: $fours on all fours vs $rest on her back", fours >= 0.92f * rest)
+            assertTrue("still a little narrower off the table at rest y $y0", fours < rest)
         }
     }
 
@@ -650,6 +711,65 @@ class BlossomAllFoursTest {
         assertTrue("switch off restores legacy pose", compressed.contentEquals(snapshot(legacy)))
         assertTrue("switch on is repeatable", free.contentEquals(snapshot(released)))
         assertTrue("return to On Back", original.contentEquals(snapshot(supine)))
+    }
+
+    @Test
+    fun breastDragsFollowTheFingerOnAllFours() {
+        // On all fours a breast's along-body offset no longer runs up the screen: seen from her head or her feet it runs
+        // nearly into the screen and points down it, so an upward drag moved the breast down. The drag is now split
+        // along where the offsets move the breast on screen: it never moves against the finger.
+        val deform = VulvaDeformationState(allFoursMode = true)
+        val bz = BlossomBodyBuilder.mattressSurfaceZ(BlossomUpperBodyBuilder.BREAST_CENTER_Y) + 1.48f +
+            0.24f * deform.breastSize.coerceIn(0f, 1f) + 0.12f
+        for (yaw in listOf(0f, 180f)) for (pitch in listOf(-30f, -15f, 0f)) {
+            val cam = VulvaCamera3D(yawDeg = yaw, pitchDeg = pitch, zoom = 0.30f,
+                targetY = BlossomUpperBodyBuilder.BREAST_CENTER_Y, targetZ = bz, allFours = true)
+            val projector = BlossomCameraProjector(cam, 1f, deform.supportLevel, deform.toesTucked)
+            val p = projector.projectUnclamped(-BlossomUpperBodyBuilder.BREAST_CENTER_AX, BlossomUpperBodyBuilder.BREAST_CENTER_Y, bz)!!
+            val hit = BlossomTouchHitResolver.resolveTouchZone(p.toOffset(), cam, 1f, deform, true)
+            assertEquals("yaw $yaw pitch $pitch", "LEFT_BREAST", hit.zone.name)
+            val axes = hit.breastDragAxes!!
+            for (drag in listOf(Offset(0.04f, 0f), Offset(0f, -0.04f), Offset(0f, 0.04f), Offset(-0.03f, 0.03f))) {
+                val d = breastDragDelta(axes, drag.x, drag.y, 5f)
+                val onScreenX = axes[0] * d.x + axes[2] * d.y
+                val onScreenY = axes[1] * d.x + axes[3] * d.y
+                assertTrue("yaw $yaw pitch $pitch: drag $drag moved it ($onScreenX, $onScreenY)",
+                    onScreenX * drag.x + onScreenY * drag.y >= -1e-7f)
+            }
+            // A drag across the screen moves it across her body, not along it.
+            val across = breastDragDelta(axes, 0.04f, 0f, 5f)
+            assertTrue("yaw $yaw pitch $pitch: $across", abs(across.x) > 0.15f && abs(across.y) < 0.4f * abs(across.x))
+        }
+    }
+
+    @Test
+    fun breastsSettleTowardHerHeadOnAllFours() {
+        // On all fours her chest is lower than her hips, so gravity runs a little up her body (ALL_FOURS_UP has y = -0.233):
+        // the breasts hang to the table and settle toward her head, not toward her feet as they do on her back. Measured on
+        // the hanging part of each breast (weighted by its lift), which moved under 1.5 mm toward her head before the fix.
+        val stride = DynamicGlMesh.FLOATS_PER_VERTEX
+        fun hangingY(allFours: Boolean, size: Float): Float {
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(VulvaDeformationState(allFoursMode = allFours, breastSize = size), includeLithotomyBody = true)
+            val mesh = scene.blossomBreastsMesh
+            val data = mesh.vertexData
+            val half = mesh.vertexCount / 2
+            var minZ = Float.MAX_VALUE
+            for (v in 0 until half) minZ = minOf(minZ, data[v * stride + 2])
+            var weight = 0.0
+            var weightedY = 0.0
+            for (v in 0 until half) {
+                val lift = (data[v * stride + 2] - minZ).toDouble()
+                val w = lift * lift * lift
+                weight += w
+                weightedY += w * data[v * stride + 1]
+            }
+            return (weightedY / weight).toFloat()
+        }
+        for (size in floatArrayOf(0.2f, 0.5f, 0.9f)) {
+            val shift = hangingY(true, size) - hangingY(false, size)
+            assertTrue("size $size: on all fours the breasts settle ${"%.4f".format(shift)} toward her head", shift > 0.018f)
+        }
     }
 
     @Test

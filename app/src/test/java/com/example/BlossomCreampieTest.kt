@@ -18,7 +18,8 @@ import kotlin.math.sqrt
 
 class BlossomCreampieTest {
 
-    private val base = VulvaDeformationState(vulvaRealism = VulvaRealism.DEFAULT)
+    /** Measured along her pelvis as modelled; [BlossomPelvisJointTest] checks it all turns with the pelvis joint. */
+    private val base = VulvaDeformationState(vulvaRealism = JOINT_OFF)
     private val st = DynamicGlMesh.FLOATS_PER_VERTEX
 
     /** Runs one go at 60 frames a second: (amount, front) at the end, and the time the run stopped creeping. */

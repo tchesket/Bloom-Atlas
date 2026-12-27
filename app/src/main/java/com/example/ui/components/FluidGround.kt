@@ -34,6 +34,24 @@ internal class FluidGround private constructor(
         ) { y -> BlossomBodyBuilder.allFoursTableSurfaceZ(y) }
 
         fun forPose(allFours: Boolean): FluidGround = if (allFours) ALL_FOURS else ON_BACK
+
+        /**
+         * A free pose's ground ([Ground]): down is its down and the surface its plane, in the y-z plane this model
+         * keeps (a ground tipped mostly sideways, as on her side, has little left in it). On all fours, [ALL_FOURS].
+         */
+        fun forGround(g: Ground): FluidGround {
+            if (g.isAllFours) return ALL_FOURS
+            val dl = kotlin.math.sqrt(g.upY * g.upY + g.upZ * g.upZ).coerceAtLeast(1e-4f)
+            val al = kotlin.math.sqrt(g.fwdY * g.fwdY + g.fwdZ * g.fwdZ).coerceAtLeast(1e-4f)
+            val uz = if (kotlin.math.abs(g.upZ) < 1e-3f) (if (g.upZ < 0f) -1e-3f else 1e-3f) else g.upZ
+            return FluidGround(-g.upY / dl, -g.upZ / dl, g.fwdY / al, g.fwdZ / al) { y -> -(g.upY * y + g.height) / uz }
+        }
+
+        /** The ground fluids fall onto for [s]: a free pose's own, else on her back or on all fours. */
+        fun forState(s: VulvaDeformationState, allFours: Boolean): FluidGround {
+            val free = if (allFours) FreeLegPose.of(s) else null
+            return if (free != null && !free.ground.isAllFours) forGround(free.ground) else forPose(allFours)
+        }
     }
 }
 // AI Studio sync refresh 2026-12-22

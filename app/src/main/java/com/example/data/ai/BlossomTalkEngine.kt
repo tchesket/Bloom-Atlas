@@ -247,7 +247,14 @@ data class BlossomBodyContextSnapshot(
     val rightArmPose: String = "resting",
     val clitoralEngorgement: Float = 0f,
     val leftLegExtended: Boolean = false,
-    val rightLegExtended: Boolean = false
+    val rightLegExtended: Boolean = false,
+    /** On hands and knees (the All Fours position) rather than lying on her back. */
+    val allFours: Boolean = false,
+    /** On her back, how far she has sat up (0 lying flat, 1 sat up as far as she goes). */
+    val sitUp: Float = 0f,
+    /** On her back, how far her legs are in the frog-leg exam position (knees out, soles together). */
+    val frogLegs: Float = 0f,
+    val toesTucked: Boolean = false
 ) {
     fun toContextBlock(selection: BlossomContextSelection = BlossomContextSelection.FULL): String {
         val bpm = heartRateBpm.roundToInt()
@@ -278,7 +285,14 @@ data class BlossomBodyContextSnapshot(
             rightLegExtended -> ", right leg extended straight (left bent)"
             else -> ""
         }
-        val legSummary = "$spreadSummary$extendSummary"
+        val frogSummary = if (!allFours && frogLegs > 0.5f) ", legs in frog-leg position (knees out to the sides, soles together)" else ""
+        val legSummary = "$spreadSummary$extendSummary$frogSummary"
+        val bodySummary = when {
+            allFours -> if (toesTucked) "body=on all fours (hands and knees, toes tucked)" else "body=on all fours (hands and knees)"
+            sitUp > 0.5f -> "body=lying back, sitting partly up"
+            sitUp > 0.05f -> "body=lying back, propped up a little"
+            else -> "body=lying on back"
+        }
         val headSummary = buildString {
             append(
                 when {
@@ -351,10 +365,10 @@ data class BlossomBodyContextSnapshot(
                     ""
                 }
                 val poseLine = if (selection.includePoseMeasurements) {
-                    "Pose: exam_spread_pose_active=$selfSpreadActive, outer_labia_open=$outerPct%, " +
+                    "Pose: $bodySummary, exam_spread_pose_active=$selfSpreadActive, outer_labia_open=$outerPct%, " +
                         "inner_labia_open=$innerPct%, hood_retracted=$hoodPct%, $legSummary$armsSuffix"
                 } else {
-                    "Pose: exam_spread_pose_active=$selfSpreadActive, $legSummary$armsSuffix"
+                    "Pose: $bodySummary, exam_spread_pose_active=$selfSpreadActive, $legSummary$armsSuffix"
                 }
                 appendLine(poseLine)
             }
@@ -857,7 +871,7 @@ Embodied Actions:
         )
 
         private val POSE_REGEX = Regex(
-            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|arm\\w*|breast\\w*|chest|sternum|collarbone|grab\\w*|cup\\w*|cover\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|knee\\w*|extend\\w*|straight\\w*|stretch\\w*|bend\\w*|bent|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*)",
+            pattern = "\\b(pose\\w*|spread\\w*|open\\w*|clos\\w*|relax\\w*|releas\\w*|hold\\w*|hand\\w*|arm\\w*|breast\\w*|chest|sternum|collarbone|grab\\w*|cup\\w*|cover\\w*|labia\\w*|vulva\\w*|leg\\w*|thigh\\w*|knee\\w*|extend\\w*|straight\\w*|stretch\\w*|bend\\w*|bent|head\\w*|nod\\w*|shak\\w*|turn\\w*|tilt\\w*|look\\w*|gaz\\w*|eye\\w*|mouth\\w*|lip\\w*|sigh\\w*|breath\\w*|reset\\w*|posture\\w*|position\\w*|fours|kneel\\w*|sit\\w*|lying|lie|frog\\w*)",
             option = RegexOption.IGNORE_CASE
         )
 
@@ -954,7 +968,8 @@ Embodied Actions:
                 snapshot.leftArmPose != "resting" || snapshot.rightArmPose != "resting" ||
                 snapshot.leftLegSpread > 0.35f || snapshot.rightLegSpread > 0.35f ||
                 snapshot.leftLegSpread < -0.18f || snapshot.rightLegSpread < -0.18f ||
-                snapshot.leftLegExtended || snapshot.rightLegExtended
+                snapshot.leftLegExtended || snapshot.rightLegExtended ||
+                snapshot.allFours || snapshot.sitUp > 0.05f || snapshot.frogLegs > 0.5f
 
             val includeTouch = asksTouchOrFeeling && (hasRecordedTouch || !hasActivePosture)
             val includePose = asksPose ||

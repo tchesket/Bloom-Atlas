@@ -33,7 +33,9 @@ data class VulvaCamera3D(
     val targetZ: Float = 0.08f,
     val targetX: Float = 0f,
     val fovDeg: Float = VulvaGlTextureView.DEFAULT_FOV_DEG,
-    val allFours: Boolean = false
+    val allFours: Boolean = false,
+    /** On all fours, what she rests on ([Ground]): the camera's up and forward follow it (null: the exam table). */
+    val ground: Ground? = null
 )
 
 internal fun VulvaCamera3D.orbitRadius(): Float =
@@ -241,10 +243,23 @@ class VulvaGlTextureView(
         val uStretchLoc = GLES20.glGetUniformLocation(programId, "uStretch")
         val uLightModeLoc = GLES20.glGetUniformLocation(programId, "uLightMode")
         val uAllFoursModeLoc = GLES20.glGetUniformLocation(programId, "uAllFoursMode")
+        val uGroundTurnLoc = GLES20.glGetUniformLocation(programId, "uGroundTurn")
         val uDrapeAlphaLoc = GLES20.glGetUniformLocation(programId, "uDrapeAlpha")
         val uSupportLoc = GLES20.glGetUniformLocation(programId, "uSupport")
         val uAfWarpLoc = GLES20.glGetUniformLocation(programId, "uAfWarp")
+        val uOnBackTiltLoc = GLES20.glGetUniformLocation(programId, "uOnBackTilt")
+        val uJointLoc = GLES20.glGetUniformLocation(programId, "uJoint")
+        val uAfTrunkLoc = GLES20.glGetUniformLocation(programId, "uAfTrunk")
+        val uFreePoseLoc = GLES20.glGetUniformLocation(programId, "uFreePose")
+        val uBackAxisLoc = GLES20.glGetUniformLocation(programId, "uBackAxis")
+        val uBackTipLoc = GLES20.glGetUniformLocation(programId, "uBackTip")
+        val uNeckLoc = GLES20.glGetUniformLocation(programId, "uNeck")
+        val uOnBackTiltALoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltA")
+        val uOnBackTiltBLoc = GLES20.glGetUniformLocation(programId, "uOnBackTiltB")
         val uAfLegsLoc = GLES20.glGetUniformLocation(programId, "uAfLegs")
+        val uAfTurnLightLoc = GLES20.glGetUniformLocation(programId, "uAfTurnLight")
+        val uAfBackLoc = GLES20.glGetUniformLocation(programId, "uAfBack")
+        val uSitUpLoc = GLES20.glGetUniformLocation(programId, "uSitUp")
         val uMaterialTypeLoc = GLES20.glGetUniformLocation(programId, "uMaterialType")
         val uHairBaseLoc = GLES20.glGetUniformLocation(programId, "uHairBase")
         val uHairHighlightLoc = GLES20.glGetUniformLocation(programId, "uHairHighlight")
@@ -351,6 +366,8 @@ class VulvaGlTextureView(
         var vulvaPatchSeamIboId: Int = 0
         var bodyBindHoleVboId: Int = 0
         var bodyBindHoleVersion: Int = -1
+        var vulvaPatchBindVboId: Int = 0
+        var vulvaPatchBindVersion: Int = -1
         val staticAttributeVbos: IdentityHashMap<DynamicGlMesh, Int> = IdentityHashMap()
         var makeHumanSkinTexId: Int = 0
         var makeHumanLashTexId: Int = 0
@@ -446,6 +463,8 @@ class VulvaGlTextureView(
     private val mvpMatrix = FloatArray(16)
     private val invHeadMatrix = FloatArray(16)
     private val supportUniform = FloatArray(3)
+    private val groundTurnUniform = FloatArray(9)
+    private val groundTurnScratch = FloatArray(9)
     private val identityMatrix = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
 
     init {
@@ -1124,14 +1143,16 @@ class VulvaGlTextureView(
             currentDeform.leftArmPose,
             currentDeform.leftArmProgress,
             currentDeform.leftArmFromPose,
-            currentDeform.leftArmTransition
+            currentDeform.leftArmTransition,
+            currentDeform.backArm(-1f)?.share ?: 0f
         )
         val handBreathR = if (currentDeform.allFoursMode) 0f else evaluateHandBreathWeight(
             legsMode,
             currentDeform.rightArmPose,
             currentDeform.rightArmProgress,
             currentDeform.rightArmFromPose,
-            currentDeform.rightArmTransition
+            currentDeform.rightArmTransition,
+            currentDeform.backArm(1f)?.share ?: 0f
         )
         val armCache = mesh.blossomArmSkinCache
         val leftElbow = armCache.lastLeftElbowPos
@@ -1183,7 +1204,8 @@ class VulvaGlTextureView(
         val allowV81 = legsMode && !currentDeform.betaV5PortraitFace
         val legSh = mesh.legShadowContact
         val drapeAlphaVal = if (legsMode) {
-            computeDrapeOpacity(camPosOut[0], camPosOut[1], camPosOut[2], currentDeform.allFoursMode)
+            computeDrapeOpacity(camPosOut[0], camPosOut[1], camPosOut[2], currentDeform.allFoursMode,
+                if (legsMode) FreeLegPose.of(currentDeform)?.ground else null)
         } else 1.0f
 
         fun uploadFrameUniforms(h: ShaderProgramHandles) {
@@ -1216,9 +1238,47 @@ class VulvaGlTextureView(
             supportUniform[1] = AllFoursSupport.neck(support)
             supportUniform[2] = if (legsMode && currentDeform.allFoursMode && currentDeform.toesTucked) AllFoursSupport.TUCK_LIFT else 0f
             GLES20.glUniform4f(h.uSupportLoc, supportUniform[0], supportUniform[1], supportUniform[2], 0f)
-            // The same spreads the leg rig used for this frame's mesh.
-            if (h.uAfLegsLoc >= 0) GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
+            // The same spreads the leg rig used for this frame's mesh. On her back with the all-fours placement the
+            // pelvis warp runs with her legs open ([OnBackTilt.surface]), and the lights turn with it.
+            val afPlacedOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
+            // Beta Lab free pose ([FreeLegPose]): her body one blend between the joint on her back and her trunk on all
+            // fours, by its share (-1: off).
+            val freePose = if (legsMode) FreeLegPose.of(currentDeform) else null
+            if (h.uFreePoseLoc >= 0) GLES20.glUniform1f(h.uFreePoseLoc, freePose?.blend ?: -1f)
+            // Its lower back ([FreeBack]): the bend's axis and angle (0: straight). The tip and each mesh's mode are
+            // set per mesh (uBackTip).
+            val back = freePose?.back
+            if (h.uBackAxisLoc >= 0) {
+                if (back != null) GLES20.glUniform4f(h.uBackAxisLoc, back.nx, back.ny, back.nz, back.angle)
+                else GLES20.glUniform4f(h.uBackAxisLoc, 1f, 0f, 0f, 0f)
+            }
+            if (h.uAfLegsLoc >= 0) {
+                if (afPlacedOnBack || freePose != null) GLES20.glUniform2f(h.uAfLegsLoc, 0f, 0f)
+                else GLES20.glUniform2f(h.uAfLegsLoc, currentDeform.leftLegSpread, currentDeform.rightLegSpread)
+            }
+            if (h.uAfTurnLightLoc >= 0) GLES20.glUniform1f(h.uAfTurnLightLoc, if (afPlacedOnBack) 1f else 0f)
+            // The pelvis joint on all fours: the approved pelvis and legs, her trunk bent along its length.
+            if (h.uAfTrunkLoc >= 0) GLES20.glUniform1f(h.uAfTrunkLoc,
+                if (legsMode && currentDeform.allFoursMode && currentDeform.vulvaRealism.pelvisJoint) 1f else 0f)
+            // On all fours she arches her back and tips her pelvis up; lying on her back she does not, so the
+            // all-fours pelvis tips back down by that arch about her hips ([AllFoursPelvis.archOutY]).
+            if (h.uAfBackLoc >= 0) GLES20.glUniform4f(h.uAfBackLoc, if (afPlacedOnBack) AllFoursPelvis.ARCH_OUT else 0f,
+                AllFoursPelvis.ARCH_PIVOT_Y, AllFoursPelvis.ARCH_PIVOT_Z, 0f)
+            // Sitting partly up on her back ([SitUpBend]): the shaders bend where she is drawn.
+            if (h.uSitUpLoc >= 0) GLES20.glUniform4f(h.uSitUpLoc, if (legsMode) SitUpBend.angle(currentDeform) else 0f,
+                SitUpBend.Y0, SitUpBend.LENGTH, SitUpBend.PIVOT_Z)
             if (h.uAllFoursModeLoc >= 0) GLES20.glUniform1f(h.uAllFoursModeLoc, if (legsMode && currentDeform.allFoursMode) 1.0f else 0.0f)
+            if (h.uGroundTurnLoc >= 0) {
+                // The all-fours lights are fixed to the table: a free pose's ground turns them with it (identity on all fours).
+                val ground = if (legsMode) FreeLegPose.of(currentDeform)?.ground else null
+                if (ground == null || ground.isAllFours) {
+                    groundTurnUniform.fill(0f); groundTurnUniform[0] = 1f; groundTurnUniform[4] = 1f; groundTurnUniform[8] = 1f
+                } else {
+                    ground.turnFromAllFours(groundTurnScratch)
+                    for (row in 0..2) for (col in 0..2) groundTurnUniform[col * 3 + row] = groundTurnScratch[row * 3 + col]
+                }
+                GLES20.glUniformMatrix3fv(h.uGroundTurnLoc, 1, false, groundTurnUniform, 0)
+            }
             if (h.uDrapeAlphaLoc >= 0) GLES20.glUniform1f(h.uDrapeAlphaLoc, drapeAlphaVal)
 
             if (h.uBodyRealismLoc >= 0) GLES20.glUniform1f(h.uBodyRealismLoc, bodyRealismVal)
@@ -1351,6 +1411,12 @@ class VulvaGlTextureView(
                 )
             }
             if (h.uVestDetailLoc >= 0) GLES20.glUniform1f(h.uVestDetailLoc, if (vr.vestibuleDetail) 1f else 0f)
+            if (h.uOnBackTiltALoc >= 0) {
+                GLES20.glUniform4f(h.uOnBackTiltALoc, OnBackTilt.X_FULL, OnBackTilt.X_NONE, OnBackTilt.R_FULL, OnBackTilt.R_NONE)
+            }
+            if (h.uOnBackTiltBLoc >= 0) {
+                GLES20.glUniform4f(h.uOnBackTiltBLoc, OnBackTilt.FRONT_FULL, OnBackTilt.FRONT_NONE, OnBackTilt.Z_NONE, OnBackTilt.Z_FULL)
+            }
             if (h.uVulvaRefineLoc >= 0) {
                 GLES20.glUniform4f(
                     h.uVulvaRefineLoc,
@@ -1602,6 +1668,22 @@ class VulvaGlTextureView(
             }
         }
 
+        // The vulva patch's rest position (VulvaAnatomySceneMesh.blossomVulvaPatchBindBuffer), re-uploaded whenever
+        // the leg rig's rest snapshot of the patch changes.
+        fun ensureVulvaPatchBindBuffer(buf: java.nio.FloatBuffer) {
+            if (session.vulvaPatchBindVboId == 0) {
+                val ids = IntArray(1)
+                GLES20.glGenBuffers(1, ids, 0)
+                session.vulvaPatchBindVboId = ids[0]
+            }
+            if (session.vulvaPatchBindVersion != mesh.blossomVulvaPatchBindVersion) {
+                buf.position(0)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.vulvaPatchBindVboId)
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, buf.capacity() * 4, buf, GLES20.GL_STATIC_DRAW)
+                session.vulvaPatchBindVersion = mesh.blossomVulvaPatchBindVersion
+            }
+        }
+
         // One immutable secondary stream per mesh. Textured variants use UVs.
         // The procedural head uses its rest coordinates and cervical weights.
         fun ensureStaticAttributes(glMesh: DynamicGlMesh, uv: FloatArray? = null): Int {
@@ -1654,6 +1736,10 @@ class VulvaGlTextureView(
         var lastAllowPubic = -1
         var lastAllowBreath = Float.NaN
         var lastAfWarp = -1
+        var lastOnBackTilt = -1
+        var lastJoint = -1
+        var lastBackMode = -1
+        var lastNeckMode = -1
         var lastUseSmoothHole = -1
         var lastUseNaturalPelvic = -1
         var lastDiagUniform = Float.NaN
@@ -1687,6 +1773,10 @@ class VulvaGlTextureView(
             lastAllowPubic = -1
             lastAllowBreath = Float.NaN
             lastAfWarp = -1
+            lastOnBackTilt = -1
+            lastJoint = -1
+            lastBackMode = -1
+            lastNeckMode = -1
             lastUseSmoothHole = -1
             lastUseNaturalPelvic = -1
             lastDiagUniform = Float.NaN
@@ -1778,12 +1868,32 @@ class VulvaGlTextureView(
             diagModeNow == BlossomLegIkRig.DIAG_MODE_LANDMARKS_JOINTS
         val useV84RefHair = currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
             !currentDeform.betaV4SculptedHair && !currentDeform.betaV5NaturalHair
+        // The Beta Lab on-back exam angle ([OnBackTilt]): on her back, with her body shown.
+        val onBackTiltOn = legsMode && OnBackTilt.examAngle(currentDeform)
+        // The Beta Lab all-fours placement on her back: the all-fours pelvis warp on the vulva, perineum and canal.
+        val afOnBack = legsMode && OnBackTilt.allFoursPlacement(currentDeform)
+        // The Beta Lab pelvis joint on her back ([PelvisJoint]): her pelvis turns as one piece toward her feet.
+        val jointOn = legsMode && OnBackTilt.pelvisJoint(currentDeform)
+        // Sitting up, whatever reaches above her hips is drawn bent up with her, off its unposed bounds.
+        val sitUpOn = legsMode && SitUpBend.angle(currentDeform) > 0f
+        // A free pose's lower back ([FreeBack]) bends and tips her: every mesh of hers, off its unposed bounds.
+        val drawnPose = if (legsMode) FreeLegPose.of(currentDeform) else null
+        val freeBack = drawnPose?.back
+        // Lying down, its neck ([FreeNeck]) lets her head down onto the ground.
+        val freeNeck = drawnPose?.neck
 
         fun drawMeshList(meshes: List<DynamicGlMesh>, materialType: Float) {
             for (i in meshes.indices) {
                 val glMesh = meshes[i]
                 if (glMesh.indexCount == 0) continue
                 val afWarp = when {
+                    afOnBack -> when {
+                        glMesh === mesh.vaginalCanalMesh -> 2
+                        glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                            glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                            glMesh === mesh.creampieFilmMesh -> 1
+                        else -> 0
+                    }
                     !legsMode || !currentDeform.allFoursMode -> 0
                     glMesh === mesh.vaginalCanalMesh -> 2
                     glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
@@ -1794,8 +1904,54 @@ class VulvaGlTextureView(
                     materialType != 1f && (currentDeform.supportLevel != 0f || currentDeform.toesTucked) -> 3
                     else -> 0
                 }
+                // On her back with the exam angle on, the vulva, perineum and canal turn toward her feet.
+                val onBackTilt = when {
+                    !onBackTiltOn -> 0
+                    glMesh === mesh.vaginalCanalMesh -> 2
+                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.creampieFilmMesh -> 1
+                    else -> 0
+                }
+                // With the pelvis joint on, her pelvis turns as one piece; the canal turns rigidly with it.
+                // A free pose blends from the joint's turn too ([PelvisJoint.freePose]): the same meshes take it.
+                val joint = when {
+                    !jointOn && drawnPose == null -> 0
+                    glMesh === mesh.vaginalCanalMesh -> 2
+                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.creampieFilmMesh -> 1
+                    else -> 0
+                }
+                // A free pose's lower back: 1 her body and the vulva patch (by where they rest), 2 the canal and what
+                // sits in it (with her pelvis), 3 her other meshes (by where they are drawn), 4 her hands and nails (tip
+                // only), 0 fluids, drape, table.
+                val backMode = when {
+                    freeBack == null -> 0
+                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh -> 1
+                    glMesh === mesh.vaginalCanalMesh || materialType == 8f || materialType == 10f || materialType == 11f -> 2
+                    // Her hands and nails always tip only (a hand by her side is drawn low); her toenails, which share
+                    // the nails mesh, are placed back through the tip on the CPU ([FreeBack.placeToenails]).
+                    glMesh === mesh.blossomPalmsMesh || glMesh === mesh.blossomHandsMesh || materialType == 4f -> 4
+                    materialType == 1f || materialType == 12f -> 0
+                    materialType == 13f -> if (glMesh === mesh.creampieFilmMesh) 3 else 0
+                    glMesh === mesh.examCushionMesh -> 0
+                    else -> 3
+                }
+                // Its neck: 1 her body (not past her shoulders), 2 her head, face and hair; not her hands or what is no
+                // part of her.
+                val neckMode = when {
+                    freeNeck == null -> 0
+                    glMesh === mesh.blossomBodyMesh -> 1
+                    glMesh === mesh.blossomPalmsMesh || glMesh === mesh.blossomHandsMesh || materialType == 4f -> 0
+                    glMesh === mesh.blossomVulvaPatchMesh || glMesh === mesh.vaginalCanalMesh || glMesh === mesh.examCushionMesh -> 0
+                    materialType == 1f || materialType == 8f || materialType in 10f..13f -> 0
+                    else -> 2
+                }
                 // A deformed mesh can extend beyond its unposed bounding box.
-                if (afWarp == 0 && !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)) {
+                if (afWarp == 0 && onBackTilt == 0 && joint == 0 && backMode == 0 && neckMode == 0 && !(sitUpOn && glMesh.maxY > SitUpBend.Y0) &&
+                    !isAabbVisible(glMesh.minX, glMesh.maxX, glMesh.minY, glMesh.maxY, glMesh.minZ, glMesh.maxZ, margin = 0.28f)
+                ) {
                     continue
                 }
 
@@ -1828,6 +1984,24 @@ class VulvaGlTextureView(
                     GLES20.glUniform4f(h.uAfWarpLoc, AllFoursPelvis.PITCH, AllFoursPelvis.REACH,
                         AllFoursPelvis.LIFT, afWarp.toFloat())
                     lastAfWarp = afWarp
+                }
+                if (h.uOnBackTiltLoc >= 0 && lastOnBackTilt != onBackTilt) {
+                    GLES20.glUniform4f(h.uOnBackTiltLoc, OnBackTilt.ANGLE, OnBackTilt.HINGE_Y, OnBackTilt.HINGE_Z,
+                        onBackTilt.toFloat())
+                    lastOnBackTilt = onBackTilt
+                }
+                if (h.uBackTipLoc >= 0 && lastBackMode != backMode) {
+                    GLES20.glUniform4f(h.uBackTipLoc, freeBack?.settle ?: 0f, FreeBack.SH_Y, FreeBack.SH_Z, backMode.toFloat())
+                    lastBackMode = backMode
+                }
+                if (h.uNeckLoc >= 0 && lastNeckMode != neckMode) {
+                    GLES20.glUniform4f(h.uNeckLoc, freeNeck?.nx ?: 1f, freeNeck?.nz ?: 0f, freeNeck?.angle ?: 0f, neckMode.toFloat())
+                    lastNeckMode = neckMode
+                }
+                if (h.uJointLoc >= 0 && lastJoint != joint) {
+                    GLES20.glUniform4f(h.uJointLoc, PelvisJoint.ANGLE, PelvisJoint.PIVOT_Y, PelvisJoint.PIVOT_Z,
+                        joint.toFloat())
+                    lastJoint = joint
                 }
                 if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
                     GLES20.glUniform1f(h.uMaterialTypeLoc, materialType)
@@ -2008,7 +2182,18 @@ class VulvaGlTextureView(
                     currentDeform.betaV84CraniofacialSdf && !currentDeform.betaV5PortraitFace &&
                     !currentDeform.betaV84Original && !currentDeform.betaV84RefinedBaseline &&
                     glMesh.uvData == null && mesh.blossomHeadRigCache.headCervicalRotWeights.size == glMesh.vertexCount
-                if (useSmoothBodyHole || useBodyBindCoords || useNeckBind) {
+                val patchBind = if (legsMode && glMesh === mesh.blossomVulvaPatchMesh) mesh.blossomVulvaPatchBindBuffer else null
+                if (patchBind != null) {
+                    // The vulva patch reads where it rests (w = -3 marks it), so the pelvis joint turns it, on her
+                    // back and on all fours, as the body beside it turns; its shading reads the default as before.
+                    ensureVulvaPatchBindBuffer(patchBind)
+                    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, session.vulvaPatchBindVboId)
+                    if (bodyBindAttribState != 1) {
+                        GLES20.glEnableVertexAttribArray(aBodyBindHoleLoc)
+                        bodyBindAttribState = 1
+                    }
+                    GLES20.glVertexAttribPointer(aBodyBindHoleLoc, 4, GLES20.GL_FLOAT, false, 16, 0)
+                } else if (useSmoothBodyHole || useBodyBindCoords || useNeckBind) {
                     val bindId = if (useNeckBind) ensureStaticAttributes(glMesh) else {
                         ensureBodyBindHoleBuffer()
                         session.bodyBindHoleVboId
@@ -2382,6 +2567,11 @@ class VulvaGlTextureView(
                 session.bodyBindHoleVboId = 0
                 session.bodyBindHoleVersion = -1
             }
+            if (session.vulvaPatchBindVboId != 0) {
+                GLES20.glDeleteBuffers(1, intArrayOf(session.vulvaPatchBindVboId), 0)
+                session.vulvaPatchBindVboId = 0
+                session.vulvaPatchBindVersion = -1
+            }
             if (session.staticAttributeVbos.isNotEmpty()) {
                 val uvIds = session.staticAttributeVbos.values.toIntArray()
                 GLES20.glDeleteBuffers(uvIds.size, uvIds, 0)
@@ -2659,9 +2849,12 @@ class VulvaGlTextureView(
             camX: Float,
             camY: Float,
             camZ: Float,
-            allFoursMode: Boolean
+            allFoursMode: Boolean,
+            ground: Ground? = null
         ): Float {
-            val heightAboveTable = if (allFoursMode) {
+            val heightAboveTable = if (allFoursMode && ground != null && !ground.isAllFours) {
+                ground.clear(camX, camY, camZ)
+            } else if (allFoursMode) {
                 val tableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(camY)
                 (tableZ - camZ) * (-BlossomBodyBuilder.ALL_FOURS_UP_Z)
             } else {
@@ -2752,7 +2945,14 @@ class VulvaGlTextureView(
             val eyeX: Float
             val eyeY: Float
             val eyeZ: Float
-            if (cam.allFours) {
+            val g = cam.ground
+            if (cam.allFours && g != null && !g.isAllFours) {
+                // Another ground: its side, forward and up take the table's (1, 0, 0), forward and up.
+                eyeX = cam.targetX - radius * cosPitch * (sinYaw * g.sideX + cosYaw * g.fwdX) + radius * sinPitch * g.upX
+                eyeY = cam.targetY - radius * cosPitch * (sinYaw * g.sideY + cosYaw * g.fwdY) + radius * sinPitch * g.upY
+                eyeZ = cam.targetZ - radius * cosPitch * (sinYaw * g.sideZ + cosYaw * g.fwdZ) + radius * sinPitch * g.upZ
+                Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cam.targetX, cam.targetY, cam.targetZ, g.upX, g.upY, g.upZ)
+            } else if (cam.allFours) {
                 val upY = BlossomBodyBuilder.ALL_FOURS_UP_Y
                 val upZ = BlossomBodyBuilder.ALL_FOURS_UP_Z
                 val fwdY = BlossomBodyBuilder.ALL_FOURS_FWD_Y
@@ -3160,9 +3360,16 @@ class VulvaGlTextureView(
             pose: BlossomArmPose,
             progress: Float,
             fromPose: BlossomArmPose = BlossomArmPose.REST,
-            transition: Float = 1f
+            transition: Float = 1f,
+            /** How much of the arm is posed by dragging ([BackArm]): that arm breathes wherever it lies on her. */
+            dragged: Float = 0f
         ): Float {
             if (!legsMode) return 0f
+            val named = namedHandBreathWeight(pose, progress, fromPose, transition)
+            return named + (1f - named) * dragged.coerceIn(0f, 1f)
+        }
+
+        private fun namedHandBreathWeight(pose: BlossomArmPose, progress: Float, fromPose: BlossomArmPose, transition: Float): Float {
             fun isUpperBodyPose(p: BlossomArmPose): Boolean =
                 p == BlossomArmPose.GRAB_BREAST ||
                     p == BlossomArmPose.HAND_OVER_MOUTH ||
@@ -3450,7 +3657,7 @@ class VulvaGlTextureView(
             return ((cheekFlush + earFlush + chestFlush) * (1f - mucosa.coerceIn(0f, 1f))).coerceIn(0f, 1f)
         }
 
-        private const val VERTEX_SHADER = """
+        internal const val VERTEX_SHADER = """
             attribute vec3 aPos;
             attribute vec3 aNormal;
             attribute vec4 aMat;
@@ -3474,8 +3681,29 @@ class VulvaGlTextureView(
             uniform vec3 uRightWristPos;
             uniform float uShoulderRelaxL;
             uniform vec4 uAfWarp;
+            // On-back exam angle (OnBackTilt): angle, hinge y, hinge z, mode (1 skin, 2 rigid canal);
+            // x full/none, r full/none; front full/none, z none/full.
+            uniform vec4 uOnBackTilt;
+            uniform vec4 uOnBackTiltA;
+            uniform vec4 uOnBackTiltB;
             uniform vec4 uSupport; // spine, neck, tuck lift, head-anchored mesh
             uniform vec2 uAfLegs; // left (x < 0) and right leg spread
+            // 1 on her back with the all-fours placement (OnBackTilt.allFoursPlacement): the lights turn with the
+            // pelvis warp (vTiltA), so the turned vulva keeps the light it was shaded for.
+            uniform float uAfTurnLight;
+            // On her back with the all-fours placement: x the arch taken out (rad), yz the hip pivot it turns about.
+            uniform vec4 uAfBack;
+            // Beta Lab pelvis joint on her back (PelvisJoint): angle, pivot y, pivot z, mode (1 skin, 2 rigid canal).
+            uniform vec4 uJoint;
+            // Beta Lab pelvis joint on all fours: 1 blends her trunk toward her spine bent along its length.
+            uniform float uAfTrunk;
+            uniform float uFreePose;
+            uniform vec4 uBackAxis;
+            uniform vec4 uBackTip;
+            // Beta Lab free pose neck (FreeNeck): the bend's axis (x, z) and angle, mode (1 her body, 2 her head).
+            uniform vec4 uNeck;
+            // Sitting partly up on her back (SitUpBend): angle, start of the bend (y), its length, its neutral line (z).
+            uniform vec4 uSitUp;
             uniform float uShoulderRelaxR;
 
             varying vec3 vWorldPos;
@@ -3485,6 +3713,29 @@ class VulvaGlTextureView(
             varying float vArchAlpha;
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
+            // The normal before the all-fours warp, in the frame of vRestPos.
+            varying vec3 vRestNormal;
+            // The angle the on-back exam turn, or the all-fours placement on her back, gave this vertex (0 where neither acts).
+            varying float vTiltA;
+
+            // Sitting partly up (SitUpBend.bend): above uSitUp.y her body bends up along an arc of length uSitUp.z
+            // about a line at height uSitUp.w, by uSitUp.x in all; past the arc it turns as one piece. Only where she
+            // is drawn bends: she is shaded in her unbent frame.
+            vec3 sitUpBend(vec3 p) {
+                float s = p.y - uSitUp.y;
+                if (uSitUp.x <= 0.0 || s <= 0.0) return p;
+                float sa = min(s, uSitUp.z);
+                float phi = uSitUp.x * sa / uSitUp.z;
+                float e = s - sa;
+                float h = p.z - uSitUp.w;
+                float c = cos(phi);
+                float sn = sin(phi);
+                float hf = 0.5 * phi;
+                // The neutral line runs round a circle: sa sinc(phi) across, sa (1 - cos phi) / phi up.
+                float sincPhi = phi > 1e-4 ? sn / phi : 1.0;
+                float sincHf = hf > 1e-4 ? sin(hf) / hf : 1.0;
+                return vec3(p.x, uSitUp.y + sa * sincPhi - h * sn + e * c, uSitUp.w + sa * sin(hf) * sincHf + h * c + e * sn);
+            }
 
             float mattressZ(float y) {
                 if (y <= 0.72) return -1.14;
@@ -3535,21 +3786,167 @@ class VulvaGlTextureView(
                 return afProduct(afWindow(v,a,b), afWindow(v,c,d));
             }
 
+            // On her back, turns the vulva, perineum and canal toward her feet about the
+            // hinge in front of the vulva (OnBackTilt mirrors this on the CPU). The skin
+            // turns by the angle times a weight that is 1 over the vulva and the vaginal
+            // opening and falls off toward the thighs, the mons, the buttocks and the table;
+            // the canal turns rigidly by the whole angle.
+            void tiltOnBack(inout vec3 p, inout vec3 n) {
+                float th = uOnBackTilt.x;
+                vec2 hinge = uOnBackTilt.yz;
+                if (uOnBackTilt.w > 1.5) {
+                    float c = cos(th), s = sin(th);
+                    vec2 d = p.yz - hinge;
+                    p.yz = hinge + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+                    n.yz = vec2(c*n.y - s*n.z, s*n.y + c*n.z);
+                    vTiltA = th;
+                    return;
+                }
+                vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
+                vec4 Z = vec4(p.z, 0.0, 0.0, 1.0);
+                vec4 dy = vec4(p.y - hinge.x, 0.0, 1.0, 0.0);
+                vec4 dz = vec4(p.z - hinge.y, 0.0, 0.0, 1.0);
+                float r = max(length(vec2(dy.x, dz.x)), 1e-5);
+                vec4 R = vec4(r, (dy.x*dy.yzw + dz.x*dz.yzw)/r);
+                vec4 one = afValue(1.0);
+                vec4 w = afProduct(one - afWindow(X, uOnBackTiltA.x, uOnBackTiltA.y),
+                                   one - afWindow(dy, uOnBackTiltB.x, uOnBackTiltB.y),
+                                   one - afWindow(R, uOnBackTiltA.z, uOnBackTiltA.w),
+                                   afWindow(Z, uOnBackTiltB.z, uOnBackTiltB.w));
+                if (w.x <= 0.0) return;
+                vec4 a = th * w;
+                vTiltA = a.x;
+                float c = cos(a.x), s = sin(a.x);
+                vec4 C = vec4(c, -s*a.yzw);
+                vec4 S = vec4(s, c*a.yzw);
+                vec4 py = afValue(hinge.x) + afProduct(C, dy) - afProduct(S, dz);
+                vec4 pz = afValue(hinge.y) + afProduct(S, dy) + afProduct(C, dz);
+                vec3 gx = vec3(1.0, py.y, pz.y);
+                vec3 gy = vec3(0.0, py.z, pz.z);
+                vec3 gz = vec3(0.0, py.w, pz.w);
+                p = vec3(p.x, py.x, pz.x);
+                n = normalize(n.x*cross(gy,gz) + n.y*cross(gz,gx) + n.z*cross(gx,gy));
+            }
+
+            // The Beta Lab pelvis joint on her back (PelvisJoint mirrors this on the CPU): her pelvis turns as one piece
+            // toward her feet about the joint's pivot. Each point turns by the angle times its share, read from where
+            // it lies at rest: her body's bind position, so posing her legs moves no skin into or out of her pelvis.
+            // Her leg rig moves the vulva patch too (with the full-front thigh), so the patch reads its own rest
+            // position the same way (w = -3 marks it), and the seam between them stays closed; the arch and glans
+            // are not posed and use their own position. The share is 1 over her pelvis and
+            // fades out before her hips' outer side, up her lower belly and back, down her upper thighs and onto the
+            // table; the table's share is read in four steps along the arc each point travels from where it is drawn,
+            // so skin turning down toward the table slows before it overtakes the skin below. Nothing ends below the
+            // table top. The normal
+            // takes the turn's exact Jacobian. The canal turns rigidly by the whole angle.
+            // The pelvis joint's turn ([PelvisJoint.onBack]); a free pose has no mattress ([PelvisJoint.turned]).
+            void turnJoint(inout vec3 p, inout vec3 n, bool mattress) {
+                float th = uJoint.x;
+                vec2 pivot = uJoint.yz;
+                if (uJoint.w > 1.5) {
+                    float c = cos(th), s = sin(th);
+                    vec2 d = p.yz - pivot;
+                    p.yz = pivot + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+                    n.yz = vec2(c*n.y - s*n.z, s*n.y + c*n.z);
+                    vTiltA = th;
+                    return;
+                }
+                vec3 sp = p;
+                if (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
+                    sp = vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z);
+                vec4 X = vec4(abs(sp.x), sign(sp.x), 0.0, 0.0);
+                vec4 Y = vec4(sp.y, 0.0, 1.0, 0.0);
+                vec4 Z = vec4(sp.z, 0.0, 0.0, 1.0);
+                vec4 one = afValue(1.0);
+                // The front of her thighs stays out of the turn, handed over up the inner thigh wall.
+                vec4 side = afProduct(one - afWindow(X, 0.50, 1.10),
+                                      one - afProduct(afProduct(afWindow(X, 0.35, 0.65), afWindow(Z, -0.1, 0.9)),
+                                                      one - afWindow(Y, 0.6, 1.6)));
+                vec4 reach = afProduct(afProduct(side, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -1.9, -1.0));
+                if (!mattress) {
+                    // A free pose's own fade (PelvisJoint.reach, free): the inner thigh wall hands over wider and
+                    // further forward, the turn reaches further down her thighs and out to her sides, and its table
+                    // share is spread out across her cheeks, read in 16 steps.
+                    vec4 freeSide = afProduct(one - afWindow(X, 0.50, 1.40),
+                                              one - afProduct(afProduct(afWindow(X, 0.35, 0.95), afWindow(Z, 0.10, 1.20)),
+                                                              one - afWindow(Y, 0.6, 1.6)));
+                    reach = afProduct(afProduct(freeSide, one - afWindow(Y, 0.35, 1.85)), afWindow(Y, -2.4, -1.0));
+                }
+                if (reach.x <= 0.0) return;
+                // The table's share is read along the arc from where the point is drawn.
+                vec4 ry = vec4(p.y - pivot.x, 0.0, 1.0, 0.0);
+                vec4 rz = vec4(p.z - pivot.y, 0.0, 0.0, 1.0);
+                vec4 a = afValue(0.0);
+                if (mattress) {
+                    for (int k = 0; k < 4; k++) {
+                        vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);
+                        vec4 ca = vec4(cos(a.x), -sin(a.x)*a.yzw);
+                        vec4 zk = afValue(pivot.y) + afProduct(sa, ry) + afProduct(ca, rz);
+                        a += (0.25*th) * afProduct(reach, afWindow(zk, -1.20, -0.70));
+                    }
+                } else {
+                    for (int k = 0; k < 16; k++) {
+                        vec4 sa = vec4(sin(a.x), cos(a.x)*a.yzw);
+                        vec4 ca = vec4(cos(a.x), -sin(a.x)*a.yzw);
+                        vec4 zk = afValue(pivot.y) + afProduct(sa, ry) + afProduct(ca, rz);
+                        a += (0.0625*th) * afProduct(reach, afWindow(zk, -1.60, -0.40));
+                    }
+                }
+                if (a.x <= 0.0) return;
+                vTiltA = a.x;
+                float floorZ = min(p.z, -1.14);
+                bool onTable = p.z >= -1.14;
+                float c = cos(a.x), s = sin(a.x);
+                vec4 C = vec4(c, -s*a.yzw);
+                vec4 S = vec4(s, c*a.yzw);
+                vec4 dy = vec4(p.y - pivot.x, 0.0, 1.0, 0.0);
+                vec4 dz = vec4(p.z - pivot.y, 0.0, 0.0, 1.0);
+                vec4 py = afValue(pivot.x) + afProduct(C, dy) - afProduct(S, dz);
+                vec4 pz = afValue(pivot.y) + afProduct(S, dy) + afProduct(C, dz);
+                // Lying on the table, nothing turns down through its top.
+                if (mattress && pz.x < floorZ) pz = onTable ? afValue(-1.14) : vec4(floorZ, 0.0, 0.0, 1.0);
+                // A free pose's lights stay with the ground: the rig turns by the skin's own local turn (as trunkBlend's
+                // tilt), the whole angle over her pelvis, so where the turn fades the lights follow the bent skin.
+                if (!mattress) vTiltA = atan(pz.z - py.w, py.z + pz.w);
+                vec3 gx = vec3(1.0, py.y, pz.y);
+                vec3 gy = vec3(0.0, py.z, pz.z);
+                vec3 gz = vec3(0.0, py.w, pz.w);
+                p = vec3(p.x, py.x, pz.x);
+                n = normalize(n.x*cross(gy,gz) + n.y*cross(gz,gx) + n.z*cross(gx,gy));
+            }
+
+            void turnPelvisJoint(inout vec3 p, inout vec3 n) {
+                turnJoint(p, n, true);
+            }
+
+            // alignPelvis's Jacobian columns, and its normal before its shading touches, for placePelvisOnBack.
+            vec3 afJx;
+            vec3 afJy;
+            vec3 afJz;
+            vec3 afNRaw;
+
             void alignPelvis(inout vec3 p, inout vec3 n) {
                 // Mode 2 is the rigid canal. The skin and patch share mode 1,
                 // including at duplicated seam vertices with different normals.
                 const float C = 0.9723873;
                 const float S = 0.23337296;
+                afJx = vec3(1.0, 0.0, 0.0);
+                afJy = vec3(0.0, 1.0, 0.0);
+                afJz = vec3(0.0, 0.0, 1.0);
+                afNRaw = n;
                 if (uAfWarp.w > 1.5) {
                     float c = cos(uAfWarp.x), s = sin(uAfWarp.x);
                     mat2 turn = mat2(c, s, -s, c);
                     p.yz = turn * p.yz + mat2(-C,S,-S,-C) * uAfWarp.yz;
                     n.yz = turn * n.yz;
+                    if (uAfTurnLight > 0.5) vTiltA = uAfWarp.x;
                     return;
                 }
                 vec2 q = p.yz;
                 float r = length(q);
                 if (r >= 4.1 || abs(p.x) >= 2.7) return;
+                vec3 restN = n;
+                float restY = p.y;
 
                 // AllFoursPelvis.surface with derivatives for the normal transform.
                 vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
@@ -3655,7 +4052,7 @@ class VulvaGlTextureView(
                 vec4 waist = afProduct(afWindow(D,-1.76,-0.36),afWindow(H,-2.55,-0.32));
                 vec4 inner = 0.14*afProduct(afBell(H,-1.42,0.47),afWindow(U,1.0,0.70));
                 U = X + afProduct(edge,U+contact-X-0.17*afProduct(waist,afWindow(U,0.47,1.81)) -
-                    0.27*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));
+                    0.08*afProduct(afProduct(afBand(D,-3.4,-2.2,-0.35,-1.45),afWindow(U,0.25,1.35)),afWindow(H,-0.90,-0.40)));
                 // The tangent guide follows the original section. Moving the
                 // crest forward must not fade the guide across the mesh join.
                 float profileD = mix(depth.x, D.x, edge.x);
@@ -3694,6 +4091,13 @@ class VulvaGlTextureView(
                 vec3 dy = vec3(lateral.z, restore * vec2(D.z, H.z));
                 vec3 dz = vec3(lateral.w, restore * vec2(D.w, H.w));
                 n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
+                afJx = dx;
+                afJy = dy;
+                afJz = dz;
+                afNRaw = n;
+                // On her back the lights turn with the tissue: by the warp's local turn in the y-z plane (the
+                // rotation part of its Jacobian), so the rest of her body, where the warp is still, keeps its light.
+                if (uAfTurnLight > 0.5) vTiltA = atan(dy.z - dz.y, dy.y + dz.z);
 
                 // Blend across the change in tessellation with one continuous
                 // tangent field, turning the normal up as the surface rounds
@@ -3717,6 +4121,184 @@ class VulvaGlTextureView(
                     vec3 guide = normalize(vec3(sign(p.x)*slope, restore*normal));
                     n = normalize(mix(n,guide,mix(0.9,1.0,bridge.x)*weight*smoothstep(-0.38,0.12,dot(n,guide))));
                 }
+                // Puffy outer lips, by shading only: the pose keeps them flush with the cheeks
+                // (a raised rim would read as a gap), so give the posed normal each lip's own
+                // rest-pose sideways tilt. That follows the lip's outline, crest to fold, and
+                // leaves the slit alone. The fold's thigh side keeps only a little of its tilt,
+                // so the fold reads as a soft shadow rather than a drawn crease.
+                float lipShade = smoothstep(0.15,0.21,X.x)*(1.0-smoothstep(0.30,0.46,X.x))*
+                    smoothstep(-0.58,-0.46,restY)*(1.0-smoothstep(0.32,0.44,restY))*smoothstep(0.25,0.55,restN.z);
+                n = normalize(n + vec3(lipShade*max(restN.x,-0.35), 0.0, 0.0));
+            }
+
+            // On her back with the all-fours placement (Beta Lab): her pelvis is the all-fours one, the same
+            // vulva, perineum, anus and cleft with the inner thighs and cheeks around them, and the rest of her
+            // body lies as it does without the switch. Of alignPelvis's move a rest point keeps the share
+            // afOnBackKeep gives it: 1 over the pelvis, none past her hips' outer side and arms, up her lower
+            // belly and back, down her thighs or on the table (AllFoursPelvis.onBackKeep mirrors it). The normal
+            // follows the blended Jacobian, plus the warp's own shading touches by the same share.
+            vec4 afOnBackKeep(vec3 p) {
+                vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
+                vec4 Y = vec4(p.y, 0.0, 1.0, 0.0);
+                vec4 Z = vec4(p.z, 0.0, 0.0, 1.0);
+                vec4 one = afValue(1.0);
+                return afProduct(one - afWindow(X, 0.50, 1.10), one - afWindow(Y, 0.55, 1.15),
+                    afWindow(Y, -2.3, -1.6), afWindow(Z, -1.20, -0.70));
+            }
+            void placePelvisOnBack(inout vec3 p, inout vec3 n) {
+                vec4 w = afOnBackKeep(p);
+                if (w.x <= 0.0) return;
+                vec3 p0 = p;
+                vec3 n0 = n;
+                alignPelvis(p, n);
+                // Take the all-fours arch out: lying on her back her pelvis tips back down about her hips.
+                mat2 back = mat2(cos(uAfBack.x), -sin(uAfBack.x), sin(uAfBack.x), cos(uAfBack.x));
+                p.yz = uAfBack.yz + back*(p.yz - uAfBack.yz);
+                n.yz = back*n.yz;
+                vec3 nr = vec3(afNRaw.x, back*afNRaw.yz);
+                vec3 d = p - p0;
+                vec3 cx = vec3(1.0, 0.0, 0.0) + w.x*(vec3(afJx.x, back*afJx.yz) - vec3(1.0, 0.0, 0.0)) + d*w.y;
+                vec3 cy = vec3(0.0, 1.0, 0.0) + w.x*(vec3(afJy.x, back*afJy.yz) - vec3(0.0, 1.0, 0.0)) + d*w.z;
+                vec3 cz = vec3(0.0, 0.0, 1.0) + w.x*(vec3(afJz.x, back*afJz.yz) - vec3(0.0, 0.0, 1.0)) + d*w.w;
+                p = p0 + w.x*d;
+                vec3 nb = normalize(n0.x*cross(cy,cz) + n0.y*cross(cz,cx) + n0.z*cross(cx,cy));
+                n = normalize(nb + w.x*(n - nr));
+                vTiltA = atan(cy.z - cz.y, cy.y + cz.z);
+            }
+
+            // One Gauss-Legendre step of the spine's integral (PelvisJoint.spine): from t up to her chest.
+            void trunkStep(float x, float wgt, float t, float hf, inout vec2 c) {
+                float u = t + hf * (x + 1.0);
+                float r = -0.5235988 * (u * u * (3.0 - 2.0 * u) - 1.0);
+                c -= 1.92 * hf * wgt * vec2(cos(r), sin(r));
+            }
+
+            // Beta Lab pelvis joint on all fours (PelvisJoint.allFoursTrunk mirrors this): her pelvis and legs stay
+            // exactly as the approved all-fours shape (alignPelvis); her trunk is blended toward her spine bent along
+            // its length (30 degrees from her chest to her waist, the spine keeping its length); her chest, arms and
+            // head stay where they are. The blend is read from where a point rests (her body's bind position, or the
+            // vulva patch's rest position, w = -3), so the patch and the body beside it blend alike. The normal takes
+            // the blend's exact Jacobian; the approved shading touches stay where the approved shape does.
+            void trunkBlend(inout vec3 p, inout vec3 n) {
+                if (p.y > 3.0) return;
+                vec3 b = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5)
+                    ? vec3(aBodyBindHole.x * 0.64, aBodyBindHole.y * 1.02 - 0.06, aBodyBindHole.z) : p;
+                // Her arm (PelvisJoint.isArm, by where it rests) stays where it is, as her chest does.
+                if (b.y > -0.6 && abs(b.x) + 0.26 * b.y > 2.10) return;
+                vec3 p0 = p;
+                vec3 n0 = n;
+                alignPelvis(p, n);
+                vec2 g = pelvicRamp(b.z, -0.7, 0.7);
+                vec2 s1 = pelvicRamp(b.y, -0.29, 2.72);
+                vec2 s2 = pelvicRamp(b.y, 0.05, 2.73);
+                float w = (1.0 - g.x) * s1.x + g.x * s2.x;
+                if (w <= 0.0) return;
+                float wy = (1.0 - g.x) * s1.y + g.x * s2.y;
+                float wz = g.y * (s2.x - s1.x);
+                float tt = (min(p0.y, b.y) - 1.08) / 1.92;
+                float t = clamp(tt, 0.0, 1.0);
+                float e = p0.y - 1.08 - t * 1.92;
+                float h = p0.z + 0.25;
+                float hf = 0.5 * (1.0 - t);
+                vec2 c = vec2(3.0, -0.25);
+                trunkStep(-0.9324695, 0.1713245, t, hf, c);
+                trunkStep(-0.6612094, 0.3607616, t, hf, c);
+                trunkStep(-0.2386192, 0.4679139, t, hf, c);
+                trunkStep(0.2386192, 0.4679139, t, hf, c);
+                trunkStep(0.6612094, 0.3607616, t, hf, c);
+                trunkStep(0.9324695, 0.1713245, t, hf, c);
+                float r = -0.5235988 * (t * t * (3.0 - 2.0 * t) - 1.0);
+                float cr = cos(r), sr = sin(r);
+                vec3 a = vec3(p0.x, c.x + cr * e - sr * h, c.y + sr * e + cr * h);
+                // The bent spine's Jacobian, the point and its rest position moving together.
+                vec3 ax = vec3(1.0, 0.0, 0.0);
+                vec3 ay = vec3(0.0, cr, sr);
+                vec3 az = vec3(0.0, -sr, cr);
+                if (tt > 0.0 && tt < 1.0) {
+                    float dr = -0.5235988 * 6.0 * t * (1.0 - t) / 1.92;
+                    ay += dr * vec3(0.0, -sr * e - cr * h, cr * e - sr * h);
+                }
+                vec3 d = a - p;
+                vec3 jx = (1.0 - w) * afJx + w * ax;
+                vec3 jy = (1.0 - w) * afJy + w * ay + d * wy;
+                vec3 jz = (1.0 - w) * afJz + w * az + d * wz;
+                vec3 nb = normalize(n0.x * cross(jy, jz) + n0.y * cross(jz, jx) + n0.z * cross(jx, jy));
+                n = normalize(nb + (1.0 - w) * (n - afNRaw));
+                p += w * d;
+            }
+
+            // Beta Lab free pose neck (FreeNeck mirrors this): lying down, her head turns about the base of her neck
+            // (y 5.0, z -0.99) toward the ground, the turn growing up her neck (drawn y 4.65 to 5.5) and, on her
+            // body's skin, ending at her shoulders (rest x 0.55 to 0.85).
+            void freeNeck(inout vec3 p, inout vec3 n) {
+                float t = clamp((p.y - 4.65) / 0.85, 0.0, 1.0);
+                float a = uNeck.z;
+                if (uNeck.w < 1.5) a *= 1.0 - smoothstep(0.55, 0.85, abs(aBodyBindHole.x * 0.64));
+                vec3 k = vec3(uNeck.x, 0.0, uNeck.y);
+                vec3 v = p - vec3(0.0, 5.0, -0.99);
+                vec3 u = a * (6.0 * t * (1.0 - t) / 0.85) * cross(k, v);
+                n.y -= dot(u, n) / (1.0 + u.y);
+                a *= t * t * (3.0 - 2.0 * t);
+                float c = cos(a), s = sin(a);
+                p = vec3(0.0, 5.0, -0.99) + v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
+                n = normalize(n * c + cross(k, n) * s + k * dot(k, n) * (1.0 - c));
+            }
+
+            // Beta Lab free pose lower back (FreeBack mirrors this): her spine bends from her waist (rest y 1.08) to her
+            // chest (3.0) about uBackAxis.xyz by uBackAxis.w in all, the bend fading toward her chest, her pelvis below
+            // it turning as one piece; then her whole body tips about her shoulders by uBackTip.x. uBackTip.w: 1 her
+            // body or the vulva patch (by where it rests; her chest and arms, by where they rest, tip only), 2 her pelvis
+            // (the canal and what sits in it), 3 her other meshes (by where they are drawn), 4 her hands and nails (always
+            // tip only).
+            float backPhase(float u) { return 1.0 - u * u * (3.0 - 2.0 * u); }
+            vec3 backRot(vec3 v, float a) {
+                vec3 k = uBackAxis.xyz;
+                float c = cos(a);
+                return v * c + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - c);
+            }
+            void backStep(float x, float wgt, float u, float hf, inout vec2 cs) {
+                float a = uBackAxis.w * backPhase(u + hf * (x + 1.0));
+                cs += 1.92 * hf * wgt * vec2(cos(a), sin(a));
+            }
+            void freeBack(inout vec3 p, inout vec3 n) {
+                float by = p.y;
+                bool tipOnly = false;
+                if (uBackTip.w < 1.5) {
+                    float rx = aBodyBindHole.x * 0.64;
+                    by = aBodyBindHole.y * 1.02 - 0.06;
+                    tipOnly = p.y > 3.0 || (by > -0.6 && abs(rx) + 0.26 * by > 2.10);
+                } else if (uBackTip.w < 2.5) {
+                    by = -9.0;
+                } else if (uBackTip.w < 3.5) {
+                    tipOnly = p.y > 3.0;
+                } else {
+                    tipOnly = true;
+                }
+                if (!tipOnly) {
+                    float u = clamp((min(p.y, by) - 1.08) / 1.92, 0.0, 1.0);
+                    float hf = 0.5 * (1.0 - u);
+                    vec2 cs = vec2(0.0);
+                    backStep(-0.9324695, 0.1713245, u, hf, cs);
+                    backStep(-0.6612094, 0.3607616, u, hf, cs);
+                    backStep(-0.2386192, 0.4679139, u, hf, cs);
+                    backStep(0.2386192, 0.4679139, u, hf, cs);
+                    backStep(0.6612094, 0.3607616, u, hf, cs);
+                    backStep(0.9324695, 0.1713245, u, hf, cs);
+                    vec3 k = uBackAxis.xyz;
+                    float q = (1.92 * (1.0 - u) - cs.x) * k.y;
+                    vec3 o = vec3(cs.y * k.z - q * k.x, 3.0 - cs.x - q * k.y, -0.65 - cs.y * k.x - q * k.z);
+                    vec3 v = vec3(p.x, p.y - 1.08 - u * 1.92, p.z + 0.65);
+                    float ar = uBackAxis.w * backPhase(u);
+                    float th = (u > 0.0 && u < 1.0) ? -uBackAxis.w * 6.0 * u * (1.0 - u) / 1.92 : 0.0;
+                    vec3 a = th * cross(k, v);
+                    n = vec3(n.x * (1.0 + a.y), n.y - n.x * a.x - n.z * a.z, n.z * (1.0 + a.y));
+                    p = o + backRot(v, ar);
+                    n = backRot(n, ar);
+                }
+                float c = cos(uBackTip.x), s = sin(uBackTip.x);
+                vec2 d = p.yz - uBackTip.yz;
+                p.yz = uBackTip.yz + vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+                n = normalize(vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z));
             }
 
             // Angle varies along the table. Apply the inverse transpose of the
@@ -3829,7 +4411,51 @@ class VulvaGlTextureView(
                     }
                 }
 
-                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) alignPelvis(pos, nrm);
+                vRestNormal = nrm;
+                vTiltA = 0.0;
+                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) {
+                    // uAfTurnLight is on only for the all-fours placement on her back: her skin takes the
+                    // pelvis alone; the canal keeps its rigid mount.
+                    if (uFreePose >= 0.0) {
+                        // Beta Lab free pose (PelvisJoint.freePose mirrors this): one blend for the whole body, by
+                        // uFreePose, between her pelvis turned as the joint turns it on her back, without the
+                        // mattress, and her trunk on all fours, each from the point as drawn (nothing turned twice);
+                        // the normals and the shading tilt blend the same way. The canal mixes its mount turned
+                        // rigidly with her pelvis with its all-fours one.
+                        vec3 pb = pos;
+                        vec3 nb = nrm;
+                        // Not below her knees (rest y -2.9 to -2.2): the mix picks skin by where it is drawn, so a
+                        // bent knee would hand it her shins and feet.
+                        float freeRestY = (aBodyBindHole.z > -1.85 && aBodyBindHole.w < 1.5) ? aBodyBindHole.y * 1.02 - 0.06 : pb.y;
+                        float freeW = uFreePose * smoothstep(-2.9, -2.2, freeRestY);
+                        if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);
+                        else alignPelvis(pos, nrm);
+                        float freeTilt = vTiltA;
+                        vTiltA = 0.0;
+                        // At the whole blend the turned end has no weight (nor where her knees fade the blend out): left
+                        // out, she is exactly the all-fours shape.
+                        if (uJoint.w > 0.5 && uFreePose < 1.0 && freeW < 1.0) turnJoint(pb, nb, false);
+                        pos = mix(pb, pos, freeW);
+                        nrm = normalize(mix(nb, nrm, freeW));
+                        vTiltA = mix(vTiltA, freeTilt, freeW);
+                    }
+                    else if (uAfTurnLight > 0.5 && uAfWarp.w < 1.5) placePelvisOnBack(pos, nrm);
+                    else if (uAfTrunk > 0.5 && uAfWarp.w < 1.5) trunkBlend(pos, nrm);
+                    else {
+                        alignPelvis(pos, nrm);
+                        if (uAfTurnLight > 0.5) {
+                            // The canal on her back tips back down with the pelvis around it.
+                            mat2 back = mat2(cos(uAfBack.x), -sin(uAfBack.x), sin(uAfBack.x), cos(uAfBack.x));
+                            pos.yz = uAfBack.yz + back*(pos.yz - uAfBack.yz);
+                            nrm.yz = back*nrm.yz;
+                            vTiltA -= uAfBack.x;
+                        }
+                    }
+                }
+                if (uOnBackTilt.w > 0.5) tiltOnBack(pos, nrm);
+                if (uJoint.w > 0.5 && uFreePose < 0.0) turnPelvisJoint(pos, nrm);
+                if (uNeck.w > 0.5) freeNeck(pos, nrm);
+                if (uBackTip.w > 0.5) freeBack(pos, nrm);
                 if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;
@@ -3875,6 +4501,8 @@ class VulvaGlTextureView(
                 vMat = aMat;
                 vArchAlpha = aArchAlpha;
                 vBodyBindHole = aBodyBindHole;
+                // The vulva patch's rest position (w = -3) is for the pelvis joint only; its shading reads the default.
+                if (aBodyBindHole.w < -1.5) vBodyBindHole = vec4(2.0, 2.0, -2.0, 0.0);
                 // The inverse rigid transform is exact for the skull but not the
                 // twisting neck. Sample that column in the same space as the torso.
                 if (aBodyBindHole.w > 1.5) {
@@ -3883,7 +4511,7 @@ class VulvaGlTextureView(
                     vBodyBindHole = vec4(2.0, 2.0, -2.0, cervical);
                 }
                 vUv = aUv;
-                gl_Position = uMvp * vec4(pos, 1.0);
+                gl_Position = uMvp * vec4(sitUpBend(pos), 1.0);
             }
         """
 
@@ -3938,12 +4566,18 @@ class VulvaGlTextureView(
             varying float vArchAlpha;
             varying vec4 vBodyBindHole;
             varying vec2 vUv;
+            // The normal before the all-fours warp, in the frame of vRestPos.
+            varying vec3 vRestNormal;
+            // The angle the on-back exam turn gave this vertex (0 where it does not act).
+            varying float vTiltA;
             uniform sampler2D uHeadTex;
             uniform sampler2D uNoiseTex;
             uniform float uTexMode;
             uniform vec3 uTexSkinMean;
 
             uniform vec3 uCamPos;
+            // Sitting partly up on her back (the vertex shader's sitUpBend): angle, start, length, neutral line.
+            uniform vec4 uSitUp;
             uniform float uPixelSlope;
             uniform vec3 uLeftWristPos, uRightWristPos;
             uniform vec3 uLeftElbowPos, uRightElbowPos;
@@ -3957,6 +4591,7 @@ class VulvaGlTextureView(
             uniform float uStretch;
             uniform float uLightMode;
             uniform float uAllFoursMode;
+            uniform mat3 uGroundTurn;
             uniform float uDrapeAlpha;
             uniform float uMaterialType;
             uniform vec3 uHairBase;
@@ -4179,19 +4814,51 @@ class VulvaGlTextureView(
             }
             #endif
 
+            // Where the camera is as seen from point p's unbent frame. Sitting up, the vertex shader bends where she
+            // is drawn (sitUpBend) while she is shaded unbent, so the view turns back by the bend's turn there: her
+            // view vector and her distance from the camera stay true.
+            vec3 sitUpEye(vec3 p) {
+                float s = p.y - uSitUp.y;
+                if (uSitUp.x <= 0.0 || s <= 0.0) return uCamPos;
+                float sa = min(s, uSitUp.z);
+                float phi = uSitUp.x * sa / uSitUp.z;
+                float e = s - sa;
+                float h = p.z - uSitUp.w;
+                float c = cos(phi);
+                float sn = sin(phi);
+                float hf = 0.5 * phi;
+                float sincPhi = phi > 1e-4 ? sn / phi : 1.0;
+                float sincHf = hf > 1e-4 ? sin(hf) / hf : 1.0;
+                vec3 q = vec3(p.x, uSitUp.y + sa * sincPhi - h * sn + e * c, uSitUp.w + sa * sin(hf) * sincHf + h * c + e * sn);
+                vec3 d = uCamPos - q;
+                return p + vec3(d.x, c * d.y + sn * d.z, -sn * d.y + c * d.z);
+            }
+
             void main() {
                 vec3 N = normalize(vNormal);
                 if (!gl_FrontFacing) {
                     N = -N;
                 }
-                vec3 V = normalize(uCamPos - vWorldPos);
+                vec3 sitEye = sitUpEye(vWorldPos);
+                vec3 V = normalize(sitEye - vWorldPos);
 
                 // Shared Studio 3-Point Lighting Rig (pre-normalized unit vectors save 4 inversqrt/fragment)
-                vec3 LkeyExam = (uAllFoursMode > 0.5) ? vec3(0.259161, -0.777482, 0.573356) : vec3(-0.339983, 0.539973, 0.769962);
-                vec3 LkeySide = (uAllFoursMode > 0.5) ? vec3(0.758098, -0.458860, -0.463847) : vec3(-0.761639, 0.340733, 0.551186);
+                // On all fours the rig is fixed to the table; a free pose's ground turns it (uGroundTurn, identity on all fours).
+                vec3 LkeyExam = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(0.259161, -0.777482, 0.573356) : vec3(-0.339983, 0.539973, 0.769962);
+                vec3 LkeySide = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(0.758098, -0.458860, -0.463847) : vec3(-0.761639, 0.340733, 0.551186);
                 vec3 Lkey = normalize(mix(LkeyExam, LkeySide, uLightMode));
-                vec3 Lfill = (uAllFoursMode > 0.5) ? vec3(-0.319801, -0.299814, -0.899441) : vec3(0.626167, -0.222188, 0.747360);
-                vec3 Lrim = (uAllFoursMode > 0.5) ? vec3(-0.350823, 0.621458, -0.701646) : vec3(0.428571, 0.285714, -0.857143);
+                vec3 Lfill = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(-0.319801, -0.299814, -0.899441) : vec3(0.626167, -0.222188, 0.747360);
+                vec3 Lrim = (uAllFoursMode > 0.5) ? uGroundTurn * vec3(-0.350823, 0.621458, -0.701646) : vec3(0.428571, 0.285714, -0.857143);
+                // The on-back exam angle (or the all-fours placement on her back) turns the vulva and canal toward her
+                // feet. The rig turns with them by the same angle, so they keep the light they were shaded for;
+                // otherwise the lower lips face away from the key and its red terminator band lies across them as dark
+                // purple patches.
+                if (abs(vTiltA) > 0.0001) {
+                    mat2 tiltR = mat2(cos(vTiltA), sin(vTiltA), -sin(vTiltA), cos(vTiltA));
+                    Lkey.yz = tiltR * Lkey.yz;
+                    Lfill.yz = tiltR * Lfill.yz;
+                    Lrim.yz = tiltR * Lrim.yz;
+                }
 
                 #ifndef SHADER_OPAQUE_SKIN
                         if (uMaterialType > 10.5 && uMaterialType < 11.5) {
@@ -5885,12 +6552,24 @@ class VulvaGlTextureView(
                                        (1.0 - smoothstep(0.92, 1.32, pelvicCoord.y)) *
                                        (1.0 - smoothstep(0.68, 1.08, abs(pelvicCoord.x))) *
                                        pelvicBindZGuard * (1.0 - mucosa) * uMeshSurfaceFlags.z;
+                if (uAllFoursMode > 0.5) {
+                    // On all fours the leg rig carries the skin round the vulva far from its bind pose, so the body
+                    // (bind frame) and the vulva patch (rest frame) disagree about this zone where they meet: its
+                    // tone and follicles stopped dead at the patch's edge, a lighter rectangle round the vulva and
+                    // anus. Fade it out inside the patch's edge instead (the patch's rim lies at 0.88..1.0 of its
+                    // ellipse here), and keep it off the body round it, so both sides meet at none.
+                    vec2 patchE = isBodyMeshBind ? vBodyBindHole.xy : vec2(vRestPos.x / 0.64, (vRestPos.y + 0.06) / 1.02);
+                    pelvicSkinZone *= 1.0 - smoothstep(0.62, 0.86, length(patchE));
+                }
 
                 // The stitch has weight one on both sides. The rig tapers it
                 // to zero on the rigid jaw, so facial paint keeps its own coordinates.
                 float cervicalSkin = uMeshSurfaceFlags.w * max(vBodyBindHole.w, 0.0);
+                // The vulva's own skin (the patch round it) shades as the body's skin does outside the pelvic zone,
+                // so it does not stand out lighter and pinker where it meets the body (its mucosa never does).
                 float bodySurface = (1.0 - uMeshSurfaceFlags.x) *
-                    max(uMeshSurfaceFlags.y, 1.0 - uMeshSurfaceFlags.z);
+                    max(max(uMeshSurfaceFlags.y, 1.0 - uMeshSurfaceFlags.z),
+                        isBodyMeshBind ? 0.0 : uMeshSurfaceFlags.z * (1.0 - uIsGlansMesh));
                 float bodySkin = uPortraitDetail * (bodySurface + cervicalSkin) *
                     (1.0 - pelvicSkinZone) * (1.0 - smoothstep(0.01, 0.10, mucosa));
                 vec3 skinPos = mix(vRestPos, bindPos, bodySkin);
@@ -5938,9 +6617,10 @@ class VulvaGlTextureView(
                     float tVar = 0.5 + vnoise3(skinPos * vec3(5.0, 3.6, 5.0) + vec3(8.3, 2.6, 4.1));
                     // Follicles: separate raised papules on a jittered grid, each its own size, some with a shaved hair.
                     // Laid on the plane the skin faces (front or side) on a tilted grid, so they never run in rows
-                    // or smear into dashes down the sides of the hips.
+                    // or smear into dashes down the sides of the hips. The plane is chosen in the rest pose, where
+                    // skinPos lives: on all fours the posed vulva faces backwards, and the follicles vanished.
                     vec3 folG = vec3(0.0);
-                    vec2 pw = clamp((abs(N.zx) - 0.3) * 2.5, 0.0, 1.0);
+                    vec2 pw = clamp((abs(normalize(vRestNormal).zx) - 0.3) * 2.5, 0.0, 1.0);
                     pw /= max(1.0, pw.x + pw.y);
                     for (int pl = 0; pl < 2; pl++) {
                         float wpl = pl == 0 ? pw.x : pw.y;
@@ -6110,7 +6790,7 @@ class VulvaGlTextureView(
                 float bumpGain = (mix(0.142, 0.052, mucosa) + pigment * 0.044 + pelvicSkinZone * 0.042) * (1.0 - faceVelvet * 0.36);
                 vec3 tanGrad = rawGrad - N * dot(rawGrad, N);
                 vec3 microGrad = tanGrad * (bumpGain / eps * 0.0058);
-                float camDist = length(uCamPos - vWorldPos);
+                float camDist = length(sitEye - vWorldPos);
                 // v71.0 Fine portrait dermal pore & cheek micro-grain relief in close-up facial views
                 // (prevents CGI-smooth forehead/cheeks while keeping pores super delicate & natural!)
                 if (isHeadRegion > 0.01 && mucosa < 0.22 && camDist < 5.0) {
@@ -6126,9 +6806,13 @@ class VulvaGlTextureView(
                     vec3 fTan = fRaw - N * dot(fRaw, N);
                     microGrad += fTan * (0.145 * fTzone * closeFadeF);
                 }
-                // v71.0 Close-up dermal micro-pore & fine skin-grain cross-hatch relief across body, hands & feet
-                if (isHeadRegion < 0.99 && mucosa < 0.16 && pelvicSkinZone < 0.85 && camDist < 5.4 && resolved > 0.0) {
-                    float closeFadeB = resolved * (1.0 - smoothstep(3.6, 5.4, camDist)) * (1.0 - isHeadRegion) * (1.0 - smoothstep(0.04, 0.16, mucosa));
+                // v71.0 Close-up dermal micro-pore & fine skin-grain cross-hatch relief across body, hands & feet.
+                // On all fours her back and buttocks face the usual rear views from further away than that, and read as
+                // airbrushed: keep their grain out to there (the pixel-footprint fade in resolved still stops aliasing).
+                float grainFar = (uAllFoursMode > 0.5 && isBodyMeshBind) ? smoothstep(-0.30, -0.70, bindPos.z) : 0.0;
+                float grainEnd = mix(5.4, 8.4, grainFar);
+                if (isHeadRegion < 0.99 && mucosa < 0.16 && pelvicSkinZone < 0.85 && camDist < grainEnd && resolved > 0.0) {
+                    float closeFadeB = resolved * (1.0 - smoothstep(mix(3.6, 5.8, grainFar), grainEnd, camDist)) * (1.0 - isHeadRegion) * (1.0 - smoothstep(0.04, 0.16, mucosa));
                     float bEps = 0.0024;
                     vec3 bP = isBodyMeshBind ? bindPos : vRestPos;
                     float bC = bodyGrain(bP);
@@ -6464,6 +7148,70 @@ class VulvaGlTextureView(
                             microGrad += (footSide - N * dot(footSide, N)) * (extTendon * 0.042 * dynCreaseStr);
                             float ankleCrease = exp(-sq((bY + 4.62) / 0.068)) * footDorsZone;
                             dynamicLandmarkAo *= (1.0 - ankleCrease * 0.095 * dynCreaseStr);
+                        }
+
+                        // 5C) Sole, heel, ankle and knee definition (mostly seen on all fours, where the soles face back and
+                        // the knees take her weight). Bind frame: the sole faces -z and the toes point to -y. Shading only,
+                        // because the bind directions are not the posed ones once the leg is turned.
+                        float soleZone = smoothstep(-0.97, -1.05, bindPos.z) * (1.0 - smoothstep(-3.84, -3.66, bY)) *
+                                         smoothstep(1.40, 1.50, bAx) * (1.0 - smoothstep(2.14, 2.26, bAx));
+                        if (soleZone > 0.01) {
+                            // Where the toes bend off the ball of the foot: deep with the toes tucked under on all fours.
+                            float tucked = uAllFoursMode > 0.5 ? 1.0 : 0.40;
+                            float mtpD = bY - (-5.245 + 0.474 * (bAx - 1.70));
+                            float mtp = exp(-sq(mtpD / (mtpD < 0.0 ? 0.050 : 0.026)));
+                            // The ball's padded edge toward the arch, the raised inner arch (it takes no weight) and the
+                            // front of the heel pad.
+                            float ballEdge = exp(-sq((bY - (-4.93 + 0.40 * (bAx - 1.70))) / 0.05));
+                            float arch = exp(-sq((bAx - 1.58) / 0.11) - sq((bY + 4.62) / 0.30));
+                            float heelEdge = exp(-sq((bY + 4.31) / 0.05)) * (1.0 - smoothstep(0.16, 0.26, abs(bAx - 1.68)));
+                            dynamicLandmarkAo *= 1.0 - soleZone * dynCreaseStr *
+                                (mtp * 0.60 * tucked + ballEdge * 0.10 + arch * 0.24 + heelEdge * 0.08);
+                        }
+                        // The two dimples low on her back over the pelvis, either side of the top of the cleft (they face the
+                        // table on her back and show on all fours).
+                        float venus = exp(-sq((bAx - 0.38) / 0.095) - sq((bY + 0.12) / 0.115)) * smoothstep(-0.95, -1.08, bindPos.z);
+                        dynamicLandmarkAo *= 1.0 - venus * 0.18 * dynCreaseStr;
+                        // Hollows each side of the Achilles tendon, between it and the ankle bones, just above the heel.
+                        vec3 achA = vec3(1.735, -3.667, -0.367);
+                        vec3 achAB = vec3(1.68, -4.10, -0.96) - achA;
+                        vec3 achP = vec3(bAx, bY, bindPos.z);
+                        float achT = clamp(dot(achP - achA, achAB) / dot(achAB, achAB), 0.0, 1.0);
+                        vec3 achC = achA + achAB * achT;
+                        float achYZ = length(achP.yz - achC.yz);
+                        if (achYZ < 0.22 && achT > 0.45) {
+                            float achHollow = exp(-sq((abs(bAx - achC.x) - 0.135) / 0.045)) * (1.0 - smoothstep(0.10, 0.22, achYZ)) *
+                                              smoothstep(0.50, 0.68, achT) * (1.0 - smoothstep(0.90, 1.0, achT));
+                            dynamicLandmarkAo *= 1.0 - achHollow * 0.28 * dynCreaseStr;
+                        }
+                        // A soft groove at the knee's joint line on its inner and outer sides, below the thigh bone's end.
+                        vec3 kRel = achP - vec3(${BlossomSdfBodyBuilder.KNEE_BIND_AX}, ${BlossomSdfBodyBuilder.KNEE_BIND_Y}, ${BlossomSdfBodyBuilder.KNEE_BIND_Z});
+                        float kLen = length(kRel);
+                        if (kLen < 0.55) {
+                            float kAlong = dot(kRel, vec3(-0.0656, -0.5532, -0.8305)) - 0.07;
+                            float jointLine = exp(-sq(kAlong / 0.06)) * smoothstep(0.10, 0.20, abs(kRel.x)) * (1.0 - smoothstep(0.42, 0.55, kLen));
+                            dynamicLandmarkAo *= 1.0 - jointLine * 0.16 * dynCreaseStr;
+                        }
+                    }
+
+                    // 7) All fours: the soft fold where each buttock meets the back of her thigh. The hips are flexed,
+                    // so the skin there is carried far from its bind pose (and stretched near the vulva): the fold is
+                    // drawn on the posed surface instead. It stays with the pelvis, runs from beside the labia out and
+                    // up across the back of each thigh, and fades before her side.
+                    if (uAllFoursMode > 0.5 && vWorldPos.y < -0.80 && N.y < -0.30) {
+                        float fAx = abs(vWorldPos.x);
+                        // Deepest beside the vulva, shallower out toward her side, where the flexed hip stretches it flat.
+                        float fW = smoothstep(0.24, 0.36, fAx) * (1.0 - smoothstep(1.00, 1.32, fAx)) * smoothstep(-0.30, -0.70, N.y) *
+                                   mix(1.0, 0.40, smoothstep(0.45, 1.15, fAx));
+                        if (fW > 0.01) {
+                            float fD = vWorldPos.z - (0.0747 - 0.0912 * fAx - 0.2446 * fAx * fAx);
+                            // Narrow on the buttock's side, softer where the thigh comes out of the fold.
+                            float fS = fD < 0.0 ? 0.045 : 0.11;
+                            float fold = exp(-sq(fD / fS)) * fW;
+                            vec3 fDir = normalize(vec3(sign(vWorldPos.x) * (0.0912 + 0.4892 * fAx), 0.0, 1.0));
+                            // Both sides tip into the fold: the buttock's lower edge turns under, the thigh rises out of it.
+                            microGrad += (fDir - N * dot(fDir, N)) * (-fD / fS * fold * 0.18 * dynCreaseStr);
+                            dynamicLandmarkAo *= 1.0 - fold * 0.32 * dynCreaseStr;
                         }
                     }
 
@@ -8388,8 +9136,9 @@ ${analCreaseGlsl()}
                 if (mucosa < 0.999 && vRestPos.y > -2.60 && vRestPos.y < 5.14) {
                     float creviceSum = 0.0;
                     if (vRestPos.y < -0.42) {
-                        float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.76, -0.46, vRestPos.y)) *
-                            (1.0 - smoothstep(0.08, 0.52, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *
+                        // Stops where the cheeks meet and stays narrow: it ran on up her lower back as a deep line.
+                        float gluteCleftAo = smoothstep(-1.62, -1.08, vRestPos.y) * (1.0 - smoothstep(-0.90, -0.70, vRestPos.y)) *
+                            (1.0 - smoothstep(0.06, 0.34, ax)) * smoothstep(0.18, -0.24, vRestPos.z) *
                             smoothstep(0.28, -0.28, sign(vRestPos.x) * N.x) * (1.0 - mucosa);
                         float gluteThighFoldAo = smoothstep(-1.72, -1.32, vRestPos.y) * (1.0 - smoothstep(-1.02, -0.68, vRestPos.y)) *
                             smoothstep(0.22, 0.58, ax) * (1.0 - smoothstep(1.12, 1.48, ax)) *

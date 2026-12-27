@@ -610,10 +610,14 @@ internal object BlossomSdfBodyBuilder {
 
         // ---------------------------------------------------------------------
         // 3 & 4. TWO-BONE SCULPTED LEGS + ANATOMICAL SCULPTED FEET
-        // Exact lower-bound skip: for y > 0.68f, dFullLimb >= y - 0.671f.
-        // Whenever y - 0.671f >= dPelvis + 0.4201f, smin(dPelvis, dFullLimb, 0.42f) === dPelvis bit-identically!
+        // Exact lower-bound skip: above the hip no leg reaches higher than the top of the femur's sphere at the hip
+        // pivot (HIP_PIVOT_Y + 0.72 = 0.98, with margin for its bulges: [LEG_SKIP_TOP_Y]), so for y > 0.68f,
+        // dFullLimb >= y - LEG_SKIP_TOP_Y. Whenever y - LEG_SKIP_TOP_Y >= dPelvis + 0.4201f,
+        // smin(dPelvis, dFullLimb, 0.42f) === dPelvis bit-identically! (The bound was once y - 0.671f; the thigh has
+        // since grown past it, and skipping it from there left a 2 mm step round the front of each hip at y = 1.09,
+        // whose seam vertices took normals pointing up her body: four dark dots on each hip.)
         // ---------------------------------------------------------------------
-        var dBody = if (y > 0.68f && (y - 0.671f) >= dPelvis + 0.4201f) {
+        var dBody = if (y > 0.68f && (y - LEG_SKIP_TOP_Y) >= dPelvis + 0.4201f) {
             dPelvis
         } else {
             val kx = KNEE_BIND_AX; val ky = KNEE_BIND_Y; val kz = KNEE_BIND_Z
@@ -1326,6 +1330,27 @@ internal object BlossomSdfBodyBuilder {
     }
 
     /**
+     * The soft shadow in the fold under each buttock where it rolls onto the table in the On Back rest shape (one
+     * factor of [evaluateBodyMaterial]). Like [mattressContactAo] it belongs to that pose: [BlossomMattressContact]
+     * lifts it on all fours, where that skin forms the tops of the buttocks.
+     */
+    fun infraglutealFoldAo(x: Float, y: Float, z: Float, betaSoftButtockTable: Boolean): Float {
+        val ax = abs(x)
+        if (!betaSoftButtockTable || y !in INFRAGLUTEAL_FOLD_Y || ax !in INFRAGLUTEAL_FOLD_AX || z >= INFRAGLUTEAL_FOLD_TOP_Z) return 1f
+        val foldAboveMat = smoothStep(mattressSurfaceZ(y) + 0.04f, mattressSurfaceZ(y) + 0.18f, z)
+        val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
+        return 1f - 0.13f *
+            exp(-((y - foldY) / 0.100f).let { it * it }) *
+            smoothBell(ax, 0.26f, 1.08f, 0.22f) *
+            (1f - smoothStep(-0.46f, -0.10f, z)) *
+            foldAboveMat
+    }
+
+    internal val INFRAGLUTEAL_FOLD_Y = -1.32f..-0.62f
+    internal val INFRAGLUTEAL_FOLD_AX = 0.16f..1.38f
+    internal const val INFRAGLUTEAL_FOLD_TOP_Z = -0.10f
+
+    /**
      * Evaluates consistent anatomical ambient occlusion and subtle skin pigment across the
      * unified SDF body so BOTH the Surface Nets mesh and the Ultra-HD vulva patch match 100%.
      */
@@ -1341,7 +1366,6 @@ internal object BlossomSdfBodyBuilder {
         betaPerinealProportion: Boolean = false
     ): Pair<Float, Float> {
         val ax = abs(x)
-        val matZ = mattressSurfaceZ(y)
         val cushionAo = mattressContactAo(x, y, z, nz, betaSoftButtockTable)
 
         // Navel cavity AO & subtle pigment
@@ -1354,20 +1378,14 @@ internal object BlossomSdfBodyBuilder {
 
         // Gluteal cleft AO
         val cleftShiftY = (if (betaShortPerineum) 0.078f else 0f) + (if (betaPerinealProportion) V64_PERINEAL_EXTRA_SHIFT_Y else 0f)
-        val cleftMask = smoothStep(-0.34f + cleftShiftY, -0.82f + cleftShiftY, y) *
+        // Only in the cleft itself: full depth at the anus as before, gone just above where the cheeks meet. It used to run
+        // on up the lower back as a deep line (plainest on all fours, where that skin faces up).
+        val cleftMask = smoothStep(-0.70f + cleftShiftY, -0.86f + cleftShiftY, y) *
             (1f - smoothStep(0.05f, 0.45f, z + 0.35f))
         val cleftAo = 1f - 0.44f * exp(-((x / 0.11f).let { it * it })) * cleftMask
 
         // Beta 2: Subtle soft AO along the infragluteal fold under each buttock (fades smoothly outward)
-        val infraglutealAo = if (betaSoftButtockTable && y in -1.32f..-0.62f && ax in 0.16f..1.38f && z < -0.10f) {
-            val foldAboveMat = smoothStep(matZ + 0.04f, matZ + 0.18f, z)
-            val foldY = -0.96f + 0.11f * smoothStep(0.28f, 1.12f, ax)
-            1f - 0.13f *
-                exp(-((y - foldY) / 0.100f).let { it * it }) *
-                smoothBell(ax, 0.26f, 1.08f, 0.22f) *
-                (1f - smoothStep(-0.46f, -0.10f, z)) *
-                foldAboveMat
-        } else 1f
+        val infraglutealAo = infraglutealFoldAo(x, y, z, betaSoftButtockTable)
 
         // Subtle oblique inguinal crease tint & AO
         val ingLineY = 0.36f + (ax - 0.40f) * 0.74f
@@ -3704,6 +3722,8 @@ internal object BlossomSdfBodyBuilder {
     const val HIP_PIVOT_AX = 1.12f
     const val HIP_PIVOT_Y = 0.26f
     const val HIP_PIVOT_Z = -0.22f
+    /** No leg reaches higher than this (the femur's sphere at the hip pivot tops out at 0.98): the body SDF's leg skip. */
+    private const val LEG_SKIP_TOP_Y = 1.10f
 
     // v46.0 Beta ("Natural upper-thigh hip pivot"): anatomical hip-socket pivot positioned directly
     // behind the oblique inguinal crease / hip-bone junction so legs swing from the real hip-bone
@@ -5863,9 +5883,12 @@ internal object BlossomSdfBodyBuilder {
         useDistributedGlutealVolume: Boolean = false,
         diagDeformStage: Int = BlossomLegIkRig.DEFORM_STAGE_FINAL,
         allFoursMode: Boolean = false,
-        toesTucked: Boolean = false
+        toesTucked: Boolean = false,
+        frogLegs: Float = 0f,
+        freePose: FreeLegPose? = null
     ): BlossomLegIkRig.LegShadowContact {
-        if (allFoursMode || useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f || inferomedialGlutealVolumeStrength > 1e-4f) {
+        val frog = if (allFoursMode) 0f else frogLegs.coerceIn(0f, 1f)
+        if (allFoursMode || useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f || inferomedialGlutealVolumeStrength > 1e-4f || frog > 1e-4f) {
             val pairSol = BlossomLegIkRig.solveLegPairIk(
                 leftSpread = leftLegSpread,
                 rightSpread = rightLegSpread,
@@ -5881,7 +5904,9 @@ internal object BlossomSdfBodyBuilder {
                 leftExtend = leftLegExtend,
                 rightExtend = rightLegExtend,
                 toesTucked = toesTucked,
-                allFoursMode = allFoursMode
+                allFoursMode = allFoursMode,
+                frog = frog,
+                freePose = freePose
             )
             BlossomLegIkRig.applyTwoBoneIkLegPose(
                 bodyMesh = bodyMesh,
