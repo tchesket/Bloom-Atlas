@@ -209,4 +209,20 @@ class BlossomSitUpTest {
         }
         assertEquals("torso and leg vertices rewritten", 0, changedTorso)
     }
+
+    /** Her fingernails are written with her arms, in her upper body's frame; her toenails, in the same mesh, stay on her feet. */
+    @Test
+    fun herToenailsStayOnHerFeetSittingUp() {
+        fun toenails(scene: VulvaAnatomySceneMesh, s: VulvaDeformationState): FloatArray {
+            scene.update(s, includeLithotomyBody = true)
+            val m = scene.blossomNailsMesh
+            val from = m.vertexCount / 2
+            return FloatArray(3 * (m.vertexCount - from)) { m.vertexBuffer.get((from + it / 3) * st + it % 3) }
+        }
+        val scene = VulvaAnatomySceneMesh()
+        val flat = toenails(scene, VulvaDeformationState())
+        for (sitUp in listOf(0.3f, 0.6f, 1f, 0.4f, 0f))
+            org.junit.Assert.assertArrayEquals("sitting up $sitUp", flat, toenails(scene, VulvaDeformationState(sitUp = sitUp)), 1e-4f)
+        org.junit.Assert.assertArrayEquals("built sitting up", flat, toenails(VulvaAnatomySceneMesh(), VulvaDeformationState(sitUp = 1f)), 1e-4f)
+    }
 }

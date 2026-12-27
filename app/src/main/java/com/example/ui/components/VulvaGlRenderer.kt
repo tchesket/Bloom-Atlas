@@ -1143,14 +1143,16 @@ class VulvaGlTextureView(
             currentDeform.leftArmPose,
             currentDeform.leftArmProgress,
             currentDeform.leftArmFromPose,
-            currentDeform.leftArmTransition
+            currentDeform.leftArmTransition,
+            currentDeform.backArm(-1f)?.share ?: 0f
         )
         val handBreathR = if (currentDeform.allFoursMode) 0f else evaluateHandBreathWeight(
             legsMode,
             currentDeform.rightArmPose,
             currentDeform.rightArmProgress,
             currentDeform.rightArmFromPose,
-            currentDeform.rightArmTransition
+            currentDeform.rightArmTransition,
+            currentDeform.backArm(1f)?.share ?: 0f
         )
         val armCache = mesh.blossomArmSkinCache
         val leftElbow = armCache.lastLeftElbowPos
@@ -3358,9 +3360,16 @@ class VulvaGlTextureView(
             pose: BlossomArmPose,
             progress: Float,
             fromPose: BlossomArmPose = BlossomArmPose.REST,
-            transition: Float = 1f
+            transition: Float = 1f,
+            /** How much of the arm is posed by dragging ([BackArm]): that arm breathes wherever it lies on her. */
+            dragged: Float = 0f
         ): Float {
             if (!legsMode) return 0f
+            val named = namedHandBreathWeight(pose, progress, fromPose, transition)
+            return named + (1f - named) * dragged.coerceIn(0f, 1f)
+        }
+
+        private fun namedHandBreathWeight(pose: BlossomArmPose, progress: Float, fromPose: BlossomArmPose, transition: Float): Float {
             fun isUpperBodyPose(p: BlossomArmPose): Boolean =
                 p == BlossomArmPose.GRAB_BREAST ||
                     p == BlossomArmPose.HAND_OVER_MOUTH ||

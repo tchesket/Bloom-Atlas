@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.components.BlossomArmPose
 import com.example.ui.components.FreeLegPose
 import com.example.ui.components.FreePosition
 import com.example.ui.components.LegControls
@@ -47,7 +48,11 @@ class BlossomPoseModeTest {
                 vulvaRealism = if (p.adjusted) LegControls.adjusting(state.vulvaRealism) else state.vulvaRealism.copy(freePose = false),
                 freeLegPose = p.free,
                 leftLegSpread = if (p.adjusted) 0f else p.leftApart, rightLegSpread = if (p.adjusted) 0f else p.rightApart)
-            else state.copy(leftLegSpread = p.leftApart, rightLegSpread = p.rightApart, leftLegExtend = p.leftStraight, rightLegExtend = p.rightStraight, frogLegs = p.kneesOut)
+            else state.copy(leftLegSpread = p.leftApart, rightLegSpread = p.rightApart, leftLegExtend = p.leftStraight, rightLegExtend = p.rightStraight, frogLegs = p.kneesOut,
+                leftBackArm = p.leftArm, rightBackArm = p.rightArm,
+                leftArmPose = if (p.leftArm != null) BlossomArmPose.REST else p.leftPose ?: state.leftArmPose,
+                rightArmPose = if (p.rightArm != null) BlossomArmPose.REST else p.rightPose ?: state.rightArmPose,
+                leftArmProgress = if (p.leftArm != null) 0f else 1f, rightArmProgress = if (p.rightArm != null) 0f else 1f)
         }
 
         fun frames(n: Int) = repeat(n) { apply(mode.step(view, 1f / 60f)) }
@@ -197,6 +202,79 @@ class BlossomPoseModeTest {
         assertEquals(posed.rightLegExtend, v.state.rightLegExtend, 0f)
     }
 
+    private val chest = onBack.copy(leftArmPose = BlossomArmPose.UPPER_CHEST_REST, leftArmProgress = 1f)
+    private val leftHand = PoseHandle(PosePart.HAND, -1f)
+
+    /** A dragged hand takes over from the ready-made pose, Undo brings that pose back, and an arm dragged before stays through both. */
+    @Test
+    fun aHandOnHerBackTakesOverFromItsPoseAndUndoGivesItBack() {
+        val v = Screen(chest)
+        val (x, y) = v.dot(leftHand)
+        v.drag(leftHand, -120f, -60f)
+        val arm = v.state.leftBackArm!!
+        assertEquals(1f, arm.share, 0f)
+        val (nx, ny) = v.dot(leftHand)
+        assertTrue("went ${nx - x}, ${ny - y}", hypot(nx - x + 120f, ny - y + 60f) < 30f)
+        assertNull("her other arm is left alone", v.state.rightBackArm)
+        assertEquals(chest.leftLegSpread, v.state.leftLegSpread, 0f)
+        v.drag(PoseHandle(PosePart.ELBOW, -1f), -40f, 30f)
+        assertNotEquals(arm, v.state.leftBackArm)
+        v.apply(v.mode.undo(v.view))
+        assertEquals(arm, v.state.leftBackArm)
+        v.apply(v.mode.undo(v.view))
+        assertNull(v.state.leftBackArm)
+        assertEquals(BlossomArmPose.UPPER_CHEST_REST, v.state.leftArmPose)
+        assertFalse(v.mode.canUndo)
+    }
+
+    /** What a drag answers for the arm it does not hold: as it is, its ready-made pose untouched. */
+    @Test
+    fun draggingALegSaysNothingAboutHerArms() {
+        val v = Screen(chest)
+        var last: PoseSettings? = null
+        val (x, y) = v.dot(leftKnee)
+        v.mode.touch(listOf(PoseFinger(1, x, y)), v.view)
+        v.mode.touch(listOf(PoseFinger(1, x - 60f, y + 40f)), v.view)
+        v.mode.touch(listOf(PoseFinger(1, x - 120f, y + 80f)), v.view)
+        repeat(4) { v.mode.step(v.view, 1f / 60f)?.let { last = it } }
+        assertNull(last!!.leftArm); assertNull(last!!.rightArm); assertNull(last!!.leftPose); assertNull(last!!.rightPose)
+    }
+
+    /** An arm pose chosen from the menu since then is not Pose mode's to undo. */
+    @Test
+    fun undoingALegDragLeavesHerArmsAsTheyAreByNow() {
+        val v = Screen(chest)
+        v.drag(leftKnee, -120f, 80f)
+        v.state = v.state.copy(leftArmPose = BlossomArmPose.GRAB_BREAST)
+        val undone = v.mode.undo(v.view)!!
+        assertNull(undone.leftPose)
+        v.apply(undone)
+        assertEquals(BlossomArmPose.GRAB_BREAST, v.state.leftArmPose)
+        assertEquals(chest.leftLegSpread, v.state.leftLegSpread, 1e-4f)
+    }
+
+    @Test
+    fun oneArmIsHeldByOneFinger() {
+        val v = Screen(onBack)
+        val first = v.hold(leftHand, dx = -60f, dy = -80f)
+        val (x, y) = v.dot(PoseHandle(PosePart.ELBOW, -1f))
+        v.mode.touch(listOf(first, PoseFinger(2, x, y)), v.view)
+        assertEquals(setOf(leftHand), v.mode.held)
+    }
+
+    @Test
+    fun mirrorGivesHerOtherArmTheSamePose() {
+        val v = Screen(onBack)
+        v.drag(leftHand, -80f, -100f)
+        val one = v.state.leftBackArm!!
+        v.apply(v.mode.mirror(v.view))
+        assertEquals(one, v.state.leftBackArm)
+        assertEquals(one.arm.copy(palmDeg = -one.arm.palmDeg), v.state.rightBackArm!!.arm)
+        v.apply(v.mode.undo(v.view))
+        assertNull(v.state.rightBackArm)
+        assertEquals(one, v.state.leftBackArm)
+    }
+
     @Test
     fun anotherPositionStartsAfresh() {
         val v = Screen(allFours)
@@ -239,7 +317,8 @@ class BlossomPoseModeTest {
     fun handsAndBackAreOnlyThereWithTheAlpha() {
         assertEquals(4, Screen(allFours).run { mode.dots(view).size })
         assertEquals(7, Screen(allFours, alpha = true).run { mode.dots(view).size })
-        assertEquals(4, Screen(onBack, alpha = true).run { mode.dots(view).size })
+        assertEquals("her arms on her back need no alpha", 8, Screen(onBack).run { mode.dots(view).size })
+        assertEquals(8, Screen(onBack, alpha = true).run { mode.dots(view).size })
     }
 
     /** Off all fours her ground is measured from her skin: until then there is nothing to show, then it is kept. */
@@ -250,7 +329,7 @@ class BlossomPoseModeTest {
         val v = Screen(standing, alpha = true)
         assertTrue(v.mode.dots(v.view).isEmpty())
         VulvaAnatomySceneMesh().update(standing, includeLithotomyBody = true)
-        assertEquals(7, v.mode.dots(v.view).size)
+        assertEquals(9, v.mode.dots(v.view).size)
         v.drag(rightKnee, 30f, -150f)
         assertEquals(FreePosition.STANDING, pose(v.state).position)
         assertTrue(pose(v.state).hipOf(1f) > pose(v.state).hipOf(-1f) + 5f)

@@ -291,6 +291,9 @@ data class VulvaDeformationState(
     val leftArmTransition: Float = 1f,
     val rightArmFromPose: BlossomArmPose = BlossomArmPose.REST,
     val rightArmTransition: Float = 1f,
+    // On her back, an arm posed by dragging ([BackArm]) in place of its ready-made pose (null: the ready-made pose)
+    val leftBackArm: BackArm? = null,
+    val rightBackArm: BackArm? = null,
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
     val leftLegExtend: Float = 0f,
     val rightLegExtend: Float = 0f,
@@ -601,6 +604,9 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedFrogLegs = Float.NaN
     private var lastAppliedFreePose: FreeLegPose? = null
     private var lastAppliedArmFreePose: FreeLegPose? = null
+    private var lastAppliedLeftBackArm: BackArm? = null
+    private var lastAppliedRightBackArm: BackArm? = null
+    private var lastAppliedBackArmThighs: List<BlossomArmIkRig.Vec3>? = null
     /** The all-fours table as built, and the ground it was last laid on ([placeTable]). */
     private var allFoursCushionRest: FloatArray? = null
     private var lastTableGround: Ground = Ground.ALL_FOURS
@@ -3048,7 +3054,13 @@ class VulvaAnatomySceneMesh(
             // A free pose: its lower back tips her whole body (her support wrists are reached back through the tip), its
             // free arms stop at her body and legs: her arms follow its arms, legs and back.
             val armFreePose = if (state.allFoursMode) FreeLegPose.of(state) else null
-            val armPoseNeedsUpdate = state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
+            // An arm dragged on her back rests on her legs too.
+            val leftBackArm = state.backArm(-1f)
+            val rightBackArm = state.backArm(1f)
+            val backArmLegs = if (leftBackArm != null || rightBackArm != null) BlossomLegIkRig.legsOf(state) else null
+            val backArmThighs = backArmLegs?.let { listOf(it.left.hip, it.left.knee, it.right.hip, it.right.knee) }
+            val armPoseNeedsUpdate = leftBackArm != lastAppliedLeftBackArm || rightBackArm != lastAppliedRightBackArm || backArmThighs != lastAppliedBackArmThighs ||
+                state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 armFreePose != lastAppliedArmFreePose ||
                 armSitUpAngle != lastAppliedArmSitUpAngle ||
                 state.selfSpreadPose != lastAppliedSelfSpreadPose ||
@@ -3128,7 +3140,9 @@ class VulvaAnatomySceneMesh(
                         allFoursMode = state.allFoursMode,
                         sitUpAngle = armSitUpAngle,
                         freePose = armFreePose,
-                        freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) }
+                        freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
+                        leftBackArm = leftBackArm,
+                        rightBackArm = rightBackArm
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -3196,13 +3210,18 @@ class VulvaAnatomySceneMesh(
                         allFoursMode = state.allFoursMode,
                         sitUpAngle = armSitUpAngle,
                         freePose = armFreePose,
-                        freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) }
+                        freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
+                        leftBackArm = leftBackArm,
+                        rightBackArm = rightBackArm
                     )
                 }
                 bodyMeshDirty = true
                 nailsMeshDirty = true
                 lastAppliedArmSitUpAngle = armSitUpAngle
                 lastAppliedArmFreePose = armFreePose
+                lastAppliedLeftBackArm = leftBackArm
+                lastAppliedRightBackArm = rightBackArm
+                lastAppliedBackArmThighs = backArmThighs
                 lastAppliedSelfSpreadPose = state.selfSpreadPose
                 lastAppliedLeftArmPose = state.leftArmPose
                 lastAppliedLeftArmProgress = state.leftArmProgress

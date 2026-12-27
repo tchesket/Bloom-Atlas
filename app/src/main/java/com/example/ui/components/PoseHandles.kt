@@ -6,7 +6,7 @@ import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /** What a dot in Pose mode moves. */
-internal enum class PosePart { KNEE, FOOT, HAND, BACK }
+internal enum class PosePart { KNEE, FOOT, HAND, ELBOW, BACK }
 
 /** One dot: [part] on [side] (-1 or +1 along x; 0 for her back). */
 internal data class PoseHandle(val part: PosePart, val side: Float)
@@ -30,13 +30,21 @@ internal object PoseHandles {
     /** Dots this close (pixels, as a share of the reach) are told apart by which is nearer the camera. */
     private const val TIE = 0.3f
 
-    /** The dots to show: her knees and feet; with the alpha, off her back, also her hands and lower back. */
-    fun available(s: VulvaDeformationState, alpha: Boolean): List<PoseHandle> =
-        if (alpha && s.allFoursMode) LEGS + ARMS_AND_BACK else LEGS
+    /**
+     * The dots to show: her knees and feet; on her back also her hands and elbows; with the alpha, off her back, her
+     * hands, her lower back and the elbow of each arm she does not lean on.
+     */
+    fun available(s: VulvaDeformationState, alpha: Boolean): List<PoseHandle> = when {
+        !s.allFoursMode -> LEGS + HANDS + ELBOWS
+        alpha -> LEGS + HANDS + ELBOWS.filter { FreeLegPose.of(s)?.arm(it.side) != null } + BACK
+        else -> LEGS
+    }
 
     private val LEGS = listOf(PoseHandle(PosePart.KNEE, -1f), PoseHandle(PosePart.KNEE, 1f),
         PoseHandle(PosePart.FOOT, -1f), PoseHandle(PosePart.FOOT, 1f))
-    private val ARMS_AND_BACK = listOf(PoseHandle(PosePart.HAND, -1f), PoseHandle(PosePart.HAND, 1f), PoseHandle(PosePart.BACK, 0f))
+    private val HANDS = listOf(PoseHandle(PosePart.HAND, -1f), PoseHandle(PosePart.HAND, 1f))
+    private val ELBOWS = listOf(PoseHandle(PosePart.ELBOW, -1f), PoseHandle(PosePart.ELBOW, 1f))
+    private val BACK = PoseHandle(PosePart.BACK, 0f)
 
     /**
      * [s] with a free pose's ground filled in from [known] (the last one measured) while its own is not measured yet
@@ -52,16 +60,6 @@ internal object PoseHandles {
     /** Whether [p]'s ground has been measured. */
     fun isMeasured(p: FreeLegPose): Boolean = p.position == FreePosition.ALL_FOURS || p.groundHeight < FreeGroundHeights.FAR
 
-    private fun legs(s: VulvaDeformationState): BlossomLegIkRig.LegPairIkSolution = BlossomLegIkRig.solveLegPairIk(
-        leftSpread = s.leftLegSpread, rightSpread = s.rightLegSpread,
-        leftKneeShift = s.leftKneeShift, rightKneeShift = s.rightKneeShift,
-        leftTremor = s.leftLegTremor, rightTremor = s.rightLegTremor,
-        leftFootPlanted = s.leftFootPlanted, rightFootPlanted = s.rightFootPlanted,
-        useUpperThighPivot = s.betaRealismUpperThighPivot, useFullFrontThigh = s.betaRealismFullFrontThigh,
-        leftExtend = s.leftLegExtend, rightExtend = s.rightLegExtend,
-        toesTucked = s.toesTucked, allFoursMode = s.allFoursMode,
-        frog = if (s.allFoursMode) 0f else s.frogLegs, freePose = FreeLegPose.of(s))
-
     /** Where [h] is on her as drawn, before the camera's own bends ([BlossomTouchHitResolver.posedProjector]). */
     fun point(h: PoseHandle, s: VulvaDeformationState): FloatArray {
         val free = FreeLegPose.of(s)
@@ -69,18 +67,16 @@ internal object PoseHandles {
         val out = FloatArray(3)
         when (h.part) {
             PosePart.KNEE, PosePart.FOOT -> {
-                val pair = legs(s)
+                val pair = BlossomLegIkRig.legsOf(s)
                 val leg = if (h.side < 0f) pair.left else pair.right
                 val p = if (h.part == PosePart.KNEE) leg.knee else leg.poseFoot.origin + leg.poseFoot.axisY * 0.5f
                 if (back == null) { out[0] = p.x; out[1] = p.y; out[2] = p.z } else back.pelvis(p.x, p.y, p.z, out)
             }
-            PosePart.HAND -> {
-                val arm = free?.arm(h.side)
-                val a = BlossomArmIkRig.solveAllFoursSupportArm(h.side, supportLevel = s.supportLevel, back = back, free = arm,
-                    legs = if (arm != null) legs(s) else null, ground = free?.ground ?: Ground.ALL_FOURS,
-                    offAllFours = free != null && free.position != FreePosition.ALL_FOURS)
-                val p = a.wrist + a.poseHand.axisY * 0.5f
-                if (back == null) { out[0] = p.x; out[1] = p.y; out[2] = p.z } else back.tip(p.x, p.y, p.z, out)
+            PosePart.HAND, PosePart.ELBOW -> {
+                val a = arm(h.side, s)
+                val p = if (h.part == PosePart.ELBOW) a.elbow else a.wrist + a.poseHand.axisY * 0.5f
+                if (!s.allFoursMode) BlossomArmIkRig.sitUpRest(p, SitUpBend.angle(s)).let { out[0] = it.x; out[1] = it.y; out[2] = it.z }
+                else if (back == null) { out[0] = p.x; out[1] = p.y; out[2] = p.z } else back.tip(p.x, p.y, p.z, out)
             }
             PosePart.BACK -> {
                 val p = FreeBalance.trunkPoint(free ?: FreeLegPose(), back, 0f, BACK_Y, BACK_Z)
@@ -88,6 +84,16 @@ internal object PoseHandles {
             }
         }
         return out
+    }
+
+    /** [side]'s arm in [s] as solved: in her unturned frame, on her back in her upper body's. */
+    private fun arm(side: Float, s: VulvaDeformationState): BlossomArmIkRig.SideArmIkSolution {
+        if (!s.allFoursMode) return BlossomArmIkRig.liveBackArm(side, s)
+        val free = FreeLegPose.of(s)
+        val arm = free?.arm(side)
+        return BlossomArmIkRig.solveAllFoursSupportArm(side, supportLevel = s.supportLevel, back = free?.back, free = arm,
+            legs = if (arm != null) BlossomLegIkRig.legsOf(s) else null, ground = free?.ground ?: Ground.ALL_FOURS,
+            offAllFours = free != null && free.position != FreePosition.ALL_FOURS)
     }
 
     /** The small of her back, where she rests: the dot her back is dragged by. */
@@ -113,9 +119,35 @@ internal object PoseHandles {
     private fun free(min: Float, max: Float, weight: Float, get: (FreeLegPose) -> Float, set: (FreeLegPose, Float) -> FreeLegPose) =
         Dial(min, max, weight, 1f, { get(it.freeLegPose) }, { s, v -> s.copy(freeLegPose = set(s.freeLegPose, v)) })
 
-    /** What dragging [h] turns; the first swings the whole limb. */
+    /** [side]'s arm in [s] as a drag may turn it: a free pose's free arm, or on her back a dragged one. */
+    fun freeArm(side: Float, s: VulvaDeformationState): FreeArm? =
+        if (s.allFoursMode) s.freeLegPose.arm(side) else (if (side < 0f) s.leftBackArm else s.rightBackArm)?.arm
+
+    /** [s] with [side]'s arm at [a]; on her back as much of it taken over as before. */
+    fun withFreeArm(side: Float, s: VulvaDeformationState, a: FreeArm): VulvaDeformationState = when {
+        s.allFoursMode -> s.copy(freeLegPose = if (side < 0f) s.freeLegPose.copy(leftArm = a) else s.freeLegPose.copy(rightArm = a))
+        else -> s.withBackArm(side, (if (side < 0f) s.leftBackArm else s.rightBackArm)?.copy(arm = a) ?: BackArm(a))
+    }
+
+    /** What dragging [h] turns; the first swings the whole limb. Her elbow's keep her hand where it is in [s], as far as it reaches. */
     internal fun dials(h: PoseHandle, s: VulvaDeformationState): List<Dial> {
         val side = h.side
+        if (h.part == PosePart.HAND || h.part == PosePart.ELBOW) {
+            fun arm(min: Float, max: Float, w: Float, get: (FreeArm) -> Float, set: (FreeArm, Float) -> FreeArm, then: (FreeArm, VulvaDeformationState) -> FreeArm = { a, _ -> a }) =
+                Dial(min, max, w, 1f, { get(freeArm(side, it) ?: FreeArm()) },
+                    { d, v -> withFreeArm(side, d, then(set(freeArm(side, d) ?: FreeArm(), v), d)) })
+            if (h.part == PosePart.ELBOW) {
+                val wrist = arm(side, s).wrist
+                val aim = { a: FreeArm, d: VulvaDeformationState -> BlossomArmIkRig.aimForearm(side, a, wrist, d) }
+                return listOf(arm(FreeArm.RAISE_MIN, FreeArm.RAISE_MAX, 1f, { it.raiseDeg }, { a, v -> a.copy(raiseDeg = v) }, aim),
+                    arm(0f, FreeArm.OUT_MAX, 1f, { it.outDeg }, { a, v -> a.copy(outDeg = v) }, aim))
+            }
+            return listOf(
+                arm(FreeArm.RAISE_MIN, FreeArm.RAISE_MAX, 1f, { it.raiseDeg }, { a, v -> a.copy(raiseDeg = v) }),
+                arm(0f, FreeArm.OUT_MAX, 1f, { it.outDeg }, { a, v -> a.copy(outDeg = v) }),
+                arm(0f, FreeArm.elbowMax(!s.allFoursMode), 0.8f, { it.elbowDeg }, { a, v -> a.copy(elbowDeg = v) }),
+                arm(FreeArm.TURN_MIN, FreeArm.turnMax(!s.allFoursMode), 0.3f, { it.turnDeg }, { a, v -> a.copy(turnDeg = v) }))
+        }
         if (!s.allFoursMode) {
             // On her back: that position's own leg settings ([OnBackLegs]), a full range about as far as a joint turns.
             val foot = h.part == PosePart.FOOT
@@ -135,22 +167,12 @@ internal object PoseHandles {
         val pos = s.freeLegPose.position
         fun hip(w: Float) = free(pos.hipMin, pos.hipMax, w, { it.hipOf(side) }, { p, v -> p.withHip(side, v) })
         fun out(w: Float) = free(FreeLegPose.OUTWARD_MIN, FreeLegPose.OUTWARD_MAX, w, { it.outwardOf(side) }, { p, v -> p.withOutward(side, v) })
-        fun arm(min: Float, max: Float, w: Float, get: (FreeArm) -> Float, set: (FreeArm, Float) -> FreeArm) =
-            free(min, max, w, { get(it.arm(side) ?: FreeArm()) }, { p, v ->
-                val a = set(p.arm(side) ?: FreeArm(), v)
-                if (side < 0f) p.copy(leftArm = a) else p.copy(rightArm = a)
-            })
         return when (h.part) {
             PosePart.KNEE -> listOf(hip(1f), out(1f))
             // Sitting, the floor decides her knee's bend.
             PosePart.FOOT -> if (pos == FreePosition.SITTING) listOf(hip(1f), out(0.5f)) else
                 listOf(hip(0.5f), free(0f, FreeLegPose.KNEE_MAX, 1f, { it.kneeOf(side) }, { p, v -> p.withKnee(side, v) }), out(0.5f))
-            PosePart.HAND -> listOf(
-                arm(FreeArm.RAISE_MIN, FreeArm.RAISE_MAX, 1f, { it.raiseDeg }, { a, v -> a.copy(raiseDeg = v) }),
-                arm(0f, FreeArm.OUT_MAX, 1f, { it.outDeg }, { a, v -> a.copy(outDeg = v) }),
-                arm(0f, FreeArm.ELBOW_MAX, 0.8f, { it.elbowDeg }, { a, v -> a.copy(elbowDeg = v) }),
-                arm(FreeArm.TURN_MIN, FreeArm.TURN_MAX, 0.3f, { it.turnDeg }, { a, v -> a.copy(turnDeg = v) }))
-            PosePart.BACK -> listOf(
+            else -> listOf(
                 free(FreeLegPose.ARCH_MIN, FreeLegPose.ARCH_MAX, 1f, { it.archDeg }, { p, v -> p.copy(archDeg = v) }),
                 free(-FreeLegPose.LEAN_MAX, FreeLegPose.LEAN_MAX, 1f, { it.leanDeg }, { p, v -> p.copy(leanDeg = v) }),
                 free(-FreeLegPose.TWIST_MAX, FreeLegPose.TWIST_MAX, 0.3f, { it.twistDeg }, { p, v -> p.copy(twistDeg = v) }))
@@ -288,21 +310,79 @@ internal object PoseHandles {
         return best
     }
 
+    /** [side]'s free arm in [s] with its forearm turned only as far as her body, the floor or the bed let it. */
+    fun armAsStopped(side: Float, s: VulvaDeformationState): FreeArm {
+        val a = freeArm(side, s)!!
+        val all = if (s.allFoursMode) s else s.withBackArm(side, BackArm(a))
+        return BlossomArmIkRig.aimForearm(side, a, arm(side, all).wrist, s)
+    }
+
+    /**
+     * [side]'s dragged arm in [s] as it goes back to her ready-made pose. Her body may have stopped her forearm short of
+     * its angles: it sets out from how it really lies, or it would spring round her once clear.
+     */
+    fun lettingGo(side: Float, s: VulvaDeformationState): BackArm? {
+        val held = s.backArm(side) ?: return null
+        if (held.share < 1f) return held
+        val lies = BackArm(armAsStopped(side, s))
+        // Laid on the bed it can be turned further than its angles go: then they stay.
+        val off = arm(side, s.withBackArm(side, lies)).wrist - arm(side, s).wrist
+        return if (off.len() < 0.1f) lies else BackArm(held.arm)
+    }
+
+    /** The free arm nearest [side]'s arm as she is drawn on her back: a drag takes over from a ready-made pose there. */
+    fun armAsDrawn(side: Float, s: VulvaDeformationState): FreeArm {
+        val angle = SitUpBend.angle(s)
+        val drawn = BlossomArmIkRig.liveBackArm(side, s)
+        val legs = BlossomLegIkRig.legsOf(s)
+        val hand = drawn.wrist + drawn.poseHand.axisY * 0.5f
+        fun off(a: FreeArm): Float {
+            val b = BlossomArmIkRig.solveBackArm(side, a, legs, angle)
+            val h = b.wrist + b.poseHand.axisY * 0.5f - hand
+            val e = b.elbow - drawn.elbow
+            return h.dot(h) + ELBOW_COUNTS * e.dot(e)
+        }
+        var best = BlossomArmIkRig.freeArmLike(drawn, angle)
+        var least = off(best)
+        var by = 16f
+        while (by > 0.5f) {
+            var better = false
+            for (i in 0..3) for (way in WAYS) {
+                val d = way * by
+                val a = best.copy(raiseDeg = (best.raiseDeg + if (i == 0) d else 0f).coerceIn(FreeArm.RAISE_MIN, FreeArm.RAISE_MAX),
+                    outDeg = (best.outDeg + if (i == 1) d else 0f).coerceIn(0f, FreeArm.OUT_MAX),
+                    elbowDeg = (best.elbowDeg + if (i == 2) d else 0f).coerceIn(0f, FreeArm.ELBOW_LIMIT),
+                    turnDeg = (best.turnDeg + if (i == 3) d else 0f).coerceIn(FreeArm.TURN_MIN, FreeArm.TURN_LIMIT))
+                val o = off(a)
+                if (o < least) { best = a; least = o; better = true }
+            }
+            if (!better) by *= 0.5f
+        }
+        return BlossomArmIkRig.withPalmLike(best, drawn, legs, angle)
+    }
+
+    /** How much of her elbow's place counts beside her hand's. */
+    private const val ELBOW_COUNTS = 0.25f
+
     /** [s] with [from]'s limb copied onto her other side; [s] itself for her back. */
     fun mirrored(from: PoseHandle, s: VulvaDeformationState): VulvaDeformationState {
         val a = from.side
         if (from.part == PosePart.BACK) return s
+        if (from.part == PosePart.HAND || from.part == PosePart.ELBOW) {
+            // The palm turns the other way about on her other hand ([FreePosition.HANG_PALM]); the rest is inward and out.
+            val m = freeArm(a, s)?.let { it.copy(palmDeg = -it.palmDeg) }
+            return when {
+                !s.allFoursMode -> s.withBackArm(-a, m?.let { BackArm(it) })
+                a < 0f -> s.copy(freeLegPose = s.freeLegPose.copy(rightArm = m))
+                else -> s.copy(freeLegPose = s.freeLegPose.copy(leftArm = m))
+            }
+        }
         if (!s.allFoursMode) {
             val spread = if (a < 0f) s.leftLegSpread else s.rightLegSpread
             val extend = if (a < 0f) s.leftLegExtend else s.rightLegExtend
             return s.copy(leftLegSpread = spread, rightLegSpread = spread, leftLegExtend = extend, rightLegExtend = extend)
         }
         val p = s.freeLegPose
-        if (from.part == PosePart.HAND) {
-            // The palm turns the other way about on her other hand ([FreePosition.HANG_PALM]); the rest is inward and out.
-            val m = p.arm(a)?.let { it.copy(palmDeg = -it.palmDeg) }
-            return s.copy(freeLegPose = if (a < 0f) p.copy(rightArm = m) else p.copy(leftArm = m))
-        }
         return s.copy(freeLegPose = p.copy(leftHipDeg = p.hipOf(a), rightHipDeg = p.hipOf(a), outwardDeg = p.outwardOf(a), kneeDeg = p.kneeOf(a),
             outwardSplitDeg = 0f, kneeSplitDeg = 0f))
     }
@@ -315,11 +395,18 @@ internal object PoseHandles {
  * limb's angles are kept: two dots can be held at once.
  */
 internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
-    private val from: VulvaDeformationState = if (handle.part == PosePart.HAND && start.freeLegPose.arm(handle.side) == null) {
-        val a = PoseHandles.armFromTable(handle.side, start)
-        val p = start.freeLegPose
-        start.copy(freeLegPose = if (handle.side < 0f) p.copy(leftArm = a) else p.copy(rightArm = a))
-    } else start
+    private val asHeld = start
+    private val isArm = handle.part == PosePart.HAND || handle.part == PosePart.ELBOW
+    private val onBack = isArm && !start.allFoursMode
+    /** On her back, how much of her arm has been taken over from its ready-made pose ([BackArm.share]). */
+    private var share = if (onBack) start.backArm(handle.side)?.share ?: 0f else 1f
+    /** Her arm all taken over, from where it is. */
+    private val from: VulvaDeformationState = when {
+        !isArm -> start
+        onBack -> start.withBackArm(handle.side, start.backArm(handle.side)?.copy(share = 1f) ?: PoseHandles.armAsDrawn(handle.side, start).let { BackArm(it, near = it) })
+        PoseHandles.freeArm(handle.side, start) == null -> PoseHandles.withFreeArm(handle.side, start, PoseHandles.armFromTable(handle.side, start))
+        else -> start
+    }
     private val dials = PoseHandles.dials(handle, from)
     private val goal = FloatArray(dials.size) { dials[it].get(from) }
     private val now = goal.copyOf()
@@ -327,11 +414,24 @@ internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
     private val held = goal.copyOf()
     private var triedAt: Offset? = null
 
+    /** Aiming her elbow, the forearm turns to keep her hand's place: how it is turned now, no faster than the rest. */
+    private var forearm: FreeArm? = if (handle.part == PosePart.ELBOW) PoseHandles.freeArm(handle.side, from) else null
+
     private fun with(s: VulvaDeformationState, values: FloatArray): VulvaDeformationState {
-        var t = s
+        var t = if (onBack) s.withBackArm(handle.side, from.backArm(handle.side)) else s
         for (i in dials.indices) t = dials[i].set(t, values[i])
         return t
     }
+
+    /** [s] with her forearm turned from [was] (as it was drawn: her body may have stopped it) no more than [most] degrees. */
+    private fun forearmHeld(s: VulvaDeformationState, was: FreeArm, most: Float): VulvaDeformationState {
+        val a = PoseHandles.freeArm(handle.side, s)!!
+        return PoseHandles.withFreeArm(handle.side, s, a.copy(elbowDeg = was.elbowDeg + (a.elbowDeg - was.elbowDeg).coerceIn(-most, most),
+            turnDeg = was.turnDeg + (a.turnDeg - was.turnDeg).coerceIn(-most, most)))
+    }
+
+    /** Where its dot is as the drag starts: on her back where the arm taken over puts it, so that alone moves nothing. */
+    fun dot(cam: VulvaCamera3D, aspect: Float): Offset? = PoseHandles.screen(handle, if (onBack) from else asHeld, cam, aspect)?.let { Offset(it.x, it.y) }
 
     /** Aims for the finger at [target] on screen (0..1 each way), her other joints as in [live]. */
     fun aim(live: VulvaDeformationState, cam: VulvaCamera3D, aspect: Float, target: Offset) {
@@ -368,7 +468,10 @@ internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
     }
 
     /** Whether she is where the finger wants her. */
-    val arrived: Boolean get() = goal.contentEquals(now)
+    val arrived: Boolean get() = goal.contentEquals(now) && share == 1f && !trailing
+    /** Whether her forearm is still turning to where her hand goes. */
+    private var trailing = false
+    private var forearmLast: FreeArm? = null
 
     /**
      * [live] with this limb turned toward the finger, no joint by more than [mostDeg] and its dot no farther than a limb
@@ -376,23 +479,50 @@ internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
      */
     fun approach(live: VulvaDeformationState, mostDeg: Float): VulvaDeformationState {
         val before = now.copyOf()
-        val start = PoseHandles.point(handle, with(live, before))
-        var share = 1f
+        val was = forearm
+        val taken = share
+        // While her arm is being taken over it only starts to move: the two poses stay near each other.
+        val swing = if (onBack) mostDeg * (taken + mostDeg / TAKE_OVER).coerceAtMost(1f) else mostDeg
+        fun posed(part: Float): VulvaDeformationState {
+            var s = with(live, now)
+            if (was != null) s = forearmHeld(s, was, part * swing * FOREARM)
+            return if (onBack) s.withBackArm(handle.side, s.backArm(handle.side)!!.copy(share = share)) else s
+        }
+        // Aiming her elbow, her hand is held to the same.
+        val ends = if (handle.part == PosePart.ELBOW) listOf(handle, PoseHandle(PosePart.HAND, handle.side)) else listOf(handle)
+        val start = posed(0f).let { s -> ends.map { PoseHandles.point(it, s) } }
+        var part = 1f
         while (true) {
             for (i in dials.indices) {
-                val most = mostDeg * dials[i].degree
-                now[i] = before[i] + share * (goal[i] - before[i]).coerceIn(-most, most)
+                val most = swing * dials[i].degree
+                now[i] = before[i] + part * (goal[i] - before[i]).coerceIn(-most, most)
                 if (abs(goal[i] - now[i]) < 1e-3f * dials[i].degree) now[i] = goal[i]
             }
-            val s = with(live, now)
-            val p = PoseHandles.point(handle, s)
-            val x = p[0] - start[0]; val y = p[1] - start[1]; val z = p[2] - start[2]
-            if (share < 0.1f || sqrt(x * x + y * y + z * z) <= LIMB * mostDeg) return s
-            share *= 0.5f
+            if (onBack) share = (taken + part * mostDeg / TAKE_OVER).coerceAtMost(1f)
+            val s = posed(part)
+            val moved = ends.indices.maxOf { k ->
+                val p = PoseHandles.point(ends[k], s)
+                val x = p[0] - start[k][0]; val y = p[1] - start[k][1]; val z = p[2] - start[k][2]
+                sqrt(x * x + y * y + z * z)
+            }
+            if (part < 0.1f || moved <= LIMB * mostDeg) {
+                if (was != null) {
+                    val a = PoseHandles.freeArm(handle.side, s)!!
+                    forearm = PoseHandles.armAsStopped(handle.side, s)
+                    trailing = forearmLast.let { it == null || abs(a.elbowDeg - it.elbowDeg) > 0.01f || abs(a.turnDeg - it.turnDeg) > 0.01f }
+                    forearmLast = a
+                }
+                return s
+            }
+            part *= 0.5f
         }
     }
 
     companion object {
+        /** Her arm is taken over from its ready-made pose in the time a limb swings this far (degrees): a fifth of a second. */
+        private const val TAKE_OVER = 84f
+        /** How much faster than a limb swings her forearm may turn as her elbow is aimed. */
+        private const val FOREARM = 1.5f
         /** A dot left this far (screen heights) from the finger looks for another way there. */
         private const val STUCK = 0.02f
         private const val STARTS = 6

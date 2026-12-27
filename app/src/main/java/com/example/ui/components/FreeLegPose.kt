@@ -257,8 +257,8 @@ class FreeLegPose(
 }
 
 /**
- * One free arm in a free pose ([FreeLegPose.leftArm], [FreeLegPose.rightArm]), in degrees, each held to its slider's
- * range: [raiseDeg] (0 along her side, 90 straight in front, 140 overhead), [outDeg] away from her side, [elbowDeg]
+ * One free arm in a free pose ([FreeLegPose.leftArm], [FreeLegPose.rightArm]) or on her back ([BackArm]), in degrees,
+ * each held to what her arm can do (its slider's range; dragged, the elbow and forearm go further): [raiseDeg] (0 along her side, 90 straight in front, 140 overhead), [outDeg] away from her side, [elbowDeg]
  * bend, [turnDeg] the forearm about the upper arm (+ inward), [palmDeg] the hand about the forearm. Switched to free it
  * starts at the defaults. Solved by [BlossomArmIkRig.solveAllFoursSupportArm].
  */
@@ -271,8 +271,8 @@ class FreeArm(
 ) {
     val raiseDeg: Float = raiseDeg.coerceIn(RAISE_MIN, RAISE_MAX)
     val outDeg: Float = outDeg.coerceIn(0f, OUT_MAX)
-    val elbowDeg: Float = elbowDeg.coerceIn(0f, ELBOW_MAX)
-    val turnDeg: Float = turnDeg.coerceIn(TURN_MIN, TURN_MAX)
+    val elbowDeg: Float = elbowDeg.coerceIn(0f, ELBOW_LIMIT)
+    val turnDeg: Float = turnDeg.coerceIn(TURN_MIN, TURN_LIMIT)
     val palmDeg: Float = palmDeg.coerceIn(PALM_MIN, PALM_MAX)
 
     fun copy(raiseDeg: Float = this.raiseDeg, outDeg: Float = this.outDeg, elbowDeg: Float = this.elbowDeg,
@@ -293,6 +293,11 @@ class FreeArm(
         const val OUT_MAX = 85f
         /** Past 100 a few triangles of the elbow turn over. */
         const val ELBOW_MAX = 100f
+        /** How far her elbow bends and her forearm turns in at all, as in her ready-made poses: dragged on her back, where her hand reaches her face. */
+        const val ELBOW_LIMIT = 130f
+        const val TURN_LIMIT = 100f
+        fun elbowMax(onBack: Boolean) = if (onBack) ELBOW_LIMIT else ELBOW_MAX
+        fun turnMax(onBack: Boolean) = if (onBack) TURN_LIMIT else TURN_MAX
         const val TURN_MIN = -60f
         const val TURN_MAX = 80f
         /** Wide enough for a hanging hand to face her thigh ([FreePosition.HANG_PALM]) on either side. */

@@ -1273,6 +1273,17 @@ internal object BlossomLegIkRig {
         allFoursMode = s.allFoursMode, toesTucked = s.toesTucked, freePose = FreeLegPose.of(s)
     )
 
+    /** Her legs as they are in [s], whatever position she is in. */
+    internal fun legsOf(s: VulvaDeformationState): LegPairIkSolution = solveLegPairIk(
+        leftSpread = s.leftLegSpread, rightSpread = s.rightLegSpread,
+        leftKneeShift = s.leftKneeShift, rightKneeShift = s.rightKneeShift,
+        leftTremor = s.leftLegTremor, rightTremor = s.rightLegTremor,
+        leftFootPlanted = s.leftFootPlanted, rightFootPlanted = s.rightFootPlanted,
+        useUpperThighPivot = s.betaRealismUpperThighPivot, useFullFrontThigh = s.betaRealismFullFrontThigh,
+        leftExtend = s.leftLegExtend, rightExtend = s.rightLegExtend,
+        toesTucked = s.toesTucked, allFoursMode = s.allFoursMode,
+        frog = if (s.allFoursMode) 0f else s.frogLegs, freePose = FreeLegPose.of(s))
+
     fun solveLegPairIk(
         leftSpread: Float,
         rightSpread: Float,

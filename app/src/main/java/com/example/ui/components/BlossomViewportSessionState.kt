@@ -106,6 +106,16 @@ class BlossomViewportSessionState {
     var rightArmProgress: Float = 0f
     var leftArmTransition: Float = 1f
     var rightArmTransition: Float = 1f
+    /** Her arms on her back as posed by dragging ([BackArm]); null: in her ready-made poses. */
+    internal val leftBackArmState = mutableStateOf<BackArm?>(null)
+    val leftBackArm: BackArm? by leftBackArmState
+    internal val rightBackArmState = mutableStateOf<BackArm?>(null)
+    val rightBackArm: BackArm? by rightBackArmState
+    fun backArm(isLeft: Boolean): BackArm? = if (isLeft) leftBackArm else rightBackArm
+    fun setBackArm(isLeft: Boolean, arm: BackArm?) {
+        if (isLeft) leftBackArmState.value = arm else rightBackArmState.value = arm
+        if (isLeft) eventGestureController.leftDragged = arm != null else eventGestureController.rightDragged = arm != null
+    }
     var clitoralRubAngleRad: Float = 0f
     var clitoralRubRadiusScale: Float = 0f
     internal val showMovementsMenuState = mutableStateOf(false)
@@ -819,8 +829,8 @@ class BlossomViewportSessionState {
             selectedPartName = selectedPartName,
             isFullBodyView = showExperimentalLegs,
             camZoom = camZoom,
-            leftArmPose = leftArmPose.wireLabel,
-            rightArmPose = rightArmPose.wireLabel,
+            leftArmPose = if (leftBackArm != null && !allFoursMode) "posed" else leftArmPose.wireLabel,
+            rightArmPose = if (rightBackArm != null && !allFoursMode) "posed" else rightArmPose.wireLabel,
             clitoralEngorgement = clitoralEngorgement,
             leftLegExtended = leftLegExtend > 0.45f,
             rightLegExtended = rightLegExtend > 0.45f,

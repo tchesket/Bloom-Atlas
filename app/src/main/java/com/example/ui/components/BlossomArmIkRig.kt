@@ -3,6 +3,7 @@ package com.example.ui.components
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -1529,21 +1530,13 @@ internal object BlossomArmIkRig {
     private fun mul(m: FloatArray, v: Vec3) =
         Vec3(m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z)
 
-    /**
-     * A free pose's free arm ([FreeArm]): the upper arm raised and turned out from her side, the shoulder rising a
-     * little as it goes overhead or out, the forearm bent at the elbow and turned about the upper arm, stopping where it
-     * would meet her body or thighs ([legs]: the leg rig's solved hips and knees) and lifted off the table; the hand
-     * turned by the palm angle. The frames take no roll of their own (the forearm and hand follow the upper arm's skin
-     * rotation, then swing onto the forearm), so the elbow does not wring. In her unturned frame: with her lower back
-     * on ([back]) the table is tilted, and the arm is drawn tipped.
-     */
-    private fun solveFreeArm(side: Float, free: FreeArm, restShoulder: Vec3, restUpper: OrthoFrame, restForearm: OrthoFrame,
-                             restHand: OrthoFrame, back: FreeBack?, legs: BlossomLegIkRig.LegPairIkSolution?,
-                             ground: Ground = back?.ground ?: Ground.ALL_FOURS, offAllFours: Boolean = false): SideArmIkSolution {
+    /** The upper arm of a free arm: its bone's direction [u] from the [shoulder] to the elbow [el], the ways a bent elbow turns the forearm ([fwd], [inn]) and the ground's [down]. */
+    private class FreeUpperArm(val shoulder: Vec3, val u: Vec3, val fwd: Vec3, val inn: Vec3, val el: Vec3, val down: Vec3)
+
+    private fun freeUpperArm(side: Float, free: FreeArm, restShoulder: Vec3, back: FreeBack?, ground: Ground, offAllFours: Boolean, bed: BackBed?): FreeUpperArm {
         val k = (PI / 180.0).toFloat()
         val raise = free.raiseDeg
         val f = raise * k
-        val e = free.elbowDeg * k
         val o = max(free.outDeg, 17f * (1f - ss((raise - 35f) / 30f))) * k
         var u = Vec3(side * sin(o), -cos(o) * cos(f), cos(o) * sin(f))
         var fwd = Vec3(0f, sin(f), cos(f))
@@ -1558,7 +1551,27 @@ internal object BlossomArmIkRig {
         val down = if (back == null) tableUp * -1f else {
             back.untipDirection(-tableUp.x, -tableUp.y, -tableUp.z, q3); Vec3(q3[0], q3[1], q3[2])
         }
-        if (offAllFours) {
+        // The upper arm turned onto u2, its forward and inward with it.
+        fun swingTo(u2: Vec3) {
+            val axis = u.cross(u2)
+            val sn = axis.len()
+            if (sn > 1e-6f) {
+                val ax = axis * (1f / sn)
+                val cn = u.dot(u2).coerceIn(-1f, 1f)
+                fun turn(v: Vec3) = v * cn + ax.cross(v) * sn + ax * (ax.dot(v) * (1f - cn))
+                fwd = turn(fwd); inn = turn(inn)
+            }
+            u = u2
+        }
+        if (bed != null) {
+            // 0. On her back an arm out to the side and not held up sinks onto the bed ([BackBed.SAG]), her elbow on it.
+            val sag = BackBed.SAG * ss((free.outDeg - 40f) / 40f) * (1f - ss(raise / 25f))
+            if (sag > 0f) swingTo((u + Vec3(0f, 0f, -sag)).normalized())
+            val over = Vec3(u.x, u.y, 0f).let { if (it.len() < 1e-4f) Vec3(side, 0f, 0f) else it.normalized() }
+            bed.lowest(-u.z) { c ->
+                bed.clear(shoulder + (over * sqrt(1f - c * c) + Vec3(0f, 0f, -c)) * UPPER_ARM_LEN) >= BackBed.ELBOW
+            }?.let { c -> swingTo(over * sqrt(1f - c * c) + Vec3(0f, 0f, -c)) }
+        } else if (offAllFours) {
             // 0. Off all fours the upper arm reaches down no further than keeps the elbow 0.40 above the ground (on her
             // side the lower arm would otherwise pass under her); its forward and inward turn with it.
             val shDrawn = if (back == null) shoulder else { back.tip(shoulder.x, shoulder.y, shoulder.z, q3); Vec3(q3[0], q3[1], q3[2]) }
@@ -1567,19 +1580,67 @@ internal object BlossomArmIkRig {
             if (ud > c0) {
                 var flat = u - down * ud
                 if (flat.len() < 1e-4f) flat = fwd - down * fwd.dot(down)
-                val u2 = flat.normalized() * sqrt(1f - c0 * c0) + down * c0
-                val axis = u.cross(u2)
-                val sn = axis.len()
-                if (sn > 1e-6f) {
-                    val ax = axis * (1f / sn)
-                    val cn = u.dot(u2).coerceIn(-1f, 1f)
-                    fun turn(v: Vec3) = v * cn + ax.cross(v) * sn + ax * (ax.dot(v) * (1f - cn))
-                    fwd = turn(fwd); inn = turn(inn)
-                }
-                u = u2
+                swingTo(flat.normalized() * sqrt(1f - c0 * c0) + down * c0)
             }
         }
         val el = shoulder + u * UPPER_ARM_LEN
+        return FreeUpperArm(shoulder, u, fwd, inn, el, down)
+    }
+
+    /**
+     * [free] with its elbow bent and its forearm turned so the wrist points to [wrist] from where its elbow is, within
+     * their ranges. [wrist] as solved: in her unturned frame, on her back ([bed]) in her upper body's.
+     */
+    private fun aimedForearm(side: Float, free: FreeArm, wrist: Vec3, back: FreeBack?, ground: Ground, offAllFours: Boolean, bed: BackBed?): FreeArm {
+        val a = freeUpperArm(side, free, Vec3(side * SHOULDER_AX, SHOULDER_Y, SHOULDER_Z), back, ground, offAllFours, bed)
+        val d = (wrist - a.el).normalized()
+        val deg = (180.0 / PI).toFloat()
+        return free.copy(elbowDeg = (acos(a.u.dot(d).coerceIn(-1f, 1f)) * deg).coerceIn(0f, FreeArm.elbowMax(bed != null)),
+            turnDeg = (atan2(d.dot(a.inn), d.dot(a.fwd)) * deg).coerceIn(FreeArm.TURN_MIN, FreeArm.turnMax(bed != null)))
+    }
+
+    /** [side]'s free arm [free] in [s] with its forearm aimed at [wrist] ([aimedForearm]). */
+    internal fun aimForearm(side: Float, free: FreeArm, wrist: Vec3, s: VulvaDeformationState): FreeArm {
+        if (!s.allFoursMode) return aimedForearm(side, free, wrist, null, Ground.ALL_FOURS, false, BackBed(SitUpBend.angle(s)))
+        val pose = FreeLegPose.of(s)
+        return aimedForearm(side, free, wrist, pose?.back, pose?.ground ?: Ground.ALL_FOURS, pose != null && pose.position != FreePosition.ALL_FOURS, null)
+    }
+
+    /** The free arm nearest a solved one: the angles its bones are at, within their ranges. */
+    internal fun freeArmLike(sol: SideArmIkSolution, sitUpAngle: Float): FreeArm {
+        val deg = (180.0 / PI).toFloat()
+        val u = (sol.elbow - sol.shoulder).normalized()
+        val raised = FreeArm((atan2(u.z, -u.y) * deg).coerceIn(FreeArm.RAISE_MIN, FreeArm.RAISE_MAX),
+            (asin((u.x * sol.side).coerceIn(-1f, 1f)) * deg).coerceIn(0f, FreeArm.OUT_MAX), 0f)
+        return aimedForearm(sol.side, raised, sol.wrist, null, Ground.ALL_FOURS, false, BackBed(sitUpAngle))
+    }
+
+    /** [free]'s hand turned about its forearm to face as near the way [like]'s does as it turns. */
+    internal fun withPalmLike(free: FreeArm, like: SideArmIkSolution, legs: BlossomLegIkRig.LegPairIkSolution?, sitUpAngle: Float): FreeArm {
+        val a = solveBackArm(like.side, free.copy(palmDeg = 0f), legs, sitUpAngle)
+        val y = a.poseForearm.axisY
+        val from = a.poseHand.axisZ; val to = like.poseHand.axisZ
+        val palm = atan2(y.dot(from.cross(to)), from.dot(to) - y.dot(from) * y.dot(to)) * (180.0 / PI).toFloat()
+        return free.copy(palmDeg = palm.coerceIn(FreeArm.PALM_MIN, FreeArm.PALM_MAX))
+    }
+
+    /**
+     * A free pose's free arm ([FreeArm]): the upper arm raised and turned out from her side, the shoulder rising a
+     * little as it goes overhead or out, the forearm bent at the elbow and turned about the upper arm, stopping where it
+     * would meet her body or thighs ([legs]: the leg rig's solved hips and knees) and lifted off the table; the hand
+     * turned by the palm angle. The frames take no roll of their own (the forearm and hand follow the upper arm's skin
+     * rotation, then swing onto the forearm), so the elbow does not wring. In her unturned frame: with her lower back
+     * on ([back]) the table is tilted, and the arm is drawn tipped. On her back ([bed]) it rests on the bed instead.
+     */
+    private fun solveFreeArm(side: Float, free: FreeArm, restShoulder: Vec3, restUpper: OrthoFrame, restForearm: OrthoFrame,
+                             restHand: OrthoFrame, back: FreeBack?, legs: BlossomLegIkRig.LegPairIkSolution?,
+                             ground: Ground = back?.ground ?: Ground.ALL_FOURS, offAllFours: Boolean = false, bed: BackBed? = null): SideArmIkSolution {
+        val k = (PI / 180.0).toFloat()
+        val e = free.elbowDeg * k
+        val upperArm = freeUpperArm(side, free, restShoulder, back, ground, offAllFours, bed)
+        val shoulder = upperArm.shoulder; val u = upperArm.u; val fwd = upperArm.fwd; val inn = upperArm.inn
+        val el = upperArm.el; val down = upperArm.down
+        val q3 = FloatArray(3)
         fun dir(t: Float) = u * cos(e) + (fwd * cos(t) + inn * sin(t)) * sin(e)
         val reach = FOREARM_LEN + 1.5f
 
@@ -1591,11 +1652,13 @@ internal object BlossomArmIkRig {
                 val d = dir(tt)
                 for (j in 1..8) {
                     val q = el + d * (reach * j / 8f)
-                    if (evaluateTorsoOnlySdfApprox(q.x, q.y, q.z) < 0.42f) return false
+                    val w = bed?.drawn(q) ?: q
+                    if (bed != null) { if (!bed.clearOfHer(q)) return false }
+                    else if (evaluateTorsoOnlySdfApprox(q.x, q.y, q.z) < 0.42f) return false
                     if (legs != null) for (leg in listOf(legs.left, legs.right)) {
                         val ab = leg.knee - leg.hip
-                        val s = ((q - leg.hip).dot(ab) / ab.dot(ab).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
-                        val dist = (q - (leg.hip + ab * s)).len() - (0.95f + (0.62f - 0.95f) * s)
+                        val s = ((w - leg.hip).dot(ab) / ab.dot(ab).coerceAtLeast(1e-6f)).coerceIn(0f, 1f)
+                        val dist = (w - (leg.hip + ab * s)).len() - (0.95f + (0.62f - 0.95f) * s)
                         if (dist < 0.25f) return false
                     }
                 }
@@ -1622,7 +1685,16 @@ internal object BlossomArmIkRig {
         var d = dir(t)
 
         // 2. Lifted off the table (the ground): the forearm and hand reach down no further than keeps them 0.24 above it
-        // (0.30 off all fours).
+        // (0.30 off all fours). On her back they lie on the bed.
+        if (bed != null) {
+            fun laid(c: Float): Vec3 {
+                val ex = (-d.z - c) / (1f - c).coerceAtLeast(1e-3f)
+                val over = Vec3(d.x + side * 1.2f * ex, d.y, 0f)
+                val l = over.len()
+                return (if (l < 1e-4f) Vec3(side, 0f, 0f) else over * (1f / l)) * sqrt(1f - c * c) + Vec3(0f, 0f, -c)
+            }
+            bed.lowest(-d.normalized().z) { c -> bed.rests(el, laid(c), reach) }?.let { c -> d = laid(c) }
+        } else {
         val elDrawn = if (back == null) el else { back.tip(el.x, el.y, el.z, q3); Vec3(q3[0], q3[1], q3[2]) }
         val h = if (ground.isAllFours) (BlossomBodyBuilder.allFoursTableSurfaceZ(elDrawn.y) - elDrawn.z) * -BlossomBodyBuilder.ALL_FOURS_UP_Z
             else ground.clear(elDrawn.x, elDrawn.y, elDrawn.z)
@@ -1633,6 +1705,7 @@ internal object BlossomArmIkRig {
             // Not normalized: on her side this is near nothing (its direction would be noise); on all fours its length is 1.
             val o2 = Vec3(side, 0f, 0f) - down * (side * down.x)
             d = ((d - down * dd) + o2 * (1.2f * ex)).normalized() * sqrt(1f - c * c) + down * c
+        }
         }
         d = d.normalized()
         val wrist = el + d * FOREARM_LEN
@@ -1659,13 +1732,97 @@ internal object BlossomArmIkRig {
             val cp = cos(palm); val sp = sin(palm)
             return v * cp + ax.cross(v) * sp + ax * (ax.dot(v) * (1f - cp))
         }
-        val poseHand = OrthoFrame(wrist, palmTurn(turned(restHand.axisX)), palmTurn(turned(restHand.axisY)), palmTurn(turned(restHand.axisZ)))
+        var poseHand = OrthoFrame(wrist, palmTurn(turned(restHand.axisX)), palmTurn(turned(restHand.axisY)), palmTurn(turned(restHand.axisZ)))
+        // The hand is not quite in line with the forearm: on the bed the wrist gives until it lies flat.
+        if (bed != null) {
+            val hy = poseHand.axisY
+            val over = Vec3(hy.x, hy.y, 0f).let { if (it.len() < 1e-4f) Vec3(side, 0f, 0f) else it.normalized() }
+            bed.lowest(-hy.z) { c -> bed.handRests(wrist, over * sqrt(1f - c * c) + Vec3(0f, 0f, -c)) }?.let { c ->
+                swingMatrix(hy.x, hy.y, hy.z, over.x * sqrt(1f - c * c), over.y * sqrt(1f - c * c), -c, bn)
+                poseHand = OrthoFrame(wrist, mul(bn, poseHand.axisX), mul(bn, hy), mul(bn, poseHand.axisZ))
+            }
+        }
         return SideArmIkSolution(
             side = side, shoulder = shoulder, elbow = el, wrist = wrist,
             restUpper = restUpper, poseUpper = poseUpper, restForearm = restForearm, poseForearm = poseForearm,
             restHand = restHand, poseHand = poseHand,
             wristTwistRad = palm, fingerCurlWeight = 0f, poseProgress = 1f, isActivePose = true, isAllFours = false
         )
+    }
+
+    /**
+     * Her arm on her back posed by its angles ([BackArm]) like a free pose's free arm, resting on the bed and on her, in
+     * her upper body's frame ([SitUpBend]). [legs] as her legs lie.
+     */
+    internal fun solveBackArm(side: Float, free: FreeArm, legs: BlossomLegIkRig.LegPairIkSolution?, sitUpAngle: Float = 0f): SideArmIkSolution {
+        val s0 = Vec3(side * SHOULDER_AX, SHOULDER_Y, SHOULDER_Z)
+        val e0 = Vec3(side * ELBOW_AX, ELBOW_Y, ELBOW_Z)
+        val w0 = Vec3(side * WRIST_AX, WRIST_Y, WRIST_Z)
+        val z = Vec3(0f, 0f, 1f)
+        return solveFreeArm(side, free, s0, buildBoneFrame(s0, e0, z), buildBoneFrame(e0, w0, z),
+            buildBoneFrame(w0, Vec3(side * PALM_TIP_AX, PALM_TIP_Y, PALM_TIP_Z), z), null, legs, bed = BackBed(sitUpAngle))
+    }
+
+    /**
+     * [named], her ready-made arm pose, given over to her dragged arm ([BackArm]) by its share: between the two her arm
+     * is turned joint by joint, so it goes over the bed and around her like any dragged arm, and near [named] it
+     * becomes it. Both in her upper body's frame.
+     */
+    internal fun withBackArm(named: SideArmIkSolution, dragged: BackArm?, legs: BlossomLegIkRig.LegPairIkSolution?, sitUpAngle: Float): SideArmIkSolution {
+        if (dragged == null || dragged.share <= 0f) return named
+        fun posed(a: FreeArm) = solveBackArm(named.side, a, legs, sitUpAngle).copy(fingerMicroCurl = named.fingerMicroCurl)
+        if (dragged.share >= 1f) return posed(dragged.arm)
+        val like = dragged.near ?: withPalmLike(freeArmLike(named, sitUpAngle), named, legs, sitUpAngle)
+        val far = smoothStep(0f, 1f, dragged.share)
+        fun between(a: Float, b: Float) = a + (b - a) * far
+        val to = posed(FreeArm(between(like.raiseDeg, dragged.arm.raiseDeg), between(like.outDeg, dragged.arm.outDeg),
+            between(like.elbowDeg, dragged.arm.elbowDeg), between(like.turnDeg, dragged.arm.turnDeg), between(like.palmDeg, dragged.arm.palmDeg)))
+        val w = smoothStep(0f, NEAR_READY_MADE, dragged.share)
+        val shoulder = lerpVec(named.shoulder, to.shoulder, w)
+        // Each bone's frame turned the short way over.
+        val upper = turnedOver(named.poseUpper, to.poseUpper, w, shoulder)
+        val elbow = shoulder + upper.axisY * UPPER_ARM_LEN
+        val forearm = turnedOver(named.poseForearm, to.poseForearm, w, elbow)
+        val wrist = elbow + forearm.axisY * FOREARM_LEN
+        val hand = turnedOver(named.poseHand, to.poseHand, w, wrist + (named.poseHand.origin - named.wrist) * (1f - w))
+        return SideArmIkSolution(
+            side = named.side, shoulder = shoulder, elbow = elbow, wrist = wrist,
+            restUpper = named.restUpper, poseUpper = upper, restForearm = named.restForearm, poseForearm = forearm,
+            restHand = named.restHand, poseHand = hand,
+            wristTwistRad = named.wristTwistRad + (to.wristTwistRad - named.wristTwistRad) * w,
+            fingerCurlWeight = named.fingerCurlWeight * (1f - w), poseProgress = 1f, fingerMicroCurl = named.fingerMicroCurl, isActivePose = true,
+            pose = BlossomArmPose.REST, fromPose = named.pose, poseTransition = dragged.share
+        )
+    }
+
+    /** The share of a dragged arm ([BackArm]) below which it becomes her ready-made one, near it by then. */
+    private const val NEAR_READY_MADE = 0.35f
+
+    /** [a] turned [w] of the way to [b] about one axis, at [origin]. */
+    private fun turnedOver(a: OrthoFrame, b: OrthoFrame, w: Float, origin: Vec3): OrthoFrame {
+        // The rotation taking a's axes to b's: its axis and angle.
+        val m = floatArrayOf(
+            b.axisX.x * a.axisX.x + b.axisY.x * a.axisY.x + b.axisZ.x * a.axisZ.x, b.axisX.x * a.axisX.y + b.axisY.x * a.axisY.y + b.axisZ.x * a.axisZ.y, b.axisX.x * a.axisX.z + b.axisY.x * a.axisY.z + b.axisZ.x * a.axisZ.z,
+            b.axisX.y * a.axisX.x + b.axisY.y * a.axisY.x + b.axisZ.y * a.axisZ.x, b.axisX.y * a.axisX.y + b.axisY.y * a.axisY.y + b.axisZ.y * a.axisZ.y, b.axisX.y * a.axisX.z + b.axisY.y * a.axisY.z + b.axisZ.y * a.axisZ.z,
+            b.axisX.z * a.axisX.x + b.axisY.z * a.axisY.x + b.axisZ.z * a.axisZ.x, b.axisX.z * a.axisX.y + b.axisY.z * a.axisY.y + b.axisZ.z * a.axisZ.y, b.axisX.z * a.axisX.z + b.axisY.z * a.axisY.z + b.axisZ.z * a.axisZ.z)
+        val v = Vec3(m[7] - m[5], m[2] - m[6], m[3] - m[1])
+        val two = v.len()
+        val angle = atan2(two, m[0] + m[4] + m[8] - 1f)
+        if (angle < 1e-5f) return OrthoFrame(origin, b.axisX, b.axisY, b.axisZ)
+        // Turned right round (its two halves are as short): about the axis square to both bones' mean.
+        val axis = if (two > 1e-4f) v * (1f / two) else a.axisZ
+        val c = cos(angle * w); val sn = sin(angle * w)
+        fun turn(p: Vec3) = p * c + axis.cross(p) * sn + axis * (axis.dot(p) * (1f - c))
+        return OrthoFrame(origin, turn(a.axisX), turn(a.axisY), turn(a.axisZ))
+    }
+
+    /** [side]'s arm on her back as she is drawn, in her upper body's frame: her ready-made pose, sat up, and what a drag has made of it. */
+    internal fun liveBackArm(side: Float, s: VulvaDeformationState): SideArmIkSolution {
+        val dragged = s.backArm(side)
+        val angle = SitUpBend.angle(s)
+        val legs = if (dragged != null) BlossomLegIkRig.legsOf(s) else null
+        if (dragged != null && dragged.share >= 1f) return solveBackArm(side, dragged.arm, legs, angle)
+        return withBackArm(retargetForSitUp(resolveNamedArmIkSolution(side, s), angle), dragged, legs, angle)
     }
 
     /**
@@ -2643,7 +2800,9 @@ internal object BlossomArmIkRig {
         allFoursMode: Boolean = false,
         sitUpAngle: Float = 0f,
         freePose: FreeLegPose? = null,
-        freeLegs: BlossomLegIkRig.LegPairIkSolution? = null
+        freeLegs: BlossomLegIkRig.LegPairIkSolution? = null,
+        leftBackArm: BackArm? = null,
+        rightBackArm: BackArm? = null
     ) {
         val leftSol = if (allFoursMode) {
             solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs,
@@ -2664,8 +2823,8 @@ internal object BlossomArmIkRig {
             handsMesh = handsMesh,
             nailsMesh = nailsMesh,
             cache = cache,
-            leftSol = retargetForSitUp(leftSol, sitUp),
-            rightSol = retargetForSitUp(rightSol, sitUp),
+            leftSol = withBackArm(retargetForSitUp(leftSol, sitUp), leftBackArm, freeLegs, sitUp),
+            rightSol = withBackArm(retargetForSitUp(rightSol, sitUp), rightBackArm, freeLegs, sitUp),
             relaxedHands = relaxedHands,
             astraHands = astraHands,
             commitBody = commitBody,
@@ -2708,7 +2867,9 @@ internal object BlossomArmIkRig {
         allFoursMode: Boolean = false,
         sitUpAngle: Float = 0f,
         freePose: FreeLegPose? = null,
-        freeLegs: BlossomLegIkRig.LegPairIkSolution? = null
+        freeLegs: BlossomLegIkRig.LegPairIkSolution? = null,
+        leftBackArm: BackArm? = null,
+        rightBackArm: BackArm? = null
     ) {
         if (allFoursMode) {
             val ground = freePose?.ground ?: Ground.ALL_FOURS
@@ -2771,8 +2932,8 @@ internal object BlossomArmIkRig {
             handsMesh = handsMesh,
             nailsMesh = nailsMesh,
             cache = cache,
-            leftSol = retargetForSitUp(leftSol, sitUpAngle),
-            rightSol = retargetForSitUp(rightSol, sitUpAngle),
+            leftSol = withBackArm(retargetForSitUp(leftSol, sitUpAngle), leftBackArm, freeLegs, sitUpAngle),
+            rightSol = withBackArm(retargetForSitUp(rightSol, sitUpAngle), rightBackArm, freeLegs, sitUpAngle),
             relaxedHands = relaxedHands,
             astraHands = astraHands,
             commitBody = commitBody,
@@ -2882,7 +3043,7 @@ internal object BlossomArmIkRig {
     }
 
     /** A point the arm rig posed in her upper body's frame, in the rest frame the renderer bends ([SitUpBend]). */
-    private fun sitUpRest(p: Vec3, angle: Float): Vec3 {
+    internal fun sitUpRest(p: Vec3, angle: Float): Vec3 {
         if (angle <= 0f) return p
         val q = FloatArray(3)
         SitUpBend.upper(p.x, p.y, p.z, angle, q)
@@ -2890,11 +3051,11 @@ internal object BlossomArmIkRig {
         return Vec3(q[0], q[1], q[2])
     }
 
-    /** Rewrites a whole hand mesh's vertices, posed in her upper body's frame, into the rest frame the renderer bends. */
-    private fun sitUpRestMesh(mesh: DynamicGlMesh, angle: Float, tmp: FloatArray) {
+    /** Rewrites a hand mesh's vertices (its first [count]), posed in her upper body's frame, into the rest frame the renderer bends. */
+    private fun sitUpRestMesh(mesh: DynamicGlMesh, angle: Float, tmp: FloatArray, count: Int = mesh.vertexCount) {
         val data = mesh.vertexData
         val stride = DynamicGlMesh.FLOATS_PER_VERTEX
-        for (v in 0 until mesh.vertexCount) {
+        for (v in 0 until count) {
             val o = v * stride
             SitUpBend.armToRest(data[o], data[o + 1], data[o + 2], data[o + 3], data[o + 4], data[o + 5], angle, tmp)
             for (i in 0 until 6) data[o + i] = tmp[i]
@@ -3319,7 +3480,8 @@ internal object BlossomArmIkRig {
             palmsMesh.commitVertices()
             sitUpRestMesh(handsMesh, sitUpAngle, sitUpTmp)
             handsMesh.commitVertices()
-            sitUpRestMesh(nailsMesh, sitUpAngle, sitUpTmp)
+            // Her toenails share the mesh and belong to her feet: they stay.
+            sitUpRestMesh(nailsMesh, sitUpAngle, sitUpTmp, BlossomUpperBodyBuilder.FINGERNAIL_VERTS)
             if (commitNails) nailsMesh.commitVertices()
         }
     }
@@ -3739,7 +3901,7 @@ internal object BlossomArmIkRig {
         deform: VulvaDeformationState
     ): FloatArray {
         val sol = resolveLiveSideArmIkSolution(side, deform)
-        val palmCenter = sol.poseHand.origin + sol.poseHand.axisY * 0.48f
+        val palmCenter = liveRest(sol.poseHand.origin + sol.poseHand.axisY * 0.48f, side, deform)
         return floatArrayOf(palmCenter.x, palmCenter.y, palmCenter.z)
     }
 
@@ -3752,8 +3914,8 @@ internal object BlossomArmIkRig {
         deform: VulvaDeformationState
     ): Pair<FloatArray, FloatArray> {
         val sol = resolveLiveSideArmIkSolution(side, deform)
-        val palmBase = sol.poseHand.origin + sol.poseHand.axisY * 0.08f
-        val palmTip = sol.poseHand.origin + sol.poseHand.axisY * 0.90f
+        val palmBase = liveRest(sol.poseHand.origin + sol.poseHand.axisY * 0.08f, side, deform)
+        val palmTip = liveRest(sol.poseHand.origin + sol.poseHand.axisY * 0.90f, side, deform)
         return Pair(
             floatArrayOf(palmBase.x, palmBase.y, palmBase.z),
             floatArrayOf(palmTip.x, palmTip.y, palmTip.z)
@@ -3781,7 +3943,15 @@ internal object BlossomArmIkRig {
         return floatArrayOf(palmCenter.x, palmCenter.y, palmCenter.z)
     }
 
-    private fun resolveLiveSideArmIkSolution(
+    /** A point of a live arm solution before the renderer's bend: a dragged arm is solved in her upper body's frame. */
+    private fun liveRest(p: Vec3, side: Float, deform: VulvaDeformationState): Vec3 =
+        if (deform.backArm(side) == null) p else sitUpRest(p, SitUpBend.angle(deform))
+
+    private fun resolveLiveSideArmIkSolution(side: Float, deform: VulvaDeformationState): SideArmIkSolution =
+        if (deform.backArm(side) != null) liveBackArm(side, deform) else resolveNamedArmIkSolution(side, deform)
+
+    /** Her ready-made arm pose as it is now, lying flat. */
+    private fun resolveNamedArmIkSolution(
         side: Float,
         deform: VulvaDeformationState
     ): SideArmIkSolution {

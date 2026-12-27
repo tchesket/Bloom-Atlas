@@ -405,9 +405,9 @@ internal object BlossomTouchHitResolver {
         // Evaluate posed hands early so an actively raised hand resting on the breast, mouth, or outer vulva
         // rim can still be grabbed and dragged back to rest or to another predefined pose without breaking
         // inner-vulva touch priority. Disabled in All Fours because hands bear weight on the table.
-        val leftHandPosed = !deform.allFoursMode && (deform.leftArmPose != BlossomArmPose.REST && deform.leftArmProgress > 0.15f ||
+        val leftHandPosed = !deform.allFoursMode && ((deform.backArm(-1f)?.share ?: 0f) > 0.15f || deform.leftArmPose != BlossomArmPose.REST && deform.leftArmProgress > 0.15f ||
             (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f))
-        val rightHandPosed = !deform.allFoursMode && (deform.rightArmPose != BlossomArmPose.REST && deform.rightArmProgress > 0.15f ||
+        val rightHandPosed = !deform.allFoursMode && ((deform.backArm(1f)?.share ?: 0f) > 0.15f || deform.rightArmPose != BlossomArmPose.REST && deform.rightArmProgress > 0.15f ||
             (deform.leftArmPose == BlossomArmPose.REST && deform.rightArmPose == BlossomArmPose.REST && deform.selfSpreadPose > 0.15f))
 
         // Inner vulva always wins over hands so spreading/touching labia never misfires.

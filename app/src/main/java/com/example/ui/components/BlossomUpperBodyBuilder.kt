@@ -295,6 +295,8 @@ internal object BlossomUpperBodyBuilder {
     const val FINGER_COLS = 24
     const val FINGER_ROWS = 36
     const val NAIL_COLS = 10
+    /** Her fingernails come first in the nails mesh, her toenails after them. */
+    val FINGERNAIL_VERTS: Int by lazy { BLOSSOM_FINGER_SPECS.size * 2 * NAIL_COLS * NAIL_ROWS }
     const val NAIL_ROWS = 8
 
     // Precomputed finger cross-section trig & squircle tables (bit-identical to per-vertex evaluation)
@@ -1551,7 +1553,7 @@ internal object BlossomUpperBodyBuilder {
         val fingerSpecs = BLOSSOM_FINGER_SPECS
         val toeSpecs = BlossomSdfBodyBuilder.BLOSSOM_TOE_SPECS
         val totalNails = (fingerSpecs.size + toeSpecs.size) * 2
-        val toeNailStartVert = fingerSpecs.size * 2 * vertsPerNail
+        val toeNailStartVert = FINGERNAIL_VERTS
 
         val mesh = DynamicGlMesh(vertsPerNail * totalNails, trisPerNail * totalNails)
         val indices = ShortArray(trisPerNail * totalNails)

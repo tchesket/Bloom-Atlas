@@ -1,6 +1,8 @@
 package com.example
 
 import androidx.compose.ui.geometry.Offset
+import com.example.ui.components.BackArm
+import com.example.ui.components.BlossomArmPose
 import com.example.ui.components.DynamicGlMesh
 import com.example.ui.components.FreeArm
 import com.example.ui.components.FreeLegPose
@@ -15,7 +17,9 @@ import com.example.ui.components.VulvaAnatomySceneMesh
 import com.example.ui.components.VulvaCamera3D
 import com.example.ui.components.VulvaDeformationState
 import com.example.ui.components.VulvaRealism
+import com.example.ui.components.backArm
 import com.example.ui.components.hipOf
+import com.example.ui.components.withBackArm
 import com.example.ui.components.withHip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,6 +33,11 @@ class BlossomPoseHandlesTest {
     private val onBack = APP_DEFAULTS.copy(vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true))
     private val sides = listOf(-1f, 1f)
     private val positions = listOf(FreePosition.ALL_FOURS, FreePosition.KNEELING_UP, FreePosition.STANDING, FreePosition.SITTING, FreePosition.ON_SIDE)
+
+    /** On her back with her arms in ready-made poses, at rest, sitting up, and as dragged before. */
+    private val armStates = listOf(onBack, onBack.copy(sitUp = 1f),
+        onBack.copy(leftArmPose = BlossomArmPose.UPPER_CHEST_REST, leftArmProgress = 1f, rightArmPose = BlossomArmPose.HAND_OVER_MOUTH, rightArmProgress = 1f),
+        onBack.copy(sitUp = 0.5f, leftBackArm = BackArm(FreeArm(80f, 30f, 60f, 20f)), rightBackArm = BackArm(FreeArm(20f, 60f, 30f))))
 
     private fun free(p: FreeLegPose) = APP_DEFAULTS.copy(
         vulvaRealism = VulvaRealism.DEFAULT.copy(pelvisJoint = true, freePose = true), allFoursMode = true, freeLegPose = p)
@@ -80,7 +89,7 @@ class BlossomPoseHandlesTest {
                     if (d < best) best = d
                 }
                 // A limb's bone is within its radius of its skin.
-                val limit = if (h.part == PosePart.KNEE) 0.62f else 0.45f
+                val limit = if (h.part == PosePart.KNEE) 0.62f else if (h.part == PosePart.ELBOW) 0.5f else 0.45f
                 report.append("$name $h %.2f\n".format(sqrt(best)))
                 if (sqrt(best) > limit) ok = false
             }
@@ -92,7 +101,7 @@ class BlossomPoseHandlesTest {
                 val drawn = scene.freeSupport.drawn
                 drawn.refresh(FreeLegPose.of(s)!!)
                 check("$pos", s, { i, q -> for (c in 0..2) q[c] = drawn.points[3 * i + c] }, scene.blossomBodyMesh.vertexCount,
-                    listOf(PosePart.KNEE, PosePart.FOOT, PosePart.BACK))
+                    listOf(PosePart.KNEE, PosePart.FOOT, PosePart.ELBOW, PosePart.BACK))
             }
         }
         for (s in listOf(onBack, onBack.copy(leftLegSpread = 0.6f, rightLegExtend = 0.8f), onBack.copy(frogLegs = 1f))) {
@@ -102,6 +111,14 @@ class BlossomPoseHandlesTest {
             check("on back", s, { i, q -> for (c in 0..2) q[c] = b.get(i * DynamicGlMesh.FLOATS_PER_VERTEX + c) }, scene.blossomBodyMesh.vertexCount,
                 listOf(PosePart.KNEE, PosePart.FOOT))
         }
+        for (s in armStates) {
+            val scene = VulvaAnatomySceneMesh()
+            scene.update(s, includeLithotomyBody = true)
+            for ((part, mesh) in listOf(PosePart.ELBOW to scene.blossomBodyMesh, PosePart.HAND to scene.blossomPalmsMesh)) {
+                assertEquals(2, PoseHandles.available(s, alpha = false).count { it.part == part })
+                check("on back, arms", s, { i, q -> for (c in 0..2) q[c] = mesh.vertexBuffer.get(i * DynamicGlMesh.FLOATS_PER_VERTEX + c) }, mesh.vertexCount, listOf(part))
+            }
+        }
         assertTrue(report.toString(), ok)
     }
 
@@ -109,6 +126,15 @@ class BlossomPoseHandlesTest {
     private fun elsewhere(h: PoseHandle, s: VulvaDeformationState): VulvaDeformationState {
         val p = s.freeLegPose
         val a = h.side
+        if (h.part == PosePart.ELBOW) {
+            // Her elbow swung about the line from her shoulder to her hand, which stays.
+            val from = if (s.allFoursMode) p.arm(a)!! else s.backArm(a)?.arm ?: PoseHandles.armAsDrawn(a, s)
+            val d = PoseHandles.dials(h, if (s.allFoursMode) s else s.withBackArm(a, BackArm(from)))
+            var t = if (s.allFoursMode) s else s.withBackArm(a, BackArm(from))
+            for (dial in d) t = dial.set(t, (dial.get(t) + 18f).coerceIn(dial.min, dial.max))
+            return t
+        }
+        if (h.part == PosePart.HAND && !s.allFoursMode) return s.withBackArm(a, BackArm(FreeArm(75f, 40f, 50f, 10f)))
         if (!s.allFoursMode) return if (a < 0f) s.copy(leftLegSpread = s.leftLegSpread + 0.35f, leftLegExtend = 0.45f)
             else s.copy(rightLegSpread = s.rightLegSpread + 0.35f, rightLegExtend = 0.45f)
         // On her side the lower leg lies on the ground: it turns no further out.
@@ -118,6 +144,7 @@ class BlossomPoseHandlesTest {
             PosePart.KNEE -> p.withHip(a, hip).withOutward(a, p.outwardOf(a) + if (lower) 0f else 14f)
             PosePart.FOOT -> p.withHip(a, hip).withOutward(a, p.outwardOf(a) + if (lower) 0f else 8f).withKnee(a, if (p.kneeOf(a) > 45f) p.kneeOf(a) - 30f else p.kneeOf(a) + 30f)
             PosePart.HAND -> FreeArm(80f, 35f, 60f).let { if (a < 0f) p.copy(leftArm = it) else p.copy(rightArm = it) }
+            PosePart.ELBOW -> error("above")
             PosePart.BACK -> p.copy(archDeg = p.archDeg - 15f, leanDeg = 10f)
         }
         return s.copy(freeLegPose = next)
@@ -160,6 +187,13 @@ class BlossomPoseHandlesTest {
         val s = drag(h, onBack, cam, at(h, elsewhere(h, onBack), cam))
         assertEquals(onBack.leftLegSpread, s.leftLegSpread, 0f)
         assertEquals(onBack.leftLegExtend, s.leftLegExtend, 0f)
+        assertEquals(null, s.leftBackArm); assertEquals(null, s.rightBackArm)
+        for (part in listOf(PosePart.HAND, PosePart.ELBOW)) for (a in sides) {
+            val arm = PoseHandle(part, a)
+            val t = drag(arm, onBack, cam, at(arm, elsewhere(arm, onBack), cam))
+            assertEquals(1f, t.backArm(a)!!.share, 0f)
+            assertEquals("$arm and nothing else", onBack, t.withBackArm(a, null))
+        }
     }
 
     @Test
@@ -170,7 +204,8 @@ class BlossomPoseHandlesTest {
         for ((name, s) in states) for (yaw in listOf(0f, 60f)) for (h in PoseHandles.available(s, alpha = true)) {
             val cam = camera(s, yaw)
             // A free arm does not reach her planted hand exactly: its nearest place is where it can come back to.
-            val home = at(h, if (h.part == PosePart.HAND && s.freeLegPose.arm(h.side) == null)
+            val home = at(h, if (h.part == PosePart.HAND && !s.allFoursMode) s.withBackArm(h.side, BackArm(PoseHandles.armAsDrawn(h.side, s)))
+                else if (h.part == PosePart.HAND && s.freeLegPose.arm(h.side) == null)
                 s.copy(freeLegPose = PoseHandles.armFromTable(h.side, s).let { if (h.side < 0f) s.freeLegPose.copy(leftArm = it) else s.freeLegPose.copy(rightArm = it) })
                 else s, cam)
             for (far in listOf(Offset(3f, 0.5f), Offset(-3f, 0.5f), Offset(0.5f, 3f), Offset(0.5f, -3f))) {
@@ -181,6 +216,9 @@ class BlossomPoseHandlesTest {
                     assertTrue("$name $h outward ${p.outwardOf(a)}", p.outwardOf(a) in FreeLegPose.OUTWARD_MIN..FreeLegPose.OUTWARD_MAX)
                     assertTrue("$name $h knee ${p.kneeOf(a)}", p.kneeOf(a) in 0f..FreeLegPose.KNEE_MAX)
                 }
+                for (arm in sides.mapNotNull { if (s.allFoursMode) p.arm(it) else out.backArm(it)?.arm }) assertTrue("$name $h $arm",
+                    arm.raiseDeg in FreeArm.RAISE_MIN..FreeArm.RAISE_MAX && arm.outDeg in 0f..FreeArm.OUT_MAX &&
+                        arm.elbowDeg in 0f..FreeArm.elbowMax(!s.allFoursMode) && arm.turnDeg in FreeArm.TURN_MIN..FreeArm.turnMax(!s.allFoursMode))
                 assertTrue(out.leftLegExtend in 0f..1f && out.rightLegExtend in 0f..1f && out.frogLegs in 0f..1f)
                 assertTrue(out.leftLegSpread in OnBackLegs.APART_MIN..1f && out.rightLegSpread in OnBackLegs.APART_MIN..1f)
                 val back = drag(h, out, cam, home, n = 16)
@@ -202,6 +240,8 @@ class BlossomPoseHandlesTest {
             val grab = PoseGrab(h, s0)
             var s = grab.approach(s0, 0f)
             var p = PoseHandles.point(h, s)
+            val hand = PoseHandle(PosePart.HAND, h.side)
+            var palm = if (h.part == PosePart.ELBOW) PoseHandles.point(hand, s) else p
             val deg = 7f
             grab.aim(s, cam, aspect, to)
             for (frame in 1..40) {
@@ -210,9 +250,81 @@ class BlossomPoseHandlesTest {
                 val d = sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]))
                 if (d > 1.3f) { ok = false; report.append("$name $h to $to frame $frame: %.2f\n".format(d)) }
                 p = q
+                if (h.part == PosePart.ELBOW) {
+                    val w = PoseHandles.point(hand, s)
+                    val m = sqrt((w[0] - palm[0]) * (w[0] - palm[0]) + (w[1] - palm[1]) * (w[1] - palm[1]) + (w[2] - palm[2]) * (w[2] - palm[2]))
+                    if (m > 1.5f) { ok = false; report.append("$name $h to $to frame $frame, her hand: %.2f\n".format(m)) }
+                    palm = w
+                }
             }
         }
         assertTrue(report.toString(), ok)
+    }
+
+    private fun gap(a: FloatArray, b: FloatArray) = sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]))
+
+    /** Taking hold of an arm in a ready-made pose, or dragged before: it goes over without the hand or elbow jumping away. */
+    @Test
+    fun anArmOnHerBackIsTakenOverWhereItIs() {
+        val report = StringBuilder()
+        var ok = true
+        for ((n, s0) in armStates.withIndex()) for (part in listOf(PosePart.HAND, PosePart.ELBOW)) for (a in sides) {
+            val h = PoseHandle(part, a)
+            val cam = camera(s0, 40f)
+            val was = PoseHandles.point(h, s0)
+            val grab = PoseGrab(h, s0)
+            var s = grab.approach(s0, 0f)
+            assertTrue("no hop: ${gap(was, PoseHandles.point(h, s))}", gap(was, PoseHandles.point(h, s)) < 1e-3f)
+            grab.aim(s, cam, aspect, grab.dot(cam, aspect)!!)
+            var frames = 0
+            var most = 0f
+            while (!grab.arrived && frames < 60) { s = grab.approach(s, 7f); frames++; most = maxOf(most, gap(was, PoseHandles.point(h, s))) }
+            assertEquals(1f, s.backArm(a)!!.share, 0f)
+            report.append("$n $h: $frames frames, at most %.2f away\n".format(most))
+            // 1 is 10 cm. Her hand over her mouth touches her face; a dragged one stops just short of it.
+            if (frames > 25 || most > 0.7f) ok = false
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    /** Her elbow aimed by its dot: the hand stays where it was, if the arm still reaches. */
+    @Test
+    fun draggingAnElbowLeavesHerHandInPlace() {
+        val report = StringBuilder()
+        var ok = true
+        val standing = starts.getValue(FreePosition.STANDING)
+        val states = listOf("on back" to onBack.copy(leftBackArm = BackArm(FreeArm(60f, 25f, 70f, 10f)), rightBackArm = BackArm(FreeArm(60f, 25f, 70f, 10f))),
+            "standing" to standing.copy(freeLegPose = standing.freeLegPose.copy(leftArm = FreeArm(50f, 30f, 70f, 10f), rightArm = FreeArm(50f, 30f, 70f, 10f))))
+        for ((name, s) in states) for (a in sides) for (swing in listOf(-25f, 25f)) {
+            val elbow = PoseHandle(PosePart.ELBOW, a)
+            val hand = PoseHandle(PosePart.HAND, a)
+            val was = PoseHandles.point(hand, s)
+            // The elbow's own circle about the line from shoulder to hand: turned out, and raised as far as keeps the hand's distance.
+            val out = PoseHandles.dials(elbow, s)[1]
+            val raise = PoseHandles.dials(elbow, s)[0]
+            val turned = out.set(s, (out.get(s) + swing).coerceIn(0f, 85f))
+            val goal = (0..40).map { raise.set(turned, raise.get(s) - 40f + 2f * it) }.minByOrNull { gap(was, PoseHandles.point(hand, it)) }!!
+            val cam = camera(s, 30f)
+            val got = drag(elbow, s, cam, at(elbow, goal, cam))
+            val moved = gap(PoseHandles.point(elbow, s), PoseHandles.point(elbow, got))
+            val left = gap(was, PoseHandles.point(hand, got))
+            report.append("$name $a $swing: elbow %.2f, hand %.2f\n".format(moved, left))
+            if (moved < 0.35f || left > 0.35f * moved + 0.1f) ok = false
+        }
+        assertTrue(report.toString(), ok)
+    }
+
+    @Test
+    fun theDotsShownInEachPosition() {
+        fun count(s: VulvaDeformationState, alpha: Boolean, part: PosePart) = PoseHandles.available(s, alpha).count { it.part == part }
+        for (alpha in listOf(false, true)) {
+            assertEquals(2, count(onBack, alpha, PosePart.HAND)); assertEquals(2, count(onBack, alpha, PosePart.ELBOW)); assertEquals(0, count(onBack, alpha, PosePart.BACK))
+        }
+        val allFours = starts.getValue(FreePosition.ALL_FOURS)
+        assertEquals("a hand she leans on: no elbow to aim", 0, count(allFours, true, PosePart.ELBOW))
+        assertEquals(1, count(allFours.copy(freeLegPose = allFours.freeLegPose.copy(leftArm = FreeArm())), true, PosePart.ELBOW))
+        assertEquals(0, count(allFours, false, PosePart.HAND))
+        assertEquals(2, count(starts.getValue(FreePosition.STANDING), true, PosePart.ELBOW))
     }
 
     @Test
@@ -239,6 +351,9 @@ class BlossomPoseHandlesTest {
         val arms = PoseHandles.mirrored(PoseHandle(PosePart.HAND, -1f), free(p.copy(leftArm = FreeArm(50f, 30f, 20f, 10f, 40f)))).freeLegPose
         assertEquals(FreeArm(50f, 30f, 20f, 10f, -40f), arms.arm(1f))
         assertEquals("her legs stay", p.hipOf(-1f), arms.hipOf(-1f), 0f)
+        val back = PoseHandles.mirrored(PoseHandle(PosePart.ELBOW, 1f), onBack.copy(rightBackArm = BackArm(FreeArm(50f, 30f, 20f, 10f, 40f))))
+        assertEquals(BackArm(FreeArm(50f, 30f, 20f, 10f, -40f)), back.leftBackArm)
+        assertEquals("her legs stay", onBack, back.copy(leftBackArm = null, rightBackArm = null))
         val b = PoseHandles.mirrored(PoseHandle(PosePart.FOOT, -1f), onBack.copy(leftLegSpread = 0.5f, leftLegExtend = 0.7f))
         assertEquals(0.5f, b.rightLegSpread, 0f)
         assertEquals(0.7f, b.rightLegExtend, 0f)

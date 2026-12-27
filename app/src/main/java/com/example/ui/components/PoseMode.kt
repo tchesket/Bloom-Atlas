@@ -14,9 +14,15 @@ internal data class PoseFinger(val id: Long, val x: Float, val y: Float)
 internal class PoseView(val state: VulvaDeformationState, val cam: VulvaCamera3D, val width: Float, val height: Float,
                         val reachPx: Float, val slopPx: Float, val alpha: Boolean)
 
-/** Her pose as its settings: on all fours [adjusted] or not, with [free]; the rest on her back ([OnBackLegs]). */
+/**
+ * Her pose as its settings: on all fours [adjusted] or not, with [free]; the rest on her back ([OnBackLegs]). There an
+ * arm posed by dragging is [leftArm] or [rightArm]; without one [leftPose] or [rightPose] is the ready-made pose to go
+ * back to (null: whatever it is in).
+ */
 internal data class PoseSettings(val adjusted: Boolean, val free: FreeLegPose, val leftApart: Float, val rightApart: Float,
-                                 val leftStraight: Float, val rightStraight: Float, val kneesOut: Float)
+                                 val leftStraight: Float, val rightStraight: Float, val kneesOut: Float,
+                                 val leftArm: BackArm? = null, val rightArm: BackArm? = null,
+                                 val leftPose: BlossomArmPose? = null, val rightPose: BlossomArmPose? = null)
 
 /**
  * Posing her by dragging the dots on her ([PoseHandles]): what each finger holds, the limbs following it, Undo and
@@ -51,7 +57,7 @@ internal class PoseMode {
         var grab: PoseGrab? = null
         var target = Offset.Zero
         var aimed: Offset? = null
-        val limb: Any get() = when (handle.part) { PosePart.KNEE, PosePart.FOOT -> "leg" to handle.side; else -> handle.part to handle.side }
+        val limb: Any get() = limbOf(handle)
     }
 
     private val holds = ArrayList<Hold>()
@@ -91,11 +97,12 @@ internal class PoseMode {
             if (hold.grab == null) {
                 if (hypot(f.x - hold.fromX, f.y - hold.fromY) < v.slopPx) continue
                 val s = posed(v.state) ?: continue
-                val at = PoseHandles.screen(hold.handle, s, v.cam, v.width / v.height) ?: continue
+                val grab = PoseGrab(hold.handle, s)
+                val at = grab.dot(v.cam, v.width / v.height) ?: continue
                 if (holds.none { it.grab != null && it.finger != null }) remember(v)
-                hold.grab = PoseGrab(hold.handle, s)
+                hold.grab = grab
                 hold.startX = f.x; hold.startY = f.y
-                hold.dot = Offset(at.x, at.y)
+                hold.dot = at
                 last = hold.handle
             }
             hold.target = Offset(hold.dot.x + (f.x - hold.startX) / v.width, hold.dot.y + (f.y - hold.startY) / v.height)
@@ -139,7 +146,13 @@ internal class PoseMode {
 
     /** Her pose as it is, to come back to with [undo]. */
     fun remember(v: PoseView) {
-        past = (past + settings(v.state)).takeLast(MOST_UNDO)
+        // On her back an arm half way over to its dragged pose counts as there; one on its way back to a ready-made pose, as that.
+        fun arm(side: Float) = v.state.backArm(side)?.takeIf { it.share == 1f || holds.any { h -> h.limb == ("arm" to side) && h.grab != null } }?.copy(share = 1f)
+        val left = arm(-1f); val right = arm(1f)
+        val back = !v.state.allFoursMode
+        past = (past + settings(v.state).copy(leftArm = left, rightArm = right,
+            leftPose = if (back && left == null) v.state.leftArmPose else null,
+            rightPose = if (back && right == null) v.state.rightArmPose else null)).takeLast(MOST_UNDO)
     }
 
     /** Her settings before the last change. */
@@ -147,7 +160,8 @@ internal class PoseMode {
         letGo()
         val before = past.lastOrNull() ?: return null
         past = past.dropLast(1)
-        return before
+        // An arm that is not posed by dragging now: whatever ready-made pose it is in by now stays.
+        return before.copy(leftPose = before.leftPose.takeIf { v.state.backArm(-1f) != null }, rightPose = before.rightPose.takeIf { v.state.backArm(1f) != null })
     }
 
     /** Her settings with the limb moved last copied onto her other side. */
@@ -198,9 +212,15 @@ internal class PoseMode {
     private fun adjusted(s: VulvaDeformationState) = s.allFoursMode && s.vulvaRealism.pelvisJoint && s.vulvaRealism.freePose
 
     private fun settings(s: VulvaDeformationState) = PoseSettings(adjusted(s), s.freeLegPose.copy(groundHeight = Float.NaN, balance = null),
-        s.leftLegSpread, s.rightLegSpread, s.leftLegExtend, s.rightLegExtend, s.frogLegs)
+        s.leftLegSpread, s.rightLegSpread, s.leftLegExtend, s.rightLegExtend, s.frogLegs, s.backArm(-1f), s.backArm(1f))
 
     private companion object {
+        /** Two dots on one limb: one finger holds it. */
+        fun limbOf(h: PoseHandle): Pair<String, Float> = when (h.part) {
+            PosePart.KNEE, PosePart.FOOT -> "leg" to h.side
+            PosePart.HAND, PosePart.ELBOW -> "arm" to h.side
+            PosePart.BACK -> "back" to h.side
+        }
         const val MOST_UNDO = 50
         /** A late frame turns her no further than this many seconds would. */
         const val LONGEST_FRAME = 0.05f
