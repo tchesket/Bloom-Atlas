@@ -46,6 +46,9 @@ internal interface BackAndArmsControls {
     /** Takes [side]'s arm over from where it is, or rests it. */
     fun free(side: Float)
     fun rest(side: Float)
+    /** How far [side]'s leg is raised off the bed, degrees ([LegRaise]). */
+    fun raise(side: Float): Float = 0f
+    fun setRaise(side: Float, to: Float) {}
 }
 
 /**
@@ -104,6 +107,14 @@ internal fun LegControlsPanel(
             ) { onOnBackLegs(onBackLegs().withApart(it)) }
             PanelSlider("Knees out", legs.kneesOut, 0f, 1f, "legs_knees_out", percent(legs.kneesOut)) {
                 onOnBackLegs(onBackLegs().withKneesOut(it))
+            }
+            // With the alpha each leg comes up off the bed too ([LegRaise]).
+            if (alpha && onBackBody != null) {
+                for ((name, side) in listOf("Left raise" to left, "Right raise" to -left)) {
+                    val raise = onBackBody.raise(side)
+                    PanelSlider(name, raise, 0f, LegRaise.MAX, if (side == left) "legs_left_raise" else "legs_right_raise",
+                        degrees(raise)) { onBackBody.setRaise(side, it) }
+                }
             }
             if (alpha && onBackBody != null) BackAndArms(onBackBody, left, canRest = true, onHerBack = true, open) { open = it }
         }

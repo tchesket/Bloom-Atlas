@@ -66,6 +66,9 @@ class BlossomLegControlsPanelTest {
         override fun resting(side: Float) = arms[side] == null && rests[side] == true
         override fun free(side: Float) { arms[side] = FreeArm(12f, 34f, 56f, 20f, 5f); rests[side] = false }
         override fun rest(side: Float) { arms.remove(side); rests[side] = true }
+        val raises = mutableStateMapOf(-1f to 0f, 1f to 0f)
+        override fun raise(side: Float) = raises[side] ?: 0f
+        override fun setRaise(side: Float, to: Float) { raises[side] = to }
     }
 
     private fun show() = compose.setContent {
@@ -128,6 +131,32 @@ class BlossomLegControlsPanelTest {
         assertEquals(FreePosition.SITTING.hipMax, pose.hipOf(left), 0.01f)
         assertEquals(FreePosition.SITTING.hipMin, pose.hipOf(-left), 0.01f)
         assertAbsent("legs_knee_bend")
+    }
+
+    @Test
+    fun onHerBackTheAlphaRaisesEachLegOffTheBed() {
+        show()
+        assertAbsent("legs_left_raise")
+        assertAbsent("legs_right_raise")
+        alpha = true
+        compose.waitForIdle()
+        // Beside her legs' own sliders, not folded away with her back and arms.
+        slide("legs_left_raise", 45f)
+        val left = LegControls.side(left = true, allFours = false)
+        assertEquals(45f, body.raise(left), 0.01f)
+        assertEquals("the other leg stays on the bed", 0f, body.raise(-left), 0f)
+        slide("legs_right_raise", 90f)
+        assertEquals(90f, body.raise(-left), 0.01f)
+        assertEquals(OnBackLegs(0f, 0f, 0f, 0f), onBack)
+    }
+
+    @Test
+    fun onAllFoursNoLegIsRaised() {
+        allFours = true
+        alpha = true
+        show()
+        assertAbsent("legs_left_raise")
+        assertAbsent("legs_right_raise")
     }
 
     @Test

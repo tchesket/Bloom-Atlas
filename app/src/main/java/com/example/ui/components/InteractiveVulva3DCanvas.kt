@@ -1440,6 +1440,8 @@ fun InteractiveVulva3DCanvas(
     val backArmReleases = remember(sessionState) { arrayOfNulls<Job>(2) }
     // Her lower back on its way straight again ([LyingBack]).
     val lyingBackRelease = remember(sessionState) { arrayOfNulls<Job>(1) }
+    // Her raised legs on their way down onto the bed ([LegRaise]).
+    val legRaiseRelease = remember(sessionState) { arrayOfNulls<Job>(1) }
     val clitoralRubAngleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubAngleRad) }
     val clitoralRubRadiusScaleState = remember(sessionState) { mutableFloatStateOf(sessionState.clitoralRubRadiusScale) }
     var showMovementsMenu by sessionState.showMovementsMenuState
@@ -1948,6 +1950,8 @@ fun InteractiveVulva3DCanvas(
             leftBackArm = leftBackArm,
             rightBackArm = rightBackArm,
             lyingBack = if (allFoursMode) null else sessionState.lyingBack,
+            leftLegRaise = if (allFoursMode) 0f else sessionState.leftLegRaise,
+            rightLegRaise = if (allFoursMode) 0f else sessionState.rightLegRaise,
             headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
             headPitch = (headPitch.value + idleHeadPitch.value + settleHeadPitch.value + peakHeadPitch.value).coerceIn(-1f, 1f),
             toesTucked = allFoursMode && sessionState.toesTucked && !adjusted,
@@ -2008,6 +2012,46 @@ fun InteractiveVulva3DCanvas(
     }
     // One left half way (the view closed on it) goes on.
     DisposableEffect(sessionState) { onDispose { if (lyingBackRelease[0]?.isActive == true) sessionState.lyingBack = null } }
+
+    // Her legs raised off the bed on her back (Alpha Lab "Free movement", [LegRaise]), under the same rules as her lower
+    // back.
+    fun raiseLegs(left: Float, right: Float) {
+        if (allFoursMode || peakPreEventActive || peakEpisodeActive) return
+        legRaiseRelease[0]?.cancel()
+        sessionState.leftLegRaise = left.coerceIn(0f, LegRaise.MAX)
+        sessionState.rightLegRaise = right.coerceIn(0f, LegRaise.MAX)
+    }
+
+    fun clearLegRaises() {
+        legRaiseRelease[0]?.cancel()
+        sessionState.leftLegRaise = 0f
+        sessionState.rightLegRaise = 0f
+    }
+
+    // Down onto the bed in a swing, both legs alike.
+    fun lowerLegs(millis: Int = 700) {
+        val fromLeft = sessionState.leftLegRaise
+        val fromRight = sessionState.rightLegRaise
+        if (fromLeft <= 0f && fromRight <= 0f) return
+        legRaiseRelease[0]?.cancel()
+        legRaiseRelease[0] = coroutineScope.launch {
+            Animatable(1f).animateTo(0f, tween(millis, easing = FastOutSlowInEasing)) {
+                sessionState.leftLegRaise = fromLeft * value
+                sessionState.rightLegRaise = fromRight * value
+            }
+            sessionState.leftLegRaise = 0f
+            sessionState.rightLegRaise = 0f
+        }
+    }
+    // One left half way (the view closed on it) goes on.
+    DisposableEffect(sessionState) {
+        onDispose {
+            if (legRaiseRelease[0]?.isActive == true) {
+                sessionState.leftLegRaise = 0f
+                sessionState.rightLegRaise = 0f
+            }
+        }
+    }
 
     // A ready-made pose takes over from a dragged arm, whoever asks for it.
     LaunchedEffect(leftArmPose) { if (leftArmPose != BlossomArmPose.REST) releaseBackArm(true) }
@@ -2192,6 +2236,7 @@ fun InteractiveVulva3DCanvas(
             applyArm(true, p.leftArm, p.leftPose)
             applyArm(false, p.rightArm, p.rightPose)
             bendLyingBack(p.lyingBack)
+            raiseLegs(p.leftRaise, p.rightRaise)
         }
         coroutineScope.launch {
             if (p.leftApart != leftLegSpread.value || leftLegSpread.isRunning) leftLegSpread.snapTo(p.leftApart)
@@ -2210,6 +2255,7 @@ fun InteractiveVulva3DCanvas(
             val legs = LegControls.legsOnly(freeLegPose)
             if (legs == FreeLegPose()) stopAdjustingLegs() else freeLegPose = legs
             straightenLyingBack()
+            lowerLegs()
         }
     }
 
@@ -2223,6 +2269,7 @@ fun InteractiveVulva3DCanvas(
             coroutineScope.launch { leftLegExtend.animateTo(0f, frogSpec) }
             coroutineScope.launch { rightLegExtend.animateTo(0f, frogSpec) }
             coroutineScope.launch { frogLegs.animateTo(1f, frogSpec) }
+            lowerLegs(1400)
         } else {
             coroutineScope.launch { frogLegs.animateTo(0f, frogSpec) }
         }
@@ -2494,6 +2541,7 @@ fun InteractiveVulva3DCanvas(
             rightArmFromPose = BlossomArmPose.REST
             clearBackArms()
             clearLyingBack()
+            clearLegRaises()
             clitoralRubRadiusScaleState.floatValue = 0f
             sessionLeftFootPlanted = false
             sessionRightFootPlanted = false
@@ -2558,6 +2606,7 @@ fun InteractiveVulva3DCanvas(
             !allFoursMode -> {
                 setLegExtension(leftTarget = 0f, rightTarget = 0f)
                 straightenLyingBack()
+                lowerLegs()
                 // The alpha's sliders pose her arms too.
                 if (freeMovementAlpha) releaseBackArms()
             }
@@ -3748,6 +3797,7 @@ fun InteractiveVulva3DCanvas(
             rightArmPose = BlossomArmPose.REST
             releaseBackArms()
             straightenLyingBack()
+            lowerLegs()
             eyesHeldClosed = false
             springBackTissue(resetLegs = true)
             animateToPreset(
@@ -5778,6 +5828,7 @@ fun InteractiveVulva3DCanvas(
                     setTwoHandSpreadActive(false)
                     releaseBackArms()
                     straightenLyingBack()
+                    lowerLegs()
                     leftArmPose = BlossomArmPose.REST
                     rightArmPose = BlossomArmPose.REST
                     eyesHeldClosed = false
@@ -7964,6 +8015,8 @@ fun InteractiveVulva3DCanvas(
                                                 leftBackArm = sessionState.leftBackArm,
                                                 rightBackArm = sessionState.rightBackArm,
                                                 lyingBack = if (latestAllFoursMode) null else sessionState.lyingBack,
+                                                leftLegRaise = if (latestAllFoursMode) 0f else sessionState.leftLegRaise,
+                                                rightLegRaise = if (latestAllFoursMode) 0f else sessionState.rightLegRaise,
                                                 clitoralRubAngleRad = clitoralRubAngleState.floatValue,
                                                 clitoralRubRadiusScale = clitoralRubRadiusScaleState.floatValue,
                                                 headTurn = (headTurn.value + idleHeadTurn.value + settleHeadTurn.value + peakHeadTurn.value).coerceIn(-1f, 1f),
@@ -9014,6 +9067,7 @@ fun InteractiveVulva3DCanvas(
                                                     setTwoHandSpreadActive(false)
                                                     releaseBackArms()
                                                     straightenLyingBack()
+                                                    lowerLegs()
                                                     leftArmPose = BlossomArmPose.REST
                                                     rightArmPose = BlossomArmPose.REST
                                                     setLegExtension(leftTarget = 0f, rightTarget = 0f)
@@ -9155,6 +9209,9 @@ fun InteractiveVulva3DCanvas(
                                             (if (side < 0f) leftArmPose else rightArmPose) == BlossomArmPose.REST
                                         override fun free(side: Float) = freeBackArm(side < 0f)
                                         override fun rest(side: Float) = setSideArmPose(side < 0f, BlossomArmPose.REST)
+                                        override fun raise(side: Float) = if (side < 0f) sessionState.leftLegRaise else sessionState.rightLegRaise
+                                        override fun setRaise(side: Float, to: Float) =
+                                            if (side < 0f) raiseLegs(to, sessionState.rightLegRaise) else raiseLegs(sessionState.leftLegRaise, to)
                                     }
                                 )
 
@@ -10127,6 +10184,7 @@ fun InteractiveVulva3DCanvas(
                             rightArmFromPose = BlossomArmPose.REST
                             clearBackArms()
                             clearLyingBack()
+                            clearLegRaises()
                             showMovementsMenu = false
                             eyesHeldClosed = false
                             over100AudioArmed = false
@@ -11910,6 +11968,8 @@ private fun BlossomGlViewportSync(
         leftBackArm = sessionState.leftBackArm,
         rightBackArm = sessionState.rightBackArm,
         lyingBack = if (activeAllFours) null else sessionState.lyingBack,
+        leftLegRaise = if (activeAllFours) 0f else sessionState.leftLegRaise,
+        rightLegRaise = if (activeAllFours) 0f else sessionState.rightLegRaise,
         clitoralRubAngleRad = animatables.clitoralRubAngleState.floatValue,
         clitoralRubRadiusScale = animatables.clitoralRubRadiusScaleState.floatValue,
         leftLegTremor = if (betaRealismHipThighSwing) animatables.peakLegShakeL.value else 0f,

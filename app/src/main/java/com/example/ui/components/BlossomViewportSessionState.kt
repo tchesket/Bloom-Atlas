@@ -119,6 +119,11 @@ class BlossomViewportSessionState {
     /** Her lower back bent on her back (Alpha Lab "Free movement"); null: straight. */
     internal val lyingBackState = mutableStateOf<LyingBack?>(null)
     var lyingBack: LyingBack? by lyingBackState
+    /** Each leg raised off the bed on her back, degrees (Alpha Lab "Free movement", [LegRaise]); 0: on the bed. */
+    internal val leftLegRaiseState = mutableStateOf(0f)
+    var leftLegRaise: Float by leftLegRaiseState
+    internal val rightLegRaiseState = mutableStateOf(0f)
+    var rightLegRaise: Float by rightLegRaiseState
     var clitoralRubAngleRad: Float = 0f
     var clitoralRubRadiusScale: Float = 0f
     internal val showMovementsMenuState = mutableStateOf(false)
