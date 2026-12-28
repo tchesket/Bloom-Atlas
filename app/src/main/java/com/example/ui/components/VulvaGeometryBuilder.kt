@@ -901,7 +901,7 @@ class VulvaAnatomySceneMesh(
     private var syncedLutInfGluteReconcile = false
     private var syncedLutPerinealProportion = false
     private val baselineVulvaPatchCache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache
-    private val blossomVulvaPatchCache = BlossomSdfBodyBuilder.BlossomVulvaPatchCache(
+    internal val blossomVulvaPatchCache = BlossomSdfBodyBuilder.BlossomVulvaPatchCache(
         BlossomSdfBodyBuilder.VULVA_PATCH_COLS,
         BlossomSdfBodyBuilder.VULVA_PATCH_ROWS
     )
@@ -2828,7 +2828,9 @@ class VulvaAnatomySceneMesh(
                     frogLegs = state.frogLegs,
                     freePose = FreeLegPose.of(state),
                     leftLegRaise = LegRaise.of(state, -1f),
-                    rightLegRaise = LegRaise.of(state, 1f)
+                    rightLegRaise = LegRaise.of(state, 1f),
+                    pelvisJoint = OnBackTilt.pelvisJoint(state),
+                    bodyBind = blossomBodyBindHoleData
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f
@@ -2988,10 +2990,11 @@ class VulvaAnatomySceneMesh(
                         leftRaise = LegRaise.of(state, -1f),
                         rightRaise = LegRaise.of(state, 1f)
                     )
+                    // A raised leg's patch skin is posed as it lay on the bed, then turned up ([LegRaiseSkin]).
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
                         cache = blossomVulvaPatchCache,
-                        pairSol = pairSol,
+                        pairSol = pairSol.onTheBed(),
                         commitPatch = false,
                         proximalMedialVolumeStrength = effProxMedVolStrength,
                         proximalMedialSuperiorReach = effProxMedSupReach,
@@ -3008,6 +3011,10 @@ class VulvaAnatomySceneMesh(
                         useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
                         diagDeformStage = effDiagDeformStage
                     )
+                    if (effDiagDeformStage != BlossomLegIkRig.DEFORM_STAGE_REST_SDF) {
+                        LegRaiseSkin.turnPatch(blossomVulvaPatchMesh, blossomVulvaPatchCache, pairSol, commit = false,
+                            pelvisJoint = OnBackTilt.pelvisJoint(state))
+                    }
                     legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
                 }
                 if (effDiagDeformStage == BlossomLegIkRig.DEFORM_STAGE_FINAL) {

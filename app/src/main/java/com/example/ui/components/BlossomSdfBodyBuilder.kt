@@ -5887,7 +5887,11 @@ internal object BlossomSdfBodyBuilder {
         frogLegs: Float = 0f,
         freePose: FreeLegPose? = null,
         leftLegRaise: Float = 0f,
-        rightLegRaise: Float = 0f
+        rightLegRaise: Float = 0f,
+        /** Her pelvis's joint is on ([OnBackTilt.pelvisJoint]): a raised leg is turned up as it draws her ([LegRaiseSkin]). */
+        pelvisJoint: Boolean = false,
+        /** The body's bind data, where the joint reads her skin resting (with [pelvisJoint]). */
+        bodyBind: FloatArray? = null
     ): BlossomLegIkRig.LegShadowContact {
         val frog = if (allFoursMode) 0f else frogLegs.coerceIn(0f, 1f)
         if (allFoursMode || useHipAnchoredThighSwing || useFullFrontThigh || leftLegExtend > 1e-4f || rightLegExtend > 1e-4f || inferomedialGlutealVolumeStrength > 1e-4f || frog > 1e-4f || leftLegRaise > LegRaise.NONE || rightLegRaise > LegRaise.NONE) {
@@ -5912,12 +5916,13 @@ internal object BlossomSdfBodyBuilder {
                 leftRaise = leftLegRaise,
                 rightRaise = rightLegRaise
             )
+            // A raised leg is skinned as it lay on the bed, then turned up ([LegRaiseSkin]).
             BlossomLegIkRig.applyTwoBoneIkLegPose(
                 bodyMesh = bodyMesh,
                 toesMesh = toesMesh,
                 nailsMesh = nailsMesh,
                 cache = cache,
-                pairSol = pairSol,
+                pairSol = pairSol.onTheBed(),
                 includeToesAndNails = includeToesAndNails,
                 commitBody = commitBody,
                 leftToeWiggle = leftToeWiggle,
@@ -5944,6 +5949,12 @@ internal object BlossomSdfBodyBuilder {
                 useDistributedGlutealVolume = useDistributedGlutealVolume,
                 diagDeformStage = diagDeformStage
             )
+            if (diagDeformStage != BlossomLegIkRig.DEFORM_STAGE_REST_SDF &&
+                (pairSol.left.raise > LegRaise.NONE || pairSol.right.raise > LegRaise.NONE)) {
+                LegRaiseSkin.turn(bodyMesh, cache, pairSol, vulvaPatchMesh, vulvaPatchCache,
+                    if (includeToesAndNails) toesMesh else null, if (includeToesAndNails) nailsMesh else null, commitNails, pelvisJoint, bodyBind)
+                if (commitBody) bodyMesh.commitVertices()
+            }
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }
 

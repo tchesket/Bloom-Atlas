@@ -158,7 +158,9 @@ internal object BlossomLegIkRig {
         /** The free pose this leg was solved for (its lower back tilts the table in her unturned frame, [FreeBack]). */
         val free: FreeLegPose? = null,
         /** On her back, how far the leg is raised off the bed ([LegRaise]), degrees. */
-        val raise: Float = 0f
+        val raise: Float = 0f,
+        /** A raised leg as it lay on the bed before it was turned up ([raise]); its skin is posed from this ([LegRaiseSkin]). */
+        val lying: SideLegIkSolution? = null
     )
 
     internal data class LegPairIkSolution(
@@ -167,7 +169,11 @@ internal object BlossomLegIkRig {
         val minSurfaceSeparation: Float,
         val maxContactCompression: Float,
         val isAllFours: Boolean = false
-    )
+    ) {
+        /** Both legs as they lay on the bed before either was raised ([LegRaise]). */
+        fun onTheBed(): LegPairIkSolution =
+            if (left.lying == null && right.lying == null) this else copy(left = left.lying ?: left, right = right.lying ?: right)
+    }
 
     /**
      * Solved cushion-space contact shadow descriptors for both feet/heels and lower legs/calves,
@@ -1298,7 +1304,7 @@ internal object BlossomLegIkRig {
         fun frame(f: OrthoFrame) = OrthoFrame(at(f.origin), way(f.axisX), way(f.axisY), way(f.axisZ))
         return sol.copy(knee = at(sol.knee), ankle = at(sol.ankle), heelContact = at(sol.heelContact),
             poseFemur = frame(sol.poseFemur), poseShin = frame(sol.poseShin), poseFoot = frame(sol.poseFoot),
-            isRestPose = false, raise = deg)
+            isRestPose = false, raise = deg, lying = sol)
     }
 
     fun solveLegPairIk(

@@ -10,9 +10,12 @@ internal object LegRaise {
     /** As far as a leg is raised (degrees): a straight one is then about straight up, a bent one's thigh some 30 past it. */
     const val MAX = 90f
 
-    /** How far [side]'s leg (-1 or +1 along x) is raised in [s], degrees. */
-    fun of(s: VulvaDeformationState, side: Float): Float =
-        if (s.allFoursMode) 0f else (if (side < 0f) s.leftLegRaise else s.rightLegRaise).coerceIn(0f, MAX)
+    /** How far [side]'s leg (-1 or +1 along x) is raised in [s], degrees; below [NONE] it lies on the bed (0). */
+    fun of(s: VulvaDeformationState, side: Float): Float {
+        if (s.allFoursMode) return 0f
+        val deg = (if (side < 0f) s.leftLegRaise else s.rightLegRaise).coerceIn(0f, MAX)
+        return if (deg <= NONE) 0f else deg
+    }
 
     /** Whether either leg is raised in [s]. */
     fun any(s: VulvaDeformationState): Boolean = of(s, -1f) > NONE || of(s, 1f) > NONE
