@@ -36,6 +36,9 @@ class BlossomPoseHandlesTest {
     private val sides = listOf(-1f, 1f)
     private val positions = listOf(FreePosition.ALL_FOURS, FreePosition.KNEELING_UP, FreePosition.STANDING, FreePosition.SITTING, FreePosition.ON_SIDE)
 
+    /** On her back with a leg raised (the alpha): one straight, the other's knee toward her chest; sitting up too. */
+    private val raised = onBack.copy(leftLegRaise = 60f, rightLegRaise = 40f, leftLegExtend = 0.9f)
+
     /** On her back with her arms in ready-made poses, at rest, sitting up, and as dragged before. */
     private val armStates = listOf(onBack, onBack.copy(sitUp = 1f),
         onBack.copy(leftArmPose = BlossomArmPose.UPPER_CHEST_REST, leftArmProgress = 1f, rightArmPose = BlossomArmPose.HAND_OVER_MOUTH, rightArmProgress = 1f),
@@ -62,10 +65,10 @@ class BlossomPoseHandlesTest {
     private fun apart(a: Offset, b: Offset) = hypot((a.x - b.x) * aspect, a.y - b.y)
 
     /** [h] dragged from where it is to [to] in [n] finger moves. */
-    private fun drag(h: PoseHandle, s0: VulvaDeformationState, cam: VulvaCamera3D, to: Offset, n: Int = 10): VulvaDeformationState {
+    private fun drag(h: PoseHandle, s0: VulvaDeformationState, cam: VulvaCamera3D, to: Offset, n: Int = 10, alpha: Boolean = true): VulvaDeformationState {
         var s = s0
         val from = at(h, s0, cam)
-        val grab = PoseGrab(h, s0)
+        val grab = PoseGrab(h, s0, alpha)
         for (i in 1..n) {
             grab.aim(s, cam, aspect, from + (to - from) * (i / n.toFloat()))
             s = grab.approach(s, 20f)
@@ -106,7 +109,7 @@ class BlossomPoseHandlesTest {
                     listOf(PosePart.KNEE, PosePart.FOOT, PosePart.ELBOW, PosePart.BACK))
             }
         }
-        for (s in listOf(onBack, onBack.copy(leftLegSpread = 0.6f, rightLegExtend = 0.8f), onBack.copy(frogLegs = 1f))) {
+        for (s in listOf(onBack, onBack.copy(leftLegSpread = 0.6f, rightLegExtend = 0.8f), onBack.copy(frogLegs = 1f), raised, onBack.copy(rightLegRaise = 90f))) {
             val scene = VulvaAnatomySceneMesh()
             scene.update(s, includeLithotomyBody = true)
             val b = scene.blossomBodyMesh.vertexBuffer
@@ -166,8 +169,8 @@ class BlossomPoseHandlesTest {
         }
         if (h.part == PosePart.HAND && !s.allFoursMode) return s.withBackArm(a, BackArm(FreeArm(75f, 40f, 50f, 10f)))
         if (h.part == PosePart.BACK && !s.allFoursMode) return s.copy(lyingBack = LyingBack(-15f, 10f, 0f))
-        if (!s.allFoursMode) return if (a < 0f) s.copy(leftLegSpread = s.leftLegSpread + 0.35f, leftLegExtend = 0.45f)
-            else s.copy(rightLegSpread = s.rightLegSpread + 0.35f, rightLegExtend = 0.45f)
+        if (!s.allFoursMode) return if (a < 0f) s.copy(leftLegSpread = s.leftLegSpread + 0.35f, leftLegExtend = 0.45f, leftLegRaise = if (s === onBack) 0f else s.leftLegRaise + 20f)
+            else s.copy(rightLegSpread = s.rightLegSpread + 0.35f, rightLegExtend = 0.45f, rightLegRaise = if (s === onBack) 0f else s.rightLegRaise + 20f)
         // On her side the lower leg lies on the ground: it turns no further out.
         val lower = p.position == FreePosition.ON_SIDE && a < 0f
         val hip = if (p.hipOf(a) - 25f < p.position.hipMin) p.hipOf(a) + 25f else p.hipOf(a) - 25f
@@ -185,7 +188,7 @@ class BlossomPoseHandlesTest {
     fun aDotFollowsTheFingerInEveryPositionFromEverySide() {
         val report = StringBuilder()
         var ok = true
-        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack)
+        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack) + ("raised" to raised) + ("raised, sitting up" to raised.copy(sitUp = 1f))
         for ((name, s) in states) for (yaw in listOf(0f, 40f, 90f, 180f)) for (h in PoseHandles.available(s, alpha = true)) {
             val cam = camera(s, yaw)
             val goal = at(h, elsewhere(h, s), cam)
@@ -227,11 +230,48 @@ class BlossomPoseHandlesTest {
         }
     }
 
+    /** With the alpha a foot or knee pulled up off the bed comes up, on its own; without it her feet stay on the bed. */
+    @Test
+    fun aFootOrKneeIsPulledUpOffTheBedWithTheAlpha() {
+        val report = StringBuilder()
+        var ok = true
+        for (s in listOf(onBack, onBack.copy(leftLegExtend = 1f, rightLegExtend = 1f), onBack.copy(sitUp = 1f, leftLegExtend = 0.5f, rightLegExtend = 0.5f))) for (yaw in listOf(90f, -50f, 60f))
+            for (part in listOf(PosePart.FOOT, PosePart.KNEE)) for (a in sides) {
+                val h = PoseHandle(part, a)
+                val cam = camera(s, yaw)
+                val up = if (a < 0f) s.copy(leftLegRaise = 60f) else s.copy(rightLegRaise = 60f)
+                val goal = at(h, up, cam)
+                val got = drag(h, s, cam, goal)
+                val raise = if (a < 0f) got.leftLegRaise else got.rightLegRaise
+                val left = apart(at(h, got, cam), goal)
+                val height = PoseHandles.point(h, got)[2] - PoseHandles.point(h, s)[2]
+                val wanted = PoseHandles.point(h, up)[2] - PoseHandles.point(h, s)[2]
+                report.append("$h yaw $yaw extend ${s.leftLegExtend}: raised %.0f, %.3f from the finger, up %.2f of %.2f\n".format(raise, left, height, wanted))
+                if (raise < 20f || left > 0.03f || height < 0.5f * wanted) ok = false
+                assertEquals("the other leg", 0f, if (a < 0f) got.rightLegRaise else got.leftLegRaise, 0f)
+                val without = drag(h, s, cam, goal, alpha = false)
+                assertEquals(0f, without.leftLegRaise, 0f); assertEquals(0f, without.rightLegRaise, 0f)
+            }
+        assertTrue(report.toString(), ok)
+    }
+
+    /** Straightened, bent or moved aside along the bed from in front, a leg that lies there stays down. */
+    @Test
+    fun aLegDraggedAlongTheBedStaysOnIt() {
+        val cam = camera(onBack, 0f)
+        for (a in sides) {
+            val foot = PoseHandle(PosePart.FOOT, a)
+            val to = if (a < 0f) onBack.copy(leftLegExtend = 0.8f, leftLegSpread = 0.3f) else onBack.copy(rightLegExtend = 0.8f, rightLegSpread = 0.3f)
+            val got = drag(foot, onBack, cam, at(foot, to, cam))
+            assertTrue("raised ${got.leftLegRaise} ${got.rightLegRaise}", maxOf(got.leftLegRaise, got.rightLegRaise) < 6f)
+        }
+    }
+
     @Test
     fun draggedFarAwayEveryJointStaysInRangeAndTheDotComesBackToTheFinger() {
         val report = StringBuilder()
         var ok = true
-        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack)
+        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack) + ("raised" to raised) + ("raised, sitting up" to raised.copy(sitUp = 1f))
         for ((name, s) in states) for (yaw in listOf(0f, 60f)) for (h in PoseHandles.available(s, alpha = true)) {
             val cam = camera(s, yaw)
             // A free arm does not reach her planted hand exactly: its nearest place is where it can come back to.
@@ -255,6 +295,7 @@ class BlossomPoseHandlesTest {
                         b.twistDeg in -FreeLegPose.TWIST_MAX..FreeLegPose.TWIST_MAX)
                 }
                 assertTrue(out.leftLegExtend in 0f..1f && out.rightLegExtend in 0f..1f && out.frogLegs in 0f..1f)
+                assertTrue(out.leftLegRaise in 0f..90f && out.rightLegRaise in 0f..90f)
                 assertTrue(out.leftLegSpread in OnBackLegs.APART_MIN..1f && out.rightLegSpread in OnBackLegs.APART_MIN..1f)
                 val back = drag(h, out, cam, home, n = 16)
                 val left = apart(at(h, back, cam), home)
@@ -269,10 +310,10 @@ class BlossomPoseHandlesTest {
     fun aLimbNeverLeapsBetweenTwoFrames() {
         val report = StringBuilder()
         var ok = true
-        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack)
+        val states = positions.map { it.name to starts.getValue(it) } + ("on back" to onBack) + ("raised" to raised) + ("raised, sitting up" to raised.copy(sitUp = 1f))
         for ((name, s0) in states) for (h in PoseHandles.available(s0, alpha = true)) for (to in listOf(Offset(1.2f, 0.5f), Offset(0.4f, -0.3f))) {
             val cam = camera(s0, 60f)
-            val grab = PoseGrab(h, s0)
+            val grab = PoseGrab(h, s0, alpha = true)
             var s = grab.approach(s0, 0f)
             var p = PoseHandles.point(h, s)
             val hand = PoseHandle(PosePart.HAND, h.side)
@@ -390,6 +431,7 @@ class BlossomPoseHandlesTest {
         val back = PoseHandles.mirrored(PoseHandle(PosePart.ELBOW, 1f), onBack.copy(rightBackArm = BackArm(FreeArm(50f, 30f, 20f, 10f, 40f))))
         assertEquals(BackArm(FreeArm(50f, 30f, 20f, 10f, -40f)), back.leftBackArm)
         assertEquals("her legs stay", onBack, back.copy(leftBackArm = null, rightBackArm = null))
+        assertEquals(35f, PoseHandles.mirrored(PoseHandle(PosePart.FOOT, -1f), onBack.copy(leftLegRaise = 35f)).rightLegRaise, 0f)
         val b = PoseHandles.mirrored(PoseHandle(PosePart.FOOT, -1f), onBack.copy(leftLegSpread = 0.5f, leftLegExtend = 0.7f))
         assertEquals(0.5f, b.rightLegSpread, 0f)
         assertEquals(0.7f, b.rightLegExtend, 0f)

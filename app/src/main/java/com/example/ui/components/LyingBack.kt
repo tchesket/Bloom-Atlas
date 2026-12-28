@@ -146,6 +146,9 @@ internal class LyingBend private constructor(back: LyingBack) {
         out[1] += Y0 + u * LEN; out[2] += PZ
     }
 
+    /** A direction [n] of what is drawn, as it was before the slice of her at height [y] turned. */
+    fun sliceTurnBack(y: Float, n: FloatArray) = turn(n[0], n[1], n[2], angle * smooth((y - Y0) / LEN), n)
+
     /** Where a point carried with her chest comes: her arms and hands, wherever they are. */
     fun chest(x: Float, y: Float, z: Float, out: FloatArray) {
         val px = m[0] * x + m[1] * y + m[2] * z + t[0]

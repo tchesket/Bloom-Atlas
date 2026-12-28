@@ -4,6 +4,7 @@ import com.example.ui.components.BlossomArmPose
 import com.example.ui.components.FreeLegPose
 import com.example.ui.components.FreePosition
 import com.example.ui.components.LegControls
+import com.example.ui.components.LyingBack
 import com.example.ui.components.PoseFinger
 import com.example.ui.components.PoseHandle
 import com.example.ui.components.PoseMode
@@ -49,6 +50,7 @@ class BlossomPoseModeTest {
                 freeLegPose = p.free,
                 leftLegSpread = if (p.adjusted) 0f else p.leftApart, rightLegSpread = if (p.adjusted) 0f else p.rightApart)
             else state.copy(leftLegSpread = p.leftApart, rightLegSpread = p.rightApart, leftLegExtend = p.leftStraight, rightLegExtend = p.rightStraight, frogLegs = p.kneesOut,
+                leftLegRaise = p.leftRaise, rightLegRaise = p.rightRaise,
                 leftBackArm = p.leftArm, rightBackArm = p.rightArm, lyingBack = p.lyingBack,
                 leftArmPose = if (p.leftArm != null) BlossomArmPose.REST else p.leftPose ?: state.leftArmPose,
                 rightArmPose = if (p.rightArm != null) BlossomArmPose.REST else p.rightPose ?: state.rightArmPose,
@@ -200,6 +202,39 @@ class BlossomPoseModeTest {
         v.apply(v.mode.undo(v.view))
         assertEquals(posed.rightLegSpread, v.state.rightLegSpread, 0f)
         assertEquals(posed.rightLegExtend, v.state.rightLegExtend, 0f)
+    }
+
+    /** A foot pulled up off the bed (the alpha): Undo lays it down again, Mirror raises the other as much. */
+    @Test
+    fun aRaisedLegIsUndoneAndMirrored() {
+        val v = Screen(onBack, alpha = true, yaw = 90f)
+        // Seen from her side, up off the bed is across the screen.
+        val z = v.dot(rightFoot).first
+        v.drag(rightFoot, if (z < 0.5f * w) 260f else -260f, 0f)
+        val up = v.state.rightLegRaise
+        assertTrue("raised $up", up > 15f)
+        assertEquals(0f, v.state.leftLegRaise, 0f)
+        v.apply(v.mode.mirror(v.view))
+        assertEquals(up, v.state.leftLegRaise, 1e-3f)
+        v.apply(v.mode.undo(v.view))
+        assertEquals(0f, v.state.leftLegRaise, 0f)
+        assertEquals(up, v.state.rightLegRaise, 1e-3f)
+        v.apply(v.mode.undo(v.view))
+        assertEquals(0f, v.state.rightLegRaise, 0f)
+    }
+
+    /** The dots of a raised leg stay on it as she sits up under it. */
+    @Test
+    fun theDotsStayOnARaisedLegAsSheSitsUpOrBendsHerBack() {
+        val s = onBack.copy(leftLegRaise = 90f, rightLegRaise = 60f, rightLegExtend = 0.5f)
+        val flat = Screen(s, alpha = true)
+        for (t in listOf(s.copy(sitUp = 1f), s.copy(lyingBack = LyingBack(-30f, 0f, 0f)), s.copy(sitUp = 0.6f, lyingBack = LyingBack(10f, 10f, 0f)))) {
+            val v = Screen(t, alpha = true)
+            for (handle in listOf(leftKnee, rightKnee, rightFoot, PoseHandle(PosePart.FOOT, -1f))) {
+                assertEquals(flat.dot(handle).first, v.dot(handle).first, 0.01f)
+                assertEquals(flat.dot(handle).second, v.dot(handle).second, 0.01f)
+            }
+        }
     }
 
     private val chest = onBack.copy(leftArmPose = BlossomArmPose.UPPER_CHEST_REST, leftArmProgress = 1f)

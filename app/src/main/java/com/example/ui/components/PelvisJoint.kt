@@ -145,6 +145,22 @@ internal object PelvisJoint {
     }
 
     /**
+     * What [onBack] is to be handed for it to bring skin resting at ([bx], [by], [bz]) to [p], clear of the table: written
+     * over [p]. ([y], [z]): heights near the answer.
+     */
+    fun offBack(p: FloatArray, y: Float, z: Float, bx: Float, by: Float, bz: Float) {
+        val dy = p[1] - PIVOT_Y
+        val dz = p[2] - PIVOT_Z
+        p[1] = y; p[2] = z
+        // The turn hardly depends on the heights: a few looks settle it.
+        repeat(4) {
+            val a = angle(bx, by, bz, p[1], p[2])
+            p[1] = PIVOT_Y + cos(a) * dy + sin(a) * dz
+            p[2] = PIVOT_Z - sin(a) * dy + cos(a) * dz
+        }
+    }
+
+    /**
      * [onBack] without the mattress: where a point drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis
      * has turned, nothing held at the table top, the turn faded as a free pose fades it ([reach] free). A free pose has
      * no mattress: this is its straight-hip end ([freePose]).

@@ -229,7 +229,8 @@ internal class BlossomCameraProjector(
     /** [headRigid] is 1 for points on her skull or face, which lift with her head as one piece on all fours. */
     private val drawnScratch = FloatArray(3)
 
-    fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f, lying: LyingBend? = this.lying): ProjectedScreenPoint? {
+    fun projectUnclamped(wx: Float, wy: Float, wz: Float, headRigid: Float = 0f, lying: LyingBend? = this.lying,
+                         sitUpAngle: Float = this.sitUpAngle): ProjectedScreenPoint? {
         val support = if (supportLevel != 0f || toesTucked) {
             val p = BlossomArmIkRig.Vec3(wx, wy, wz)
             AllFoursSupport.posed(if (toesTucked) AllFoursSupport.lifted(p) else p, supportLevel, headRigid)
@@ -264,6 +265,9 @@ internal class BlossomCameraProjector(
 
     fun projectUnclamped(worldPoint: FloatArray): ProjectedScreenPoint? =
         projectUnclamped(worldPoint[0], worldPoint[1], worldPoint[2])
+
+    /** A point of her legs: neither sitting up nor her lower back moves them, however far up over her they are raised. */
+    fun projectLeg(x: Float, y: Float, z: Float): ProjectedScreenPoint? = projectUnclamped(x, y, z, lying = null, sitUpAngle = 0f)
 
     fun projectRadiusX(worldRadius: Float, depth: Float): Float =
         (worldRadius * focal) / (2f * depth.coerceAtLeast(0.18f) * safeAspect)
@@ -344,6 +348,36 @@ internal object BlossomTouchHitResolver {
         showFullBody: Boolean
     ): TouchHitResult {
         val projector = posedProjector(cam, aspect, deform)
+        val hit = resolveOnHer(rawScreenNorm, projector, deform, showFullBody)
+        if (!showFullBody || !LegRaise.any(deform)) return hit
+        // A raised leg can be in front of what is found first: then the finger is on the leg.
+        val behind = when (hit.zone) {
+            TouchTargetZone.VULVA -> projector.projectUnclamped(0f, -0.12f, 0.05f)
+            TouchTargetZone.LEFT_BREAST, TouchTargetZone.RIGHT_BREAST -> projector.projectUnclamped(0f, BlossomUpperBodyBuilder.BREAST_CENTER_Y, 0f)
+            TouchTargetZone.HEAD -> projector.projectUnclamped(0f, 6.4f, -0.6f)
+            TouchTargetZone.LEFT_HAND, TouchTargetZone.RIGHT_HAND ->
+                PoseHandles.seen(PoseHandle(PosePart.HAND, if (hit.zone == TouchTargetZone.LEFT_HAND) -1f else 1f), deform, projector)
+            else -> null
+        } ?: return hit
+        val legs = BlossomLegIkRig.legsOf(deform)
+        val side = floatArrayOf(-1f, 1f).filter { LegRaise.of(deform, it) > LegRaise.NONE }
+            .map { it to evaluateLegCapsuleHit(rawScreenNorm, projector, it, deform, legs) }
+            .filter { (_, leg) -> leg.dist <= 1f && leg.depth < behind.depth - IN_FRONT }.minByOrNull { it.second.depth } ?: return hit
+        return legTouch(side.second, side.first < 0f, projector, deform, solved = true)
+    }
+
+    /** A raised leg this much nearer the camera than something else on her is in front of it. */
+    private const val IN_FRONT = 0.3f
+
+    private fun legTouch(leg: LegCapsuleHit, isLeft: Boolean, projector: BlossomCameraProjector, deform: VulvaDeformationState, solved: Boolean) = TouchHitResult(
+        zone = if (isLeft) TouchTargetZone.LEFT_LEG else TouchTargetZone.RIGHT_LEG,
+        isLowerLegFoot = leg.isLowerLegFoot,
+        legExtendScreenDir = if (solved && !deform.allFoursMode) resolveIkLegExtendScreenDir(projector, side = if (isLeft) -1f else +1f, deform = deform)
+            else leg.extendScreenDir
+    )
+
+    /** What on her a finger is on, in the order her parts take it. */
+    private fun resolveOnHer(rawScreenNorm: Offset, projector: BlossomCameraProjector, deform: VulvaDeformationState, showFullBody: Boolean): TouchHitResult {
 
         // 1. PRIORITY 1 — Snug 3D-Projected Vulva Ellipse (+ modest finger-friendly margin)
         val vulvaFrame = buildProjectedVulvaFrame(projector, deform)
@@ -514,7 +548,7 @@ internal object BlossomTouchHitResolver {
             deform.rightLegExtend.coerceIn(0f, 1f) > 1e-4f ||
             kotlin.math.abs(deform.leftKneeShift) > 1e-4f ||
             kotlin.math.abs(deform.rightKneeShift) > 1e-4f ||
-            (!deform.allFoursMode && deform.frogLegs > 1e-4f)
+            (!deform.allFoursMode && deform.frogLegs > 1e-4f) || LegRaise.any(deform)
         val sharedPairSol = if (useLegIk) {
             BlossomLegIkRig.solveLegPairIk(
                 leftSpread = deform.leftLegSpread,
@@ -532,7 +566,9 @@ internal object BlossomTouchHitResolver {
                 toesTucked = deform.toesTucked,
                 allFoursMode = deform.allFoursMode,
                 frog = if (deform.allFoursMode) 0f else deform.frogLegs,
-                freePose = FreeLegPose.of(deform)
+                freePose = FreeLegPose.of(deform),
+                leftRaise = LegRaise.of(deform, -1f),
+                rightRaise = LegRaise.of(deform, 1f)
             )
         } else null
         val leftLegHit = evaluateLegCapsuleHit(rawScreenNorm, projector, side = -1f, deform = deform, sharedPairSol = sharedPairSol)
@@ -541,17 +577,7 @@ internal object BlossomTouchHitResolver {
 
         if (bestLegDist <= 1.0f) {
             val isLeft = leftLegHit.dist <= rightLegHit.dist
-            val chosen = if (isLeft) leftLegHit else rightLegHit
-            val extendDir = if (sharedPairSol != null && !deform.allFoursMode) {
-                resolveIkLegExtendScreenDir(projector, side = if (isLeft) -1f else +1f, deform = deform)
-            } else {
-                chosen.extendScreenDir
-            }
-            return TouchHitResult(
-                zone = if (isLeft) TouchTargetZone.LEFT_LEG else TouchTargetZone.RIGHT_LEG,
-                isLowerLegFoot = chosen.isLowerLegFoot,
-                legExtendScreenDir = extendDir
-            )
+            return legTouch(if (isLeft) leftLegHit else rightLegHit, isLeft, projector, deform, solved = sharedPairSol != null)
         }
 
         // 5. Snug 3D-Projected Resting Left & Right Hands (disabled in All Fours where hands support body weight)
@@ -738,8 +764,13 @@ internal object BlossomTouchHitResolver {
     private data class LegCapsuleHit(
         val dist: Float,
         val isLowerLegFoot: Boolean,
-        val extendScreenDir: Offset
+        val extendScreenDir: Offset,
+        /** How far from the camera it is there. */
+        val depth: Float
     )
+
+    /** How far a finger is from a limb's capsule on screen (1 at its edge), and how far from the camera it is there. */
+    private class SegmentHit(val dist: Float, val depth: Float)
 
     private fun evaluateHandCapsuleDist(
         touch: Offset,
@@ -777,7 +808,9 @@ internal object BlossomTouchHitResolver {
             leftExtend = if (isLeft) extLo else deform.leftLegExtend,
             rightExtend = if (isLeft) deform.rightLegExtend else extLo,
             frog = if (deform.allFoursMode) 0f else deform.frogLegs,
-                freePose = FreeLegPose.of(deform)
+            freePose = FreeLegPose.of(deform),
+            leftRaise = LegRaise.of(deform, -1f),
+            rightRaise = LegRaise.of(deform, 1f)
         )
         val pairHi = BlossomLegIkRig.solveLegPairIk(
             leftSpread = deform.leftLegSpread,
@@ -789,12 +822,14 @@ internal object BlossomTouchHitResolver {
             leftExtend = if (isLeft) extHi else deform.leftLegExtend,
             rightExtend = if (isLeft) deform.rightLegExtend else extHi,
             frog = if (deform.allFoursMode) 0f else deform.frogLegs,
-                freePose = FreeLegPose.of(deform)
+            freePose = FreeLegPose.of(deform),
+            leftRaise = LegRaise.of(deform, -1f),
+            rightRaise = LegRaise.of(deform, 1f)
         )
         val solLo = if (isLeft) pairLo.left else pairLo.right
         val solHi = if (isLeft) pairHi.left else pairHi.right
-        val pLo = projector.projectUnclamped(solLo.ankle.x, solLo.ankle.y, solLo.ankle.z)
-        val pHi = projector.projectUnclamped(solHi.ankle.x, solHi.ankle.y, solHi.ankle.z)
+        val pLo = projector.projectLeg(solLo.ankle.x, solLo.ankle.y, solLo.ankle.z)
+        val pHi = projector.projectLeg(solHi.ankle.x, solHi.ankle.y, solHi.ankle.z)
         return if (pLo != null && pHi != null) {
             val dx = pHi.x - pLo.x
             val dy = pHi.y - pLo.y
@@ -840,8 +875,8 @@ internal object BlossomTouchHitResolver {
                 sol.poseFoot.origin.z + sol.poseFoot.axisY.z * reach + sol.poseFoot.axisZ.z * roll)
             toX = to[0]; toY = to[1]; toZ = to[2]
             extendScreenDir = if (deform.allFoursMode) {
-                val knee = projector.projectUnclamped(knX, knY, knZ)
-                val ankle = projector.projectUnclamped(anX, anY, anZ)
+                val knee = projector.projectLeg(knX, knY, knZ)
+                val ankle = projector.projectLeg(anX, anY, anZ)
                 if (knee != null && ankle != null) knee.toOffset() - ankle.toOffset() else Offset.Zero
             } else Offset(0f, 1f)
         } else {
@@ -862,8 +897,8 @@ internal object BlossomTouchHitResolver {
             knX = knee[0]; knY = knee[1]; knZ = knee[2]
             anX = ankle[0]; anY = ankle[1]; anZ = ankle[2]
             toX = toeTip[0]; toY = toeTip[1]; toZ = toeTip[2]
-            val pK = projector.projectUnclamped(knX, knY, knZ)
-            val pA = projector.projectUnclamped(anX, anY, anZ)
+            val pK = projector.projectLeg(knX, knY, knZ)
+            val pA = projector.projectLeg(anX, anY, anZ)
             extendScreenDir = if (pK != null && pA != null) {
                 val dx = pA.x - pK.x
                 val dy = pA.y - pK.y
@@ -883,35 +918,38 @@ internal object BlossomTouchHitResolver {
         val shY = knY + (anY - knY) * 0.14f
         val shZ = knZ + (anZ - knZ) * 0.14f
 
-        val dThigh = evaluateProjectedSegmentDist(
+        val dThigh = evaluateProjectedSegment(
             touch = touch,
             projector = projector,
             ax = tsX, ay = tsY, az = tsZ,
             bx = ukX, by = ukY, bz = ukZ,
             radiusA = 0.52f,
-            radiusB = 0.44f
+            radiusB = 0.44f,
+            leg = true
         )
-        val dShin = evaluateProjectedSegmentDist(
+        val dShin = evaluateProjectedSegment(
             touch = touch,
             projector = projector,
             ax = shX, ay = shY, az = shZ,
             bx = anX, by = anY, bz = anZ,
             radiusA = 0.40f,
-            radiusB = 0.28f
+            radiusB = 0.28f,
+            leg = true
         )
-        val dFoot = evaluateProjectedSegmentDist(
+        val dFoot = evaluateProjectedSegment(
             touch = touch,
             projector = projector,
             ax = anX, ay = anY, az = anZ,
             bx = toX, by = toY, bz = toZ,
             radiusA = 0.30f,
-            radiusB = 0.26f
+            radiusB = 0.26f,
+            leg = true
         )
-        val dLower = minOf(dShin, dFoot)
-        return if (dLower <= dThigh) {
-            LegCapsuleHit(dist = dLower, isLowerLegFoot = !deform.allFoursMode || dFoot <= dShin, extendScreenDir = extendScreenDir)
+        val lower = if (dShin.dist <= dFoot.dist) dShin else dFoot
+        return if (lower.dist <= dThigh.dist) {
+            LegCapsuleHit(dist = lower.dist, isLowerLegFoot = !deform.allFoursMode || dFoot.dist <= dShin.dist, extendScreenDir = extendScreenDir, depth = lower.depth)
         } else {
-            LegCapsuleHit(dist = dThigh, isLowerLegFoot = false, extendScreenDir = extendScreenDir)
+            LegCapsuleHit(dist = dThigh.dist, isLowerLegFoot = false, extendScreenDir = extendScreenDir, depth = dThigh.depth)
         }
     }
 
@@ -938,13 +976,26 @@ internal object BlossomTouchHitResolver {
         bx: Float, by: Float, bz: Float,
         radiusA: Float,
         radiusB: Float
-    ): Float {
-        val pA = projector.projectUnclamped(ax, ay, az) ?: return Float.POSITIVE_INFINITY
-        val pB = projector.projectUnclamped(bx, by, bz) ?: return Float.POSITIVE_INFINITY
+    ): Float = evaluateProjectedSegment(touch, projector, ax, ay, az, bx, by, bz, radiusA, radiusB).dist
+
+    private val MISSED = SegmentHit(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+
+    private fun evaluateProjectedSegment(
+        touch: Offset,
+        projector: BlossomCameraProjector,
+        ax: Float, ay: Float, az: Float,
+        bx: Float, by: Float, bz: Float,
+        radiusA: Float,
+        radiusB: Float,
+        leg: Boolean = false
+    ): SegmentHit {
+        fun seen(x: Float, y: Float, z: Float) = if (leg) projector.projectLeg(x, y, z) else projector.projectUnclamped(x, y, z)
+        val pA = seen(ax, ay, az) ?: return MISSED
+        val pB = seen(bx, by, bz) ?: return MISSED
         if ((pA.x < -0.35f && pB.x < -0.35f) || (pA.x > 1.35f && pB.x > 1.35f) ||
             (pA.y < -0.35f && pB.y < -0.35f) || (pA.y > 1.35f && pB.y > 1.35f)
         ) {
-            return Float.POSITIVE_INFINITY
+            return MISSED
         }
 
         val abX = pB.x - pA.x
@@ -961,7 +1012,7 @@ internal object BlossomTouchHitResolver {
         val rWorld = radiusA + (radiusB - radiusA) * t
         val rx = (projector.projectRadiusX(rWorld, depth) * 1.04f + 0.010f).coerceIn(0.026f, 0.24f)
         val ry = (projector.projectRadiusY(rWorld, depth) * 1.04f + 0.010f).coerceIn(0.026f, 0.24f)
-        return hypot((touch.x - cx) / rx, (touch.y - cy) / ry)
+        return SegmentHit(hypot((touch.x - cx) / rx, (touch.y - cy) / ry), depth)
     }
 }
 

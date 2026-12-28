@@ -301,6 +301,9 @@ data class VulvaDeformationState(
     val rightLegExtend: Float = 0f,
     // Frog-leg exam legs on her back (0 = off, 1 = heels drawn up together near the midline, knees fallen open)
     val frogLegs: Float = 0f,
+    // On her back, each leg raised off the bed about its hip, in degrees (Alpha Lab "Free movement", [LegRaise])
+    val leftLegRaise: Float = 0f,
+    val rightLegRaise: Float = 0f,
     // Beta Lab free pose ([FreeLegPose]): her legs by joint angles, used only on all fours with the pelvis joint and the
     // free pose switch on ([FreeLegPose.of]).
     val freeLegPose: FreeLegPose = FreeLegPose(),
@@ -604,6 +607,8 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedLeftLegExtend = Float.NaN
     private var lastAppliedRightLegExtend = Float.NaN
     private var lastAppliedFrogLegs = Float.NaN
+    private var lastAppliedLeftLegRaise = Float.NaN
+    private var lastAppliedRightLegRaise = Float.NaN
     private var lastAppliedFreePose: FreeLegPose? = null
     private var lastAppliedArmFreePose: FreeLegPose? = null
     private var lastAppliedLeftBackArm: BackArm? = null
@@ -1770,6 +1775,10 @@ class VulvaAnatomySceneMesh(
     }
     internal val freeSupport by freeSupportLazy
 
+    /** Her raised legs, kept out of what bends her chest over them. */
+    private val raisedLegs by lazy { RaisedLegs(blossomBodyMesh, blossomBodyBindHoleData, blossomLegSkinCache, blossomToesMesh, blossomNailsMesh) }
+    private var lastBentOver: Any? = null
+
     fun update(requested: VulvaDeformationState, includeLithotomyBody: Boolean = false) {
         if (includeLithotomyBody) keepButtockFold(requested)
         updateOnce(requested, includeLithotomyBody)
@@ -1848,6 +1857,7 @@ class VulvaAnatomySceneMesh(
         }
         if (includeLithotomyBody) {
             val initialBodyVersion = blossomBodyMesh.vertexVersion
+            val initialToesVersion = blossomToesMesh.vertexVersion
             val betaChanged = state.betaShortPerineum != lastBetaShortPerineum ||
                 state.betaSoftButtockTable != lastBetaSoftButtockTable ||
                 state.betaSmoothVulvaSeam != lastBetaSmoothVulvaSeam ||
@@ -2730,6 +2740,7 @@ class VulvaAnatomySceneMesh(
             val legExtendChanged = state.leftLegExtend != lastAppliedLeftLegExtend ||
                 state.rightLegExtend != lastAppliedRightLegExtend ||
                 state.frogLegs != lastAppliedFrogLegs ||
+                LegRaise.of(state, -1f) != lastAppliedLeftLegRaise || LegRaise.of(state, 1f) != lastAppliedRightLegRaise ||
                 FreeLegPose.of(state)?.withoutArms != lastAppliedFreePose
             val legsChanged = state.toesTucked != lastToesTucked || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
@@ -2755,6 +2766,7 @@ class VulvaAnatomySceneMesh(
                     abs(state.leftLegExtend) < 1e-4f &&
                     abs(state.rightLegExtend) < 1e-4f &&
                     abs(state.frogLegs) < 1e-4f &&
+                    !LegRaise.any(state) &&
                     !state.leftFootPlanted &&
                     !state.rightFootPlanted
                 if (hipThighSwingChanged || legsAtExactRest) {
@@ -2814,7 +2826,9 @@ class VulvaAnatomySceneMesh(
                     toesTucked = state.toesTucked,
                     allFoursMode = state.allFoursMode,
                     frogLegs = state.frogLegs,
-                    freePose = FreeLegPose.of(state)
+                    freePose = FreeLegPose.of(state),
+                    leftLegRaise = LegRaise.of(state, -1f),
+                    rightLegRaise = LegRaise.of(state, 1f)
                 )
                 val anyProxMedActive = effProxMedVolStrength > 1e-4f || effProxMedSupReach > 1e-4f || effProxMedFemInf > 1e-4f
                 val patchDriven = state.betaRealismFullFrontThigh || anyProxMedActive || effInfGluteVolStrength > 1e-4f
@@ -2856,7 +2870,7 @@ class VulvaAnatomySceneMesh(
                         max(
                             max(abs(state.leftKneeShift), abs(state.rightKneeShift)),
                             max(
-                                max(abs(state.leftLegExtend), abs(state.rightLegExtend)),
+                                max(max(abs(state.leftLegExtend), abs(state.rightLegExtend)), max(LegRaise.of(state, -1f), LegRaise.of(state, 1f)) / 60f),
                                 max(max(abs(state.leftGluteX), abs(state.leftGluteY)), max(abs(state.rightGluteX), abs(state.rightGluteY)))
                             )
                         )
@@ -2941,6 +2955,8 @@ class VulvaAnatomySceneMesh(
                 lastAppliedLeftLegExtend = state.leftLegExtend
                 lastAppliedRightLegExtend = state.rightLegExtend
                 lastAppliedFrogLegs = state.frogLegs
+                lastAppliedLeftLegRaise = LegRaise.of(state, -1f)
+                lastAppliedRightLegRaise = LegRaise.of(state, 1f)
                 lastAppliedFreePose = FreeLegPose.of(state)?.withoutArms
                 lastAppliedLeftGluteX = state.leftGluteX
                 lastAppliedLeftGluteY = state.leftGluteY
@@ -2968,7 +2984,9 @@ class VulvaAnatomySceneMesh(
                         toesTucked = state.toesTucked,
                         allFoursMode = state.allFoursMode,
                         frog = state.frogLegs,
-                        freePose = FreeLegPose.of(state)
+                        freePose = FreeLegPose.of(state),
+                        leftRaise = LegRaise.of(state, -1f),
+                        rightRaise = LegRaise.of(state, 1f)
                     )
                     BlossomLegIkRig.applyFullFrontThighToVulvaPatch(
                         vulvaPatchMesh = blossomVulvaPatchMesh,
@@ -3410,7 +3428,9 @@ class VulvaAnatomySceneMesh(
                             toesTucked = state.toesTucked,
                             allFoursMode = state.allFoursMode,
                             frog = state.frogLegs,
-                            freePose = FreeLegPose.of(state)
+                            freePose = FreeLegPose.of(state),
+                            leftRaise = LegRaise.of(state, -1f),
+                            rightRaise = LegRaise.of(state, 1f)
                         )
                     } else {
                         null
@@ -3485,6 +3505,15 @@ class VulvaAnatomySceneMesh(
                 lastAppliedDiagWeightHeatmap = diagHeatmapActive
                 lastAppliedDiagWeightMode = if (diagHeatmapActive) diagMode else -1
             }
+            // What a raised leg is kept out of changed: her meshes are uploaded again as they are and it is kept out anew.
+            val bentOver = LegRaise.bentOver(state)
+            if (bentOver != lastBentOver) {
+                lastBentOver = bentOver
+                bodyMeshDirty = true
+                nailsMeshDirty = true
+                if (initialToesVersion == blossomToesMesh.vertexVersion) blossomToesMesh.commitVertices()
+            }
+            if (bentOver != null && initialToesVersion != blossomToesMesh.vertexVersion) raisedLegs.keepToes(state)
             // A head swap can also commit the torso directly when restoring the seam.
             if (bodyMeshDirty || state.astra.softShoulders != lastSoftShoulders ||
                 state.astra.bodyRealism != lastBodyRealism ||
@@ -3501,6 +3530,7 @@ class VulvaAnatomySceneMesh(
                 FreeLegPose.of(state)?.let { val pass = freePoseButtocks; pass.captureFold = capturingButtockFold; pass.apply(it) }
                 // Off all fours: nothing of her drawn through the ground ([FreeSupport.keepAbove]).
                 FreeLegPose.of(state)?.let { freeSupport.keepAbove(it) }
+                if (bentOver != null) raisedLegs.keepBody(state)
                 lastBodyRealism = state.astra.bodyRealism
                 lastSoftShoulders = state.astra.softShoulders
             }
@@ -3509,6 +3539,7 @@ class VulvaAnatomySceneMesh(
                 if (FreeLegPose.of(state) != null) freeSupport.recommitted(blossomNailsMesh)
                 // A free pose's lower back: her toenails turn with her pelvis though the nails mesh only tips.
                 FreeLegPose.of(state)?.back?.placeToenails(blossomNailsMesh, blossomLegSkinCache.toeNailStartVert)
+                if (bentOver != null) raisedLegs.keepToenails(state)
                 // Her lower back bent on her back: her fingernails go with her chest, her toenails stay on her toes.
                 LyingBend.of(state)?.placeToenails(blossomNailsMesh, blossomLegSkinCache.toeNailStartVert)
                 // Off all fours nothing of her through the ground, the nails now committed too ([FreeSupport.keepAbove]).

@@ -156,7 +156,9 @@ internal object BlossomLegIkRig {
         /** In a free pose: the hip and knee bends used (degrees) and how far the foot turned down from relaxed. */
         val freeAngles: FloatArray? = null,
         /** The free pose this leg was solved for (its lower back tilts the table in her unturned frame, [FreeBack]). */
-        val free: FreeLegPose? = null
+        val free: FreeLegPose? = null,
+        /** On her back, how far the leg is raised off the bed ([LegRaise]), degrees. */
+        val raise: Float = 0f
     )
 
     internal data class LegPairIkSolution(
@@ -1282,7 +1284,22 @@ internal object BlossomLegIkRig {
         useUpperThighPivot = s.betaRealismUpperThighPivot, useFullFrontThigh = s.betaRealismFullFrontThigh,
         leftExtend = s.leftLegExtend, rightExtend = s.rightLegExtend,
         toesTucked = s.toesTucked, allFoursMode = s.allFoursMode,
-        frog = if (s.allFoursMode) 0f else s.frogLegs, freePose = FreeLegPose.of(s))
+        frog = if (s.allFoursMode) 0f else s.frogLegs, freePose = FreeLegPose.of(s),
+        leftRaise = LegRaise.of(s, -1f), rightRaise = LegRaise.of(s, 1f))
+
+    /** [sol] turned up off the bed about its hip by [deg] ([LegRaise]), all of it alike. */
+    private fun raised(sol: SideLegIkSolution, deg: Float): SideLegIkSolution {
+        if (deg <= LegRaise.NONE) return sol
+        val a = deg * (PI.toFloat() / 180f)
+        val c = cos(a)
+        val s = sin(a)
+        fun way(v: Vec3) = Vec3(v.x, v.y * c + v.z * s, v.z * c - v.y * s)
+        fun at(p: Vec3) = sol.hip + way(p - sol.hip)
+        fun frame(f: OrthoFrame) = OrthoFrame(at(f.origin), way(f.axisX), way(f.axisY), way(f.axisZ))
+        return sol.copy(knee = at(sol.knee), ankle = at(sol.ankle), heelContact = at(sol.heelContact),
+            poseFemur = frame(sol.poseFemur), poseShin = frame(sol.poseShin), poseFoot = frame(sol.poseFoot),
+            isRestPose = false, raise = deg)
+    }
 
     fun solveLegPairIk(
         leftSpread: Float,
@@ -1301,7 +1318,9 @@ internal object BlossomLegIkRig {
         allFoursMode: Boolean = false,
         toesTucked: Boolean = false,
         frog: Float = 0f,
-        freePose: FreeLegPose? = null
+        freePose: FreeLegPose? = null,
+        leftRaise: Float = 0f,
+        rightRaise: Float = 0f
     ): LegPairIkSolution {
         if (allFoursMode) {
             // The short legacy supine pivot reaches the table only at neutral.
@@ -1344,8 +1363,8 @@ internal object BlossomLegIkRig {
             abs(rightAnkle.x - ANKLE_AX) < 1e-4f && abs(rightAnkle.y - ANKLE_Y) < 1e-4f
 
         if (leftIsRest && rightIsRest) {
-            val lSol = solveTwoBoneSide(-1f, leftAnkle, Vec3(-KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = 0f)
-            val rSol = solveTwoBoneSide(+1f, rightAnkle, Vec3(KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = 0f)
+            val lSol = raised(solveTwoBoneSide(-1f, leftAnkle, Vec3(-KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = 0f), leftRaise)
+            val rSol = raised(solveTwoBoneSide(+1f, rightAnkle, Vec3(KNEE_AX, KNEE_Y, KNEE_Z), isRestPose = true, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = 0f), rightRaise)
             val minSep = measureMinSurfaceSeparation(lSol, rSol, stationU, stationR)
             return LegPairIkSolution(lSol, rSol, minSep, 0f)
         }
@@ -1428,6 +1447,10 @@ internal object BlossomLegIkRig {
                 rSol = solveTwoBoneSide(+1f, rightAnkle, rightTarget, isRestPose = false, useUpperThighPivot = effectiveUpper, useFullFrontThigh = useFullFrontThigh, extend = rightExt, frog = frogAmt)
             }
         }
+
+        // Up off the bed as they lie: as far to the side as before, so the thighs come no nearer to each other.
+        lSol = raised(lSol, leftRaise)
+        rSol = raised(rSol, rightRaise)
 
         // Compute final per-station soft-tissue compression depths & minimum surface separation
         val leftComp = FloatArray(stationU.size)

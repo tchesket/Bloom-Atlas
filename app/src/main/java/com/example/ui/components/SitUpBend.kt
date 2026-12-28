@@ -43,17 +43,21 @@ internal object SitUpBend {
 
     private fun sinc(x: Double): Double = if (abs(x) < 1e-4) 1.0 - x * x / 6.0 else sin(x) / x
 
-    /** Where the rest point (x, [y], [z]) is drawn when she sits up by [angle]: written to [out] as x, y, z. */
-    fun bend(x: Float, y: Float, z: Float, angle: Float, out: FloatArray) {
+    /**
+     * Where the rest point (x, [y], [z]) is drawn when she sits up by [angle]: written to [out] as x, y, z. Skin a limb has
+     * lifted further up her than it rests ([by]) bends only as far as its place on her.
+     */
+    fun bend(x: Float, y: Float, z: Float, angle: Float, out: FloatArray, by: Float = y) {
         out[0] = x
         val s = (y - Y0).toDouble()
-        if (angle <= 0f || s <= 0.0) {
+        val rest = (minOf(y, by) - Y0).toDouble()
+        if (angle <= 0f || rest <= 0.0) {
             out[1] = y; out[2] = z
             return
         }
         val th = angle.toDouble()
         val l = LENGTH.toDouble()
-        val sa = if (s < l) s else l
+        val sa = if (rest < l) rest else l
         val phi = th * sa / l
         val e = s - sa
         val h = (z - PIVOT_Z).toDouble()

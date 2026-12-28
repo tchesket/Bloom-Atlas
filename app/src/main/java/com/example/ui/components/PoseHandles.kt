@@ -110,8 +110,12 @@ internal object PoseHandles {
     /** Where [h] is on screen in [s] through [projector], which bends points as she was: her back's own dot goes with her bend in [s]. */
     fun seen(h: PoseHandle, s: VulvaDeformationState, projector: BlossomCameraProjector): ProjectedScreenPoint? {
         val p = point(h, s)
-        return if (h.part == PosePart.BACK && !s.allFoursMode) projector.projectUnclamped(p[0], p[1], p[2], lying = LyingBend.of(s))
-        else projector.projectUnclamped(p)
+        return when {
+            s.allFoursMode -> projector.projectUnclamped(p)
+            h.part == PosePart.BACK -> projector.projectUnclamped(p[0], p[1], p[2], lying = LyingBend.of(s))
+            h.part == PosePart.KNEE || h.part == PosePart.FOOT -> projector.projectLeg(p[0], p[1], p[2])
+            else -> projector.projectUnclamped(p)
+        }
     }
 
     /** The dot of [dots] (each with where it is) within [reachPx] of a finger at [x], [y] (pixels); of two there, the nearer to her front. */
@@ -139,8 +143,11 @@ internal object PoseHandles {
         else -> s.withBackArm(side, (if (side < 0f) s.leftBackArm else s.rightBackArm)?.copy(arm = a) ?: BackArm(a))
     }
 
-    /** What dragging [h] turns; the first swings the whole limb. Her elbow's keep her hand where it is in [s], as far as it reaches. */
-    internal fun dials(h: PoseHandle, s: VulvaDeformationState): List<Dial> {
+    /**
+     * What dragging [h] turns; the first swings the whole limb. Her elbow's keep her hand where it is in [s], as far as it
+     * reaches. With the [alpha] a leg on her back comes up off the bed too ([LegRaise]).
+     */
+    internal fun dials(h: PoseHandle, s: VulvaDeformationState, alpha: Boolean = false): List<Dial> {
         val side = h.side
         if (h.part == PosePart.HAND || h.part == PosePart.ELBOW) {
             fun arm(min: Float, max: Float, w: Float, get: (FreeArm) -> Float, set: (FreeArm, Float) -> FreeArm, then: (FreeArm, VulvaDeformationState) -> FreeArm = { a, _ -> a }) =
@@ -179,7 +186,10 @@ internal object PoseHandles {
                         d.copy(leftLegExtend = legs.left, rightLegExtend = legs.right, frogLegs = legs.kneesOut)
                     })
             )
-            return if (foot) dials.reversed() else dials
+            val along = if (foot) dials.reversed() else dials
+            if (!alpha) return along
+            return listOf(Dial(0f, LegRaise.MAX, 1f, 1f, { if (side < 0f) it.leftLegRaise else it.rightLegRaise },
+                { d, v -> if (side < 0f) d.copy(leftLegRaise = v) else d.copy(rightLegRaise = v) })) + along
         }
         val pos = s.freeLegPose.position
         fun hip(w: Float) = free(pos.hipMin, pos.hipMax, w, { it.hipOf(side) }, { p, v -> p.withHip(side, v) })
@@ -398,7 +408,8 @@ internal object PoseHandles {
         if (!s.allFoursMode) {
             val spread = if (a < 0f) s.leftLegSpread else s.rightLegSpread
             val extend = if (a < 0f) s.leftLegExtend else s.rightLegExtend
-            return s.copy(leftLegSpread = spread, rightLegSpread = spread, leftLegExtend = extend, rightLegExtend = extend)
+            val raise = if (a < 0f) s.leftLegRaise else s.rightLegRaise
+            return s.copy(leftLegSpread = spread, rightLegSpread = spread, leftLegExtend = extend, rightLegExtend = extend, leftLegRaise = raise, rightLegRaise = raise)
         }
         val p = s.freeLegPose
         return s.copy(freeLegPose = p.copy(leftHipDeg = p.hipOf(a), rightHipDeg = p.hipOf(a), outwardDeg = p.outwardOf(a), kneeDeg = p.kneeOf(a),
@@ -410,9 +421,9 @@ internal object PoseHandles {
 /**
  * One dot held by a finger. It keeps the joint angles that bring the dot to the finger ([aim]) and turns her toward them
  * ([approach]) no faster than a limb swings, so a limb that has to come round another way never jumps there. Only its own
- * limb's angles are kept: two dots can be held at once.
+ * limb's angles are kept: two dots can be held at once. With the [alpha] a leg on her back may leave the bed.
  */
-internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
+internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState, alpha: Boolean = false) {
     private val asHeld = start
     private val isArm = handle.part == PosePart.HAND || handle.part == PosePart.ELBOW
     private val onBack = isArm && !start.allFoursMode
@@ -425,12 +436,17 @@ internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
         PoseHandles.freeArm(handle.side, start) == null -> PoseHandles.withFreeArm(handle.side, start, PoseHandles.armFromTable(handle.side, start))
         else -> start
     }
-    private val dials = PoseHandles.dials(handle, from)
+    private val dials = PoseHandles.dials(handle, from, alpha)
     private val goal = FloatArray(dials.size) { dials[it].get(from) }
     private val now = goal.copyOf()
     /** Its joints as they were taken hold of. */
     private val held = goal.copyOf()
     private var triedAt: Offset? = null
+
+    /** A leg that lay on her bed as it was taken hold of: what moves it along the bed. */
+    private val along = if (alpha && !start.allFoursMode && (handle.part == PosePart.KNEE || handle.part == PosePart.FOOT) &&
+        LegRaise.of(start, handle.side) <= LegRaise.NONE) PoseHandles.dials(handle, start) else null
+    private var alongTriedAt: Offset? = null
 
     /** Aiming her elbow, the forearm turns to keep her hand's place: how it is turned now, no faster than the rest. */
     private var forearm: FreeArm? = if (handle.part == PosePart.ELBOW) PoseHandles.freeArm(handle.side, from) else null
@@ -456,32 +472,42 @@ internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
         val projector = BlossomTouchHitResolver.posedProjector(cam, aspect, live)
         fun miss(s: VulvaDeformationState): Float = PoseHandles.seen(handle, s, projector)
             ?.let { hypot((target.x - it.x) * aspect, target.y - it.y) } ?: Float.MAX_VALUE
-        var best = PoseHandles.solve(handle, dials, with(live, goal), projector, aspect, target)
-        var left = miss(best)
-        val tried = triedAt
-        if (left > STUCK && (tried == null || hypot((target.x - tried.x) * aspect, target.y - tried.y) > STUCK)) {
-            // As near as it comes this way: another way round may reach the finger. The whole limb swung through its
-            // range, its other joints as they are or as they were taken hold of, and a spread of poses over all its
-            // joints; the nearest few are tried.
-            triedAt = target
-            val d = dials[0]
-            val ways = ArrayList<Pair<Float, VulvaDeformationState>>(2 * STARTS + 2 + SPREAD)
-            for (k in 0..STARTS) for (base in listOf(best, with(live, held))) {
-                val s = d.set(base, d.min + (d.max - d.min) * k / STARTS)
-                ways.add(miss(s) to s)
+        fun moved(from: Offset?) = from == null || hypot((target.x - from.x) * aspect, target.y - from.y) > STUCK
+
+        /** The pose nearest the finger that [dials] reach from [near], or from [asHeld]. [round]: looked for another way round too. */
+        fun nearest(dials: List<PoseHandles.Dial>, near: VulvaDeformationState, asHeld: VulvaDeformationState, round: () -> Boolean): VulvaDeformationState {
+            var best = PoseHandles.solve(handle, dials, near, projector, aspect, target)
+            var left = miss(best)
+            if (left > STUCK && round()) {
+                // As near as it comes this way: another way round may reach the finger. The whole limb swung through its
+                // range, its other joints as they are or as they were taken hold of, and a spread of poses over all its
+                // joints; the nearest few are tried.
+                val d = dials[0]
+                val ways = ArrayList<Pair<Float, VulvaDeformationState>>(2 * STARTS + 2 + SPREAD)
+                for (k in 0..STARTS) for (base in listOf(best, asHeld)) {
+                    val s = d.set(base, d.min + (d.max - d.min) * k / STARTS)
+                    ways.add(miss(s) to s)
+                }
+                for (k in 1..SPREAD) {
+                    var s = near
+                    for (i in dials.indices) s = dials[i].set(s, dials[i].min + (dials[i].max - dials[i].min) * spread(k, BASES[i]))
+                    ways.add(miss(s) to s)
+                }
+                ways.sortBy { it.first }
+                for (k in 0 until TRIES) {
+                    val s = PoseHandles.solve(handle, dials, ways[k].second, projector, aspect, target)
+                    val m = miss(s)
+                    if (m < 0.6f * left && left - m > 0.5f * STUCK) { best = s; left = m }
+                }
             }
-            for (k in 1..SPREAD) {
-                var s = live
-                for (i in dials.indices) s = dials[i].set(s, dials[i].min + (dials[i].max - dials[i].min) * spread(k, BASES[i]))
-                ways.add(miss(s) to s)
-            }
-            ways.sortBy { it.first }
-            for (k in 0 until TRIES) {
-                val s = PoseHandles.solve(handle, dials, ways[k].second, projector, aspect, target)
-                val m = miss(s)
-                if (m < 0.6f * left && left - m > 0.5f * STUCK) { best = s; left = m }
-            }
+            return best
         }
+        // A leg that lay on her bed only leaves it for a finger it cannot follow along it.
+        var best: VulvaDeformationState? = along?.let { bed ->
+            fun down(s: VulvaDeformationState) = dials[0].set(s, 0f)
+            nearest(bed, down(with(live, goal)), down(with(live, held))) { moved(alongTriedAt).also { if (it) alongTriedAt = target } }.takeIf { miss(it) < ON_BED }
+        }
+        if (best == null) best = nearest(dials, with(live, goal), with(live, held)) { moved(triedAt).also { if (it) triedAt = target } }
         for (i in dials.indices) goal[i] = dials[i].get(best)
     }
 
@@ -543,8 +569,10 @@ internal class PoseGrab(val handle: PoseHandle, start: VulvaDeformationState) {
         private const val FOREARM = 1.5f
         /** A dot left this far (screen heights) from the finger looks for another way there. */
         private const val STUCK = 0.02f
+        /** A leg on her bed that comes this near the finger stays on it. */
+        private const val ON_BED = 0.01f
         private const val STARTS = 6
-        private const val TRIES = 3
+        private const val TRIES = 5
         private const val SPREAD = 16
         private val BASES = intArrayOf(2, 3, 5, 7)
 

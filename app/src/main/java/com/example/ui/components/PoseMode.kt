@@ -24,7 +24,9 @@ internal data class PoseSettings(val adjusted: Boolean, val free: FreeLegPose, v
                                  val leftArm: BackArm? = null, val rightArm: BackArm? = null,
                                  val leftPose: BlossomArmPose? = null, val rightPose: BlossomArmPose? = null,
                                  /** Her lower back on her back; null: straight. */
-                                 val lyingBack: LyingBack? = null)
+                                 val lyingBack: LyingBack? = null,
+                                 /** How far each leg is raised off the bed on her back ([LegRaise]), degrees. */
+                                 val leftRaise: Float = 0f, val rightRaise: Float = 0f)
 
 /**
  * Posing her by dragging the dots on her ([PoseHandles]): what each finger holds, the limbs following it, Undo and
@@ -73,7 +75,7 @@ internal class PoseMode {
     fun dots(v: PoseView): List<Pair<PoseHandle, ProjectedScreenPoint>> {
         val s = grounded(v.state) ?: return emptyList()
         val projector = BlossomTouchHitResolver.posedProjector(v.cam, v.width / v.height, s)
-        return PoseHandles.available(s, v.alpha).mapNotNull { h -> projector.projectUnclamped(PoseHandles.point(h, s))?.let { h to it } }
+        return PoseHandles.available(s, v.alpha).mapNotNull { h -> PoseHandles.seen(h, s, projector)?.let { h to it } }
     }
 
     /** The fingers now down. True: they pose her; false: the camera's. */
@@ -99,7 +101,7 @@ internal class PoseMode {
             if (hold.grab == null) {
                 if (hypot(f.x - hold.fromX, f.y - hold.fromY) < v.slopPx) continue
                 val s = posed(v.state) ?: continue
-                val grab = PoseGrab(hold.handle, s)
+                val grab = PoseGrab(hold.handle, s, v.alpha)
                 val at = grab.dot(v.cam, v.width / v.height) ?: continue
                 if (holds.none { it.grab != null && it.finger != null }) remember(v)
                 hold.grab = grab
@@ -215,7 +217,7 @@ internal class PoseMode {
 
     private fun settings(s: VulvaDeformationState) = PoseSettings(adjusted(s), s.freeLegPose.copy(groundHeight = Float.NaN, balance = null),
         s.leftLegSpread, s.rightLegSpread, s.leftLegExtend, s.rightLegExtend, s.frogLegs, s.backArm(-1f), s.backArm(1f),
-        lyingBack = if (s.allFoursMode) null else s.lyingBack)
+        lyingBack = if (s.allFoursMode) null else s.lyingBack, leftRaise = LegRaise.of(s, -1f), rightRaise = LegRaise.of(s, 1f))
 
     private companion object {
         /** Two dots on one limb: one finger holds it. */
