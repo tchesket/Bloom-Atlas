@@ -45,6 +45,9 @@ internal class PoseMode {
     var held: Set<PoseHandle> by mutableStateOf(emptySet())
         private set
 
+    /** Whether [side]'s arm is under a finger. */
+    fun holdsArm(side: Float): Boolean = held.any { it.side == side && (it.part == PosePart.HAND || it.part == PosePart.ELBOW) }
+
     private var past: List<PoseSettings> by mutableStateOf(emptyList())
     private var last: PoseHandle? by mutableStateOf(null)
     val canUndo: Boolean get() = past.isNotEmpty()

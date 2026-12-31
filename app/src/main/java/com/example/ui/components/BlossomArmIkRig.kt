@@ -229,6 +229,9 @@ internal object BlossomArmIkRig {
         // and distributes breathing smoothly along the forearm without torso-wall slicing or x=0 sign flips.
         @Volatile var lastLeftWristPos: Vec3 = Vec3(-WRIST_AX, WRIST_Y, WRIST_Z)
         @Volatile var lastRightWristPos: Vec3 = Vec3(WRIST_AX, WRIST_Y, WRIST_Z)
+        // Her wrists as posed, in her upper body's frame ([NaturalMotion.wristAt]).
+        @Volatile var posedLeftWrist: Vec3 = lastLeftWristPos
+        @Volatile var posedRightWrist: Vec3 = lastRightWristPos
         @Volatile var lastLeftPalmPos: Vec3 = Vec3(-PALM_TIP_AX, (WRIST_Y + PALM_TIP_Y) * 0.5f, PALM_TIP_Z)
         @Volatile var lastRightPalmPos: Vec3 = Vec3(PALM_TIP_AX, (WRIST_Y + PALM_TIP_Y) * 0.5f, PALM_TIP_Z)
 
@@ -1804,6 +1807,36 @@ internal object BlossomArmIkRig {
         )
     }
 
+    /**
+     * [sol] with its hand turned at the wrist to hang back by [trail] ([NaturalMotion]), on her back: no further down than
+     * to the bed, and less the nearer the hand is to her body. In her upper body's frame.
+     */
+    internal fun withHandTrail(sol: SideArmIkSolution, trail: HandTrail?, sitUpAngle: Float, lying: LyingBend? = null): SideArmIkSolution {
+        if (trail == null || sol.isAllFours) return sol
+        val along = sol.poseHand.axisY
+        val bed = BackBed(sitUpAngle, lying)
+        val tip = sol.wrist + along * BackBed.HAND_LEN
+        val near = ((bed.offTrunk(tip) - 0.25f) / 0.35f).coerceIn(0f, 1f)
+        var t = Vec3(trail.x, trail.y, trail.z) * near
+        t = t - along * t.dot(along)
+        // Resting on the bed it still trails along it.
+        val room = ((bed.clear(tip) - BackBed.HAND) / BackBed.HAND_LEN).coerceAtLeast(0f)
+        val down = -t.dot(bed.up)
+        if (down > room) t = t + bed.up * (down - room)
+        if (t.len() < 1e-5f) return sol
+        // And as much of it as keeps the whole hand no lower than on the bed, or than it was.
+        fun turned(share: Float) = swingFrame(sol.poseHand, along, along + t * share, sol.poseHand.origin)
+        fun low(f: OrthoFrame) = (1..3).minOf { bed.clear(sol.wrist + f.axisY * (BackBed.HAND_LEN * it / 3f)) }
+        val least = min(low(sol.poseHand), BackBed.HAND) - 1e-3f
+        var hand = turned(1f)
+        if (low(hand) < least) {
+            var ok = 0f; var over = 1f
+            repeat(8) { val mid = 0.5f * (ok + over); if (low(turned(mid)) >= least) ok = mid else over = mid }
+            hand = turned(ok)
+        }
+        return sol.copy(poseHand = hand)
+    }
+
     /** The share of a dragged arm ([BackArm]) below which it becomes her ready-made one, near it by then. */
     private const val NEAR_READY_MADE = 0.35f
 
@@ -2813,7 +2846,9 @@ internal object BlossomArmIkRig {
         freeLegs: BlossomLegIkRig.LegPairIkSolution? = null,
         leftBackArm: BackArm? = null,
         rightBackArm: BackArm? = null,
-        lying: LyingBend? = null
+        lying: LyingBend? = null,
+        leftHandTrail: HandTrail? = null,
+        rightHandTrail: HandTrail? = null
     ) {
         val leftSol = if (allFoursMode) {
             solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs,
@@ -2834,8 +2869,8 @@ internal object BlossomArmIkRig {
             handsMesh = handsMesh,
             nailsMesh = nailsMesh,
             cache = cache,
-            leftSol = withBackArm(retargetForSitUp(leftSol, sitUp, lying), leftBackArm, freeLegs, sitUp, lying),
-            rightSol = withBackArm(retargetForSitUp(rightSol, sitUp, lying), rightBackArm, freeLegs, sitUp, lying),
+            leftSol = withHandTrail(withBackArm(retargetForSitUp(leftSol, sitUp, lying), leftBackArm, freeLegs, sitUp, lying), leftHandTrail, sitUp, lying),
+            rightSol = withHandTrail(withBackArm(retargetForSitUp(rightSol, sitUp, lying), rightBackArm, freeLegs, sitUp, lying), rightHandTrail, sitUp, lying),
             relaxedHands = relaxedHands,
             astraHands = astraHands,
             commitBody = commitBody,
@@ -2882,7 +2917,9 @@ internal object BlossomArmIkRig {
         freeLegs: BlossomLegIkRig.LegPairIkSolution? = null,
         leftBackArm: BackArm? = null,
         rightBackArm: BackArm? = null,
-        lying: LyingBend? = null
+        lying: LyingBend? = null,
+        leftHandTrail: HandTrail? = null,
+        rightHandTrail: HandTrail? = null
     ) {
         if (allFoursMode) {
             val ground = freePose?.ground ?: Ground.ALL_FOURS
@@ -2945,8 +2982,8 @@ internal object BlossomArmIkRig {
             handsMesh = handsMesh,
             nailsMesh = nailsMesh,
             cache = cache,
-            leftSol = withBackArm(retargetForSitUp(leftSol, sitUpAngle, lying), leftBackArm, freeLegs, sitUpAngle, lying),
-            rightSol = withBackArm(retargetForSitUp(rightSol, sitUpAngle, lying), rightBackArm, freeLegs, sitUpAngle, lying),
+            leftSol = withHandTrail(withBackArm(retargetForSitUp(leftSol, sitUpAngle, lying), leftBackArm, freeLegs, sitUpAngle, lying), leftHandTrail, sitUpAngle, lying),
+            rightSol = withHandTrail(withBackArm(retargetForSitUp(rightSol, sitUpAngle, lying), rightBackArm, freeLegs, sitUpAngle, lying), rightHandTrail, sitUpAngle, lying),
             relaxedHands = relaxedHands,
             astraHands = astraHands,
             commitBody = commitBody,
@@ -3169,6 +3206,8 @@ internal object BlossomArmIkRig {
 
         cache.lastLeftElbowPos = written(leftSol.elbow, sitUpAngle, lying)
         cache.lastRightElbowPos = written(rightSol.elbow, sitUpAngle, lying)
+        cache.posedLeftWrist = leftSol.wrist
+        cache.posedRightWrist = rightSol.wrist
         cache.lastLeftWristPos = written(leftSol.wrist, sitUpAngle, lying)
         cache.lastRightWristPos = written(rightSol.wrist, sitUpAngle, lying)
         cache.lastLeftPalmPos = written(leftSol.poseHand.localToWorldPoint(0f, 0.34f, 0f), sitUpAngle, lying)

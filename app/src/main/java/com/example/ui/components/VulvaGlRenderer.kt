@@ -203,6 +203,13 @@ class VulvaGlTextureView(
     @Volatile
     var naturalMovementCalm: Boolean = false
 
+    /** Whether her left or right arm is under a finger. */
+    @Volatile
+    var leftArmHeld: Boolean = false
+
+    @Volatile
+    var rightArmHeld: Boolean = false
+
     @Volatile
     var postPeakSighToken: Int = 0
 
@@ -898,7 +905,7 @@ class VulvaGlTextureView(
         val movedDeform = if (natural) {
             val dt = (frameStartNs - naturalMotionLastNs) * 1e-9f
             naturalMotionLastNs = frameStartNs
-            naturalMotion.step(rawDeform, dt, calm = naturalMovementCalm)
+            naturalMotion.step(rawDeform, dt, calm = naturalMovementCalm, leftHeld = leftArmHeld, rightHeld = rightArmHeld)
         } else {
             naturalMotion.reset()
             rawDeform
@@ -966,6 +973,10 @@ class VulvaGlTextureView(
             lastAppliedEffectiveDeformation = currentDeform
             lastAppliedDeformation = rawDeform
             lastAppliedLegsMode = legsMode
+        }
+        if (natural) {
+            naturalMotion.wristAt(-1f, mesh.blossomArmSkinCache.posedLeftWrist)
+            naturalMotion.wristAt(1f, mesh.blossomArmSkinCache.posedRightWrist)
         }
 
         val tone = toneStyle

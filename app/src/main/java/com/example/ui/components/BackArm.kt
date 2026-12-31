@@ -127,7 +127,7 @@ internal class BackBed(private val angle: Float, private val lying: LyingBend? =
         const val HAND = 0.19f
         /** How far an arm out to the side leans down onto the bed (as a part of its direction). */
         const val SAG = 0.12f
-        private const val HAND_LEN = 1.5f
+        const val HAND_LEN = 1.5f
         private const val HAND_SAMPLES = 5
         /** Her forearm's middle off her trunk: her resting arm lies 0.35 from it. */
         private const val TRUNK = 0.32f

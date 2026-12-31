@@ -7650,6 +7650,7 @@ fun InteractiveVulva3DCanvas(
                     hapticsEngine = hapticsEngine,
                     persistAnimatablesToSession = ::persistAnimatablesToSession,
                     naturalMovement = naturalMovement,
+                    armHeld = poseMode::holdsArm,
                     onGlError = { glUnavailable = true },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -11698,6 +11699,7 @@ private fun BlossomGlViewportSync(
     hapticsEngine: AnatomyHapticsEngine,
     persistAnimatablesToSession: () -> Unit,
     naturalMovement: Boolean,
+    armHeld: (Float) -> Boolean,
     onGlError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -12023,6 +12025,8 @@ private fun BlossomGlViewportSync(
             glView.heartRateBpm = heartRateBpm
             glView.peakBreathActive = peakEpisodeActive
             glView.naturalMovement = naturalMovement
+            glView.leftArmHeld = armHeld(-1f)
+            glView.rightArmHeld = armHeld(1f)
             glView.naturalMovementCalm = peakEpisodeActive || peakPreEventActive
             glView.postPeakSighToken = postPeakSighToken
             glView.postPeakSighCount = postPeakSighCount

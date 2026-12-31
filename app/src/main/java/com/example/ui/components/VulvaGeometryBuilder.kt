@@ -294,6 +294,11 @@ data class VulvaDeformationState(
     // On her back, an arm posed by dragging ([BackArm]) in place of its ready-made pose (null: the ready-made pose)
     val leftBackArm: BackArm? = null,
     val rightBackArm: BackArm? = null,
+    // Settings "Natural movement" ([NaturalMotion]): her free arms off her back as they swing, and her hands hanging back
+    val leftArmSwung: FreeArm? = null,
+    val rightArmSwung: FreeArm? = null,
+    val leftHandTrail: HandTrail? = null,
+    val rightHandTrail: HandTrail? = null,
     /** Her lower back bent on her back (Alpha Lab "Free movement", [LyingBend]); null: straight. */
     val lyingBack: LyingBack? = null,
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
@@ -606,6 +611,8 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedFrogLegs = Float.NaN
     private var lastAppliedFreePose: FreeLegPose? = null
     private var lastAppliedArmFreePose: FreeLegPose? = null
+    private var lastAppliedLeftHandTrail: HandTrail? = null
+    private var lastAppliedRightHandTrail: HandTrail? = null
     private var lastAppliedLeftBackArm: BackArm? = null
     private var lastAppliedRightBackArm: BackArm? = null
     private var lastAppliedBackArmThighs: List<BlossomArmIkRig.Vec3>? = null
@@ -3056,7 +3063,10 @@ class VulvaAnatomySceneMesh(
             val armSitUpAngle = if (includeLithotomyBody) SitUpBend.angle(state) else 0f
             // A free pose: its lower back tips her whole body (her support wrists are reached back through the tip), its
             // free arms stop at her body and legs: her arms follow its arms, legs and back.
-            val armFreePose = if (state.allFoursMode) FreeLegPose.of(state) else null
+            val armFreePose = if (state.allFoursMode) FreeLegPose.of(state)?.let { p ->
+                if (state.leftArmSwung == null && state.rightArmSwung == null) p
+                else p.copy(leftArm = state.leftArmSwung ?: p.leftArm, rightArm = state.rightArmSwung ?: p.rightArm)
+            } else null
             // An arm dragged on her back rests on her legs too.
             val leftBackArm = state.backArm(-1f)
             val rightBackArm = state.backArm(1f)
@@ -3064,7 +3074,8 @@ class VulvaAnatomySceneMesh(
             val backArmThighs = backArmLegs?.let { listOf(it.left.hip, it.left.knee, it.right.hip, it.right.knee) }
             // Her lower back bent: her arms follow it ([LyingBend]).
             val armLying = if (includeLithotomyBody) LyingBend.of(state) else null
-            val armPoseNeedsUpdate = leftBackArm != lastAppliedLeftBackArm || rightBackArm != lastAppliedRightBackArm || backArmThighs != lastAppliedBackArmThighs ||
+            val armPoseNeedsUpdate = state.leftHandTrail != lastAppliedLeftHandTrail || state.rightHandTrail != lastAppliedRightHandTrail ||
+                leftBackArm != lastAppliedLeftBackArm || rightBackArm != lastAppliedRightBackArm || backArmThighs != lastAppliedBackArmThighs ||
                 state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 armFreePose != lastAppliedArmFreePose ||
                 armSitUpAngle != lastAppliedArmSitUpAngle || armLying != lastAppliedArmLying ||
@@ -3148,7 +3159,9 @@ class VulvaAnatomySceneMesh(
                         freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
                         leftBackArm = leftBackArm,
                         rightBackArm = rightBackArm,
-                        lying = armLying
+                        lying = armLying,
+                        leftHandTrail = state.leftHandTrail,
+                        rightHandTrail = state.rightHandTrail
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -3219,7 +3232,9 @@ class VulvaAnatomySceneMesh(
                         freeLegs = armFreePose?.let { BlossomLegIkRig.freePoseLegs(state) } ?: backArmLegs,
                         leftBackArm = leftBackArm,
                         rightBackArm = rightBackArm,
-                        lying = armLying
+                        lying = armLying,
+                        leftHandTrail = state.leftHandTrail,
+                        rightHandTrail = state.rightHandTrail
                     )
                 }
                 bodyMeshDirty = true
@@ -3227,6 +3242,8 @@ class VulvaAnatomySceneMesh(
                 lastAppliedArmSitUpAngle = armSitUpAngle
                 lastAppliedArmLying = armLying
                 lastAppliedArmFreePose = armFreePose
+                lastAppliedLeftHandTrail = state.leftHandTrail
+                lastAppliedRightHandTrail = state.rightHandTrail
                 lastAppliedLeftBackArm = leftBackArm
                 lastAppliedRightBackArm = rightBackArm
                 lastAppliedBackArmThighs = backArmThighs

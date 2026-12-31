@@ -117,7 +117,7 @@ class NaturalMotionTest {
         }
     }
 
-    /** Only her head, shoulders, resting hands and toes ever answer: every other value is passed on as it came. */
+    /** Only her head, shoulders, arms and toes ever answer: every other value is passed on as it came. */
     @Test
     fun nothingElseOfHerIsTouched() {
         for ((name, move) in moves) NaturalMotion().run(1.5f, sway = true, pose = move) { t, shown ->
@@ -128,6 +128,7 @@ class NaturalMotionTest {
                 leftArmShift = raw.leftArmShift, rightArmShift = raw.rightArmShift,
                 leftFingerCurl = raw.leftFingerCurl, rightFingerCurl = raw.rightFingerCurl,
                 leftToeWiggle = raw.leftToeWiggle, rightToeWiggle = raw.rightToeWiggle,
+                leftArmPose = raw.leftArmPose, leftArmProgress = raw.leftArmProgress, rightBackArm = raw.rightBackArm,
             ))
         }
     }
