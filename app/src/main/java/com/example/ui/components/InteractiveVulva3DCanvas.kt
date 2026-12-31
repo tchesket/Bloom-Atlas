@@ -1197,6 +1197,7 @@ fun InteractiveVulva3DCanvas(
     sessionState: BlossomViewportSessionState = remember { BlossomViewportSessionState() },
     freeMovementAlpha: Boolean = false,
     poseByDragging: Boolean = true,
+    naturalMovement: Boolean = false,
     talkAlphaEnabled: Boolean = false,
     talkVoiceEnabled: Boolean = true,
     talkLlmProvider: com.example.data.ai.BlossomLlmProvider = com.example.data.ai.BlossomLlmProvider.OPENAI,
@@ -7648,6 +7649,7 @@ fun InteractiveVulva3DCanvas(
                     eyeColor = eyeColor,
                     hapticsEngine = hapticsEngine,
                     persistAnimatablesToSession = ::persistAnimatablesToSession,
+                    naturalMovement = naturalMovement,
                     onGlError = { glUnavailable = true },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -11695,6 +11697,7 @@ private fun BlossomGlViewportSync(
     eyeColor: BlossomEyeColor,
     hapticsEngine: AnatomyHapticsEngine,
     persistAnimatablesToSession: () -> Unit,
+    naturalMovement: Boolean,
     onGlError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -12019,6 +12022,8 @@ private fun BlossomGlViewportSync(
             glView.touchStimulus = touchStimulus
             glView.heartRateBpm = heartRateBpm
             glView.peakBreathActive = peakEpisodeActive
+            glView.naturalMovement = naturalMovement
+            glView.naturalMovementCalm = peakEpisodeActive || peakPreEventActive
             glView.postPeakSighToken = postPeakSighToken
             glView.postPeakSighCount = postPeakSighCount
             glView.requestFrame()

@@ -27,6 +27,7 @@ data class UserPreferencesState(
     val talkToBlossomAlphaEnabled: Boolean = false,
     val freeMovementAlphaEnabled: Boolean = false,
     val poseByDraggingEnabled: Boolean = true,
+    val naturalMovementEnabled: Boolean = false,
     val talkToBlossomVoiceEnabled: Boolean = true,
     val talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI
 )
@@ -43,6 +44,7 @@ class PreferencesRepository(private val context: Context) {
         val TALK_TO_BLOSSOM_ALPHA_ENABLED = booleanPreferencesKey("talk_to_blossom_alpha_enabled")
         val FREE_MOVEMENT_ALPHA_ENABLED = booleanPreferencesKey("free_movement_alpha_enabled")
         val POSE_BY_DRAGGING_ENABLED = booleanPreferencesKey("pose_by_dragging_enabled")
+        val NATURAL_MOVEMENT_ENABLED = booleanPreferencesKey("natural_movement_enabled")
         val TALK_TO_BLOSSOM_VOICE_ENABLED = booleanPreferencesKey("talk_to_blossom_voice_enabled")
         val TALK_LLM_PROVIDER = stringPreferencesKey("talk_to_blossom_llm_provider")
     }
@@ -73,6 +75,7 @@ class PreferencesRepository(private val context: Context) {
             talkToBlossomAlphaEnabled = talkToBlossomAlphaEnabled,
             freeMovementAlphaEnabled = freeMovementAlphaEnabled,
             poseByDraggingEnabled = poseByDraggingEnabled,
+            naturalMovementEnabled = prefs[Keys.NATURAL_MOVEMENT_ENABLED] ?: false,
             talkToBlossomVoiceEnabled = talkToBlossomVoiceEnabled,
             talkLlmProvider = talkLlmProvider
         )
@@ -135,6 +138,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setPoseByDraggingEnabled(enabled: Boolean) {
         context.bloomDataStore.edit { prefs ->
             prefs[Keys.POSE_BY_DRAGGING_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setNaturalMovementEnabled(enabled: Boolean) {
+        context.bloomDataStore.edit { prefs ->
+            prefs[Keys.NATURAL_MOVEMENT_ENABLED] = enabled
         }
     }
 

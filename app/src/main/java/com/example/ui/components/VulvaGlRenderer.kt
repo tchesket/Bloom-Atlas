@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -194,6 +195,13 @@ class VulvaGlTextureView(
 
     @Volatile
     var peakBreathActive: Boolean = false
+
+    /** Settings "Natural movement" ([NaturalMotion]); while [naturalMovementCalm] it adds nothing new. */
+    @Volatile
+    var naturalMovement: Boolean = false
+
+    @Volatile
+    var naturalMovementCalm: Boolean = false
 
     @Volatile
     var postPeakSighToken: Int = 0
@@ -406,6 +414,9 @@ class VulvaGlTextureView(
     var arousalTricklePhase: Float = 0f
     private var smoothedStimulus = 0f
     private var lastBreathTimeNs = 0L
+    // Her answers to a movement (GL thread only)
+    private val naturalMotion = NaturalMotion()
+    private var naturalMotionLastNs = 0L
     // Subtle secondary hair motion spring driven by head rotation velocity & tilt gravity (GL thread only)
     private var hairSpringLastNs = 0L
     private var hairSpringInit = false
@@ -883,10 +894,19 @@ class VulvaGlTextureView(
         val rawDeform = deformationState
         val legsMode = showExperimentalLegs
         var hairSpringSettling = false
+        val natural = naturalMovement && legsMode
+        val movedDeform = if (natural) {
+            val dt = (frameStartNs - naturalMotionLastNs) * 1e-9f
+            naturalMotionLastNs = frameStartNs
+            naturalMotion.step(rawDeform, dt, calm = naturalMovementCalm)
+        } else {
+            naturalMotion.reset()
+            rawDeform
+        }
         val effectiveDeform = if (legsMode) {
-            val hTurn = rawDeform.headTurn
-            val hPitch = rawDeform.headPitch
-            val hRoll = rawDeform.headRollOffset
+            val hTurn = movedDeform.headTurn
+            val hPitch = movedDeform.headPitch
+            val hRoll = movedDeform.headRollOffset
             if (!hairSpringInit) {
                 hairSpringInit = true
                 hairSpringLastNs = frameStartNs
@@ -933,9 +953,9 @@ class VulvaGlTextureView(
             val finalSwayX = (rawDeform.hairSwayX + hairSwayPosX).coerceIn(-0.40f, 0.40f)
             val finalSwayY = (rawDeform.hairSwayY + hairSwayPosY).coerceIn(-0.40f, 0.40f)
             if (abs(finalSwayX - rawDeform.hairSwayX) > 1e-4f || abs(finalSwayY - rawDeform.hairSwayY) > 1e-4f) {
-                rawDeform.copy(hairSwayX = finalSwayX, hairSwayY = finalSwayY)
+                movedDeform.copy(hairSwayX = finalSwayX, hairSwayY = finalSwayY)
             } else {
-                rawDeform
+                movedDeform
             }
         } else {
             rawDeform
@@ -2528,17 +2548,20 @@ class VulvaGlTextureView(
 
         // Schedule smooth display-refresh-paced ticks on fast hardware GPUs while gracefully backing
         // off on slower/software GPUs so HWUI compositor fences never starve or time out.
-        val headRegionVisible = hairSpringSettling && legsMode &&
+        val answering = hairSpringSettling || naturalMotion.settling
+        val headRegionVisible = (answering || natural) && legsMode &&
             isAabbVisible(-1.25f, 1.25f, 4.95f, 7.20f, -0.75f, 1.35f, margin = 0.20f)
         val breathingRegionVisible = legsMode && isAabbVisible(-1.50f, 1.50f, 1.08f, 4.86f, -0.50f, 1.25f, margin = 0.10f)
-        if ((breathingRegionVisible || headRegionVisible) && isGlReady && isHostVisible && !isHostPaused &&
+        if ((breathingRegionVisible || headRegionVisible || naturalMotion.settling) && isGlReady && isHostVisible && !isHostPaused &&
             session.generation == renderGeneration && !session.teardownPosted && !session.breathTickerScheduled
         ) {
             val targetPeriodMs = displayRefreshPeriodMs()
             val nextDelayMs = when {
+                // Only her slow sway to show: no more frames than it changes in.
+                !breathingRegionVisible && !answering -> max((NaturalMotion.HEAD_SWAY_EVERY * 1000f).toLong(), frameMs * 2L)
                 frameMs <= targetPeriodMs -> (targetPeriodMs - frameMs).coerceAtLeast(1L)
                 frameMs <= 36L -> 4L
-                headRegionVisible -> frameMs.coerceIn(24L, 120L)
+                headRegionVisible && answering -> frameMs.coerceIn(24L, 120L)
                 else -> (frameMs * 2L).coerceIn(66L, 350L)
             }
             session.breathTickerScheduled = true
