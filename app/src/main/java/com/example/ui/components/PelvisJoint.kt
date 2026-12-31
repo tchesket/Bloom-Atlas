@@ -120,6 +120,20 @@ internal object PelvisJoint {
         return floatArrayOf(x, PIVOT_Y + c * dy - s * dz, tz)
     }
 
+    /**
+     * [onBack] without the mattress: where a point drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis
+     * has turned, nothing held at the table top. A free pose has no mattress: this is its straight-hip end ([freePose]).
+     */
+    fun turned(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
+        val a = angle(bx, by, bz, y, z)
+        if (a <= 0f) return floatArrayOf(x, y, z)
+        val c = cos(a)
+        val s = sin(a)
+        val dy = y - PIVOT_Y
+        val dz = z - PIVOT_Z
+        return floatArrayOf(x, PIVOT_Y + c * dy - s * dz, PIVOT_Z + s * dy + c * dz)
+    }
+
     // On all fours. The approved all-fours pelvis and legs stay exactly as they are; only her trunk changes.
 
     /** How far her spine bends along its length on all fours, in all: -30 degrees, from her chest down to her waist. */
@@ -190,17 +204,22 @@ internal object PelvisJoint {
     }
 
     /**
-     * Free pose ([FreeLegPose]): one blend for the whole body, by [u] (her [FreeLegPose.blend]), between where a point
-     * is drawn at (x, y, z) and her trunk on all fours ([allFoursTrunk], both spreads 0) from that point resting at
-     * ([bx], [by], [bz]). The vertex shader mirrors this.
+     * Free pose ([FreeLegPose]): one blend for the whole body, by [u] (her [FreeLegPose.blend]), between her pelvis
+     * turned as the joint turns it on her back ([turned]: no mattress) and her trunk on all fours ([allFoursTrunk], both
+     * spreads 0), each from the point drawn at (x, y, z), resting at ([bx], [by], [bz]), so nothing is turned twice. With
+     * her hips fairly straight her pelvis keeps the joint's turn: the vulva stays under her, not at the front of her
+     * body. The vertex shader mirrors this.
      */
     fun freePose(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float, u: Float): FloatArray {
+        val a = turned(x, y, z, bx, by, bz)
         val b = allFoursTrunk(x, y, z, bx, by, bz, 0f, 0f)
         // Not below her knees (rest y -2.9 to -2.2): the trunk shape picks skin by where it is drawn, so with a knee
         // bent it would take her shins and feet too.
         val t = ((by + 2.9f) / 0.7f).coerceIn(0f, 1f)
         val w = u * (t * t * (3f - 2f * t))
-        return floatArrayOf(x + w * (b[0] - x), y + w * (b[1] - y), z + w * (b[2] - z))
+        // As the shader's mix: each end exactly at w 0 and 1.
+        val k = 1f - w
+        return floatArrayOf(k * a[0] + w * b[0], k * a[1] + w * b[1], k * a[2] + w * b[2])
     }
 
     /**

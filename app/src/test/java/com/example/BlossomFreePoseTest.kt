@@ -120,8 +120,12 @@ class BlossomFreePoseTest {
         assertEquals(1f, p.lift(+1f), 1e-6f)
         assertEquals(0f, FreeLegPose(30f, 30f, 7f, 69f).blend, 0f)
         assertEquals(1f, FreeLegPose(82f, 82f, 7f, 69f).blend, 0f)
-        // The mix of where the point is drawn and her trunk on all fours, from one point and rest point.
-        val a = floatArrayOf(0.3f, -0.4f, -0.2f)
+        // The mix of the point turned as the pelvis joint turns it on her back and her trunk on all fours (from the
+        // point as drawn, so nothing is turned twice), from one point and rest point.
+        val turn = PelvisJoint.angle(0.3f, -0.4f, -0.2f)
+        val ty = -0.4f - PelvisJoint.PIVOT_Y; val tz = -0.2f - PelvisJoint.PIVOT_Z
+        val a = floatArrayOf(0.3f, PelvisJoint.PIVOT_Y + kotlin.math.cos(turn) * ty - kotlin.math.sin(turn) * tz,
+            PelvisJoint.PIVOT_Z + kotlin.math.sin(turn) * ty + kotlin.math.cos(turn) * tz)
         val b = PelvisJoint.allFoursTrunk(0.3f, -0.4f, -0.2f, 0.3f, -0.4f, -0.2f)
         val m = PelvisJoint.freePose(0.3f, -0.4f, -0.2f, 0.3f, -0.4f, -0.2f, 0.25f)
         for (k in 0..2) assertEquals(a[k] + 0.25f * (b[k] - a[k]), m[k], 1e-6f)

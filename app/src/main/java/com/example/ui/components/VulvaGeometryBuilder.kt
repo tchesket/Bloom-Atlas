@@ -5873,13 +5873,15 @@ class VulvaAnatomySceneMesh(
         val freeCanal = FreeLegPose.of(s)
         speculumFrame = if (spec || toy != BlossomCanalToyBuilder.NONE) {
             if (freeCanal != null) {
-                // Free pose: the canal's mouth and axis mixed, as the shader mixes the canal, between its unturned
-                // mount and its all-fours one ([PelvisJoint.freePose]).
+                // Free pose: the canal's mouth and axis mixed, as the shader mixes the canal, between its mount turned
+                // rigidly with her pelvis by the joint's whole angle ([PelvisJoint.turnY]) and its all-fours one
+                // ([PelvisJoint.freePose]).
                 val u = freeCanal.blend
                 val my = AllFoursPelvis.mountY(cy, z0); val mz = AllFoursPelvis.mountZ(cy, z0)
-                val oy = cy; val oz = z0
-                var ay = dy + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Y - dy)
-                var az = dz + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Z - dz)
+                val oy = PelvisJoint.turnY(cy, z0); val oz = PelvisJoint.turnZ(cy, z0)
+                val ty = PelvisJoint.turnDirY(dy, dz); val tz = PelvisJoint.turnDirZ(dy, dz)
+                var ay = ty + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Y - ty)
+                var az = tz + u * (BlossomBodyBuilder.ALL_FOURS_FWD_Z - tz)
                 val al = sqrt(ay * ay + az * az).coerceAtLeast(1e-5f)
                 ay /= al; az /= al
                 BlossomSpeculumBuilder.SpeculumFrame(cx, oy + u * (my - oy), oz + u * (mz - oz), ay, az,

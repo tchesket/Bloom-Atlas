@@ -181,11 +181,20 @@ class BlossomSkinDetailShaderTest {
     @Test
     fun inAFreePoseHerBodyIsOneBlendOfTheTwoShapes() {
         val vs = VulvaGlTextureView.VERTEX_SHADER
-        // PelvisJoint.freePose: where the point is drawn and her trunk on all fours, from the same point, mixed by
-        // uFreePose (off: -1), the normals the same way; no turn on her back, so the shading tilt blends from 0.
+        // PelvisJoint.freePose: her pelvis turned as the joint turns it on her back, without the mattress
+        // (PelvisJoint.turned), and her trunk on all fours, each from the point as drawn, mixed by uFreePose (off: -1);
+        // the normals and the shading tilt the same way, the tilt from the joint's turn.
         assertTrue(vs.contains("uniform float uFreePose;"))
         assertTrue(vs.contains("if (uFreePose >= 0.0) {"))
-        assertTrue(vs.contains("vTiltA *= freeW;"))
+        assertTrue(vs.contains("if (uJoint.w > 0.5 && freeW < 1.0) turnJoint(pb, nb, false);"))
+        assertTrue(vs.contains("vTiltA = mix(vTiltA, freeTilt, freeW);"))
+        // Its tilt is the skin's local turn, as the all-fours end's (the whole angle over her pelvis).
+        assertTrue(vs.contains("if (!mattress) vTiltA = atan(pz.z - py.w, py.z + pz.w);"))
+        assertTrue(vs.contains("if (mattress && pz.x < floorZ) pz = onTable ? afValue(-1.14) : vec4(floorZ, 0.0, 0.0, 1.0);"))
+        assertTrue(vs.contains("void turnPelvisJoint(inout vec3 p, inout vec3 n) {\n                turnJoint(p, n, true);"))
+        // The all-fours end is taken from the point as drawn, before the turn: the turn comes after it.
+        assertTrue(vs.indexOf("if (uJoint.w > 0.5 && freeW < 1.0) turnJoint(pb, nb, false);") >
+            vs.indexOf("if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);\n                        else alignPelvis(pos, nrm);"))
         // Not below her knees: the blend fades out from rest y -2.2 to -2.9 (PelvisJoint.freePose).
         assertTrue(vs.contains("float freeW = uFreePose * smoothstep(-2.9, -2.2, freeRestY);"))
         assertTrue(vs.contains("if (uAfWarp.w < 1.5) trunkBlend(pos, nrm);\n                        else alignPelvis(pos, nrm);"))
