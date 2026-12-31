@@ -2053,6 +2053,32 @@ fun InteractiveVulva3DCanvas(
         }
     }
 
+    // Experimental: her buttocks lag behind her legs as they move, then settle ([LegJiggle]).
+    LaunchedEffect(sessionState) {
+        val settle = spring<Float>(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium)
+        val kick = FloatArray(4)
+        var was: LegJiggle.Legs? = null
+        androidx.compose.runtime.snapshotFlow {
+            val raised = !allFoursMode
+            LegJiggle.Legs(
+                if (raised) sessionState.leftLegRaise else 0f, if (raised) sessionState.rightLegRaise else 0f,
+                leftLegExtend.value, rightLegExtend.value, frogLegs.value, leftLegSpread.value, rightLegSpread.value
+            )
+        }.collect { now ->
+            val prev = was
+            was = now
+            if (prev == null || allFoursMode) return@collect
+            LegJiggle.kick(prev, now, kick)
+            for ((glute, k) in listOf(leftGluteX to kick[0], leftGluteY to kick[1], rightGluteX to kick[2], rightGluteY to kick[3])) {
+                if (k == 0f) continue
+                launch {
+                    glute.snapTo((glute.value + k).coerceIn(-LegJiggle.MAX, LegJiggle.MAX))
+                    glute.animateTo(0f, settle)
+                }
+            }
+        }
+    }
+
     // A ready-made pose takes over from a dragged arm, whoever asks for it.
     LaunchedEffect(leftArmPose) { if (leftArmPose != BlossomArmPose.REST) releaseBackArm(true) }
     LaunchedEffect(rightArmPose) { if (rightArmPose != BlossomArmPose.REST) releaseBackArm(false) }
