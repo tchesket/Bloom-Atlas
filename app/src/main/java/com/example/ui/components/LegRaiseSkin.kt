@@ -1,64 +1,43 @@
 package com.example.ui.components
 
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
  * The skin of a leg raised off the bed ([LegRaise]). The leg is skinned as it lies on the bed (every correction as it
- * is with the leg down), then this turns the result up about the hip by the raise times a share of it per point:
+ * is with the leg down), then this turns the result up about the hip by the raise times each point's share of it,
+ * solved once over her skin as it rests ([LegRaiseShare]): 0 in her protected core and off that leg, 1 on its shin,
+ * foot and outer thigh, and as smooth as it can be in between, so the turn starts gently at the edge of her core.
  *
- *  - the knee, shin and foot, and the thigh beyond its middle, go all the way;
- *  - at the front the share is about what it always was ([BlossomSdfBodyBuilder.evaluateV64RefinedHipWeight]);
- *  - at the back it spreads from the top of her buttock to the middle of her thigh, so the turn is shared out over
- *    the whole buttock instead of a narrow band below it, and fades gently toward her midline (the cleft stays);
- *  - her protected core ([BlossomSdfBodyBuilder.evaluateV64RefinedCoreSignedDist] <= 0) does not move.
- *
- * Which skin is the back is read from where it lies round the thigh as posed on the bed (frog legs turn the inside of
- * the thigh up), so it follows the pose. Skin turned only part of the way at the back is pulled toward the straight
- * line between where it lay and where it would be turned all the way, so it does not sweep out on the wide arc the
- * hip keeps it on; less so far past 90 degrees, where that line passes close to the hip. Where the share changes, the
- * normals are taken from the turned skin. With no leg raised nothing here runs, and every point stays as it was.
+ * Skin turned only part of the way at the back is pulled part of the way toward the straight line between where it lay
+ * and where it would be turned all the way, so it does not sweep out on the wide arc the hip keeps it on; less so far
+ * past 90 degrees, where that line passes close to the hip. The patch over her groin reads the same share as the skin
+ * beside it. Where the share changes, the normals are taken from the turned skin. With her pelvis's joint on, the leg
+ * is turned up from where the joint draws it. With no leg raised nothing here runs, and every point stays as it was.
  */
 internal object LegRaiseSkin {
-    /** Along the thigh at rest (0 at the hip, 1 at the knee): where the back starts to turn, and where it turns fully. */
-    internal var BACK_FROM = -0.05f
-    internal var BACK_TO = 0.60f
-    /** How far round to the back of the thigh a point lies (-1..1, from its axis) to count as back, from none to fully. */
-    internal var BACK_FACING_NONE = -0.60f
-    internal var BACK_FACING_FULL = 0.70f
-    /** The same for how strongly it is pulled onto the straight line: from none to fully, more gradually round the thigh. */
-    internal var PULL_FACING_NONE = -0.30f
-    internal var PULL_FACING_FULL = 0.90f
-    /** Across her (|x|): the back turns none at her midline, fully from here out. */
-    internal var MIDLINE_NONE = 0f
-    internal var MIDLINE_FULL = 1.3f
-    /** Past the protected core: the back turns none at its edge, fully this far out. */
-    internal var CORE_FADE = 0.60f
-    /** How strongly part-turned back skin is pulled onto the straight line (up to [PULL_HOLD_TO] degrees). */
-    internal var PULL = 1f
+    /** How strongly part-turned skin at the back is pulled onto the straight line (up to [PULL_HOLD_TO] degrees). */
+    internal var PULL = 0.6f
+    /** How far round the thigh toward the bed ([LegRaiseShare.face]) skin is pulled not at all, and fully. */
+    internal var PULL_FACE_NONE = -0.1f
+    internal var PULL_FACE_FULL = 0.5f
     internal var PULL_HOLD_TO = 90f
+    /** Below this a solved share is none. */
+    internal var SHARE_NONE = 1e-3f
     internal var PULL_GONE_AT = 170f
 
-    /**
-     * What of each point's share depends only on where it rests: the front's share, the back's, and whether it goes
-     * all the way (the lower leg). Also which of the body's triangles may change shape.
-     */
-    private class Rest(
-        val key: List<Any>,
-        val front: FloatArray,
-        val back: FloatArray,
-        val whole: BooleanArray,
-        val bandTris: IntArray,
-        val bandVerts: IntArray
-    )
+    /** By leg-skin point: its share and its pull; and which of the body's triangles change shape. */
+    private class Rest(val key: List<Any>, val share: FloatArray, val pull: FloatArray, val bandTris: IntArray, val bandVerts: IntArray)
+
+    /** By patch point: its share and its pull. */
+    private class PatchRest(val key: List<Any>, val share: FloatArray, val pull: FloatArray)
 
     private var bodyRest: Pair<BlossomSdfBodyBuilder.LegSkinCache, Rest>? = null
-    private var patchRest: Pair<BlossomSdfBodyBuilder.BlossomVulvaPatchCache, Rest>? = null
+    private var patchRest: Pair<BlossomSdfBodyBuilder.BlossomVulvaPatchCache, PatchRest>? = null
     private var trisOf: Pair<DynamicGlMesh, IntArray>? = null
 
-    /** Drops what was worked out so far (after the settings above change). */
+    /** Drops what was worked out so far (after the settings change). */
     internal fun forget() { bodyRest = null; patchRest = null }
 
     private fun smooth(a: Float, b: Float, x: Float): Float {
@@ -66,87 +45,113 @@ internal object LegRaiseSkin {
         return t * t * (3f - 2f * t)
     }
 
-    private fun settings(): List<Float> = listOf(BACK_FROM, BACK_TO, MIDLINE_NONE, MIDLINE_FULL, CORE_FADE)
-
-    /**
-     * For a point resting at ([x], [y], [z]): the front's share (out[0]) and the back's (out[1]); [hip] and [knee] are
-     * its leg's at rest. False in her protected core, which does not move.
-     */
-    internal fun restShares(x: Float, y: Float, z: Float, hip: BlossomArmIkRig.Vec3, knee: BlossomArmIkRig.Vec3, out: FloatArray): Boolean {
-        out[0] = 0f; out[1] = 0f
-        val ax = abs(x)
-        val core = BlossomSdfBodyBuilder.evaluateV64RefinedCoreSignedDist(ax, y, z)
-        if (core <= 0f) return false
-        out[0] = BlossomSdfBodyBuilder.evaluateV64RefinedHipWeight(x, y, z)
-        // Mirrored onto her right: along the leg from the hip to the knee.
-        val hx = abs(hip.x); val kx = abs(knee.x)
-        val dx = kx - hx; val dy = knee.y - hip.y; val dz = knee.z - hip.z
-        val len = sqrt(dx * dx + dy * dy + dz * dz)
-        val t = ((ax - hx) * dx + (y - hip.y) * dy + (z - hip.z) * dz) / (len * len)
-        out[1] = smooth(BACK_FROM, BACK_TO, t) * smooth(MIDLINE_NONE, MIDLINE_FULL, ax) * smooth(0f, CORE_FADE, core)
-        return true
-    }
-
-    /** How far round to the back (toward the bed, -1..1) of [leg]'s posed thigh the point ([x], [y], [z]) lies. */
-    private fun facing(x: Float, y: Float, z: Float, leg: BlossomLegIkRig.SideLegIkSolution): Float {
-        val h = leg.hip; val k = leg.knee
-        var ux = k.x - h.x; var uy = k.y - h.y; var uz = k.z - h.z
-        val ul = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-5f)
-        ux /= ul; uy /= ul; uz /= ul
-        // Straight down off the thigh, square to its length.
-        var px = uz * ux; var py = uz * uy; var pz = -1f + uz * uz
-        val pl = sqrt(px * px + py * py + pz * pz).coerceAtLeast(1e-5f)
-        px /= pl; py /= pl; pz /= pl
-        val along = (x - h.x) * ux + (y - h.y) * uy + (z - h.z) * uz
-        var rx = x - (h.x + ux * along); var ry = y - (h.y + uy * along); var rz = z - (h.z + uz * along)
-        val rl = sqrt(rx * rx + ry * ry + rz * rz).coerceAtLeast(1e-4f)
-        rx /= rl; ry /= rl; rz /= rl
-        return rx * px + ry * py + rz * pz
-    }
-
     private fun legOf(legs: BlossomLegIkRig.LegPairIkSolution, side: Float) = if (side < 0f) legs.left else legs.right
 
-    /** [legs]' rest hips and knees: what the rest shares were worked out for. */
+    /** [legs]' rest hips and knees and the settings: what the shares were solved for. */
     private fun restKey(legs: BlossomLegIkRig.LegPairIkSolution): List<Any> =
-        listOf(legs.left.restFemur.origin, legs.left.restShin.origin, legs.right.restFemur.origin, legs.right.restShin.origin, settings())
+        listOf(legs.left.restFemur.origin, legs.left.restShin.origin, legs.right.restFemur.origin, legs.right.restShin.origin,
+            LegRaiseShare.settings(), PULL_FACE_NONE, PULL_FACE_FULL)
 
-    private fun bodyRestFor(cache: BlossomSdfBodyBuilder.LegSkinCache, legs: BlossomLegIkRig.LegPairIkSolution, body: DynamicGlMesh): Rest {
-        val key = restKey(legs)
+    /** Where each of the body's points rests: from its bind data ([bind], 4 floats a point) or, without it, as it is now. */
+    private fun restPoints(body: DynamicGlMesh, bind: FloatArray?): FloatArray {
+        val n = body.vertexCount
+        if (bind == null || bind.size < 4 * n) return FloatArray(3 * n) { body.vertexData[it / 3 * DynamicGlMesh.FLOATS_PER_VERTEX + it % 3] }
+        return FloatArray(3 * n) { i ->
+            val v = i / 3
+            when (i % 3) {
+                0 -> bind[4 * v] * BlossomSdfBodyBuilder.PATCH_RX
+                1 -> bind[4 * v + 1] * BlossomSdfBodyBuilder.PATCH_RY + BlossomSdfBodyBuilder.PATCH_CENTER_Y
+                else -> bind[4 * v + 2]
+            }
+        }
+    }
+
+    private fun pullFor(x: Float, y: Float, z: Float, leg: BlossomLegIkRig.SideLegIkSolution): Float =
+        PULL * smooth(PULL_FACE_NONE, PULL_FACE_FULL, LegRaiseShare.face(x, y, z, leg.restFemur.origin, leg.restShin.origin))
+
+    private fun bodyRestFor(cache: BlossomSdfBodyBuilder.LegSkinCache, legs: BlossomLegIkRig.LegPairIkSolution, body: DynamicGlMesh, bind: FloatArray?): Rest {
+        val key = restKey(legs) + listOf<Any>(bind?.let { System.identityHashCode(it) } ?: 0)
         bodyRest?.let { (c, r) -> if (c === cache && r.key == key) return r }
+        val restP = restPoints(body, bind)
+        val idx = triangles(body)
+        // A share too small to see is none: the skin at the edge of her core, and the patch sewn to it, stay exactly.
+        val share = LegRaiseShare.solve(idx, restP, body.vertexCount, cache, legs).also { w ->
+            for (k in w.indices) w[k] = if (w[k] >= 1f) 1f else ((w[k] - SHARE_NONE) / (1f - SHARE_NONE)).coerceAtLeast(0f)
+        }
         val n = cache.bodyVertIndices.size
-        val front = FloatArray(n); val back = FloatArray(n); val whole = BooleanArray(n)
-        val out = FloatArray(2)
-        val base = cache.bodyBasePosNorm
+        val pull = FloatArray(n)
         val inBand = BooleanArray(body.vertexCount)
         for (k in 0 until n) {
-            if ((cache.bodyIkShinW.getOrNull(k) ?: 0f) > 0f || (cache.bodyIkFootW.getOrNull(k) ?: 0f) > 0f) {
-                whole[k] = true
-                continue
-            }
-            val leg = legOf(legs, cache.bodySides[k])
-            if (!restShares(base[6 * k], base[6 * k + 1], base[6 * k + 2], leg.restFemur.origin, leg.restShin.origin, out)) continue
-            front[k] = out[0]; back[k] = out[1]
-            if (maxOf(out[0], out[1]) > 0f && minOf(out[0], out[1]) < 1f) inBand[cache.bodyVertIndices[k]] = true
+            val v = cache.bodyVertIndices[k]
+            pull[k] = pullFor(restP[3 * v], restP[3 * v + 1], restP[3 * v + 2], legOf(legs, cache.bodySides[k]))
+            if (share[k] > 0f && share[k] < 1f) inBand[v] = true
         }
-        val idx = triangles(body)
         val tris = ArrayList<Int>()
         for (f in 0 until idx.size / 3) if (inBand[idx[3 * f]] || inBand[idx[3 * f + 1]] || inBand[idx[3 * f + 2]]) tris.add(f)
-        val r = Rest(key, front, back, whole, IntArray(tris.size) { tris[it] }, (0 until body.vertexCount).filter { inBand[it] }.toIntArray())
+        val r = Rest(key, share, pull, IntArray(tris.size) { tris[it] }, (0 until body.vertexCount).filter { inBand[it] }.toIntArray())
         bodyRest = cache to r
+        // The patch reads the shares anew.
+        patchRest = null
+        patchPoints = restP
         return r
     }
 
-    private fun patchRestFor(cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache, legs: BlossomLegIkRig.LegPairIkSolution): Rest {
-        val key = restKey(legs)
+    /** The body's rest points the shares were last solved on (for the patch to read them). */
+    private var patchPoints: FloatArray? = null
+
+    /** How far the last turn moved each of the body's points. */
+    private var lastMoved: Pair<DynamicGlMesh, FloatArray>? = null
+
+    /**
+     * Each patch point reads the share of the leg-skin point resting nearest it on the same side (the patch lies over that
+     * skin, and a different share would open the seam between them).
+     */
+    private fun patchRestFor(cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache, skin: BlossomSdfBodyBuilder.LegSkinCache, legs: BlossomLegIkRig.LegPairIkSolution): PatchRest? {
+        val body = bodyRest?.takeIf { it.first === skin }?.second ?: return null
+        val restP = patchPoints ?: return null
+        val key = body.key
         patchRest?.let { (c, r) -> if (c === cache && r.key == key) return r }
-        val front = FloatArray(cache.count); val back = FloatArray(cache.count)
-        val out = FloatArray(2)
-        for (i in 0 until cache.count) {
-            val leg = legOf(legs, cache.baseX[i])
-            if (!restShares(cache.baseX[i], cache.baseY[i], cache.baseZ[i], leg.restFemur.origin, leg.restShin.origin, out)) continue
-            front[i] = out[0]; back[i] = out[1]
+        // The leg skin in cells of 0.1, to find the nearest point quickly.
+        val cell = 0.1f
+        val grid = HashMap<Long, MutableList<Int>>()
+        fun cellKey(x: Float, y: Float, z: Float): Long =
+            (((x / cell).toInt() + 4096).toLong() shl 26) or (((y / cell).toInt() + 4096).toLong() shl 13) or ((z / cell).toInt() + 4096).toLong()
+        for (k in skin.bodyVertIndices.indices) {
+            val v = skin.bodyVertIndices[k]
+            grid.getOrPut(cellKey(restP[3 * v], restP[3 * v + 1], restP[3 * v + 2])) { ArrayList() }.add(k)
         }
-        val r = Rest(key, front, back, BooleanArray(cache.count), IntArray(0), IntArray(0))
+        // The share of each of the body's points (none off her legs).
+        val byPoint = FloatArray(restP.size / 3)
+        val sideOf = FloatArray(restP.size / 3)
+        for (k in skin.bodyVertIndices.indices) { byPoint[skin.bodyVertIndices[k]] = body.share[k]; sideOf[skin.bodyVertIndices[k]] = skin.bodySides[k] }
+        // A point's share of this side's leg: none if it is on the other side.
+        fun of(v: Int, x: Float) = if ((sideOf[v] < 0f) == (x < 0f)) byPoint[v] else 0f
+        val share = FloatArray(cache.count); val pull = FloatArray(cache.count)
+        for (i in 0 until cache.count) {
+            val x = cache.baseX[i]; val y = cache.baseY[i]; val z = cache.baseZ[i]
+            if (BlossomSdfBodyBuilder.evaluateV64RefinedCoreSignedDist(kotlin.math.abs(x), y, z) <= 0f) continue
+            pull[i] = pullFor(x, y, z, legOf(legs, x))
+            // Sewn to a triangle of her skin: that triangle's share, as the skin there turns.
+            if (cache.hasSeamMatch[i]) {
+                share[i] = cache.seamBaryA[i] * of(cache.seamTriA[i], x) + cache.seamBaryB[i] * of(cache.seamTriB[i], x) +
+                    cache.seamBaryC[i] * of(cache.seamTriC[i], x)
+                continue
+            }
+            var best = -1; var bestD = Float.MAX_VALUE
+            val cx = (x / cell).toInt(); val cy = (y / cell).toInt(); val cz = (z / cell).toInt()
+            for (dx in -6..6) for (dy in -6..6) for (dz in -6..6) {
+                val list = grid[((cx + dx + 4096).toLong() shl 26) or ((cy + dy + 4096).toLong() shl 13) or (cz + dz + 4096).toLong()] ?: continue
+                for (k in list) {
+                    if ((skin.bodySides[k] < 0f) != (x < 0f)) continue
+                    val v = skin.bodyVertIndices[k]
+                    val ddx = restP[3 * v] - x; val ddy = restP[3 * v + 1] - y; val ddz = restP[3 * v + 2] - z
+                    val dd = ddx * ddx + ddy * ddy + ddz * ddz
+                    if (dd < bestD) { bestD = dd; best = k }
+                }
+            }
+            if (best >= 0) share[i] = body.share[best]
+        }
+        val r = PatchRest(key, share, pull)
         patchRest = cache to r
         return r
     }
@@ -175,8 +180,8 @@ internal object LegRaiseSkin {
         return t
     }
 
-    /** How strongly part-turned back skin is pulled onto the straight line at [deg] of raise. */
-    private fun pullAt(deg: Float): Float = PULL * (1f - smooth(PULL_HOLD_TO, PULL_GONE_AT, deg))
+    /** How strongly part-turned back skin is pulled onto the straight line at [deg] of raise, as a share of its pull. */
+    private fun pullAt(deg: Float): Float = 1f - smooth(PULL_HOLD_TO, PULL_GONE_AT, deg)
 
     /**
      * Turns point and normal at [o] in [d] (stride [DynamicGlMesh.FLOATS_PER_VERTEX]) up about [hip] by [deg] times
@@ -217,16 +222,10 @@ internal object LegRaiseSkin {
         d[o + 5] = qz * tc - qy * ts
     }
 
-    /** The share and pull of a point at [o] in [d], posed on the bed, with rest shares [front] and [back] of [leg]. */
-    private fun shareOf(d: FloatArray, o: Int, front: Float, back: Float, leg: BlossomLegIkRig.SideLegIkSolution, out: FloatArray) {
-        val f = facing(d[o], d[o + 1], d[o + 2], leg)
-        out[0] = (front + (back - front) * smooth(BACK_FACING_NONE, BACK_FACING_FULL, f)).coerceIn(0f, 1f)
-        out[1] = smooth(PULL_FACING_NONE, PULL_FACING_FULL, f)
-    }
-
     /**
      * Turns her raised legs' skin ([legs], as raised: its [BlossomLegIkRig.SideLegIkSolution.raise] per side), skinned as
-     * they lay on the bed, up about their hips; the patch over her groin with it, and her toes and toenails.
+     * they lay on the bed, up about their hips; the patch over her groin with it, and her toes and toenails. [bodyBind]:
+     * the body's bind data, where her skin rests.
      */
     fun turn(
         body: DynamicGlMesh, cache: BlossomSdfBodyBuilder.LegSkinCache, legs: BlossomLegIkRig.LegPairIkSolution,
@@ -234,25 +233,25 @@ internal object LegRaiseSkin {
         toes: DynamicGlMesh?, nails: DynamicGlMesh?, commitNails: Boolean, pelvisJoint: Boolean = false, bodyBind: FloatArray? = null
     ) {
         if (legs.left.raise <= LegRaise.NONE && legs.right.raise <= LegRaise.NONE) return
-        val rest = bodyRestFor(cache, legs, body)
+        val rest = bodyRestFor(cache, legs, body, bodyBind)
         // The joint reads the body where it rests in its bind data (4 floats a vertex, scaled into the patch's frame).
         val bind = if (pelvisJoint && bodyBind != null) jointRest(cache, bodyBind) else null
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val d = body.vertexData
-        val shares = FloatArray(cache.bodyVertIndices.size)
-        val out = FloatArray(2)
+        // How far each of the body's points is moved (for the patch sewn to them to follow exactly).
+        val moved = FloatArray(3 * body.vertexCount)
         for (k in cache.bodyVertIndices.indices) {
             val sol = legOf(legs, cache.bodySides[k])
-            if (sol.raise <= LegRaise.NONE) continue
-            val o = cache.bodyVertIndices[k] * st
-            if (rest.whole[k]) { shares[k] = 1f; turnPoint(d, o, sol.hip, sol.raise, 1f, 0f, bind, 6 * k); continue }
-            if (rest.front[k] <= 0f && rest.back[k] <= 0f) continue
-            shareOf(d, o, rest.front[k], rest.back[k], sol.lying ?: sol, out)
-            shares[k] = out[0]
-            if (out[0] > 0f) turnPoint(d, o, sol.hip, sol.raise, out[0], out[1] * pullAt(sol.raise), bind, 6 * k)
+            if (sol.raise <= LegRaise.NONE || rest.share[k] <= 0f) continue
+            val v = cache.bodyVertIndices[k]
+            val o = v * st
+            val x0 = d[o]; val y0 = d[o + 1]; val z0 = d[o + 2]
+            turnPoint(d, o, sol.hip, sol.raise, rest.share[k], rest.pull[k] * pullAt(sol.raise), bind, 6 * k)
+            moved[3 * v] = d[o] - x0; moved[3 * v + 1] = d[o + 1] - y0; moved[3 * v + 2] = d[o + 2] - z0
         }
-        bandNormals(body, rest, shares, cache, legs)
-        if (patch != null && patchCache != null) turnPatch(patch, patchCache, legs, commit = true, pelvisJoint = pelvisJoint)
+        lastMoved = body to moved
+        bandNormals(body, rest, rest.share, cache, legs, bind)
+        if (patch != null && patchCache != null) turnPatch(patch, patchCache, cache, legs, commit = true, pelvisJoint = pelvisJoint)
         if (toes != null) {
             for (i in 0 until toes.vertexCount) {
                 val sol = legOf(legs, cache.toesSides[i])
@@ -269,65 +268,105 @@ internal object LegRaiseSkin {
         }
     }
 
-    /** The patch over her groin, turned as the skin under it ([turn]). */
+    /** The patch over her groin ([cache]), turned as the leg skin ([skin]) beside it ([turn]). */
     fun turnPatch(
-        patch: DynamicGlMesh, cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache, legs: BlossomLegIkRig.LegPairIkSolution, commit: Boolean,
-        pelvisJoint: Boolean = false
+        patch: DynamicGlMesh, cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache, skin: BlossomSdfBodyBuilder.LegSkinCache,
+        legs: BlossomLegIkRig.LegPairIkSolution, commit: Boolean, pelvisJoint: Boolean = false
     ) {
         if (legs.left.raise <= LegRaise.NONE && legs.right.raise <= LegRaise.NONE) return
-        val rest = patchRestFor(cache, legs)
+        val rest = patchRestFor(cache, skin, legs) ?: return
         // The joint reads the patch where the leg rig's rest snapshot of it lies.
         val bind = if (pelvisJoint && cache.hasPosedRestSnapshot) cache.posedRestPosNorm else null
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
-        val out = FloatArray(2)
+        val skinMoved = lastMoved?.second
+        val pd = patch.vertexData
         var moved = false
         for (i in 0 until minOf(cache.count, patch.vertexCount)) {
             val sol = legOf(legs, cache.baseX[i])
-            if (sol.raise <= LegRaise.NONE || (rest.front[i] <= 0f && rest.back[i] <= 0f)) continue
-            shareOf(patch.vertexData, i * st, rest.front[i], rest.back[i], sol.lying ?: sol, out)
-            if (out[0] <= 0f) continue
-            turnPoint(patch.vertexData, i * st, sol.hip, sol.raise, out[0], out[1] * pullAt(sol.raise), bind, 6 * i)
+            val sewn = cache.hasSeamMatch[i] && skinMoved != null
+            // Sewn points follow their skin even over her core (the skin they are sewn to may turn); the rest by share.
+            if (sol.raise <= LegRaise.NONE || (!sewn && rest.share[i] <= 0f)) continue
+            val o = i * st
+            if (sewn) {
+                // Sewn to a triangle of her skin: moved as that triangle's points were, and its normal turned by its share.
+                val a = 3 * cache.seamTriA[i]; val b = 3 * cache.seamTriB[i]; val c = 3 * cache.seamTriC[i]
+                val wa = cache.seamBaryA[i]; val wb = cache.seamBaryB[i]; val wc = cache.seamBaryC[i]
+                if (skinMoved!![a] == 0f && skinMoved[a + 1] == 0f && skinMoved[a + 2] == 0f && skinMoved[b] == 0f && skinMoved[b + 1] == 0f &&
+                    skinMoved[b + 2] == 0f && skinMoved[c] == 0f && skinMoved[c + 1] == 0f && skinMoved[c + 2] == 0f) continue
+                for (k in 0..2) pd[o + k] += wa * skinMoved[a + k] + wb * skinMoved[b + k] + wc * skinMoved[c + k]
+                val t = sol.raise * rest.share[i] * (Math.PI.toFloat() / 180f)
+                val ct = cos(t); val sn = sin(t)
+                val ny = pd[o + 4]; val nz = pd[o + 5]
+                pd[o + 4] = ny * ct + nz * sn; pd[o + 5] = nz * ct - ny * sn
+            } else {
+                turnPoint(pd, o, sol.hip, sol.raise, rest.share[i], rest.pull[i] * pullAt(sol.raise), bind, 6 * i)
+            }
             moved = true
         }
         if (moved && commit) patch.commitVertices()
     }
 
-    /** Where the share changes the skin's shape, its normals come from the turned skin, blended in toward the band's middle. */
-    private fun bandNormals(body: DynamicGlMesh, rest: Rest, shares: FloatArray, cache: BlossomSdfBodyBuilder.LegSkinCache, legs: BlossomLegIkRig.LegPairIkSolution) {
+    /**
+     * Where the share changes the skin's shape, its normals come from the turned skin, blended in toward the band's middle.
+     * With her pelvis's joint on ([bind]: where it reads the skin resting) they are taken where the joint draws the skin,
+     * and written as the joint will turn them.
+     */
+    private fun bandNormals(
+        body: DynamicGlMesh, rest: Rest, shares: FloatArray, cache: BlossomSdfBodyBuilder.LegSkinCache, legs: BlossomLegIkRig.LegPairIkSolution,
+        bind: FloatArray? = null
+    ) {
         if (rest.bandVerts.isEmpty()) return
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val d = body.vertexData
         val idx = triangles(body)
-        val acc = FloatArray(3 * body.vertexCount)
-        for (f in rest.bandTris) {
-            val a = idx[3 * f] * st; val b = idx[3 * f + 1] * st; val c = idx[3 * f + 2] * st
-            val ux = d[b] - d[a]; val uy = d[b + 1] - d[a + 1]; val uz = d[b + 2] - d[a + 2]
-            val wx = d[c] - d[a]; val wy = d[c + 1] - d[a + 1]; val wz = d[c + 2] - d[a + 2]
-            val nx = uy * wz - uz * wy; val ny = uz * wx - ux * wz; val nz = ux * wy - uy * wx
-            for (v in intArrayOf(idx[3 * f], idx[3 * f + 1], idx[3 * f + 2])) {
-                acc[3 * v] += nx; acc[3 * v + 1] += ny; acc[3 * v + 2] += nz
-            }
-        }
         val kOf = HashMap<Int, Int>(cache.bodyVertIndices.size * 2)
         for (k in cache.bodyVertIndices.indices) kOf[cache.bodyVertIndices[k]] = k
+        // Where each point of the band's triangles is drawn, and by how much the joint turns it there.
+        val drawn = HashMap<Int, FloatArray>()
+        fun at(v: Int): FloatArray = drawn.getOrPut(v) {
+            val o = v * st
+            val k = kOf[v]
+            if (bind == null || k == null || PelvisJoint.reach(bind[6 * k], bind[6 * k + 1], bind[6 * k + 2]) <= 0f) floatArrayOf(d[o], d[o + 1], d[o + 2], 0f)
+            else {
+                val p = PelvisJoint.onBack(d[o], d[o + 1], d[o + 2], bind[6 * k], bind[6 * k + 1], bind[6 * k + 2])
+                floatArrayOf(p[0], p[1], p[2], PelvisJoint.angle(bind[6 * k], bind[6 * k + 1], bind[6 * k + 2], d[o + 1], d[o + 2]))
+            }
+        }
+        val acc = HashMap<Int, FloatArray>()
+        for (f in rest.bandTris) {
+            val a = at(idx[3 * f]); val b = at(idx[3 * f + 1]); val c = at(idx[3 * f + 2])
+            val ux = b[0] - a[0]; val uy = b[1] - a[1]; val uz = b[2] - a[2]
+            val wx = c[0] - a[0]; val wy = c[1] - a[1]; val wz = c[2] - a[2]
+            val nx = uy * wz - uz * wy; val ny = uz * wx - ux * wz; val nz = ux * wy - uy * wx
+            for (v in intArrayOf(idx[3 * f], idx[3 * f + 1], idx[3 * f + 2])) {
+                val g = acc.getOrPut(v) { FloatArray(3) }
+                g[0] += nx; g[1] += ny; g[2] += nz
+            }
+        }
         for (v in rest.bandVerts) {
             val k = kOf[v] ?: continue
             if (legOf(legs, cache.bodySides[k]).raise <= LegRaise.NONE) continue
             val w = shares[k]
             val g = (6f * w * (1f - w)).coerceIn(0f, 1f)
             if (g <= 0f) continue
-            var gx = acc[3 * v]; var gy = acc[3 * v + 1]; var gz = acc[3 * v + 2]
+            val sum = acc[v] ?: continue
+            var gx = sum[0]; var gy = sum[1]; var gz = sum[2]
             val gl = sqrt(gx * gx + gy * gy + gz * gz)
             if (gl < 1e-12f) continue
             gx /= gl; gy /= gl; gz /= gl
             val o = v * st
+            // The skin's own normal as drawn (the joint turns it by a about her side-to-side axis).
+            val a = at(v)[3]
+            val ca = cos(a); val sa = sin(a)
+            val ox = d[o + 3]; val oy = ca * d[o + 4] - sa * d[o + 5]; val oz = sa * d[o + 4] + ca * d[o + 5]
             // Wound either way, the face normals are taken on the side the skin's own normal faces.
-            if (gx * d[o + 3] + gy * d[o + 4] + gz * d[o + 5] < 0f) { gx = -gx; gy = -gy; gz = -gz }
-            var nx = d[o + 3] + g * (gx - d[o + 3]); var ny = d[o + 4] + g * (gy - d[o + 4]); var nz = d[o + 5] + g * (gz - d[o + 5])
+            if (gx * ox + gy * oy + gz * oz < 0f) { gx = -gx; gy = -gy; gz = -gz }
+            var nx = ox + g * (gx - ox); var ny = oy + g * (gy - oy); var nz = oz + g * (gz - oz)
             val nl = sqrt(nx * nx + ny * ny + nz * nz)
             if (nl < 1e-12f) continue
             nx /= nl; ny /= nl; nz /= nl
-            d[o + 3] = nx; d[o + 4] = ny; d[o + 5] = nz
+            // Written back as the joint will turn it.
+            d[o + 3] = nx; d[o + 4] = ca * ny + sa * nz; d[o + 5] = -sa * ny + ca * nz
         }
     }
 }

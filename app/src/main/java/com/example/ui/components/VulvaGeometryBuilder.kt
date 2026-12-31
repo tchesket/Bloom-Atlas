@@ -3012,7 +3012,7 @@ class VulvaAnatomySceneMesh(
                         diagDeformStage = effDiagDeformStage
                     )
                     if (effDiagDeformStage != BlossomLegIkRig.DEFORM_STAGE_REST_SDF) {
-                        LegRaiseSkin.turnPatch(blossomVulvaPatchMesh, blossomVulvaPatchCache, pairSol, commit = false,
+                        LegRaiseSkin.turnPatch(blossomVulvaPatchMesh, blossomVulvaPatchCache, blossomLegSkinCache, pairSol, commit = false,
                             pelvisJoint = OnBackTilt.pelvisJoint(state))
                     }
                     legShadowContact = BlossomLegIkRig.computeLegShadowContact(pairSol, state.leftLegExtend, state.rightLegExtend)
