@@ -40,6 +40,8 @@ internal object LegRaiseSkin {
     internal var PULL = 1f
     internal var PULL_HOLD_TO = 90f
     internal var PULL_GONE_AT = 170f
+    /** Experimental: lay part-turned back skin onto her hip as posed ([LegRaiseHip]). */
+    internal var HIP_SHAPE = false
 
     /**
      * What of each point's share depends only on where it rests: the front's share, the back's, and whether it goes
@@ -182,13 +184,7 @@ internal object LegRaiseSkin {
      * Turns point and normal at [o] in [d] (stride [DynamicGlMesh.FLOATS_PER_VERTEX]) up about [hip] by [deg] times
      * [w], pulled by [pull] toward the straight line to its fully turned place.
      */
-    private fun turnPoint(d: FloatArray, o: Int, hip: BlossomArmIkRig.Vec3, deg: Float, w: Float, pull: Float, rest: FloatArray? = null, r: Int = 0) {
-        // With her pelvis's joint on, what it turns is drawn turned ([PelvisJoint.onBack]), and how far it turns skin
-        // depends on how high the skin is drawn. The leg is turned up from where the joint draws it as it lay, and the
-        // skin is then written where the joint draws it there: what the raise lifts off the bed is not turned again.
-        val joint = rest != null && PelvisJoint.reach(rest[r], rest[r + 1], rest[r + 2]) > 0f
-        val a0 = if (joint) PelvisJoint.angle(rest!![r], rest[r + 1], rest[r + 2], d[o + 1], d[o + 2]) else 0f
-        if (joint) PelvisJoint.onBack(d[o], d[o + 1], d[o + 2], rest!![r], rest[r + 1], rest[r + 2]).let { d[o + 1] = it[1]; d[o + 2] = it[2] }
+    private fun turnPoint(d: FloatArray, o: Int, hip: BlossomArmIkRig.Vec3, deg: Float, w: Float, pull: Float) {
         val y = d[o + 1] - hip.y; val z = d[o + 2] - hip.z
         val a = deg * w * (Math.PI.toFloat() / 180f)
         val c = cos(a); val s = sin(a)
@@ -201,20 +197,30 @@ internal object LegRaiseSkin {
             val lz = hip.z + z + w * (z * fc - y * fs - z)
             ny += pull * (ly - ny); nz += pull * (lz - nz)
         }
-        var turn = a
-        if (joint) {
-            val q = floatArrayOf(d[o], ny, nz)
-            PelvisJoint.offBack(q, ny, nz, rest!![r], rest[r + 1], rest[r + 2])
-            ny = q[1]; nz = q[2]
-            // Both turns are about her side-to-side axis: the normal turns by the raise and the joint as it lay, less
-            // the joint where it is now drawn.
-            turn = a - a0 + PelvisJoint.angle(rest[r], rest[r + 1], rest[r + 2], ny, nz)
-        }
         d[o + 1] = ny; d[o + 2] = nz
-        val tc = cos(turn); val ts = sin(turn)
         val qy = d[o + 4]; val qz = d[o + 5]
-        d[o + 4] = qy * tc + qz * ts
-        d[o + 5] = qz * tc - qy * ts
+        d[o + 4] = qy * c + qz * s
+        d[o + 5] = qz * c - qy * s
+    }
+
+    /**
+     * With her pelvis's joint on, it draws skin turned ([PelvisJoint.onBack]) by as much as the skin is drawn clear of
+     * the bed. Skin the raise lifts would be turned more than as it lay, and more than the skin beside it: it keeps the
+     * turn it had lying down ([a0]), and is written where the joint draws it so (point and normal at [o] in [d]; it
+     * rests at [r] in [rest]).
+     */
+    private fun keepJointTurn(d: FloatArray, o: Int, rest: FloatArray, r: Int, a0: Float) {
+        val c = cos(a0); val s = sin(a0)
+        val dy = d[o + 1] - PelvisJoint.PIVOT_Y; val dz = d[o + 2] - PelvisJoint.PIVOT_Z
+        val q = floatArrayOf(d[o], PelvisJoint.PIVOT_Y + c * dy - s * dz, PelvisJoint.PIVOT_Z + s * dy + c * dz)
+        PelvisJoint.offBack(q, d[o + 1], d[o + 2], rest[r], rest[r + 1], rest[r + 2])
+        d[o + 1] = q[1]; d[o + 2] = q[2]
+        // Both turns are about her side-to-side axis: the normal keeps the turn it had, less the one drawn now.
+        val t = PelvisJoint.angle(rest[r], rest[r + 1], rest[r + 2], q[1], q[2]) - a0
+        val tc = cos(t); val ts = sin(t)
+        val ny = d[o + 4]; val nz = d[o + 5]
+        d[o + 4] = ny * tc + nz * ts
+        d[o + 5] = nz * tc - ny * ts
     }
 
     /** The share and pull of a point at [o] in [d], posed on the bed, with rest shares [front] and [back] of [leg]. */
@@ -239,19 +245,50 @@ internal object LegRaiseSkin {
         val bind = if (pelvisJoint && bodyBind != null) jointRest(cache, bodyBind) else null
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val d = body.vertexData
-        val shares = FloatArray(cache.bodyVertIndices.size)
+        val n = cache.bodyVertIndices.size
+        val shares = FloatArray(n)
+        val pulls = FloatArray(n)
+        val moved = BooleanArray(n)
+        val a0 = if (bind != null) FloatArray(n) else null
         val out = FloatArray(2)
-        for (k in cache.bodyVertIndices.indices) {
+        // 1. Turned up by each point's share, flat (her pelvis's joint comes last).
+        for (k in 0 until n) {
             val sol = legOf(legs, cache.bodySides[k])
             if (sol.raise <= LegRaise.NONE) continue
             val o = cache.bodyVertIndices[k] * st
-            if (rest.whole[k]) { shares[k] = 1f; turnPoint(d, o, sol.hip, sol.raise, 1f, 0f, bind, 6 * k); continue }
-            if (rest.front[k] <= 0f && rest.back[k] <= 0f) continue
-            shareOf(d, o, rest.front[k], rest.back[k], sol.lying ?: sol, out)
-            shares[k] = out[0]
-            if (out[0] > 0f) turnPoint(d, o, sol.hip, sol.raise, out[0], out[1] * pullAt(sol.raise), bind, 6 * k)
+            if (rest.whole[k]) shares[k] = 1f
+            else {
+                if (rest.front[k] <= 0f && rest.back[k] <= 0f) continue
+                shareOf(d, o, rest.front[k], rest.back[k], sol.lying ?: sol, out)
+                shares[k] = out[0]; pulls[k] = out[1]
+                if (out[0] <= 0f) continue
+            }
+            if (a0 != null && PelvisJoint.reach(bind!![6 * k], bind[6 * k + 1], bind[6 * k + 2]) > 0f)
+                a0[k] = PelvisJoint.angle(bind[6 * k], bind[6 * k + 1], bind[6 * k + 2], d[o + 1], d[o + 2])
+            turnPoint(d, o, sol.hip, sol.raise, shares[k], pulls[k] * pullAt(sol.raise))
+            moved[k] = true
+        }
+        // 2. Skin turned only part of the way, at the back, laid onto her hip as posed ([LegRaiseHip]).
+        val laid = FloatArray(n)
+        if (HIP_SHAPE) {
+            val base = cache.bodyBasePosNorm
+            val g = FloatArray(3)
+            for (k in 0 until n) {
+                if (!moved[k] || shares[k] >= 1f) continue
+                val sol = legOf(legs, cache.bodySides[k])
+                val core = BlossomSdfBodyBuilder.evaluateV64RefinedCoreSignedDist(abs(base[6 * k]), base[6 * k + 1], base[6 * k + 2])
+                val w = LegRaiseHip.strength(sol.raise) * pulls[k] * smooth(LegRaiseHip.CORE_KEEP, 2f * LegRaiseHip.CORE_KEEP, core)
+                if (w <= 0f) continue
+                if (LegRaiseHip.lay(d, cache.bodyVertIndices[k] * st, legs, w, g) > 0f) laid[k] = w * LegRaiseHip.AMOUNT
+            }
         }
         bandNormals(body, rest, shares, cache, legs)
+        if (HIP_SHAPE) {
+            val g = FloatArray(3)
+            for (k in 0 until n) if (laid[k] > 0f) LegRaiseHip.layNormal(d, cache.bodyVertIndices[k] * st, legs, laid[k], g)
+        }
+        // 3. Her pelvis's joint: lifted skin keeps the turn it had lying down.
+        if (a0 != null) for (k in 0 until n) if (moved[k] && a0[k] != 0f) keepJointTurn(d, cache.bodyVertIndices[k] * st, bind!!, 6 * k, a0[k])
         if (patch != null && patchCache != null) turnPatch(patch, patchCache, legs, commit = true, pelvisJoint = pelvisJoint)
         if (toes != null) {
             for (i in 0 until toes.vertexCount) {
@@ -286,7 +323,10 @@ internal object LegRaiseSkin {
             if (sol.raise <= LegRaise.NONE || (rest.front[i] <= 0f && rest.back[i] <= 0f)) continue
             shareOf(patch.vertexData, i * st, rest.front[i], rest.back[i], sol.lying ?: sol, out)
             if (out[0] <= 0f) continue
-            turnPoint(patch.vertexData, i * st, sol.hip, sol.raise, out[0], out[1] * pullAt(sol.raise), bind, 6 * i)
+            val a0 = if (bind != null && PelvisJoint.reach(bind[6 * i], bind[6 * i + 1], bind[6 * i + 2]) > 0f)
+                PelvisJoint.angle(bind[6 * i], bind[6 * i + 1], bind[6 * i + 2], patch.vertexData[i * st + 1], patch.vertexData[i * st + 2]) else 0f
+            turnPoint(patch.vertexData, i * st, sol.hip, sol.raise, out[0], out[1] * pullAt(sol.raise))
+            if (a0 != 0f) keepJointTurn(patch.vertexData, i * st, bind!!, 6 * i, a0)
             moved = true
         }
         if (moved && commit) patch.commitVertices()

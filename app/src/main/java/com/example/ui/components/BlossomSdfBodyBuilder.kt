@@ -6418,6 +6418,14 @@ internal object BlossomSdfBodyBuilder {
         return t * t * t * (t * (t * 6f - 15f) + 10f)
     }
 
+    /**
+     * Her upper leg as the body is built at rest (femur, buttock-to-hamstring saddle, adductor root), mirrored by [ax]:
+     * what a raised leg's posed hip reads through the leg's own turn ([LegRaiseHip]).
+     */
+    internal fun evaluateUpperLegSdf(ax: Float, y: Float, z: Float): Float =
+        smin(smin(thighDistance(ax, y, z), glutealBridgeDistance(ax, y, z), 0.36f),
+            sdCapsule(ax, y, z, 0.64f, -1.00f, -0.44f, 1.18f, -1.32f, 0.08f, 0.27f, 0.25f), 0.28f)
+
     private fun glutealBridgeDistance(ax: Float, y: Float, z: Float): Float {
         // Retain the medial root and taper the lateral attachment earlier.
         val outer = smoothStep(0.98f, 1.52f, ax)
