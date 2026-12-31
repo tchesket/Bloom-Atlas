@@ -261,6 +261,7 @@ fun AnatomyScreen(
                 freeMovementAlpha = uiState.freeMovementAlphaEnabled,
                 poseByDragging = uiState.poseByDraggingEnabled,
                 naturalMovement = uiState.naturalMovementEnabled,
+                firmMuscles = uiState.firmMusclesEnabled,
                 talkAlphaEnabled = uiState.talkToBlossomAlphaEnabled,
                 talkVoiceEnabled = uiState.talkToBlossomVoiceEnabled,
                 talkLlmProvider = uiState.talkLlmProvider,

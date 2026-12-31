@@ -79,6 +79,7 @@ fun SettingsScreen(
     onSetFreeMovementAlphaEnabled: (Boolean) -> Unit = {},
     onSetPoseByDraggingEnabled: (Boolean) -> Unit = {},
     onSetNaturalMovementEnabled: (Boolean) -> Unit = {},
+    onSetFirmMusclesEnabled: (Boolean) -> Unit = {},
     onSetTalkLlmProvider: (BlossomLlmProvider) -> Unit = {},
     onSaveOpenAiApiKey: (String) -> Boolean = { false },
     onRemoveOpenAiApiKey: () -> Unit = {},
@@ -382,6 +383,69 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = uiState.naturalMovementEnabled,
+                        onCheckedChange = null,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            role = Role.Switch,
+                            onClick = { onSetFirmMusclesEnabled(!uiState.firmMusclesEnabled) }
+                        )
+                        .testTag("settings_toggle_firm_muscles")
+                        .semantics {
+                            contentDescription = "Muscles that firm Alpha, " +
+                                if (uiState.firmMusclesEnabled) "enabled" else "disabled"
+                        }
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_firm_muscles_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "ALPHA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_firm_muscles_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.firmMusclesEnabled,
                         onCheckedChange = null,
                         modifier = Modifier.padding(top = 2.dp)
                     )

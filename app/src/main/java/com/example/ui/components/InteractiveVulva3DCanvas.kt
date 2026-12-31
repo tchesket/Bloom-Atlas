@@ -1198,6 +1198,7 @@ fun InteractiveVulva3DCanvas(
     freeMovementAlpha: Boolean = false,
     poseByDragging: Boolean = true,
     naturalMovement: Boolean = false,
+    firmMuscles: Boolean = false,
     talkAlphaEnabled: Boolean = false,
     talkVoiceEnabled: Boolean = true,
     talkLlmProvider: com.example.data.ai.BlossomLlmProvider = com.example.data.ai.BlossomLlmProvider.OPENAI,
@@ -7650,6 +7651,7 @@ fun InteractiveVulva3DCanvas(
                     hapticsEngine = hapticsEngine,
                     persistAnimatablesToSession = ::persistAnimatablesToSession,
                     naturalMovement = naturalMovement,
+                    firmMuscles = firmMuscles,
                     armHeld = poseMode::holdsArm,
                     onGlError = { glUnavailable = true },
                     modifier = Modifier.fillMaxSize()
@@ -11699,6 +11701,7 @@ private fun BlossomGlViewportSync(
     hapticsEngine: AnatomyHapticsEngine,
     persistAnimatablesToSession: () -> Unit,
     naturalMovement: Boolean,
+    firmMuscles: Boolean,
     armHeld: (Float) -> Boolean,
     onGlError: () -> Unit,
     modifier: Modifier = Modifier
@@ -12025,6 +12028,7 @@ private fun BlossomGlViewportSync(
             glView.heartRateBpm = heartRateBpm
             glView.peakBreathActive = peakEpisodeActive
             glView.naturalMovement = naturalMovement
+            glView.firmMuscles = firmMuscles
             glView.leftArmHeld = armHeld(-1f)
             glView.rightArmHeld = armHeld(1f)
             glView.naturalMovementCalm = peakEpisodeActive || peakPreEventActive

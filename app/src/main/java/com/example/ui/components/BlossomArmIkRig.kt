@@ -222,6 +222,9 @@ internal object BlossomArmIkRig {
         val wAxilla: FloatArray = FloatArray(bodyVertIndices.size),
         val armpit: ArmpitRelax? = null
     ) {
+        /** Her upper arms' skin round their bones ([MuscleFirming]). */
+        internal val muscles: MuscleFirming.Limb by lazy { MuscleFirming.upperArms(bodyBasePosNorm, bodySides) }
+
         // Share the solved elbows with the linen contact shadow pass.
         @Volatile var lastLeftElbowPos: Vec3 = Vec3(-ELBOW_AX, ELBOW_Y, ELBOW_Z)
         @Volatile var lastRightElbowPos: Vec3 = Vec3(ELBOW_AX, ELBOW_Y, ELBOW_Z)
@@ -2848,7 +2851,8 @@ internal object BlossomArmIkRig {
         rightBackArm: BackArm? = null,
         lying: LyingBend? = null,
         leftHandTrail: HandTrail? = null,
-        rightHandTrail: HandTrail? = null
+        rightHandTrail: HandTrail? = null,
+        firmMuscles: Boolean = false
     ) {
         val leftSol = if (allFoursMode) {
             solveAllFoursSupportArm(-1f, leftArmMicroShift, leftFingerMicroCurl, supportLevel, freePose?.back, freePose?.leftArm, freeLegs,
@@ -2877,7 +2881,10 @@ internal object BlossomArmIkRig {
             commitNails = commitNails,
             useJointVolumePreservation = useJointVolumePreservation,
             sitUpAngle = sitUp,
-            lying = lying
+            lying = lying,
+            firmMuscles = firmMuscles,
+            leftCarries = allFoursMode && carriesHer(freePose, freePose?.leftArm),
+            rightCarries = allFoursMode && carriesHer(freePose, freePose?.rightArm)
         )
     }
 
@@ -2919,7 +2926,8 @@ internal object BlossomArmIkRig {
         rightBackArm: BackArm? = null,
         lying: LyingBend? = null,
         leftHandTrail: HandTrail? = null,
-        rightHandTrail: HandTrail? = null
+        rightHandTrail: HandTrail? = null,
+        firmMuscles: Boolean = false
     ) {
         if (allFoursMode) {
             val ground = freePose?.ground ?: Ground.ALL_FOURS
@@ -2938,7 +2946,10 @@ internal object BlossomArmIkRig {
                 astraHands = astraHands,
                 commitBody = commitBody,
                 commitNails = commitNails,
-                useJointVolumePreservation = useJointVolumePreservation
+                useJointVolumePreservation = useJointVolumePreservation,
+                firmMuscles = firmMuscles,
+                leftCarries = carriesHer(freePose, freePose?.leftArm),
+                rightCarries = carriesHer(freePose, freePose?.rightArm)
             )
             return
         }
@@ -2990,9 +3001,13 @@ internal object BlossomArmIkRig {
             commitNails = commitNails,
             useJointVolumePreservation = useJointVolumePreservation,
             sitUpAngle = sitUpAngle,
-            lying = lying
+            lying = lying,
+            firmMuscles = firmMuscles
         )
     }
+
+    /** On all fours, whether a hand is on the table: not one posed as [free], nor in any other position. */
+    private fun carriesHer(pose: FreeLegPose?, free: FreeArm?) = free == null && (pose == null || pose.position == FreePosition.ALL_FOURS)
 
     /**
      * Sitting up ([SitUpBend]): poses one arm in her upper body's frame, which the bend turns up rigidly. The shoulder
@@ -3201,7 +3216,10 @@ internal object BlossomArmIkRig {
         useJointVolumePreservation: Boolean = false,
         astraHands: Boolean = false,
         sitUpAngle: Float = 0f,
-        lying: LyingBend? = null
+        lying: LyingBend? = null,
+        firmMuscles: Boolean = false,
+        leftCarries: Boolean = false,
+        rightCarries: Boolean = false
     ) {
 
         cache.lastLeftElbowPos = written(leftSol.elbow, sitUpAngle, lying)
@@ -3278,13 +3296,21 @@ internal object BlossomArmIkRig {
         // none of it at the elbow (a hinge), all of it by the wrist, the way pronation is.
         val lElbowTwist = lSkin?.tau ?: 0f
         val rElbowTwist = rSkin?.tau ?: 0f
+        val lFirm = if (firmMuscles && lSkin != null) MuscleFirming.arm(leftSol, lSkin, leftCarries) else null
+        val rFirm = if (firmMuscles && rSkin != null) MuscleFirming.arm(rightSol, rSkin, rightCarries) else null
 
         for (k in bIdx.indices) {
             val isLeft = bSides[k] < 0f
             val sol = if (isLeft) leftSol else rightSol
             val src = k * 6
-            val px = bBase[src]; val py = bBase[src + 1]; val pz = bBase[src + 2]
-            val nx = bBase[src + 3]; val ny = bBase[src + 4]; val nz = bBase[src + 5]
+            var px = bBase[src]; var py = bBase[src + 1]; var pz = bBase[src + 2]
+            var nx = bBase[src + 3]; var ny = bBase[src + 4]; var nz = bBase[src + 5]
+            (if (isLeft) lFirm else rFirm)?.let { firm ->
+                System.arraycopy(bBase, src, tmp6, 0, 6)
+                firm.apply(cache.muscles, k, MuscleFirming.index(bSides[k]), tmp6)
+                px = tmp6[0]; py = tmp6[1]; pz = tmp6[2]
+                nx = tmp6[3]; ny = tmp6[4]; nz = tmp6[5]
+            }
 
             if (!sol.isActivePose) {
                 val dst = bIdx[k] * stride

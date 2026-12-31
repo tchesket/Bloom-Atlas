@@ -311,6 +311,7 @@ private fun TabContentHost(
                 onSetFreeMovementAlphaEnabled = viewModel::setFreeMovementAlphaEnabled,
                 onSetPoseByDraggingEnabled = viewModel::setPoseByDraggingEnabled,
                 onSetNaturalMovementEnabled = viewModel::setNaturalMovementEnabled,
+                onSetFirmMusclesEnabled = viewModel::setFirmMusclesEnabled,
                 onSetTalkLlmProvider = viewModel::setTalkLlmProvider,
                 onSaveOpenAiApiKey = viewModel::saveOpenAiApiKey,
                 onRemoveOpenAiApiKey = viewModel::removeOpenAiApiKey,

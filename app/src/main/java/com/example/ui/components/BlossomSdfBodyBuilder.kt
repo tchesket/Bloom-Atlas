@@ -5038,6 +5038,9 @@ internal object BlossomSdfBodyBuilder {
         val bodyV66DistGluteVolW: FloatArray = FloatArray(0),
         val v66DistGluteVolNormalBlendW: FloatArray = FloatArray(0)
     ) {
+        /** Her calves' skin round the shins ([MuscleFirming]). */
+        internal val calves: MuscleFirming.Limb by lazy { MuscleFirming.calves(bodyBasePosNorm, bodySides, bodyIkShinW) }
+
         // Reusable zero-allocation scratch buffers for geometric normal accumulation passes
         internal var normalAccNx: FloatArray = FloatArray(0)
         internal var normalAccNy: FloatArray = FloatArray(0)
@@ -5882,6 +5885,7 @@ internal object BlossomSdfBodyBuilder {
         inferomedialGlutealVolumeStrength: Float = 0f,
         useDistributedGlutealVolume: Boolean = false,
         diagDeformStage: Int = BlossomLegIkRig.DEFORM_STAGE_FINAL,
+        firmMuscles: Boolean = false,
         allFoursMode: Boolean = false,
         toesTucked: Boolean = false,
         frogLegs: Float = 0f,
@@ -5938,7 +5942,8 @@ internal object BlossomSdfBodyBuilder {
                 useJointVolumePreservation = useJointVolumePreservation,
                 inferomedialGlutealVolumeStrength = inferomedialGlutealVolumeStrength,
                 useDistributedGlutealVolume = useDistributedGlutealVolume,
-                diagDeformStage = diagDeformStage
+                diagDeformStage = diagDeformStage,
+                firmMuscles = firmMuscles
             )
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }

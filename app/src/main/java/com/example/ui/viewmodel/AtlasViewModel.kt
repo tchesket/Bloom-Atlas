@@ -136,6 +136,7 @@ data class AtlasUiState(
     val freeMovementAlphaEnabled: Boolean = false,
     val poseByDraggingEnabled: Boolean = true,
     val naturalMovementEnabled: Boolean = false,
+    val firmMusclesEnabled: Boolean = false,
     val talkToBlossomVoiceEnabled: Boolean = true,
     val talkLlmProvider: BlossomLlmProvider = BlossomLlmProvider.OPENAI,
     val openAiKeyStatus: OpenAiKeyStatus = OpenAiKeyStatus.NOT_SET,
@@ -229,6 +230,7 @@ class AtlasViewModel private constructor(
                             freeMovementAlphaEnabled = prefs.freeMovementAlphaEnabled,
                             poseByDraggingEnabled = prefs.poseByDraggingEnabled,
                             naturalMovementEnabled = prefs.naturalMovementEnabled,
+                            firmMusclesEnabled = prefs.firmMusclesEnabled,
                             talkToBlossomVoiceEnabled = prefs.talkToBlossomVoiceEnabled,
                             talkLlmProvider = prefs.talkLlmProvider
                         )
@@ -594,6 +596,13 @@ class AtlasViewModel private constructor(
         _uiState.update { it.copy(naturalMovementEnabled = enabled) }
         viewModelScope.launch {
             preferencesRepository.setNaturalMovementEnabled(enabled)
+        }
+    }
+
+    fun setFirmMusclesEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(firmMusclesEnabled = enabled) }
+        viewModelScope.launch {
+            preferencesRepository.setFirmMusclesEnabled(enabled)
         }
     }
 

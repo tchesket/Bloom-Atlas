@@ -80,6 +80,8 @@
     <string name="settings_free_movement_alpha_desc">Adds experimental positions (kneeling up, standing, sitting, on her side) and back and arm sliders to the Movements menu. Some of it is still broken. The leg sliders are always there.</string>
     <string name="settings_natural_movement_title">Natural movement (Alpha)</string>
     <string name="settings_natural_movement_desc">When one part of her moves, her head, shoulders, resting hands and toes react a moment later and settle. Her arms have weight: they drift on a little when you let go, and her hands trail behind. She sways very slightly at rest. Her poses stay the same.</string>
+    <string name="settings_firm_muscles_title">Muscles that firm (Alpha)</string>
+    <string name="settings_firm_muscles_desc">Her upper arm rounds as her elbow bends, her shoulder as her arm goes up, and her calves while they carry her standing. On all fours the backs of her arms firm. At rest she looks the same.</string>
     <string name="settings_llm_provider_title">AI provider</string>
     <string name="settings_llm_provider_desc">Choose which model powers Talk to Blossom. Switch between your OpenAI API key and built-in Gemini anytime.</string>
     <string name="settings_llm_provider_openai">OpenAI</string>

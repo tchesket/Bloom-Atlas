@@ -203,6 +203,10 @@ class VulvaGlTextureView(
     @Volatile
     var naturalMovementCalm: Boolean = false
 
+    /** Settings "Muscles that firm" ([MuscleFirming]). */
+    @Volatile
+    var firmMuscles: Boolean = false
+
     /** Whether her left or right arm is under a finger. */
     @Volatile
     var leftArmHeld: Boolean = false
@@ -967,7 +971,7 @@ class VulvaGlTextureView(
         } else {
             rawDeform
         }
-        val currentDeform = effectiveDeform
+        val currentDeform = if (firmMuscles && legsMode) effectiveDeform.copy(firmMuscles = true) else effectiveDeform
         if (currentDeform != lastAppliedEffectiveDeformation || rawDeform != lastAppliedDeformation || legsMode != lastAppliedLegsMode) {
             mesh.update(currentDeform, includeLithotomyBody = legsMode)
             lastAppliedEffectiveDeformation = currentDeform

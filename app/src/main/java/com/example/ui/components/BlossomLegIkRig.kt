@@ -3068,7 +3068,8 @@ internal object BlossomLegIkRig {
         useJointVolumePreservation: Boolean = false,
         inferomedialGlutealVolumeStrength: Float = 0f,
         useDistributedGlutealVolume: Boolean = false,
-        diagDeformStage: Int = DEFORM_STAGE_FINAL
+        diagDeformStage: Int = DEFORM_STAGE_FINAL,
+        firmMuscles: Boolean = false
     ) {
         val effectiveUpper = useUpperThighPivot && !useFullFrontThigh
         val effectiveV64CoreGlute = useFullFrontThigh && useCoreMaskSmoothAndGluteCurve && cache.bodyIkV64RefinedHipW.isNotEmpty()
@@ -3191,6 +3192,9 @@ internal object BlossomLegIkRig {
 
         val lAnkle = FreeAnkle.of(lSol)
         val rAnkle = FreeAnkle.of(rSol)
+        // Settings "Muscles that firm": her calves only.
+        val lFirm = if (firmMuscles) MuscleFirming.calf(lSol) else null
+        val rFirm = if (firmMuscles) MuscleFirming.calf(rSol) else null
 
         val hasContactCompress = pairSol.maxContactCompression > 0.001f
         val needGluteContPose = (effectiveGluteCont || effectiveInferoGlute || effectiveSeamCont || effectiveBilateralGlute) && stageAllowPoseCorr && (!lSol.isRestPose || !rSol.isRestPose)
@@ -3225,7 +3229,7 @@ internal object BlossomLegIkRig {
                 val sol = if (isLeft) lSol else rSol
                 val src = k * 6
                 val restX = bBase[src]; val restY = bBase[src + 1]; val restZ = bBase[src + 2]
-                val nx = bBase[src + 3]; val ny = bBase[src + 4]; val nz = bBase[src + 5]
+                var nx = bBase[src + 3]; var ny = bBase[src + 4]; var nz = bBase[src + 5]
                 val dst = bIdx[k] * stride
 
                 val wHip = bHipW[k]
@@ -3303,6 +3307,12 @@ internal object BlossomLegIkRig {
                 var x = restX + v65Dx * restVolStr
                 var y = restY + v65Dy * restVolStr
                 var z = restZ + v65Dz * restVolStr
+                val firm = if (wShin > 0.5f) (if (isLeft) lFirm else rFirm) else null
+                if (firm != null) {
+                    tmp6[0] = x; tmp6[1] = y; tmp6[2] = z; tmp6[3] = nx; tmp6[4] = ny; tmp6[5] = nz
+                    firm.apply(cache.calves, k, MuscleFirming.index(bSides[k]), tmp6)
+                    x = tmp6[0]; y = tmp6[1]; z = tmp6[2]; nx = tmp6[3]; ny = tmp6[4]; nz = tmp6[5]
+                }
                 var proxCommonMask = 0f
                 var postRestDx = 0f; var postRestDy = 0f; var postRestDz = 0f
                 val sideProxMedStr = if ((effectiveGluteCont || effectiveInferoGlute || effectiveSeamCont || effectiveBilateralGlute) && proxCtx != null && proxCtx.hipExtension > 1e-4f && proxCtx.adductCurve > 0.35f) {

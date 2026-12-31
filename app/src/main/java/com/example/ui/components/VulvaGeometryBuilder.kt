@@ -299,6 +299,8 @@ data class VulvaDeformationState(
     val rightArmSwung: FreeArm? = null,
     val leftHandTrail: HandTrail? = null,
     val rightHandTrail: HandTrail? = null,
+    /** Settings "Muscles that firm" ([MuscleFirming]): her upper arms, shoulders and calves. */
+    val firmMuscles: Boolean = false,
     /** Her lower back bent on her back (Alpha Lab "Free movement", [LyingBend]); null: straight. */
     val lyingBack: LyingBack? = null,
     // v50.0 Independent leg extension along the exam mattress (0 = resting bent, 1 = extended with ~14 deg residual bend)
@@ -610,6 +612,8 @@ class VulvaAnatomySceneMesh(
     private var lastAppliedRightLegExtend = Float.NaN
     private var lastAppliedFrogLegs = Float.NaN
     private var lastAppliedFreePose: FreeLegPose? = null
+    private var lastFirmLegs = false
+    private var lastFirmArms = false
     private var lastAppliedArmFreePose: FreeLegPose? = null
     private var lastAppliedLeftHandTrail: HandTrail? = null
     private var lastAppliedRightHandTrail: HandTrail? = null
@@ -2738,7 +2742,7 @@ class VulvaAnatomySceneMesh(
                 state.rightLegExtend != lastAppliedRightLegExtend ||
                 state.frogLegs != lastAppliedFrogLegs ||
                 FreeLegPose.of(state)?.withoutArms != lastAppliedFreePose
-            val legsChanged = state.toesTucked != lastToesTucked || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
+            val legsChanged = state.firmMuscles != lastFirmLegs || state.toesTucked != lastToesTucked || contactChanged || allFoursChanged || legsSpreadChanged || kneeShiftChanged || toesChanged ||
                 hipThighSwingChanged || upperThighPivotChanged || fullFrontThighChanged ||
                 proxMedVolChanged || sdfThighOwnershipChanged || cleanSdfThighRingChanged ||
                 gluteContinuityChanged || inferoGluteChanged || pelvicSeamContChanged || infGluteReconcileChanged ||
@@ -2819,6 +2823,7 @@ class VulvaAnatomySceneMesh(
                     useDistributedGlutealVolume = state.betaRealismDistributedGlutealVolume,
                     diagDeformStage = effDiagDeformStage,
                     toesTucked = state.toesTucked,
+                    firmMuscles = state.firmMuscles,
                     allFoursMode = state.allFoursMode,
                     frogLegs = state.frogLegs,
                     freePose = FreeLegPose.of(state)
@@ -2949,6 +2954,7 @@ class VulvaAnatomySceneMesh(
                 lastAppliedRightLegExtend = state.rightLegExtend
                 lastAppliedFrogLegs = state.frogLegs
                 lastAppliedFreePose = FreeLegPose.of(state)?.withoutArms
+                lastFirmLegs = state.firmMuscles
                 lastAppliedLeftGluteX = state.leftGluteX
                 lastAppliedLeftGluteY = state.leftGluteY
                 lastAppliedRightGluteX = state.rightGluteX
@@ -3074,7 +3080,7 @@ class VulvaAnatomySceneMesh(
             val backArmThighs = backArmLegs?.let { listOf(it.left.hip, it.left.knee, it.right.hip, it.right.knee) }
             // Her lower back bent: her arms follow it ([LyingBend]).
             val armLying = if (includeLithotomyBody) LyingBend.of(state) else null
-            val armPoseNeedsUpdate = state.leftHandTrail != lastAppliedLeftHandTrail || state.rightHandTrail != lastAppliedRightHandTrail ||
+            val armPoseNeedsUpdate = state.firmMuscles != lastFirmArms || state.leftHandTrail != lastAppliedLeftHandTrail || state.rightHandTrail != lastAppliedRightHandTrail ||
                 leftBackArm != lastAppliedLeftBackArm || rightBackArm != lastAppliedRightBackArm || backArmThighs != lastAppliedBackArmThighs ||
                 state.supportLevel != lastSupportLevel || contactChanged || allFoursChanged || state.astra.hands != lastAstraHands || asymmetryChanged ||
                 armFreePose != lastAppliedArmFreePose ||
@@ -3161,7 +3167,8 @@ class VulvaAnatomySceneMesh(
                         rightBackArm = rightBackArm,
                         lying = armLying,
                         leftHandTrail = state.leftHandTrail,
-                        rightHandTrail = state.rightHandTrail
+                        rightHandTrail = state.rightHandTrail,
+                        firmMuscles = state.firmMuscles
                     )
                 } else {
                     val leftCtx = BlossomArmIkRig.ArmPoseContext(
@@ -3234,7 +3241,8 @@ class VulvaAnatomySceneMesh(
                         rightBackArm = rightBackArm,
                         lying = armLying,
                         leftHandTrail = state.leftHandTrail,
-                        rightHandTrail = state.rightHandTrail
+                        rightHandTrail = state.rightHandTrail,
+                        firmMuscles = state.firmMuscles
                     )
                 }
                 bodyMeshDirty = true
@@ -3243,6 +3251,7 @@ class VulvaAnatomySceneMesh(
                 lastAppliedArmLying = armLying
                 lastAppliedArmFreePose = armFreePose
                 lastAppliedLeftHandTrail = state.leftHandTrail
+                lastFirmArms = state.firmMuscles
                 lastAppliedRightHandTrail = state.rightHandTrail
                 lastAppliedLeftBackArm = leftBackArm
                 lastAppliedRightBackArm = rightBackArm
