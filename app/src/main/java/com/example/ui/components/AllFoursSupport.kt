@@ -37,11 +37,14 @@ internal object AllFoursSupport {
         val f = C*p.y - S*p.z
         val head = if (kotlin.math.abs(p.x) < 1.08f && -S*p.y - C*p.z > -2f)
             turn(p, neck(level) * ramp((f - 4.85f) / 0.90f), 5.3f, -0.12f) else p
-        return turn(head, spine(level) * ramp((f - 0.65f) / 2f), 1.5f, 0.2f)
+        return turn(head, spine(level) * band(f), AllFoursPelvis.PIVOT_F, AllFoursPelvis.PIVOT_H)
     }
+
+    /** Share of the spine support at table forward [f]; the lumbar band of [AllFoursPelvis]. */
+    fun band(f: Float) = ramp((f - AllFoursPelvis.BAND_START) / (AllFoursPelvis.BAND_END - AllFoursPelvis.BAND_START))
 
     // Skin the arms in the upper torso's local frame. The shader then carries
     // the entire shoulder seam and both arms through the same rigid rotation.
-    fun local(p: Vec3, level: Float) = turn(p, -spine(level), 1.5f, 0.2f)
+    fun local(p: Vec3, level: Float) = turn(p, -spine(level), AllFoursPelvis.PIVOT_F, AllFoursPelvis.PIVOT_H)
     fun localDirection(v: Vec3, level: Float) = turn(v, -spine(level), 0f, 0f)
 }

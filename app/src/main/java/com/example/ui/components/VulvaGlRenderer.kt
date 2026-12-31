@@ -1771,9 +1771,11 @@ class VulvaGlTextureView(
                 if (glMesh.indexCount == 0) continue
                 val afWarp = when {
                     !legsMode || !currentDeform.allFoursMode -> 0
-                    glMesh === mesh.vaginalCanalMesh -> 2
-                    glMesh === mesh.blossomBodyMesh || glMesh === mesh.blossomVulvaPatchMesh ||
-                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh -> 1
+                    glMesh === mesh.blossomBodyMesh -> 1
+                    glMesh === mesh.vaginalCanalMesh || glMesh === mesh.blossomVulvaPatchMesh ||
+                        glMesh === mesh.glansMesh || glMesh === mesh.labiaHoodArchMesh ||
+                        glMesh === mesh.blossomToesMesh -> 2
+                    glMesh === mesh.blossomNailsMesh -> 5
                     currentDeform.supportLevel != 0f && (glMesh === mesh.blossomPalmsMesh ||
                         glMesh === mesh.blossomHandsMesh || materialType == 4f) -> 4
                     materialType != 1f && (currentDeform.supportLevel != 0f || currentDeform.toesTucked) -> 3
@@ -1810,8 +1812,8 @@ class VulvaGlTextureView(
                 )
 
                 if (h.uAfWarpLoc >= 0 && lastAfWarp != afWarp) {
-                    GLES20.glUniform4f(h.uAfWarpLoc, AllFoursPelvis.PITCH, AllFoursPelvis.REACH,
-                        AllFoursPelvis.LIFT, afWarp.toFloat())
+                    GLES20.glUniform4f(h.uAfWarpLoc, AllFoursPelvis.TILT, AllFoursPelvis.PIVOT_F,
+                        AllFoursPelvis.PIVOT_H, afWarp.toFloat())
                     lastAfWarp = afWarp
                 }
                 if (h.uMaterialTypeLoc >= 0 && lastMaterialType != materialType) {
@@ -3482,137 +3484,30 @@ class VulvaGlTextureView(
                 vec2 w = pelvicRamp(v.x, a, b);
                 return vec4(w.x, w.y * v.yzw);
             }
-            vec4 afBell(vec4 v, float center, float radius) {
-                float t = (v.x - center) / radius;
-                float w = exp(-t*t);
-                return vec4(w, (-2.0*t*w/radius)*v.yzw);
-            }
             vec4 afProduct(vec4 a, vec4 b) {
                 return vec4(a.x*b.x, a.x*b.yzw + b.x*a.yzw);
             }
-            vec4 afProduct(vec4 a, vec4 b, vec4 c, vec4 d) {
-                return afProduct(afProduct(a,b), afProduct(c,d));
-            }
 
-            // Smoothed positive part k²/(k+width) and its spatial gradient.
-            vec4 afExcess(vec4 d, float start, float width) {
-                float k = max(0.0, d.x - start);
-                float j = k / (k + width);
-                return vec4(k*j, j*(2.0-j)*d.yzw);
-            }
-
-            vec4 afValue(float v) {
-                return vec4(v, 0.0, 0.0, 0.0);
-            }
             vec4 afBand(vec4 v, float a, float b, float c, float d) {
                 return afProduct(afWindow(v,a,b), afWindow(v,c,d));
             }
 
-            void alignPelvis(inout vec3 p, inout vec3 n) {
-                // Mode 2 is the rigid canal. The skin and patch share mode 1,
-                // including at duplicated seam vertices with different normals.
-                const float C = 0.9723873;
-                const float S = 0.23337296;
-                if (uAfWarp.w > 1.5) {
-                    float c = cos(uAfWarp.x), s = sin(uAfWarp.x);
-                    mat2 turn = mat2(c, s, -s, c);
-                    p.yz = turn * p.yz + mat2(-C,S,-S,-C) * uAfWarp.yz;
-                    n.yz = turn * n.yz;
-                    return;
-                }
-                vec2 q = p.yz;
-                float r = length(q);
-                if (r >= 4.1 || abs(p.x) >= 2.7) return;
-
-                // AllFoursPelvis.surface with derivatives for the normal transform.
-                vec4 X = vec4(abs(p.x), sign(p.x), 0.0, 0.0);
-                vec4 depth = vec4(dot(vec2(-C,S),q), 0.0,-C,S);
-                vec4 height = vec4(dot(vec2(-S,-C),q), 0.0,-S,-C);
-                vec4 radius = vec4(r, 0.0, q/max(r,0.00001));
-                vec4 edge = afProduct(afWindow(X,2.7,2.28), afWindow(radius,4.1,3.04));
-
-                // Factor the central pitch into shears so the dorsal surface
-                // can release the vertical component independently.
-                vec4 influence = sin(uAfWarp.x)*afWindow(X,1.92,0.22);
-                vec4 shear = influence/(1.0+cos(uAfWarp.x));
-                vec4 ventralD = afProduct(afWindow(height,0.05,-0.38), afWindow(depth,0.10,-0.85));
-                vec4 frontThighD = afProduct(afProduct(afWindow(X,0.35,0.85), afWindow(height,0.10,-0.40)), afWindow(depth,0.45,-0.15));
-                vec4 releaseD = afProduct(afValue(1.0)-ventralD, afValue(1.0)-frontThighD);
-                vec4 D = depth - afProduct(afProduct(shear, height, afBand(height,-2.12,-0.53,2.5,1.45),
-                    afBand(depth,-2.9,-1.0,3.3,2.08)), releaseD);
-                vec4 bend = afProduct(D, afBand(D,-0.45,0.04,3.1,0.36));
-                vec4 spine = afProduct(afWindow(height,0.29,1.12), afWindow(D,0.70,-0.42));
-                vec4 H = height + afProduct(influence, bend, afBand(height,-1.94,-0.48,2.1,0.46),
-                    afValue(1.0)-spine);
-                H += uAfWarp.z*afProduct(afBand(H,-1.7,-0.47,1.86,0.32),
-                    afWindow(X,1.77,0.23), afWindow(D,-0.85,0.0), afWindow(D,2.0,0.5));
-                vec4 ventralR = afProduct(afWindow(H,0.15,-0.32), afWindow(D,0.05,-0.85));
-                vec4 frontThighR = afProduct(afProduct(afWindow(X,0.35,0.85), afWindow(H,0.10,-0.40)), afWindow(D,0.45,-0.15));
-                vec4 releaseR = afProduct(afValue(1.0)-ventralR, afValue(1.0)-frontThighR);
-                D -= afProduct(afProduct(shear, H-afValue(uAfWarp.z), afBand(H,-1.94,-0.53,2.5,1.45),
-                    afBand(D,-2.7,-1.4,3.15,1.91)), releaseR);
-
-                vec4 roll = afProduct(afValue(0.534)+0.155*afWindow(H,0.50,-0.85), afExcess(X,0.04,0.055),
-                    afWindow(X,1.89,0.77), afBand(H,-2.31,-0.76,1.85,0.68));
-                vec4 U = X - afProduct(roll, afBand(D,1.55,-0.16,-0.55,0.15));
-
-                // The two meshes share a single arc through the join. Its
-                // weight uses the original lateral coordinate on both sides.
-                vec4 advance = afValue(uAfWarp.y) - 0.535*afExcess(D,0.04,0.05) - 0.292*afExcess(D,0.32,0.098);
-                vec4 dh = H-afValue(0.45);
-                vec4 arc = afValue(1.56) - 0.797*D - 0.125*afProduct(dh,dh);
-                vec4 medial = afProduct(afBand(X,0.08,0.56,1.23,0.70), afWindow(H,-0.80,-0.12),
-                    afWindow(H,1.51,0.83), afWindow(D,-0.76,0.105));
-                vec4 leg = afProduct(afValue(0.16)+0.215*afWindow(H,0.49,-0.58), afWindow(X,0.27,1.17));
-                vec4 frontThighAdv = afProduct(afProduct(afWindow(X,0.30,0.78), afWindow(H,0.15,-0.35)), afWindow(D,0.48,-0.15));
-                D += afProduct(afProduct(advance+afProduct(medial,arc-advance)-leg, afWindow(X,2.26,0.42),
-                    afBand(D,-1.55,-0.05,2.7,1.98), afBand(H,2.15,0.84,-1.91,-0.30)), afValue(1.0)-frontThighAdv);
-
-                H += 0.335*afProduct(afWindow(U,0.13,0.84), afBell(H,1.13,0.87),
-                    afBell(U,0.72,1.07), afWindow(D,-1.3,0.44));
-                H += 0.22*afProduct(afProduct(afWindow(U,0.85,0.05),afWindow(H,0.5,1.1)), afBell(D,0.86,0.76));
-                D += 0.31*afProduct(afWindow(U,0.14,1.12), afBell(H,0.57,0.94),
-                    afBell(U,1.09,0.99), afWindow(D,-1.0,1.18));
-                D -= 0.115*afProduct(afWindow(H,-0.20,-1.30), afWindow(H,-2.35,-1.29),
-                    afWindow(D,-1.0,1.01), afWindow(U,2.23,1.34));
-
-                H += 0.058*afProduct(afBell(D,-2.62,0.94), afWindow(H,0.12,0.75), afWindow(U,1.65,0.55),afValue(1.0));
-                U = X + afProduct(edge,U-X);
-                D = depth + afProduct(edge,D-depth);
-                H = height + afProduct(edge,H-height);
-                vec4 lateral = p.x == 0.0 ? vec4(0.0,1.0,0.0,0.0) : sign(p.x)*U;
-
-                mat2 restore = mat2(-C, S, -S, -C);
-                p = vec3(lateral.x, restore * vec2(D.x,H.x));
-                vec3 dx = vec3(lateral.y, restore * vec2(D.y, H.y));
-                vec3 dy = vec3(lateral.z, restore * vec2(D.z, H.z));
-                vec3 dz = vec3(lateral.w, restore * vec2(D.w, H.w));
-                n = normalize(n.x*cross(dy,dz) + n.y*cross(dz,dx) + n.z*cross(dx,dy));
-
-                // The fine patch and the coarser thigh carry different source
-                // normals along the same curve. Give both a common broad tangent,
-                // retaining local detail and excluding the center and inward faces.
-                if (U.x < 1.20 && D.x > 0.93) {
-                    float weight = smoothstep(0.06,0.215,U.x)*(1.0-smoothstep(0.78,1.20,U.x)) *
-                        smoothstep(-0.85,-0.25,H.x)*(1.0-smoothstep(1.02,1.37,H.x)) *
-                        smoothstep(0.93,1.45,D.x);
-                    float slope = 1.16*(U.x-0.91)*smoothstep(0.055,0.46,U.x);
-                    vec3 guide = normalize(vec3(sign(p.x)*slope, restore*vec2(1.0,0.70*(H.x-0.32))));
-                    n = normalize(mix(n,guide,0.84*weight*smoothstep(0.0,0.56,dot(n,guide))));
-                }
-            }
-
-            // Angle varies along the table. Apply the inverse transpose of the
-            // bend Jacobian to normals so the blend regions shade continuously.
-            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width) {
-                t = clamp(t, 0.0, 1.0);
-                float a = angle*t*t*(3.0-2.0*t);
-                float slope = angle*6.0*t*(1.0-t)/width;
+            // Turns p about the pivot in table space by an angle a whose gradient
+            // over the surface is g. Normals take the inverse transpose of the
+            // Jacobian R(I + w g^T), so the blend regions shade continuously.
+            void afBend(inout vec2 p, inout vec2 n, vec2 pivot, float a, vec2 g) {
                 vec2 v = p - pivot;
+                vec2 w = vec2(-v.y, v.x);
+                n -= g*dot(w,n)/max(0.1, 1.0 + dot(w,g));
                 mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a));
-                n.x = (n.x - slope*v.x*n.y) / max(0.1, 1.0 - slope*v.y);
                 p = pivot + r*v;
                 n = r*n;
+            }
+
+            // Angle varies along the table.
+            void supportBend(inout vec2 p, inout vec2 n, vec2 pivot, float angle, float t, float width) {
+                t = clamp(t, 0.0, 1.0);
+                afBend(p, n, pivot, angle*t*t*(3.0-2.0*t), vec2(angle*6.0*t*(1.0-t)/width, 0.0));
             }
 
             void main() {
@@ -3711,11 +3606,32 @@ class VulvaGlTextureView(
                     }
                 }
 
-                if (uAfWarp.w > 0.5 && uAfWarp.w < 2.5) alignPelvis(pos, nrm);
-                if (uAfWarp.w > 0.5 && (uSupport.x != 0.0 || uSupport.z != 0.0)) {
+                // All Fours. uAfWarp holds the pelvic tilt, its pivot in table space
+                // and the mesh: 1 the body, 2 the pelvis and legs (vulva, canal,
+                // toes), 3 other meshes, 4 the hands, 5 the nails, whose toenails
+                // follow the legs. AllFoursPelvis mirrors this on the CPU.
+                if (uAfWarp.w > 0.5) {
                     mat2 basis = mat2(0.9723873,-0.23337296,-0.23337296,-0.9723873);
                     vec2 p = basis*pos.yz;
                     vec2 n = basis*nrm.yz;
+                    vec2 pivot = uAfWarp.yz;
+                    float u = 1.0;
+                    vec2 du = vec2(0.0);
+                    if (uAfWarp.w < 1.5) {
+                        // Share of the upper body, from bind coordinates so the
+                        // blend follows the tissue. The arms rest beside the hips.
+                        float yb = aBodyBindHole.y*1.02 - 0.06;
+                        float t = clamp((yb - 1.3)/1.6, 0.0, 1.0);
+                        float edge = yb < 1.0 ? 2.10 - 0.30*yb : max(1.30, 1.80 - 0.25*(yb - 1.0));
+                        float arm = smoothstep(edge - 0.04, edge + 0.04, abs(aBodyBindHole.x*0.64));
+                        u = max(t*t*(3.0-2.0*t), arm);
+                        du = 6.0*t*(1.0-t)/1.6*(1.0-arm)*vec2(0.9723873,-0.23337296);
+                    } else if (uAfWarp.w < 2.5 || (uAfWarp.w > 4.5 && p.x < 2.0)) {
+                        u = 0.0;
+                    }
+                    float a = -uAfWarp.x*(1.0-u);
+                    float stretch = max(0.1, 1.0 + uAfWarp.x*dot(vec2(pivot.y-p.y, p.x-pivot.x), du));
+                    if (u < 1.0) afBend(p, n, pivot, a, uAfWarp.x*du);
                     float f = p.x;
                     if (uSupport.z > 0.0) {
                         vec4 lift = uSupport.z * afProduct(
@@ -3725,8 +3641,12 @@ class VulvaGlTextureView(
                         n.y /= 1.0 + lift.z;
                         n.x -= lift.y*n.y;
                     }
-                    if (uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
-                    supportBend(p,n,vec2(1.5,0.2),uSupport.x,(f-0.65)/2.0,2.0);
+                    if (uSupport.y != 0.0 && uAfWarp.w < 3.5 && (uAfWarp.w > 2.5 || abs(pos.x) < 1.08) && p.y > -2.0) supportBend(p,n,vec2(5.3,-0.12),uSupport.y,(f-4.85)/0.9,0.9);
+                    if (uSupport.x != 0.0) {
+                        // The body shares the arch's weights, carried through its turn.
+                        if (uAfWarp.w < 1.5) afBend(p, n, pivot, uSupport.x*u, uSupport.x*mat2(cos(a),sin(a),-sin(a),cos(a))*du/stretch);
+                        else supportBend(p,n,pivot,uSupport.x,(f-1.3)/1.6,1.6);
+                    }
                     pos.yz = basis*p;
                     nrm = normalize(vec3(nrm.x, basis*n));
                 }

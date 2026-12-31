@@ -37,10 +37,16 @@ internal class AllFoursContours(private val mesh: DynamicGlMesh) {
             val d = -c * scratch[i+1] + s * scratch[i+2]
             val h = -s * scratch[i+1] - c * scratch[i+2]
             // Final contour relief can displace a grounded knee past the pad.
+            // The shader tilts the pelvis and legs, so test the knee there.
             // The arms use their own tilted support plane in torso coordinates.
-            if (d > -0.5f && h < -3f) {
-                val limit = BlossomBodyBuilder.allFoursTableSurfaceZ(scratch[i+1]) - 0.004f
-                if (scratch[i+2] > limit) data.put(v * stride + 2, limit)
+            val q = AllFoursPelvis.surface(scratch[i], scratch[i+1], scratch[i+2])
+            if (-c * q[1] + s * q[2] > -0.5f && -s * q[1] - c * q[2] < -3f) {
+                val limit = BlossomBodyBuilder.allFoursTableSurfaceZ(q[1]) - 0.004f
+                if (q[2] > limit) {
+                    val back = AllFoursPelvis.turn(q[1], limit, AllFoursPelvis.TILT)
+                    data.put(v * stride + 1, back[0])
+                    data.put(v * stride + 2, back[1])
+                }
             }
             val back = ramp((h - 0.38f) * 2f) * ramp((d + 3.8f) * 1.5f)
             val thigh = ramp((ax - 0.46f) * 4f) * ramp((d + 1.9f) * 2f)

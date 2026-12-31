@@ -178,23 +178,27 @@ internal object BlossomLegIkRig {
     ): LegShadowContact {
         if (pairSol.isAllFours) {
             fun allFoursSideContact(sol: SideLegIkSolution): FloatArray {
-                // Anchor primary contact shadow at knee pad, and elongated contact shadow along shin/instep
-                val kx = sol.knee.x
-                val ky = sol.knee.y
+                // Anchor primary contact shadow at knee pad, and elongated contact shadow along shin/instep.
+                // The legs are solved in pelvis space; the table is in the shader's tilted frame.
+                val knee = AllFoursPelvis.arch(sol.knee)
+                val ankle = AllFoursPelvis.arch(sol.ankle)
+                val kx = knee.x
+                val ky = knee.y
                 val kneeTableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(ky)
-                val kneeClearance = max(0f, (kneeTableZ - (sol.knee.z + 0.36f)) * 0.972f)
+                val kneeClearance = max(0f, (kneeTableZ - (knee.z + 0.36f)) * 0.972f)
 
                 if (sol.toesTucked) {
-                    val toe = sol.ankle + sol.poseFoot.axisY * 1.12f + sol.poseFoot.axisZ * 0.33f
-                    return floatArrayOf(kx, ky, kneeClearance, sol.poseFoot.axisZ.x, toe.x, toe.y, 0f, sol.poseFoot.axisZ.y)
+                    val toe = AllFoursPelvis.arch(sol.ankle + sol.poseFoot.axisY * 1.12f + sol.poseFoot.axisZ * 0.33f)
+                    val axisZ = AllFoursPelvis.archDirection(sol.poseFoot.axisZ)
+                    return floatArrayOf(kx, ky, kneeClearance, axisZ.x, toe.x, toe.y, 0f, axisZ.y)
                 }
-                val cx = sol.knee.x * 0.42f + sol.ankle.x * 0.58f
-                val cy = sol.knee.y * 0.42f + sol.ankle.y * 0.58f
-                val cz = sol.knee.z * 0.42f + sol.ankle.z * 0.58f
+                val cx = knee.x * 0.42f + ankle.x * 0.58f
+                val cy = knee.y * 0.42f + ankle.y * 0.58f
+                val cz = knee.z * 0.42f + ankle.z * 0.58f
                 val shinTableZ = BlossomBodyBuilder.allFoursTableSurfaceZ(cy)
                 val shinClearance = max(0f, (shinTableZ - (cz + 0.28f)) * 0.972f)
-                val dx = sol.ankle.x - sol.knee.x
-                val dy = sol.ankle.y - sol.knee.y
+                val dx = ankle.x - knee.x
+                val dy = ankle.y - knee.y
                 val dLen = sqrt(dx * dx + dy * dy).coerceAtLeast(1e-4f)
                 return floatArrayOf(kx, ky, kneeClearance, dx / dLen, cx, cy, shinClearance, dy / dLen)
             }
@@ -850,44 +854,49 @@ internal object BlossomLegIkRig {
         val supportedWidth = 1.56f + travel * spread * (1.14f - 0.84f * spread)
         val kneeAx = (supportedWidth + ks * 0.45f + tr * 0.22f).coerceIn(if (toesTucked) 0.65f else 0.74f, if (toesTucked) 2.27f else 2.13f)
         val kneeX = side * kneeAx
-        val dxH = kneeX - hip.x
+        // The shader tilts the pelvis (AllFoursPelvis). Solve the knees and
+        // ankles against the table in that frame, then carry them back.
+        val hipF = AllFoursPelvis.arch(hip)
+        val dxH = kneeX - hipF.x
         // Z(y) = ALL_FOURS_TABLE_Z0 - kneePadZ + m * (y - 0.72f)
-        // Let t = y - hip.y => dz(t) = zAtHipY - hip.z + m * t
-        val zKneeAtHipY = BlossomBodyBuilder.allFoursTableSurfaceZ(hip.y) - kneePadZ
-        val dz0 = zKneeAtHipY - hip.z
+        // Let t = y - hipF.y => dz(t) = zAtHipY - hipF.z + m * t
+        val zKneeAtHipY = BlossomBodyBuilder.allFoursTableSurfaceZ(hipF.y) - kneePadZ
+        val dz0 = zKneeAtHipY - hipF.z
         val qa = 1f + m * m
         val qb = 2f * m * dz0
         val qc = dxH * dxH + dz0 * dz0 - femurLen * femurLen
         val disc = qb * qb - 4f * qa * qc
-        val posedKnee = if (disc >= 0f) {
+        val kneeF = if (disc >= 0f) {
             // Posterior root puts the knee comfortably beneath/slightly behind the hip
             val t = (-qb - sqrt(disc)) / (2f * qa)
-            val ky = hip.y + t
+            val ky = hipF.y + t
             val kz = BlossomBodyBuilder.allFoursTableSurfaceZ(ky) - kneePadZ
             Vec3(kneeX, ky, kz)
         } else {
             // Fallback when femur is slightly shorter than table height: closest point on table, exact femurLen
             val tMin = -qb / (2f * qa)
-            val ky = hip.y + tMin
+            val ky = hipF.y + tMin
             val kzTable = BlossomBodyBuilder.allFoursTableSurfaceZ(ky) - kneePadZ
-            val dir = Vec3(kneeX - hip.x, ky - hip.y, kzTable - hip.z).normalized()
-            hip + dir * femurLen
+            val dir = Vec3(kneeX - hipF.x, ky - hipF.y, kzTable - hipF.z).normalized()
+            hipF + dir * femurLen
         }
 
         // Solve exact ankle point behind the knee on the All-Fours table plane: |A - K| == SHIN_LENGTH
         val ankleAx = (1.02f + spread * (if (toesTucked) 0.82f else 0.576f) + ks * 0.22f).coerceIn(0.58f, 1.62f)
         val ankleX = side * ankleAx
-        val dxK = ankleX - posedKnee.x
-        val zAnkleAtKneeY = BlossomBodyBuilder.allFoursTableSurfaceZ(posedKnee.y) - anklePadZ
-        val dzK0 = zAnkleAtKneeY - posedKnee.z
+        val dxK = ankleX - kneeF.x
+        val zAnkleAtKneeY = BlossomBodyBuilder.allFoursTableSurfaceZ(kneeF.y) - anklePadZ
+        val dzK0 = zAnkleAtKneeY - kneeF.z
         val qbA = 2f * m * dzK0
         val qcA = dxK * dxK + dzK0 * dzK0 - SHIN_LENGTH * SHIN_LENGTH
         val discA = (qbA * qbA - 4f * qa * qcA).coerceAtLeast(0f)
         val tAnkle = (-qbA - sqrt(discA)) / (2f * qa)
-        val ankleY = posedKnee.y + tAnkle
+        val ankleY = kneeF.y + tAnkle
         val ankleZ = BlossomBodyBuilder.allFoursTableSurfaceZ(ankleY) - anklePadZ
         val rawAnkle = Vec3(ankleX, ankleY, ankleZ)
-        val posedAnkle = posedKnee + (rawAnkle - posedKnee).normalized() * SHIN_LENGTH
+        val ankleF = kneeF + (rawAnkle - kneeF).normalized() * SHIN_LENGTH
+        val posedKnee = AllFoursPelvis.local(kneeF)
+        val posedAnkle = AllFoursPelvis.local(ankleF)
 
         val poseFemur = parallelTransportFrame(hip, restFemur, posedKnee - hip)
         val poseBendPlane = computeBendPlaneUp(hip, posedKnee, posedAnkle)
@@ -898,8 +907,8 @@ internal object BlossomLegIkRig {
         // Plantar-flexed foot frame: toes point backward along the table (-ALL_FOURS_FWD) following shin yaw,
         // dorsum/instep faces the table (-ALL_FOURS_UP), and sole faces upward toward ceiling/camera.
         val shinDir = (posedAnkle - posedKnee).normalized()
-        val tableUp = Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z)
-        val tableDown = Vec3(0f, -BlossomBodyBuilder.ALL_FOURS_UP_Y, -BlossomBodyBuilder.ALL_FOURS_UP_Z)
+        val tableUp = AllFoursPelvis.localDirection(Vec3(0f, BlossomBodyBuilder.ALL_FOURS_UP_Y, BlossomBodyBuilder.ALL_FOURS_UP_Z))
+        val tableDown = tableUp * -1f
         val footY = (shinDir + tableUp * 0.10f).normalized()
         val poseFoot = if (toesTucked) {
             // Metatarsals point down, the dorsum faces the knee.
@@ -2568,6 +2577,69 @@ internal object BlossomLegIkRig {
         return infGluteVolStr * (1f - 0.26f * proxCtx.hipExtension * adductBoost)
     }
 
+    /**
+     * How far the hip is flexed, as a 0..1 gate for [applyHipChord]. Zero up to about 17° of
+     * flexion (standing and lying flat), one from about 46° (kneeling, all fours, knees up).
+     */
+    internal fun hipFlexChordGate(sol: SideLegIkSolution): Float {
+        if (sol.isRestPose) return 0f
+        val restKnee = Vec3(sol.side * KNEE_AX, KNEE_Y, KNEE_Z)
+        val restAxis = (restKnee - sol.hip).normalized()
+        val up = Vec3(0f, 0f, 1f)
+        val restAnt = (up - restAxis * up.dot(restAxis)).normalized()
+        val poseAxis = (sol.knee - sol.hip).normalized()
+        val flex = atan2(poseAxis.dot(restAnt), poseAxis.dot(restAxis))
+        return smoothStep(0.30f, 0.80f, flex)
+    }
+
+    /**
+     * Share of the straight-line (chord) hip blend for one rest vertex.
+     *
+     * The joint blend turns a partly weighted vertex along an arc about the hip, so it keeps its
+     * full distance from the hip. Tissue below and behind the hip (buttock crease, the inner
+     * thigh beside the vulva) sits two units from it with weights near one half; when the hip
+     * flexes far, the arc swings that tissue out behind the pelvis into a wall beside the vulva.
+     * A straight-line blend lets it settle inside the arc, as soft tissue does. The sector runs
+     * from just behind the hip to just in front of straight down (angle measured in the
+     * sagittal plane, 0 = behind, 90 = down); medial tissue gets more than lateral.
+     */
+    internal fun hipChordShare(restX: Float, restY: Float, restZ: Float, sol: SideLegIkSolution, gate: Float): Float {
+        if (gate <= 1e-4f) return 0f
+        val dy = restY - sol.hip.y
+        val dz = restZ - sol.hip.z
+        val theta = Math.toDegrees(atan2(-dy, -dz).toDouble()).toFloat()
+        val sector = smoothStep(25f, 50f, theta) * (1f - smoothStep(115f, 140f, theta))
+        if (sector <= 1e-4f) return 0f
+        val medial = 0.50f + 0.35f * (1f - smoothStep(0.6f, 1.1f, abs(restX)))
+        return gate * sector * medial
+    }
+
+    /**
+     * Moves a vertex that [BlossomArmIkRig.applyBlendedJointTransformPrecomputed] placed on the
+     * hip arc part of the way toward the straight-line blend between its rest point and its
+     * femur-rigid point. Normals are left as the arc gave them.
+     */
+    internal fun applyHipChord(px: Float, py: Float, pz: Float, w: Float, share: Float, sol: SideLegIkSolution, out6: FloatArray) {
+        if (share <= 1e-4f || w <= 1e-4f || w >= 0.999f) return
+        val rest = sol.restFemur
+        val pose = sol.poseFemur
+        val dx = px - rest.origin.x
+        val dy = py - rest.origin.y
+        val dz = pz - rest.origin.z
+        val lx = dx * rest.axisX.x + dy * rest.axisX.y + dz * rest.axisX.z
+        val ly = dx * rest.axisY.x + dy * rest.axisY.y + dz * rest.axisY.z
+        val lz = dx * rest.axisZ.x + dy * rest.axisZ.y + dz * rest.axisZ.z
+        val fx = pose.origin.x + pose.axisX.x * lx + pose.axisY.x * ly + pose.axisZ.x * lz
+        val fy = pose.origin.y + pose.axisX.y * lx + pose.axisY.y * ly + pose.axisZ.y * lz
+        val fz = pose.origin.z + pose.axisX.z * lx + pose.axisY.z * ly + pose.axisZ.z * lz
+        val cx = px + (fx - px) * w
+        val cy = py + (fy - py) * w
+        val cz = pz + (fz - pz) * w
+        out6[0] += (cx - out6[0]) * share
+        out6[1] += (cy - out6[1]) * share
+        out6[2] += (cz - out6[2]) * share
+    }
+
     private fun evaluateInfGluteBilateralSide(
         restX: Float,
         restY: Float,
@@ -2593,7 +2665,8 @@ internal object BlossomLegIkRig {
         v65Dz: Float = 0f,
         v65VolW: Float = 0f,
         infGluteVolStr: Float = 0f,
-        useDistributedGlutealVolume: Boolean = false
+        useDistributedGlutealVolume: Boolean = false,
+        chordGate: Float = 0f
     ) {
         val restVolStr = effectiveDistributedRestVolStrength(infGluteVolStr, useDistributedGlutealVolume, proxCtx)
         val x0 = restX + v65Dx * restVolStr
@@ -2621,6 +2694,7 @@ internal object BlossomLegIkRig {
                 id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
                 wHipEff, out6
             )
+            applyHipChord(x0, y0, z0, wHipEff, hipChordShare(restX, restY, restZ, sol, chordGate), sol, out6)
         }
         if (needGluteContPose && proxCtx != null) {
             if (useV64CoreSmoothAndGluteCurve) {
@@ -2791,6 +2865,9 @@ internal object BlossomLegIkRig {
         val rFt1 = if (!rSol.isRestPose) BlossomArmIkRig.rotWorldAxis(rSol.restFoot, rSol.poseFoot, 0f, 1f, 0f) else Vec3(0f, 1f, 0f)
 
         val tmp6 = FloatArray(6)
+        val tableClamp = FloatArray(2)
+        val lChordGate = hipFlexChordGate(lSol)
+        val rChordGate = hipFlexChordGate(rSol)
         val tmpLeft6 = FloatArray(6)
         val tmpRight6 = FloatArray(6)
         val tmpProx4 = FloatArray(4)
@@ -2850,14 +2927,16 @@ internal object BlossomLegIkRig {
                     lSol, lIdFem0, lIdFem1, lFem0, lFem1, lProxCtx, proxFemInf, needGluteContPose, tmpLeft6,
                     useV64CoreSmoothAndGluteCurve = effectiveV64CoreGlute,
                     v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
-                    useDistributedGlutealVolume = effectiveDistGluteVol
+                    useDistributedGlutealVolume = effectiveDistGluteVol,
+                    chordGate = lChordGate
                 )
                 evaluateInfGluteBilateralSide(
                     restX, restY, restZ, nx, ny, nz, wHip, wHipLegacy, hFem,
                     rSol, rIdFem0, rIdFem1, rFem0, rFem1, rProxCtx, proxFemInf, needGluteContPose, tmpRight6,
                     useV64CoreSmoothAndGluteCurve = effectiveV64CoreGlute,
                     v65Dx = v65Dx, v65Dy = v65Dy, v65Dz = v65Dz, v65VolW = v65W, infGluteVolStr = infGluteVolStr,
-                    useDistributedGlutealVolume = effectiveDistGluteVol
+                    useDistributedGlutealVolume = effectiveDistGluteVol,
+                    chordGate = rChordGate
                 )
                 val sideBlend = smoothStep(-0.26f, 0.26f, restX)
                 val invSide = 1f - sideBlend
@@ -2967,6 +3046,7 @@ internal object BlossomLegIkRig {
                         id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
                         wHipEff, tmp6
                     )
+                    applyHipChord(x, y, z, wHipEff, hipChordShare(restX, restY, restZ, sol, if (isLeft) lChordGate else rChordGate), sol, tmp6)
                     outPx = tmp6[0]; outPy = tmp6[1]; outPz = tmp6[2]
                     outNx = tmp6[3]; outNy = tmp6[4]; outNz = tmp6[5]
                 }
@@ -3105,10 +3185,9 @@ internal object BlossomLegIkRig {
             var finalZ = outPz
             if (sol.isAllFours) {
                 if ((effectiveStageMask and STAGE_MATTRESS) != 0 && (wShin > 0.04f || wFoot > 0.04f || hFem > 0.76f)) {
-                    val tableLimitZ = BlossomBodyBuilder.allFoursTableSurfaceZ(outPy) - 0.006f
-                    if (finalZ > tableLimitZ) {
-                        finalZ = tableLimitZ
-                    }
+                    AllFoursPelvis.clampToTable(outPy, finalZ, 0.006f, tableClamp, 0)
+                    outPy = tableClamp[0]
+                    finalZ = tableClamp[1]
                 }
             } else if ((effectiveStageMask and STAGE_MATTRESS) != 0 && y < -3.40f && finalZ < footFloorZ) {
                 finalZ = footFloorZ
@@ -3206,13 +3285,10 @@ internal object BlossomLegIkRig {
                 if (sol.toesTucked) tuckForefoot(sol.poseFoot, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                if (sol.isAllFours) AllFoursPelvis.clampToTable(tmp6[1], tmp6[2], 0.008f, tmp6, 1)
                 tData[dst] = tmp6[0]
                 tData[dst + 1] = tmp6[1]
-                tData[dst + 2] = if (sol.isAllFours) {
-                    min(tmp6[2], BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1]) - 0.008f)
-                } else {
-                    max(tmp6[2], toeFloorZ)
-                }
+                tData[dst + 2] = if (sol.isAllFours) tmp6[2] else max(tmp6[2], toeFloorZ)
                 tData[dst + 3] = wnx / nLen
                 tData[dst + 4] = wny / nLen
                 tData[dst + 5] = wnz / nLen
@@ -3252,13 +3328,10 @@ internal object BlossomLegIkRig {
                 if (sol.toesTucked) tuckForefoot(sol.poseFoot, tmp6)
                 val wnx = tmp6[3]; val wny = tmp6[4]; val wnz = tmp6[5]
                 val nLen = sqrt(wnx * wnx + wny * wny + wnz * wnz).coerceAtLeast(1e-5f)
+                if (sol.isAllFours) AllFoursPelvis.clampToTable(tmp6[1], tmp6[2], 0.005f, tmp6, 1)
                 nData[dst] = tmp6[0]
                 nData[dst + 1] = tmp6[1]
-                nData[dst + 2] = if (sol.isAllFours) {
-                    min(tmp6[2], BlossomBodyBuilder.allFoursTableSurfaceZ(tmp6[1]) - 0.005f)
-                } else {
-                    max(tmp6[2], toeFloorZ + 0.004f)
-                }
+                nData[dst + 2] = if (sol.isAllFours) tmp6[2] else max(tmp6[2], toeFloorZ + 0.004f)
                 nData[dst + 3] = wnx / nLen
                 nData[dst + 4] = wny / nLen
                 nData[dst + 5] = wnz / nLen
@@ -3829,6 +3902,8 @@ internal object BlossomLegIkRig {
         val loopCount = activeVerts?.size ?: cache.count
         BlossomParallelWorkers.parallelFor(loopCount, minChunk = 512) { _, startIter, endIter ->
             val tmp6 = FloatArray(6)
+            val lChordGate = hipFlexChordGate(lSol)
+            val rChordGate = hipFlexChordGate(rSol)
             val tmpLeft6 = FloatArray(6)
             val tmpRight6 = FloatArray(6)
             val tmpProx4 = FloatArray(4)
@@ -4023,6 +4098,7 @@ internal object BlossomLegIkRig {
                         id1.x, id1.y, id1.z, fem1.x, fem1.y, fem1.z,
                         wHipEff, tmp6
                     )
+                    applyHipChord(x, y, z, wHipEff, hipChordShare(restX, restY, restZ, sol, if (isLeft) lChordGate else rChordGate), sol, tmp6)
                 }
 
                 if (postRestDx != 0f || postRestDy != 0f || postRestDz != 0f) {

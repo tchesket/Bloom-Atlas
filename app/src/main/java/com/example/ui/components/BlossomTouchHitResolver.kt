@@ -715,17 +715,21 @@ internal object BlossomTouchHitResolver {
 
         if (sharedPairSol != null) {
             val sol = if (isLeft) sharedPairSol.left else sharedPairSol.right
-            // Start upper thigh slightly distal to hip so vulva & iliac basin stay cleanly isolated
-            tsX = sol.hip.x + (sol.knee.x - sol.hip.x) * 0.26f
-            tsY = sol.hip.y + (sol.knee.y - sol.hip.y) * 0.26f
-            tsZ = sol.hip.z + (sol.knee.z - sol.hip.z) * 0.26f
-            knX = sol.knee.x; knY = sol.knee.y; knZ = sol.knee.z
-            anX = sol.ankle.x; anY = sol.ankle.y; anZ = sol.ankle.z
+            // The leg is solved in pelvis space; the shader tilts the pelvis in All Fours.
+            fun posed(p: BlossomArmIkRig.Vec3) = if (deform.allFoursMode) AllFoursPelvis.arch(p) else p
             val reach = if (sol.toesTucked) 1.08f else if (deform.allFoursMode) 1.24f else 0.72f
             val roll = if (sol.toesTucked) 0.38f else 0f
-            toX = sol.poseFoot.origin.x + sol.poseFoot.axisY.x * reach + sol.poseFoot.axisZ.x * roll
-            toY = sol.poseFoot.origin.y + sol.poseFoot.axisY.y * reach + sol.poseFoot.axisZ.y * roll
-            toZ = sol.poseFoot.origin.z + sol.poseFoot.axisY.z * reach + sol.poseFoot.axisZ.z * roll
+            val hip = posed(sol.hip)
+            val knee = posed(sol.knee)
+            val ankle = posed(sol.ankle)
+            val toe = posed(sol.poseFoot.origin + sol.poseFoot.axisY * reach + sol.poseFoot.axisZ * roll)
+            // Start upper thigh slightly distal to hip so vulva & iliac basin stay cleanly isolated
+            tsX = hip.x + (knee.x - hip.x) * 0.26f
+            tsY = hip.y + (knee.y - hip.y) * 0.26f
+            tsZ = hip.z + (knee.z - hip.z) * 0.26f
+            knX = knee.x; knY = knee.y; knZ = knee.z
+            anX = ankle.x; anY = ankle.y; anZ = ankle.z
+            toX = toe.x; toY = toe.y; toZ = toe.z
             extendScreenDir = if (deform.allFoursMode) {
                 val knee = projector.projectUnclamped(knX, knY, knZ)
                 val ankle = projector.projectUnclamped(anX, anY, anZ)
