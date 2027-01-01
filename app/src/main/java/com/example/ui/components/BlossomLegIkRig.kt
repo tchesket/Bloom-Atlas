@@ -3749,6 +3749,7 @@ internal object BlossomLegIkRig {
             pData[dst + 4] = snap[src + 4]
             pData[dst + 5] = snap[src + 5]
         }
+        cache.raiseTurned = false
         vulvaPatchMesh.commitVertices()
     }
 
@@ -4278,7 +4279,8 @@ internal object BlossomLegIkRig {
 
         // When leaving DEFORM_STAGE_SKELETAL_RAW (which touches non-active core vertices), run one full
         // sweep so interior vertices outside activeHipVertIndices cleanly reset to rest snap.
-        val useFullSweep = diagDeformStage == DEFORM_STAGE_SKELETAL_RAW || diagDeformStage != DEFORM_STAGE_FINAL
+        // Likewise after a raised leg turned points outside it ([LegRaiseSkin.turnPatch]).
+        val useFullSweep = diagDeformStage == DEFORM_STAGE_SKELETAL_RAW || diagDeformStage != DEFORM_STAGE_FINAL || cache.raiseTurned
         val activeVerts = if (!useFullSweep && cache.hasOwnershipCache && cache.activeHipVertIndices.isNotEmpty()) {
             cache.activeHipVertIndices
         } else {
@@ -4542,6 +4544,8 @@ internal object BlossomLegIkRig {
                 pData[dst + 5] = tmp6[5] / nLen
             }
         }
+        // Every point was just posed afresh.
+        if (activeVerts == null) cache.raiseTurned = false
         if (commitPatch) {
             vulvaPatchMesh.commitVertices()
         }

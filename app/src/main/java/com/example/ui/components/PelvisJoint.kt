@@ -132,15 +132,17 @@ internal object PelvisJoint {
      * Where a point of her skin drawn at (x, y, z), resting at ([bx], [by], [bz]), is once her pelvis has turned. The
      * rest position is her body's bind position, or for the vulva patch the leg rig's rest snapshot of it.
      */
-    fun onBack(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float): FloatArray {
+    fun onBack(x: Float, y: Float, z: Float, bx: Float, by: Float, bz: Float, table: Boolean = true): FloatArray {
         val a = angle(bx, by, bz, y, z)
         if (a <= 0f) return floatArrayOf(x, y, z)
         val c = cos(a)
         val s = sin(a)
         val dy = y - PIVOT_Y
         val dz = z - PIVOT_Z
-        // Lying on the table, nothing turns down through its top.
-        val tz = maxOf(PIVOT_Z + s * dy + c * dz, minOf(z, BlossomBodyBuilder.MATTRESS_TOP_Z))
+        // Lying on the table, nothing turns down through its top ([table] false: turned as if there were none, which
+        // [offBack] can undo; drawn, the table holds it again).
+        val turnedZ = PIVOT_Z + s * dy + c * dz
+        val tz = if (table) maxOf(turnedZ, minOf(z, BlossomBodyBuilder.MATTRESS_TOP_Z)) else turnedZ
         return floatArrayOf(x, PIVOT_Y + c * dy - s * dz, tz)
     }
 

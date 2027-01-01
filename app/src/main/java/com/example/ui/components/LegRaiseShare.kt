@@ -19,10 +19,13 @@ import kotlin.math.sqrt
  */
 internal object LegRaiseShare {
     /** A little tension, which lowers the stretch. */
-    internal var TENSION = 12f
-    /** Along the thigh at rest (0 at the hip, 1 at the knee): past this it turns fully, in front and behind. */
-    internal var T_FRONT = 0.45f
-    internal var T_BACK = 0.60f
+    internal var TENSION = 4f
+    /**
+     * Along the thigh at rest (0 at the hip, 1 at the knee): past this it turns fully, in front and behind. The band's
+     * front end sets most of the volume the raise adds; further down the thigh, the skin there trails a rigid turn more.
+     */
+    internal var T_FRONT = 0.60f
+    internal var T_BACK = 0.70f
     /** How far round the thigh toward the bed ([face]) counts as in front, and as behind. */
     internal var FACE_FRONT = -0.6f
     internal var FACE_BACK = 0.6f

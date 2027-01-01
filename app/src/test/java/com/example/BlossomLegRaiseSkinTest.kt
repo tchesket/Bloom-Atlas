@@ -33,11 +33,22 @@ class BlossomLegRaiseSkinTest {
 
     /** The most the fold just outside her core at the back may sharpen (RMS, degrees), from 40 degrees of raise up. */
     private val LIP_BEND_MOST = 2.5
+    /** Straight legs with her pelvis's joint on: the two squeeze the fold together (agreed with the reviewer). */
+    private val LIP_BEND_MOST_STRAIGHT_JOINT = 2.8
+
+    /** A pose measured: her legs as [config], the joint on or off, the left leg (or both, [both]) raised by [raise]. */
+    private data class Case(val config: String, val joint: Boolean, val raise: Float, val both: Boolean) {
+        val pose get() = "$config ${if (joint) "joint" else "flat"}"
+        override fun toString() = "$pose ${if (both) "both legs" else "left leg"} $raise"
+    }
 
     private fun VulvaDeformationState.joint(on: Boolean) = copy(vulvaRealism = vulvaRealism.copy(pelvisJoint = on))
 
     /** Her body skin as drawn (with her pelvis's joint where it is on, normals too), which of it is her legs', and the patch. */
-    private class Shot(s: VulvaDeformationState, joint: Boolean) {
+    private class Shot(scene: VulvaAnatomySceneMesh, joint: Boolean) {
+        /** A scene built for [s] alone. */
+        constructor(s: VulvaDeformationState, joint: Boolean) : this(VulvaAnatomySceneMesh().also { it.update(s, includeLithotomyBody = true) }, joint)
+
         val n: Int
         val p: FloatArray
         val nr: FloatArray
@@ -53,7 +64,6 @@ class BlossomLegRaiseSkinTest {
         val nails: FloatArray
 
         init {
-            val scene = VulvaAnatomySceneMesh().also { it.update(s, includeLithotomyBody = true) }
             val m = scene.blossomBodyMesh
             val st = DynamicGlMesh.FLOATS_PER_VERTEX
             n = m.vertexCount
@@ -215,24 +225,37 @@ class BlossomLegRaiseSkinTest {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private val changes: Map<String, Change>
-        get() = (measured as Map<String, Change>?) ?: measure().also { measured = it }
+    private val changes: Map<Case, Change>
+        get() = (measured as Map<Case, Change>?) ?: measure().also { measured = it }
 
     private companion object {
         /** Every pose measured once for all the tests here. */
-        var measured: Map<String, Any>? = null
+        var measured: Map<*, *>? = null
     }
 
-    private fun measure(): Map<String, Change> {
-        val out = LinkedHashMap<String, Change>()
+    /** Every pose, flat and with her pelvis's joint on, with the left leg raised and with both. */
+    private fun measure(): Map<Case, Change> {
+        val out = LinkedHashMap<Case, Change>()
         for ((name, s0) in configs) for (joint in listOf(false, true)) {
             val s = s0.joint(joint)
             val down = Shot(s, joint)
-            for (r in raises) out["$name ${if (joint) "joint" else "flat"} $r"] = change(down, Shot(s.copy(leftLegRaise = r), joint))
+            for (both in listOf(false, true)) for (r in raises)
+                out[Case(name, joint, r, both)] = change(down, Shot(if (both) s.copy(leftLegRaise = r, rightLegRaise = r) else s.copy(leftLegRaise = r), joint))
         }
         for ((k, c) in out) println("$k: $c")
         return out
     }
+
+    /** How far patch point [j] of the seam lies from the point of her skin it is sewn to. */
+    private fun seamGap(sh: Shot, j: Int): Float {
+        val (i, a, b, c) = sh.seam[j].let { listOf(it[0], it[1], it[2], it[3]) }
+        val w = sh.seamBary[j]
+        var d = 0f
+        for (k in 0..2) { val t = w[0] * sh.raw[3 * a + k] + w[1] * sh.raw[3 * b + k] + w[2] * sh.raw[3 * c + k] - sh.patch[3 * i + k]; d += t * t }
+        return sqrt(d)
+    }
+
+    private fun inCore(x: Float, y: Float, z: Float) = BlossomSdfBodyBuilder.evaluateV64RefinedCoreSignedDist(abs(x), y, z) <= 0f
 
     /** Today's raise (the leg turned as one piece), as measured before this layer: worst-case stretch and sharp edges. */
     private val today = mapOf(
@@ -258,40 +281,115 @@ class BlossomLegRaiseSkinTest {
         }
     }
 
-    /** Her protected core and the patch over it do not move, and the patch stays sewn to the skin around it. */
+    /**
+     * Her protected core and the patch over it do not move, and the patch stays sewn to the skin around it: against the
+     * same pose with the leg (or legs) barely raised, which is itself no more than 0.001 from the leg down anywhere on the
+     * patch. Patch points over her core sewn to skin outside it move with that skin, and only with it.
+     */
     @Test
     fun theProtectedCoreAndPatchSeamStay() {
-        for ((name, s) in configs) {
-            // Against the leg barely raised: with both legs exactly at rest the body is built down its own path, and
-            // any change of the legs (a raise or a spread of a thousandth) moves the patch a little whatever else.
-            val down = Shot(s.copy(leftLegRaise = 2e-3f), false)
-            for (r in raises) {
-                val up = Shot(s.copy(leftLegRaise = r), false)
-                for (v in 0 until up.n) {
-                    if (BlossomSdfBodyBuilder.evaluateV64RefinedCoreSignedDist(abs(up.rest[3 * v]), up.rest[3 * v + 1], up.rest[3 * v + 2]) > 0f) continue
-                    for (k in 0..2) assertEquals("$name $r core skin $v", down.raw[3 * v + k], up.raw[3 * v + k], 0f)
+        val fails = ArrayList<String>()
+        for ((name, s0) in configs) for (joint in listOf(false, true)) {
+            val s = s0.joint(joint)
+            val lying = Shot(s, false)
+            for (both in listOf(false, true)) {
+                fun raised(r: Float) = if (both) s.copy(leftLegRaise = r, rightLegRaise = r) else s.copy(leftLegRaise = r)
+                val label = "$name ${if (joint) "joint" else "flat"} ${if (both) "both legs" else "left leg"}"
+                val down = Shot(raised(2e-3f), false)
+                // No jump at the very start: with the legs exactly at rest the body is built down its own path.
+                var jump = 0f
+                for (i in lying.patch.indices) jump = max(jump, abs(lying.patch[i] - down.patch[i]))
+                if (jump > 0.001f) fails.add("$label: 0 -> 0.002 degrees moves the patch by $jump")
+                for (r in raises) {
+                    val up = Shot(raised(r), false)
+                    for (v in 0 until up.n) {
+                        if (!inCore(up.rest[3 * v], up.rest[3 * v + 1], up.rest[3 * v + 2])) continue
+                        for (k in 0..2) if (down.raw[3 * v + k] != up.raw[3 * v + k]) { fails.add("$label $r: core skin $v moved"); break }
+                    }
+                    val sewnTo = HashMap<Int, Int>()
+                    for (j in up.seam.indices) sewnTo[up.seam[j][0]] = j
+                    var furthest = 0f
+                    for (i in 0 until up.patchRest.size / 3) {
+                        if (!inCore(up.patchRest[3 * i], up.patchRest[3 * i + 1], up.patchRest[3 * i + 2])) continue
+                        val j = sewnTo[i]
+                        if (j == null) {
+                            for (k in 0..2) if (down.patch[3 * i + k] != up.patch[3 * i + k]) { fails.add("$label $r: core patch $i (not sewn) moved"); break }
+                            continue
+                        }
+                        // Sewn: it moves as its skin triangle does, to within 0.002.
+                        val t = up.seam[j]; val w = up.seamBary[j]
+                        var off = 0f; var move = 0f
+                        for (k in 0..2) {
+                            val skin = w[0] * (up.raw[3 * t[1] + k] - down.raw[3 * t[1] + k]) + w[1] * (up.raw[3 * t[2] + k] - down.raw[3 * t[2] + k]) +
+                                w[2] * (up.raw[3 * t[3] + k] - down.raw[3 * t[3] + k])
+                            val d = up.patch[3 * i + k] - down.patch[3 * i + k]
+                            off += (d - skin) * (d - skin); move += d * d
+                        }
+                        furthest = max(furthest, sqrt(move))
+                        if (sqrt(off) > 0.002f) fails.add("$label $r: core patch $i (sewn) moved %.4f apart from its skin".format(sqrt(off)))
+                    }
+                    if (r == 90f) println("$label 90: the furthest a sewn patch point over her core moves is %.4f".format(furthest))
+                    var worst = 0f
+                    for (j in up.seam.indices) worst = max(worst, seamGap(up, j) - seamGap(down, j))
+                    if (worst >= 0.002f) fails.add("$label $r: the patch seam opened by $worst")
                 }
-                // The patch's seam points follow the skin they are sewn to, which reaches past her core into her groin and
-                // turns with the leg (or the seam would open); the gap below holds them. Every other point of the patch
-                // over her core stays exactly.
-                val onSeam = up.seam.map { it[0] }.toSet()
-                for (i in 0 until up.patchRest.size / 3) {
-                    if (i in onSeam) continue
-                    if (BlossomSdfBodyBuilder.evaluateV64RefinedCoreSignedDist(abs(up.patchRest[3 * i]), up.patchRest[3 * i + 1], up.patchRest[3 * i + 2]) > 0f) continue
-                    for (k in 0..2) assertEquals("$name $r core patch $i", down.patch[3 * i + k], up.patch[3 * i + k], 0f)
-                }
-                fun gap(sh: Shot, j: Int): Float {
-                    val (i, a, b, c) = sh.seam[j].let { listOf(it[0], it[1], it[2], it[3]) }
-                    val w = sh.seamBary[j]
-                    var d = 0f
-                    for (k in 0..2) { val t = w[0] * sh.raw[3 * a + k] + w[1] * sh.raw[3 * b + k] + w[2] * sh.raw[3 * c + k] - sh.patch[3 * i + k]; d += t * t }
-                    return sqrt(d)
-                }
-                var worst = 0f
-                for (j in up.seam.indices) worst = max(worst, gap(up, j) - gap(down, j))
-                assertTrue("$name $r: the patch seam opened by $worst", worst < 0.002f)
             }
         }
+        assertTrue(fails.take(40).joinToString("\n"), fails.isEmpty())
+    }
+
+    /**
+     * The app keeps one scene and updates it as the slider moves: raised to 90 degrees in steps and lowered again, the
+     * patch stays sewn on at every step, and at 0 every point of the patch and her skin is back exactly where it began.
+     */
+    @Test
+    fun oneSceneRaisedAndLoweredInStepsComesBackExactly() {
+        val fails = ArrayList<String>()
+        val runs = configs.take(2).flatMap { (name, s0) -> listOf(false, true).flatMap { joint -> listOf(false, true).map { both -> Triple("$name ${if (joint) "joint" else "flat"} ${if (both) "both legs" else "left leg"}", s0.joint(joint), both) } } } +
+            Triple("bent flat left leg, Full Front Thigh off", APP_DEFAULTS.copy(betaRealismFullFrontThigh = false), false)
+        for ((label, s, both) in runs) {
+            fun raised(r: Float) = if (both) s.copy(leftLegRaise = r, rightLegRaise = r) else s.copy(leftLegRaise = r)
+            val scene = VulvaAnatomySceneMesh().also { it.update(raised(0f), includeLithotomyBody = true) }
+            val start = Shot(scene, false)
+            var worst = 0f; var worstAt = 0f
+            for (r in (1..10).map { 9f * it } + (9 downTo 0).map { 9f * it }) {
+                scene.update(raised(r), includeLithotomyBody = true)
+                val sh = Shot(scene, false)
+                for (j in sh.seam.indices) { val g = seamGap(sh, j) - seamGap(start, j); if (g > worst) { worst = g; worstAt = r } }
+            }
+            if (worst >= 0.002f) fails.add("$label: the seam opened by $worst (at $worstAt degrees)")
+            val end = Shot(scene, false)
+            for ((what, a, b) in listOf(Triple("patch", start.patch, end.patch), Triple("skin", start.raw, end.raw))) {
+                var off = 0f; var at = -1
+                for (i in a.indices) { val d = abs(a[i] - b[i]); if (d > off) { off = d; at = i / 3 } }
+                if (off > 0f) fails.add("$label: back at 0 the $what is off by $off (point $at)")
+            }
+        }
+        assertTrue(fails.joinToString("\n"), fails.isEmpty())
+    }
+
+    /**
+     * Touching her while a leg is raised rebuilds the patch with no change to her legs: it is turned again and stays
+     * sewn on, as in a scene built for that state from the start. With Full Front Thigh on and off.
+     */
+    @Test
+    fun aTouchWhileTheLegIsRaisedKeepsThePatchSewnOn() {
+        val fails = ArrayList<String>()
+        for (fft in listOf(true, false)) {
+            val raised = APP_DEFAULTS.copy(betaRealismFullFrontThigh = fft, leftLegRaise = 90f)
+            val touched = raised.copy(leftOuter = raised.leftOuter + 0.3f)
+            val scene = VulvaAnatomySceneMesh().also { it.update(raised, includeLithotomyBody = true) }
+            scene.update(touched, includeLithotomyBody = true)
+            val reused = Shot(scene, false)
+            val fresh = Shot(touched, false)
+            var worst = 0f; var off = 0f
+            for (j in reused.seam.indices) worst = max(worst, seamGap(reused, j) - seamGap(fresh, j))
+            for (i in reused.patch.indices) off = max(off, abs(reused.patch[i] - fresh.patch[i]))
+            val label = "Full Front Thigh ${if (fft) "on" else "off"}"
+            if (worst >= 0.002f) fails.add("$label: the seam opened by $worst against a fresh scene")
+            if (off > 0.002f) fails.add("$label: the patch is off by $off against a fresh scene")
+        }
+        assertTrue(fails.joinToString("\n"), fails.isEmpty())
     }
 
     /** Turned up, her thigh and buttock keep about their size. */
@@ -299,8 +397,9 @@ class BlossomLegRaiseSkinTest {
     fun aRaisedLegAddsLittleVolume() {
         val fails = ArrayList<String>()
         for ((key, c) in changes) {
-            val r = key.substringAfterLast(' ').toFloat()
-            val most = when (r) { 90f -> if (key.startsWith("straight")) 1.2 else 1.0; 20f -> 0.55; else -> continue }
+            // Each raised leg keeps within its own limit.
+            val one = when (key.raise) { 90f -> if (key.config == "straight") 1.2 else 1.0; 20f -> 0.55; else -> continue }
+            val most = if (key.both) 2 * one else one
             if (c.volume > most) fails.add("$key: +%.2f (at most +%.2f)".format(c.volume, most))
         }
         assertTrue(fails.joinToString("\n"), fails.isEmpty())
@@ -311,9 +410,9 @@ class BlossomLegRaiseSkinTest {
     fun theSkinStretchesLessThanToday() {
         val fails = ArrayList<String>()
         for ((key, c) in changes) {
-            val r = key.substringAfterLast(' ').toFloat()
-            val i = when (r) { 60f -> 0; 90f -> 1; else -> continue }
-            val was = today.getValue(key.substringBeforeLast(' '))
+            val i = when (key.raise) { 60f -> 0; 90f -> 1; else -> continue }
+            // With both legs raised, each side against the one leg's.
+            val was = today.getValue(key.pose)
             if (c.p99 >= was.first[i]) fails.add("$key: 99th percentile %.2f (today %.2f)".format(c.p99, was.first[i]))
             if (c.worst >= was.second[i]) fails.add("$key: worst %.2f (today %.2f)".format(c.worst, was.second[i]))
         }
@@ -325,8 +424,8 @@ class BlossomLegRaiseSkinTest {
     fun noSharpEdgesFlipsOrSkinBelowTheBed() {
         val fails = ArrayList<String>()
         for ((key, c) in changes) {
-            val i = raises.indexOf(key.substringAfterLast(' ').toFloat())
-            val most = today.getValue(key.substringBeforeLast(' ')).third[i]
+            val i = raises.indexOf(key.raise)
+            val most = today.getValue(key.pose).third[i] * (if (key.both) 2 else 1)
             if (c.sharp > most) fails.add("$key: ${c.sharp} sharp edges (today $most)")
             if (c.flips > c.flipsDown) fails.add("$key: ${c.flips} faces inside out (${c.flipsDown} with the leg down)")
             if (c.lowest < min(c.lowestDown, BlossomBodyBuilder.MATTRESS_TOP_Z) - 0.005f) fails.add("$key: down to ${c.lowest} (was ${c.lowestDown})")
@@ -345,8 +444,8 @@ class BlossomLegRaiseSkinTest {
             if (c.backSharp > 0) fails.add("$key: ${c.backSharp} sharp edges at the back")
             if (c.frontHills > 0) fails.add("$key: ${c.frontHills} sharp hills at the front")
             if (c.turnedFlips > c.turnedFlipsDown) fails.add("$key: ${c.turnedFlips} faces inside out against the turned skin (${c.turnedFlipsDown} with the leg down)")
-            val r = key.substringAfterLast(' ').toFloat()
-            if (r >= 40f && c.lipBend > LIP_BEND_MOST) fails.add("$key: fold just outside the core %.2f degrees (at most %.1f)".format(c.lipBend, LIP_BEND_MOST))
+            val most = if (key.pose == "straight joint") LIP_BEND_MOST_STRAIGHT_JOINT else LIP_BEND_MOST
+            if (key.raise >= 40f && c.lipBend > most) fails.add("$key: fold just outside the core %.2f degrees (at most %.1f)".format(c.lipBend, most))
         }
         assertTrue(fails.joinToString("\n"), fails.isEmpty())
     }

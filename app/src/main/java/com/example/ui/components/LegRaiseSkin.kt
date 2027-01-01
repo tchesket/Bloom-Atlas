@@ -99,8 +99,9 @@ internal object LegRaiseSkin {
     /** The body's rest points the shares were last solved on (for the patch to read them). */
     private var patchPoints: FloatArray? = null
 
-    /** How far the last turn moved each of the body's points. */
+    /** How far the last turn moved each of the body's points, and by how many degrees it turned each. */
     private var lastMoved: Pair<DynamicGlMesh, FloatArray>? = null
+    private var lastTurned: FloatArray? = null
 
     /**
      * Each patch point reads the share of the leg-skin point resting nearest it on the same side (the patch lies over that
@@ -191,9 +192,13 @@ internal object LegRaiseSkin {
         // With her pelvis's joint on, what it turns is drawn turned ([PelvisJoint.onBack]), and how far it turns skin
         // depends on how high the skin is drawn. The leg is turned up from where the joint draws it as it lay, and the
         // skin is then written where the joint draws it there: what the raise lifts off the bed is not turned again.
+        // It is turned as if the table were not there (the joint's hold at the table top cannot be undone); drawn, the
+        // table holds it again. Otherwise skin the table holds would move at the smallest raise.
         val joint = rest != null && PelvisJoint.reach(rest[r], rest[r + 1], rest[r + 2]) > 0f
-        val a0 = if (joint) PelvisJoint.angle(rest!![r], rest[r + 1], rest[r + 2], d[o + 1], d[o + 2]) else 0f
-        if (joint) PelvisJoint.onBack(d[o], d[o + 1], d[o + 2], rest!![r], rest[r + 1], rest[r + 2]).let { d[o + 1] = it[1]; d[o + 2] = it[2] }
+        val y0 = d[o + 1]; val z0 = d[o + 2]
+        val a0 = if (joint) PelvisJoint.angle(rest!![r], rest[r + 1], rest[r + 2], y0, z0) else 0f
+        if (joint) PelvisJoint.onBack(d[o], y0, z0, rest!![r], rest[r + 1], rest[r + 2], table = false).let { d[o + 1] = it[1]; d[o + 2] = it[2] }
+        val dy0 = d[o + 1]; val dz0 = d[o + 2]
         val y = d[o + 1] - hip.y; val z = d[o + 2] - hip.z
         val a = deg * w * (Math.PI.toFloat() / 180f)
         val c = cos(a); val s = sin(a)
@@ -208,8 +213,11 @@ internal object LegRaiseSkin {
         }
         var turn = a
         if (joint) {
+            // Looked for from where it lay, moved by as much as the raise moved it where the joint draws it.
+            val c0 = cos(a0); val s0 = sin(a0)
+            val my = ny - dy0; val mz = nz - dz0
             val q = floatArrayOf(d[o], ny, nz)
-            PelvisJoint.offBack(q, ny, nz, rest!![r], rest[r + 1], rest[r + 2])
+            PelvisJoint.offBack(q, y0 + c0 * my + s0 * mz, z0 - s0 * my + c0 * mz, rest!![r], rest[r + 1], rest[r + 2])
             ny = q[1]; nz = q[2]
             // Both turns are about her side-to-side axis: the normal turns by the raise and the joint as it lay, less
             // the joint where it is now drawn.
@@ -238,8 +246,9 @@ internal object LegRaiseSkin {
         val bind = if (pelvisJoint && bodyBind != null) jointRest(cache, bodyBind) else null
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val d = body.vertexData
-        // How far each of the body's points is moved (for the patch sewn to them to follow exactly).
+        // How far each of the body's points is moved and turned (for the patch sewn to them to follow exactly).
         val moved = FloatArray(3 * body.vertexCount)
+        val turned = FloatArray(body.vertexCount)
         for (k in cache.bodyVertIndices.indices) {
             val sol = legOf(legs, cache.bodySides[k])
             if (sol.raise <= LegRaise.NONE || rest.share[k] <= 0f) continue
@@ -248,8 +257,10 @@ internal object LegRaiseSkin {
             val x0 = d[o]; val y0 = d[o + 1]; val z0 = d[o + 2]
             turnPoint(d, o, sol.hip, sol.raise, rest.share[k], rest.pull[k] * pullAt(sol.raise), bind, 6 * k)
             moved[3 * v] = d[o] - x0; moved[3 * v + 1] = d[o + 1] - y0; moved[3 * v + 2] = d[o + 2] - z0
+            turned[v] = sol.raise * rest.share[k]
         }
         lastMoved = body to moved
+        lastTurned = turned
         bandNormals(body, rest, rest.share, cache, legs, bind)
         if (patch != null && patchCache != null) turnPatch(patch, patchCache, cache, legs, commit = true, pelvisJoint = pelvisJoint)
         if (toes != null) {
@@ -268,33 +279,53 @@ internal object LegRaiseSkin {
         }
     }
 
+    /**
+     * Puts back where it lay whatever of the patch a raise turned and nothing has posed since ([BlossomSdfBodyBuilder.
+     * BlossomVulvaPatchCache.raiseTurned]: a pose of the whole patch clears it), so no point is ever turned twice.
+     */
+    fun settlePatch(patch: DynamicGlMesh, cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache) {
+        if (!cache.raiseTurned || !cache.hasPosedRestSnapshot) return
+        val st = DynamicGlMesh.FLOATS_PER_VERTEX
+        val pd = patch.vertexData
+        val snap = cache.posedRestPosNorm
+        for (i in 0 until minOf(cache.count, patch.vertexCount)) for (k in 0..5) pd[i * st + k] = snap[6 * i + k]
+        cache.raiseTurned = false
+    }
+
     /** The patch over her groin ([cache]), turned as the leg skin ([skin]) beside it ([turn]). */
     fun turnPatch(
         patch: DynamicGlMesh, cache: BlossomSdfBodyBuilder.BlossomVulvaPatchCache, skin: BlossomSdfBodyBuilder.LegSkinCache,
         legs: BlossomLegIkRig.LegPairIkSolution, commit: Boolean, pelvisJoint: Boolean = false
     ) {
+        settlePatch(patch, cache)
         if (legs.left.raise <= LegRaise.NONE && legs.right.raise <= LegRaise.NONE) return
         val rest = patchRestFor(cache, skin, legs) ?: return
         // The joint reads the patch where the leg rig's rest snapshot of it lies.
         val bind = if (pelvisJoint && cache.hasPosedRestSnapshot) cache.posedRestPosNorm else null
         val st = DynamicGlMesh.FLOATS_PER_VERTEX
         val skinMoved = lastMoved?.second
+        val skinTurned = lastTurned
         val pd = patch.vertexData
         var moved = false
         for (i in 0 until minOf(cache.count, patch.vertexCount)) {
             val sol = legOf(legs, cache.baseX[i])
-            val sewn = cache.hasSeamMatch[i] && skinMoved != null
-            // Sewn points follow their skin even over her core (the skin they are sewn to may turn); the rest by share.
-            if (sol.raise <= LegRaise.NONE || (!sewn && rest.share[i] <= 0f)) continue
+            val sewn = cache.hasSeamMatch[i] && skinMoved != null && skinTurned != null
+            // Sewn points follow their skin, whichever leg turned it and even over her core; the rest by share.
+            if (!sewn && (sol.raise <= LegRaise.NONE || rest.share[i] <= 0f)) continue
             val o = i * st
             if (sewn) {
-                // Sewn to a triangle of her skin: moved as that triangle's points were, and its normal turned by its share.
-                val a = 3 * cache.seamTriA[i]; val b = 3 * cache.seamTriB[i]; val c = 3 * cache.seamTriC[i]
+                // Sewn to a triangle of her skin: moved as that triangle's points were, and its normal turned as they were.
+                val ta = cache.seamTriA[i]; val tb = cache.seamTriB[i]; val tc = cache.seamTriC[i]
+                val a = 3 * ta; val b = 3 * tb; val c = 3 * tc
                 val wa = cache.seamBaryA[i]; val wb = cache.seamBaryB[i]; val wc = cache.seamBaryC[i]
                 if (skinMoved!![a] == 0f && skinMoved[a + 1] == 0f && skinMoved[a + 2] == 0f && skinMoved[b] == 0f && skinMoved[b + 1] == 0f &&
                     skinMoved[b + 2] == 0f && skinMoved[c] == 0f && skinMoved[c + 1] == 0f && skinMoved[c + 2] == 0f) continue
+                val joint = bind != null && PelvisJoint.reach(bind[6 * i], bind[6 * i + 1], bind[6 * i + 2]) > 0f
+                val a0 = if (joint) PelvisJoint.angle(bind!![6 * i], bind[6 * i + 1], bind[6 * i + 2], pd[o + 1], pd[o + 2]) else 0f
                 for (k in 0..2) pd[o + k] += wa * skinMoved[a + k] + wb * skinMoved[b + k] + wc * skinMoved[c + k]
-                val t = sol.raise * rest.share[i] * (Math.PI.toFloat() / 180f)
+                var t = (wa * skinTurned!![ta] + wb * skinTurned[tb] + wc * skinTurned[tc]) * (Math.PI.toFloat() / 180f)
+                // With her pelvis's joint on, as her skin's normals ([turnPoint]).
+                if (joint) t += PelvisJoint.angle(bind!![6 * i], bind[6 * i + 1], bind[6 * i + 2], pd[o + 1], pd[o + 2]) - a0
                 val ct = cos(t); val sn = sin(t)
                 val ny = pd[o + 4]; val nz = pd[o + 5]
                 pd[o + 4] = ny * ct + nz * sn; pd[o + 5] = nz * ct - ny * sn
@@ -303,6 +334,7 @@ internal object LegRaiseSkin {
             }
             moved = true
         }
+        if (moved) cache.raiseTurned = true
         if (moved && commit) patch.commitVertices()
     }
 

@@ -264,6 +264,12 @@ internal object BlossomSdfBodyBuilder {
         val posedRestPosNorm = FloatArray(count * 6)
         var hasPosedRestSnapshot: Boolean = false
 
+        /**
+         * A raised leg turned some of the patch's points ([LegRaiseSkin.turnPatch]) since it was last posed in full: the next
+         * pose rewrites every point from [posedRestPosNorm], not only the thigh skirt, or they would be turned again.
+         */
+        var raiseTurned: Boolean = false
+
         // v58.0 Rest-space cached thigh-pelvis ownership & diagnostic fields (zero per-frame SDF cost!)
         val fullFrontThighHipW = FloatArray(count)
         val sdfThighOwnershipHipW = FloatArray(count)
@@ -361,6 +367,7 @@ internal object BlossomSdfBodyBuilder {
             System.arraycopy(src.hasSeamMatch, 0, hasSeamMatch, 0, count)
             System.arraycopy(src.posedRestPosNorm, 0, posedRestPosNorm, 0, count * 6)
             hasPosedRestSnapshot = src.hasPosedRestSnapshot
+            raiseTurned = src.raiseTurned
             System.arraycopy(src.fullFrontThighHipW, 0, fullFrontThighHipW, 0, count)
             System.arraycopy(src.sdfThighOwnershipHipW, 0, sdfThighOwnershipHipW, 0, count)
             System.arraycopy(src.cleanSdfOwnershipHipW, 0, cleanSdfOwnershipHipW, 0, count)
@@ -2618,6 +2625,8 @@ internal object BlossomSdfBodyBuilder {
             }
         }
         cache.hasPosedRestSnapshot = true
+        // The patch is built afresh: nothing of it is turned.
+        cache.raiseTurned = false
         if (needOwnershipEval) {
             val edgeRs = cache.edgeR
             val hasSeam = cache.hasSeamMatch
@@ -5954,6 +5963,9 @@ internal object BlossomSdfBodyBuilder {
                 LegRaiseSkin.turn(bodyMesh, cache, pairSol, vulvaPatchMesh, vulvaPatchCache,
                     if (includeToesAndNails) toesMesh else null, if (includeToesAndNails) nailsMesh else null, commitNails, pelvisJoint, bodyBind)
                 if (commitBody) bodyMesh.commitVertices()
+            } else if (vulvaPatchMesh != null && vulvaPatchCache != null) {
+                // Lowered: whatever a raise turned of the patch and nothing has posed since goes back where it lay.
+                LegRaiseSkin.settlePatch(vulvaPatchMesh, vulvaPatchCache)
             }
             return BlossomLegIkRig.computeLegShadowContact(pairSol, leftLegExtend, rightLegExtend)
         }
